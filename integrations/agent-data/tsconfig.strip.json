@@ -7,6 +7,9 @@
     "src/providers.ts",
     "src/config.ts",
     "src/local/**/*.ts",
-    "src/storage/**/*.ts"
+    "src/storage/**/*.ts",
+    "src/memory/record.ts",
+    "src/memory/notion-sync.ts",
+    "bin/**/*.ts"
   ]
 }

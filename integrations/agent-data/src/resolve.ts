@@ -16,6 +16,7 @@ export function providersFor(
   const all = createLocalProviders({
     folder: local.folder,
     taskPrefix: local.taskPrefix,
+    ...(local.memoryFolder === undefined ? {} : { memoryFolder: local.memoryFolder }),
     ...(options.session ? { session: options.session } : {}),
   });
   return {
