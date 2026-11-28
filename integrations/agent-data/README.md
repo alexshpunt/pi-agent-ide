@@ -2,7 +2,11 @@
 
 Pluggable storage for agent data in Pi Agent IDE: tasks, task state sections, milestones and memory. One provider interface per domain, a per-project config that chooses the provider of each domain, and a local provider that keeps every domain as Markdown files in a folder outside the project. In a Git folder each change is one commit; elsewhere the files are just saved.
 
-This version defines the interfaces, the config, the local provider and a Supabase provider for task state and milestones, and registers the `task://` resources on them: the sections (State, Findings and others) and the milestone log of a task. Agents read and edit them with the ordinary `read`, `write`, `replace`, `insert` and `delete` tools. The Supabase provider keeps the data of the former standalone pi-agent-state extension, which this integration replaces. The extension loads without Linear, Supabase or any config.
+This version defines the interfaces, the config, the local provider and a Supabase provider for task state and milestones. It registers the `task://` resources on them: the sections (State, Findings and others) and the milestone log of a task. Agents read and edit them with the ordinary `read`, `write`, `replace`, `insert` and `delete` tools. The Supabase provider keeps the data of the former standalone pi-agent-state extension, which this integration replaces.
+
+It also serves `memory://`: records, recall of relevant records for each user message, the file-tool guard and a Notion mirror, all on the memory interface of the local provider. This integration replaces the standalone pi-agent-memory extension: remove it from Pi's settings, because both register `memory://`. A store listed in `pi-agent-memory.json` keeps working in place.
+
+The extension loads without Linear, Supabase or any config.
 
 ## Setup
 
