@@ -23,7 +23,7 @@
     "#agent-data-tests/*": "./tests/*"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.strip.json",
     "notion-sync": "node bin/notion-sync.ts"
   },
   "dependencies": {

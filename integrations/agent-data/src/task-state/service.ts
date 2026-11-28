@@ -1,0 +1,214 @@
+import { ResourceError } from "pi-agent-ide/api/resource";
+import { AgentDataError, type AgentDataErrorCode } from "#agent-data/errors.ts";
+import type { MilestoneProvider, MirrorReport, StateProvider } from "#agent-data/providers.ts";
+import type { SectionAddress, TaskAddress } from "./address.ts";
+import { formatHistory, formatMilestones, formatOverview } from "./format.ts";
+
+export const MAX_SECTION_LENGTH = 200_000;
+export const MAX_MILESTONE_LENGTH = 4000;
+const OVERVIEW_MILESTONES = 5;
+const MILESTONE_LOG_LIMIT = 200;
+const HISTORY_LIMIT = 100;
+
+/** The providers that hold one project's task state. `key` tells two stores apart. */
+export interface TaskStateStores {
+  readonly key: string;
+  readonly state: StateProvider;
+  readonly milestones: MilestoneProvider;
+}
+
+/** Where a call runs: the working directory selects the project's providers. */
+export interface TaskStateCall {
+  readonly cwd: string;
+  readonly signal?: AbortSignal | undefined;
+}
+
+const PUBLIC_CODES: Partial<Record<AgentDataErrorCode, string>> = {
+  AGENT_DATA_CONFLICT: "TASK_MEMORY_CONFLICT",
+  AGENT_DATA_VERSION_NOT_FOUND: "TASK_MEMORY_VERSION_NOT_FOUND",
+  AGENT_DATA_TASK_NOT_FOUND: "TASK_ISSUE_NOT_FOUND",
+  AGENT_DATA_INVALID_ARGUMENT: "TASK_MEMORY_INVALID_ADDRESS",
+  AGENT_DATA_NOT_CONFIGURED: "TASK_MEMORY_NOT_CONFIGURED",
+  AGENT_DATA_UNAUTHORIZED: "TASK_MEMORY_UNAUTHORIZED",
+  AGENT_DATA_UNAVAILABLE: "TASK_MEMORY_UNAVAILABLE",
+  AGENT_DATA_REQUEST_FAILED: "TASK_MEMORY_REQUEST_FAILED",
+  AGENT_DATA_SERVICE_FAILED: "TASK_MEMORY_FUNCTION_FAILED",
+  AGENT_DATA_SYNC_BUSY: "TASK_SYNC_BUSY",
+  AGENT_DATA_COMMIT_FAILED: "TASK_MEMORY_COMMIT_FAILED",
+  AGENT_DATA_LOCK_TIMEOUT: "TASK_MEMORY_LOCK_TIMEOUT",
+  AGENT_DATA_CORRUPT_FILE: "TASK_MEMORY_CORRUPT_FILE",
+  AGENT_DATA_CONFIG_INVALID: "TASK_MEMORY_CONFIG_INVALID",
+};
+
+/** Convert any failure to a ResourceError whose code and source are safe to show. */
+export function resourceFailure(error: unknown, source: string): unknown {
+  if (error instanceof ResourceError) return error;
+  if (error instanceof AgentDataError)
+    return new ResourceError(
+      PUBLIC_CODES[error.code] ?? "TASK_MEMORY_FAILED",
+      source,
+      error.effect,
+    );
+  if (error instanceof Error && error.name === "AbortError") return error;
+  return new ResourceError("TASK_MEMORY_FAILED", source, "unknown");
+}
+
+export interface SavedSection {
+  readonly version: number;
+  readonly status: "ok" | "unchanged";
+}
+
+/**
+ * Task memory operations for one Pi process, on the providers of the project. It remembers, per
+ * section, the version this session last read or wrote, so a whole-section write never replaces
+ * text the session has not seen.
+ */
+export class TaskState {
+  private readonly stores: (cwd: string) => Promise<TaskStateStores>;
+  private readonly author: () => string;
+  private readonly observed = new Map<string, number>();
+
+  constructor(stores: (cwd: string) => Promise<TaskStateStores>, author: () => string) {
+    this.stores = stores;
+    this.author = author;
+  }
+
+  /** Forget what the previous session read. */
+  resetSession(): void {
+    this.observed.clear();
+  }
+
+  private async open(call: TaskStateCall): Promise<TaskStateStores> {
+    call.signal?.throwIfAborted();
+    return this.stores(call.cwd);
+  }
+
+  private observedKey(stores: TaskStateStores, source: string): string {
+    return `${stores.key}\u0000${source}`;
+  }
+
+  async observedVersion(call: TaskStateCall, source: string): Promise<number | undefined> {
+    return this.observed.get(this.observedKey(await this.open(call), source));
+  }
+
+  async overview(call: TaskStateCall, identifier: string): Promise<string> {
+    const { state, milestones } = await this.open(call);
+    const [mirror, sections, latest] = await Promise.all([
+      state.mirror?.status(identifier),
+      state.listSections(identifier),
+      milestones.list(identifier, { limit: OVERVIEW_MILESTONES }),
+    ]);
+    return formatOverview(identifier, mirror, sections, latest);
+  }
+
+  /** Current body and version; a missing section reads as empty text at version 0. */
+  async readSection(call: TaskStateCall, address: SectionAddress, options: { observe: boolean }) {
+    const stores = await this.open(call);
+    const section = await stores.state.readSection(address.identifier, address.section);
+    const current = { body: section?.body ?? "", version: section?.version ?? 0 };
+    if (options.observe)
+      this.observed.set(this.observedKey(stores, address.source), current.version);
+    return current;
+  }
+
+  private checkBody(address: SectionAddress, body: string): void {
+    if (body.length > MAX_SECTION_LENGTH)
+      throw new ResourceError("TASK_MEMORY_TOO_LARGE", address.source, "not-applied");
+  }
+
+  private async save(
+    stores: TaskStateStores,
+    address: SectionAddress,
+    body: string,
+    expected: number,
+  ): Promise<SavedSection | "conflict"> {
+    try {
+      const saved = await stores.state.writeSection(address.identifier, address.section, body, {
+        expectedVersion: expected,
+        author: this.author(),
+      });
+      this.observed.set(this.observedKey(stores, address.source), saved.version);
+      return { version: saved.version, status: saved.status };
+    } catch (error) {
+      if (error instanceof AgentDataError && error.code === "AGENT_DATA_CONFLICT")
+        return "conflict";
+      throw error;
+    }
+  }
+
+  /** Save an edit computed on the text read at `baseVersion`. */
+  async saveEdit(
+    call: TaskStateCall,
+    address: SectionAddress,
+    body: string,
+    baseVersion: number,
+  ): Promise<SavedSection> {
+    this.checkBody(address, body);
+    const saved = await this.save(await this.open(call), address, body, baseVersion);
+    if (saved === "conflict")
+      throw new ResourceError("TASK_MEMORY_CONFLICT", address.source, "not-applied");
+    return saved;
+  }
+
+  /**
+   * Replace a whole section. The expected version is the one this session last saw; a section
+   * the session never read can only be created.
+   */
+  async writeWhole(
+    call: TaskStateCall,
+    address: SectionAddress,
+    body: string,
+  ): Promise<SavedSection> {
+    this.checkBody(address, body);
+    const stores = await this.open(call);
+    const seen = this.observed.get(this.observedKey(stores, address.source));
+    const saved = await this.save(stores, address, body, seen ?? 0);
+    if (saved === "conflict")
+      throw new ResourceError(
+        seen === undefined ? "TASK_MEMORY_READ_FIRST" : "TASK_MEMORY_CONFLICT",
+        address.source,
+        "not-applied",
+      );
+    return saved;
+  }
+
+  async history(
+    call: TaskStateCall,
+    address: Extract<TaskAddress, { kind: "history" }>,
+  ): Promise<string> {
+    const { state } = await this.open(call);
+    const revisions = await state.history(address.identifier, address.section, {
+      limit: HISTORY_LIMIT,
+    });
+    return formatHistory(address.identifier, address.section, revisions);
+  }
+
+  async version(
+    call: TaskStateCall,
+    address: Extract<TaskAddress, { kind: "version" }>,
+  ): Promise<string> {
+    const { state } = await this.open(call);
+    const revision = await state.readVersion(address.identifier, address.section, address.version);
+    return revision.body;
+  }
+
+  async milestones(call: TaskStateCall, identifier: string): Promise<string> {
+    const { milestones } = await this.open(call);
+    const log = await milestones.list(identifier, { limit: MILESTONE_LOG_LIMIT });
+    return formatMilestones(identifier, log, MILESTONE_LOG_LIMIT);
+  }
+
+  async addMilestone(call: TaskStateCall, identifier: string, source: string, content: string) {
+    const body = content.trim();
+    if (!body || body.length > MAX_MILESTONE_LENGTH)
+      throw new ResourceError("TASK_MEMORY_INVALID_MILESTONE", source, "not-applied");
+    const { milestones } = await this.open(call);
+    return (await milestones.append(identifier, { body, author: this.author() })).milestone;
+  }
+
+  /** Mirror pending changes now; undefined when the project's provider keeps no mirror. */
+  async sync(call: TaskStateCall, identifier: string): Promise<MirrorReport | undefined> {
+    const { state } = await this.open(call);
+    return state.mirror?.sync(identifier);
+  }
+}

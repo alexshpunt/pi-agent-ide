@@ -48,8 +48,12 @@ const UNCONFIGURED: AgentDataConfig = {
   local: undefined,
 };
 
-/** `${PI_CODING_AGENT_DIR:-~/.pi/agent}/config/pi-agent-data.json` */
+/**
+ * `${PI_CODING_AGENT_DIR:-~/.pi/agent}/config/pi-agent-data.json`, or the file that
+ * `PI_AGENT_DATA_CONFIG` names.
+ */
 export function configPath(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.PI_AGENT_DATA_CONFIG) return path.resolve(env.PI_AGENT_DATA_CONFIG);
   const agentDir = env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
   return path.join(agentDir, "config", "pi-agent-data.json");
 }
