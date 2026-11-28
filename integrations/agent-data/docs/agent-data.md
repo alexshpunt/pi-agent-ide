@@ -2,7 +2,7 @@
 
 Agent data is what an agent keeps about its work: tasks, task state sections, milestones and memory. This integration defines one provider interface per domain and a local provider that stores every domain as Markdown files with front matter. A per-project config chooses the provider for each domain.
 
-This version adds the interfaces, the config, the local provider, the Supabase provider for task state and milestones, the shared Git commit code and the memory domain. It registers the `task://` resources for task state sections and milestones (the agent guide is `src/task-state/task-memory.md`, `docs:task-memory` in Pi) and `memory://`: records, recall, the file-tool guard and the Notion mirror run on the memory interface (see [Memory](#memory)). With a `tasks` provider other than `default`, the same `task://` resources also show and edit the task card, its comments, and list and search tasks (see [Task cards](#task-cards)). Linear keeps serving everything else through `linear://`.
+This version adds the interfaces, the config, the local provider, the Supabase provider for task state and milestones, the shared Git commit code and the memory domain. It registers the `task://` resources for task state sections and milestones (the agent guide is `src/task-state/task-memory.md`, `docs:task-memory` in Pi) and `memory://`: records, recall, the file-tool guard and the Notion mirror run on the memory interface (see [Memory](#memory)). Linear keeps serving task cards through `linear://`.
 
 ## Providers and domains
 
@@ -55,10 +55,6 @@ The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/a
         "memory": "local"
       },
       "local": { "folder": "/data/app-agent-data", "taskPrefix": "APP" }
-    },
-    "/work/service": {
-      "providers": { "tasks": "linear" },
-      "linear": { "workspace": "acme", "team": "SVC" }
     }
   }
 }
@@ -70,31 +66,8 @@ The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/a
 - `local.folder` is an absolute folder outside the project and its Git repository. Agent data never lives in a project's repository. It is required when any domain is `local`.
 - `local.memoryFolder` is where memory records live below `local.folder`: a relative folder such as `memory` (the default) or `notes/memory`. It cannot be `tasks`.
 - `local.taskPrefix` is the prefix of new task IDs, such as `APP` for `APP-12`: 1 to 10 upper case letters and digits, starting with a letter. It defaults to `TASK`.
-- `linear.workspace` and `linear.team` are required when `providers.tasks` is `linear` and are rejected otherwise: the Linear workspace (the name in its URL) and the team key or name that owns new tasks and bounds list and search.
 
-An invalid config fails with `AGENT_DATA_CONFIG_INVALID`; it is never silently ignored. The `supabase` provider serves `state` and `milestones` (`default` means the same). `state` and `milestones` can use different providers; the `sync` action and the mirror status belong to the Supabase state provider.
-
-## Task cards
-
-When `providers.tasks` is `local` or `linear`, `task://` also serves the task card: `task://ID` shows the card with the memory overview and the latest comments; `task://ID/title`, `status`, `labels`, `assignee` and `description` read and edit one field as a file; `task://ID/comments` and `comments/new` read and add comments; `task://new` creates a task from a JSON object; `task://` and the Search tool list and search tasks. The agent guide is `src/task-state/task-memory.md`. With `default`, nothing changes: `task://` serves task memory only, and cards stay with `linear://`.
-
-The code is in `src/task-state`: `address.ts` parses the addresses, `cards.ts` maps edits to `TaskProvider` calls and checks values, `card-view.ts` and `format.ts` build the text, and `resources.ts` registers the read, edit and search resources. A card never makes memory fail: when the provider is down, the overview shows the problem and the memory.
-
-The names `title`, `status`, `labels`, `assignee`, `description`, `comments`, `milestones`, `sync` and `history` are reserved, so a memory section cannot use them.
-
-## Linear provider
-
-`src/linear/provider.ts` implements `TaskProvider` over a narrow port, `LinearOperations`, and `src/linear/operations.ts` backs the port with pi-agent-linear's operation backend, which owns the connection, the credentials and the transport. This integration has no Linear API code of its own, and it loads pi-agent-linear only when a project's config chooses the Linear provider. The backend uses the connection of the Pi agent directory; `LINEAR_AXI_CONNECTION_FILE` selects another.
-
-How a Linear task maps to the interface:
-
-- The task ID is the issue identifier. The `version` is the issue's `updatedAt` as a number; an update that carries an expected version fails with `AGENT_DATA_CONFLICT` when the issue changed. Linear has no compare-and-swap, so a change between that check and the save is not detected.
-- `status` is the workflow state name, `labels` replace the issue's labels, `assignee` is a user; the app connection may set a delegate instead of an assignee, so an assignee can read back empty.
-- A comment is posted as the connection's user; the `author` of the interface is ignored. Comments are read oldest first.
-- `query` of list and search is Linear's relevance search, not a filter: it returns the best matches even when nothing matches well. A description in a list or search result may be truncated by Linear; `get` returns it in full.
-- Linear refusals map to `AGENT_DATA_UNAUTHORIZED`, a missing connection to `AGENT_DATA_NOT_CONFIGURED`, a timeout or an unknown effect to `AGENT_DATA_UNAVAILABLE`, and any other refusal to `AGENT_DATA_REQUEST_FAILED`.
-
-`tests/linear-provider.contract.test.ts` runs the task contract suite against a fake `LinearOperations`. `tests/task-cards.integration.test.ts` runs the same tool calls in a real Pi session against a local folder and, on a machine with a Linear connection, against the real workspace with temporary issues that the test deletes.
+An invalid config fails with `AGENT_DATA_CONFIG_INVALID`; it is never silently ignored. The `supabase` provider serves `state` and `milestones` (`default` means the same). The `linear` provider is not part of this version, so `linear` leaves `tasks` to the existing Linear extension. `state` and `milestones` can use different providers; the `sync` action and the mirror status belong to the Supabase state provider.
 
 ## Supabase provider
 
