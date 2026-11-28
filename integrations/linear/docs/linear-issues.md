@@ -16,7 +16,11 @@ Read `linear://<workspace>/issue/new` for the live creation schema. Write a JSON
 
 Use the creation resource returned for the intended team or parent, not an existing task's description. Write the required typed creation fields in its documented format. A title and explicit team are required unless an API-supported template supplies them. A child creation also identifies its parent.
 
-An acknowledged creation returns the actual issue identity and Read link. Read it to verify the title, team, parent and body. For an unknown result, follow [Access and recovery](docs:linear-access): inspect possible matches, retry if none can be confirmed, and clean up duplicates created by your attempts. A title match alone does not establish that an issue is a duplicate.
+An acknowledged creation returns the actual issue identity and Read link. Read it to verify the title, team, parent and body. For an unknown result, follow [Access and recovery](docs:linear-access): inspect possible matches, retry if none can be confirmed, and clean up duplicates created by your attempts, following "Delete test issues" below. A title match alone does not establish that an issue is a duplicate.
+
+## Delete test issues
+
+Delete only an issue your own create call returned, by the exact identifier it returned, and only after a read of that issue confirms your unique marker in its title. Never delete from a search or list result, and never loop a delete over results. A `query` filter is a relevance search: it returns the best matches even when nothing matches, so the results can include real issues. A delete moves the issue to Linear's trash. Restore a wrongly deleted issue at once with `issueUnarchive` on its identifier, then check its fields, comments and attachments.
 
 ## Change one field
 
