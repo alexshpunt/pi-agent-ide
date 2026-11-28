@@ -27,7 +27,7 @@ import { createStoreResolver } from "./stores.ts";
  * Registers the `task://` resources: task state sections and milestones on the providers the
  * project config chooses. Which provider serves a call depends on the call's working directory.
  */
-export async function registerTaskState(pi: ExtensionAPI): Promise<void> {
+export async function registerTaskState(pi: ExtensionAPI): Promise<TaskState> {
   let session = "unstarted";
   const state = new TaskState(
     createStoreResolver({ session: () => session }),
@@ -106,4 +106,5 @@ export async function registerTaskState(pi: ExtensionAPI): Promise<void> {
       },
     }),
   ]);
+  return state;
 }

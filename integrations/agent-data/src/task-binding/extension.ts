@@ -1,0 +1,123 @@
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import * as Type from "typebox";
+import { AgentDataError } from "#agent-data/errors.ts";
+import { normalizeTaskId } from "#agent-data/identifiers.ts";
+import { issueSource } from "#agent-data/task-state/address.ts";
+import { formatBoundContext } from "#agent-data/task-state/bound-context.ts";
+import { failureCode, type TaskState } from "#agent-data/task-state/service.ts";
+import { BINDING_ENTRY, CONTEXT_MESSAGE, restoreBinding } from "./binding.ts";
+
+/** What `bind_task` tells the agent after a successful bind. */
+function boundText(identifier: string, card: string, note: string): string {
+  return `Session bound to ${identifier}${card}.${note} After every compaction its card, State and latest milestones return to your context.`;
+}
+
+/** The text that replaces the restored context when none of it could be read. */
+export function failedContextText(identifier: string, code: string): string {
+  return `Compaction removed earlier messages. This session is bound to task ${identifier}, but its context could not be restored (${code}). Read ${issueSource(identifier)} yourself before you continue.`;
+}
+
+/**
+ * Binds a session to a task. The binding lives in the session as an entry, so it follows
+ * reloads, resumes, forks and `/tree` moves. After each compaction the task's card, State and
+ * latest milestones are read again from the project's providers and sent into the context.
+ * The binding is independent of any goal of the session.
+ */
+export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
+  let bound: string | undefined;
+  let runActive = false;
+
+  const restore = (_event: unknown, context: ExtensionContext): void => {
+    bound = restoreBinding(context.sessionManager.getBranch());
+    runActive = false;
+  };
+  pi.on("session_start", restore);
+  pi.on("session_tree", restore);
+  pi.on("agent_start", () => {
+    runActive = true;
+  });
+  pi.on("agent_end", () => {
+    runActive = false;
+  });
+
+  pi.registerTool({
+    name: "bind_task",
+    label: "Bind task",
+    description:
+      "Use bind_task to bind the current session to a task, so its card, State and latest milestones return to your context after every compaction. Also shows or clears the binding.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("bind"), Type.Literal("show"), Type.Literal("clear")], {
+        description:
+          "bind: bind the session to `task`, replacing any binding. show: report the current binding. clear: remove the binding.",
+      }),
+      task: Type.Optional(
+        Type.String({
+          description: "The task identifier to bind, such as LPT-12 or AGENT-3. Required for bind.",
+        }),
+      ),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, context) {
+      if (params.action === "show") {
+        const text = bound
+          ? `Session bound to ${bound}. Its context returns after every compaction.`
+          : "No task is bound to this session.";
+        return { content: [{ type: "text", text }], details: { task: bound ?? null } };
+      }
+      if (params.action === "clear") {
+        if (bound) pi.appendEntry(BINDING_ENTRY, { task: null });
+        const text = bound ? `Cleared the binding to ${bound}.` : "No task was bound.";
+        bound = undefined;
+        return { content: [{ type: "text", text }], details: { task: null } };
+      }
+      let identifier: string;
+      try {
+        identifier = normalizeTaskId(params.task ?? "");
+      } catch {
+        throw new Error(
+          `Pass the task identifier in \`task\`, such as LPT-12 (got ${JSON.stringify(params.task ?? "")}).`,
+        );
+      }
+      // The card, when the project's config serves one, proves the identifier exists.
+      let card = "";
+      let note = "";
+      try {
+        const task = await state.findCard({ cwd: context.cwd }, identifier);
+        if (task) card = `: ${task.title} [${task.status}]`;
+        else
+          note =
+            " The project's task provider serves no card here, so the identifier is unchecked.";
+      } catch (error) {
+        if (error instanceof AgentDataError && error.code === "AGENT_DATA_TASK_NOT_FOUND")
+          throw new Error(
+            `${identifier} does not exist in the project's task provider; nothing was bound.`,
+            { cause: error },
+          );
+        note = ` The task could not be checked (${failureCode(error, issueSource(identifier))}).`;
+      }
+      pi.appendEntry(BINDING_ENTRY, { task: identifier });
+      bound = identifier;
+      return {
+        content: [{ type: "text", text: boundText(identifier, card, note) }],
+        details: { task: identifier },
+      };
+    },
+  });
+
+  pi.on("session_compact", async (event, context) => {
+    const identifier = bound;
+    if (!identifier) return;
+    let text: string;
+    try {
+      text = formatBoundContext(await state.boundContext({ cwd: context.cwd }, identifier));
+    } catch (error) {
+      text = failedContextText(identifier, failureCode(error, issueSource(identifier)));
+    }
+    // Mid-run, and for a retry that follows at once, the message joins the next request. After a
+    // run ended it waits for the next prompt; an idle session just stores it.
+    const waits = !runActive && !event.willRetry && !context.isIdle();
+    pi.sendMessage(
+      { customType: CONTEXT_MESSAGE, content: text, display: true, details: { task: identifier } },
+      waits ? { deliverAs: "nextTurn" } : {},
+    );
+  });
+}
