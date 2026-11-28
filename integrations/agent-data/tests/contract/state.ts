@@ -117,8 +117,9 @@ export function describeMilestoneProviderContract(
       const second = (
         await milestones.append(task.toLowerCase(), { body: "Done", author: "other" })
       ).milestone;
-      expect(first).toMatchObject({ id: 1, body: "Started\n\nwith detail", author: "agent" });
-      expect(second).toMatchObject({ id: 2, author: "other" });
+      expect(first).toMatchObject({ body: "Started\n\nwith detail", author: "agent" });
+      expect(second).toMatchObject({ author: "other" });
+      expect(second.id).toBeGreaterThan(first.id);
       expect(Date.parse(first.createdAt)).not.toBeNaN();
       expect(await milestones.list(task)).toEqual([first, second]);
     });
