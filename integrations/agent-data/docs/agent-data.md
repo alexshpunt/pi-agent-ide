@@ -2,7 +2,7 @@
 
 Agent data is what an agent keeps about its work: tasks, task state sections, milestones and memory. This integration defines one provider interface per domain and a local provider that stores every domain as Markdown files with front matter. A per-project config chooses the provider for each domain.
 
-This version has the interfaces, the config, the local provider, the shared Git commit code and the memory domain: `memory://` resources, recall, the file-tool guard and the Notion mirror run on the memory interface (see [Memory](#memory)). `task://` moves onto the interfaces in later versions, and until then Linear and Supabase keep serving it.
+This version adds the interfaces, the config, the local provider, the Supabase provider for task state and milestones, the shared Git commit code and the memory domain. It registers the `task://` resources for task state sections and milestones (the agent guide is `src/task-state/task-memory.md`, `docs:task-memory` in Pi) and `memory://`: records, recall, the file-tool guard and the Notion mirror run on the memory interface (see [Memory](#memory)). Linear keeps serving task cards through `linear://`.
 
 ## Providers and domains
 
@@ -29,6 +29,12 @@ The interfaces are in `src/providers.ts`. Every failure is an `AgentDataError` w
 | `AGENT_DATA_LOCK_TIMEOUT`      | Another process held the store lock too long; nothing changed.                        |
 | `AGENT_DATA_CORRUPT_FILE`      | A stored file cannot be parsed.                                                       |
 | `AGENT_DATA_CONFIG_INVALID`    | The per-project config is invalid.                                                    |
+| `AGENT_DATA_NOT_CONFIGURED`    | A service provider has no connection settings.                                        |
+| `AGENT_DATA_UNAUTHORIZED`      | The service refused the credentials.                                                  |
+| `AGENT_DATA_UNAVAILABLE`       | The service did not answer; check `effect` before retrying a mutating call.           |
+| `AGENT_DATA_REQUEST_FAILED`    | The service answered with an error.                                                   |
+| `AGENT_DATA_SERVICE_FAILED`    | The service's mirror function failed.                                                 |
+| `AGENT_DATA_SYNC_BUSY`         | Another mirror run is in progress.                                                    |
 
 `message` of an error may name paths; only `code` is meant for the agent.
 
@@ -36,7 +42,7 @@ A new provider (Linear, Supabase) runs the contract suites in `tests/contract/`:
 
 ## Config
 
-The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/agent}/config/pi-agent-data.json`. It is read on every call, so an edit applies without a reload.
+The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/agent}/config/pi-agent-data.json`. The environment variable `PI_AGENT_DATA_CONFIG` names another file. It is read on every call, so an edit applies without a reload.
 
 ```json
 {
@@ -56,12 +62,18 @@ The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/a
 
 - The key of `projects` is the project's canonical directory (symbolic links resolved). An entry applies to a session whose working directory is that directory or a folder below it, and to a linked Git worktree of a repository whose main work tree is that directory.
 - `providers` names the provider of each domain. Allowed values: `tasks`: `default`, `local`, `linear`; `state` and `milestones`: `default`, `local`, `supabase`; `memory`: `default`, `local`. A domain without a value is `default`.
-- `default` is today's behavior: Linear tasks through `linear://`, Supabase state and milestones through pi-agent-state, and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project, every domain is `default`.
+- `default` is today's behavior: Linear tasks through `linear://`, Supabase state and milestones through this integration's Supabase provider (the same data and settings pi-agent-state used), and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project, every domain is `default`.
 - `local.folder` is an absolute folder outside the project and its Git repository. Agent data never lives in a project's repository. It is required when any domain is `local`.
 - `local.memoryFolder` is where memory records live below `local.folder`: a relative folder such as `memory` (the default) or `notes/memory`. It cannot be `tasks`.
 - `local.taskPrefix` is the prefix of new task IDs, such as `APP` for `APP-12`: 1 to 10 upper case letters and digits, starting with a letter. It defaults to `TASK`.
 
-An invalid config fails with `AGENT_DATA_CONFIG_INVALID`; it is never silently ignored. The `linear` and `supabase` providers are not part of this version, so those values leave their domains to the existing extensions.
+An invalid config fails with `AGENT_DATA_CONFIG_INVALID`; it is never silently ignored. The `supabase` provider serves `state` and `milestones` (`default` means the same). The `linear` provider is not part of this version, so `linear` leaves `tasks` to the existing Linear extension. `state` and `milestones` can use different providers; the `sync` action and the mirror status belong to the Supabase state provider.
+
+## Supabase provider
+
+The Supabase provider keeps task state in the `task_memory` schema of a Supabase project and keeps a Linear mirror up to date: a scheduled Edge Function copies changed sections and new milestones to the Linear issue's comments. The provider reads its connection settings on every request from `${PI_CODING_AGENT_DIR:-~/.pi/agent}/config/pi-agent-state.json` (`supabaseUrl`, `secretKey`), and the environment variables `PI_AGENT_STATE_SUPABASE_URL` and `PI_AGENT_STATE_SUPABASE_SECRET_KEY` override the file. A task is a Linear issue: its first write registers it through the Edge Function, so an unknown identifier fails with `TASK_ISSUE_NOT_FOUND`. Milestone numbers are global to the database, so they grow but are not consecutive per task.
+
+The task state resources add the mirror (`sync`, mirror status) as the optional `StateProvider.mirror` capability; a provider without it, such as the local one, answers a `sync` write with a note that there is nothing to mirror.
 
 ## Local folder layout
 

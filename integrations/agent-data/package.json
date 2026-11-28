@@ -21,7 +21,7 @@
     "#agent-data-tests/*": "./tests/*"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.strip.json"
   },
   "dependencies": {
     "pi-agent-ide": "workspace:^1.1.0",

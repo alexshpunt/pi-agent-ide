@@ -27,6 +27,18 @@ export const AGENT_DATA_ERROR_CODES = [
   "AGENT_DATA_CORRUPT_FILE",
   /** The per-project config is invalid. */
   "AGENT_DATA_CONFIG_INVALID",
+  /** A service provider has no valid connection settings. */
+  "AGENT_DATA_NOT_CONFIGURED",
+  /** The service refused the provider's credentials. */
+  "AGENT_DATA_UNAUTHORIZED",
+  /** The service did not answer; a mutating call may or may not have been applied (see `effect`). */
+  "AGENT_DATA_UNAVAILABLE",
+  /** The service answered with an error. */
+  "AGENT_DATA_REQUEST_FAILED",
+  /** The service's mirror function failed. */
+  "AGENT_DATA_SERVICE_FAILED",
+  /** Another mirror run is in progress; the changes stay queued. */
+  "AGENT_DATA_SYNC_BUSY",
 ] as const;
 
 export type AgentDataErrorCode = (typeof AGENT_DATA_ERROR_CODES)[number];
