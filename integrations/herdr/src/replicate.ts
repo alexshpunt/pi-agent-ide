@@ -3,7 +3,14 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { ResourceError } from "pi-agent-ide/api/resource";
-import { failure, sameTerminal, type Agent, type RecoveryReceipt } from "./service.ts";
+import {
+  failure,
+  hcTag,
+  sameTerminal,
+  senderOf,
+  type Agent,
+  type RecoveryReceipt,
+} from "./service.ts";
 import { writeReplicaSession, type ForkEntry, type ForkMessage } from "./fork.ts";
 import { agentStatusOf, oneLine, statusOf, type Inspection, type Status } from "./timeline.ts";
 import { signature, sleep, type AgentWaiter, type Target } from "./wait.ts";
@@ -258,7 +265,8 @@ export class ReplicaWatcher {
     this.pi.sendMessage<ReplicaMessageDetails>(
       {
         customType: REPLICA_MESSAGE,
-        content: text,
+        // Tagged as the replica's own message, as `hc send` would deliver it.
+        content: hcTag(senderOf(replica.terminal, replica.name), text),
         display: true,
         details: {
           terminal: replica.terminal,
@@ -505,7 +513,7 @@ export function registerReplicate(
             folder: ctx.cwd,
             model: `${ctx.model.provider}/${ctx.model.id}`,
             thinking,
-            task: replicaAssignment(params.name, params.task),
+            task: await waiter.service.tagged(replicaAssignment(params.name, params.task)),
           },
           "herdr:",
           toolCallId,

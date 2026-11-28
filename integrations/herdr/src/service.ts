@@ -88,6 +88,23 @@ export function profilesText(profiles: Profile[]): string {
 /** True when a requested terminal names a listed one; a bare terminal matches it on any machine. */
 export const sameTerminal = (listed: string, requested: string) =>
   listed === requested || (!requested.includes("/") && listed.endsWith(`/${requested}`));
+/**
+ * Mark `text` as sent by another agent, in the form `hc send` gives a message from a terminal process:
+ * `<hc from="t7 reviewer">text</hc>`. `agent.send` and the launch tasks reach Pi through its own API,
+ * not through herdr-core, so herdr-core never adds the tag and the receiver would not know the sender.
+ */
+export function hcTag(from: string | undefined, text: string): string {
+  const sender = oneLine(from ?? "").replaceAll('"', "'");
+  return sender ? `<hc from="${sender}">${text}</hc>` : text;
+}
+/** The sender line of an agent as `hc` writes it: its address, then its name when it has a distinct one. */
+export const senderOf = (terminal: string, name?: string) => {
+  const label = oneLine(name ?? "");
+  return label && label !== terminal ? `${terminal} ${label}` : terminal;
+};
+/** How long Herdr may take to name this agent before its messages carry the bare terminal id. */
+const SELF_LOOKUP_MS = 3000;
+const SELF_TTL_MS = 60_000;
 /** App refusals that mean the agent's Pi or session differs from the last read. */
 const staleIdentity = /PID or session changed|stale|identity.*changed|No current Pi identity/iu;
 export class HerdrService {
@@ -97,10 +114,46 @@ export class HerdrService {
     { at: number; pid: number; session: string; replyHash?: string }
   >();
   private readonly replicas = new Map<string, Set<string>>();
+  private self: { terminal: string; sender: string; at: number } | undefined;
   constructor(
     private pi: Pick<ExtensionAPI, "events">,
     private owner: () => string,
+    private env: Record<string, string | undefined> = process.env,
   ) {}
+  /**
+   * The sender line of this agent, as Herdr lists it (`machine/t7 name`), or the bare terminal id when
+   * Herdr does not answer in time. Undefined outside a Herdr terminal. Kept for a minute: a message
+   * should not cost a listing, and an agent's name rarely changes.
+   */
+  async sender(): Promise<string | undefined> {
+    const id = this.env.HC_TERMINAL_ID?.trim();
+    if (!id) return undefined;
+    if (this.self?.terminal === id && Date.now() - this.self.at < SELF_TTL_MS)
+      return this.self.sender;
+    try {
+      const agents = await Promise.race([
+        this.list(),
+        new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error("lookup timed out")), SELF_LOOKUP_MS).unref();
+        }),
+      ]);
+      const own = agents.find(
+        (agent) => agent.terminal === id || agent.terminal.endsWith(`/${id}`),
+      );
+      if (own) {
+        const sender = senderOf(own.terminal, own.name);
+        this.self = { terminal: id, sender, at: Date.now() };
+        return sender;
+      }
+    } catch {
+      /* Tag with the terminal id alone; the receiver can still tell who wrote. */
+    }
+    return id;
+  }
+  /** `text` tagged with this agent as its sender. */
+  async tagged(text: string): Promise<string> {
+    return hcTag(await this.sender(), text);
+  }
   async command<T>(
     name: string,
     args: Record<string, unknown>,
@@ -338,7 +391,7 @@ export class HerdrService {
     try {
       await this.command(
         "agent.send",
-        { terminal: target.terminal, ...identity, message },
+        { terminal: target.terminal, ...identity, message: await this.tagged(message) },
         source,
         null,
         receipts,

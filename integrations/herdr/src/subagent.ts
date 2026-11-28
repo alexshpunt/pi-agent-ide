@@ -162,11 +162,13 @@ export function registerSubagent(
             name: params.name,
             folder,
             profile: params.profile,
-            task: subagentAssignment(
-              params.name,
-              params.task,
-              overlaps(folder, ctx.cwd),
-              params.askUser === true,
+            task: await watcher.service.tagged(
+              subagentAssignment(
+                params.name,
+                params.task,
+                overlaps(folder, ctx.cwd),
+                params.askUser === true,
+              ),
             ),
           },
           "herdr:",
