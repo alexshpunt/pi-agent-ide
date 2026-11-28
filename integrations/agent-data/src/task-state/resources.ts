@@ -1,6 +1,8 @@
 import { type Resource, ResourceError, type ResourceResolver } from "pi-agent-ide/api/resource";
-import { isTaskSource, parseTaskAddress, type TaskAddress } from "./address.ts";
-import { syncSummary } from "./format.ts";
+import type { SearchResolver } from "pi-agent-ide/api/search";
+import type { Task } from "#agent-data/providers.ts";
+import { isTaskSource, listSource, parseTaskAddress, type TaskAddress } from "./address.ts";
+import { formatTaskList, syncSummary } from "./format.ts";
 import { resourceFailure, type TaskState, type TaskStateCall } from "./service.ts";
 
 type ResourceRead = NonNullable<Extract<Resource, { read: unknown }>["read"]>;
@@ -22,6 +24,9 @@ function textOf(blocks: Blocks, source: string): string {
 const WRITE_TARGET_HINT: Partial<Record<TaskAddress["kind"], string>> = {
   "milestone-new": "Write the milestone text here to add it to the issue's milestone log.",
   sync: "Write to this resource to mirror the issue's pending task memory to Linear now.",
+  "task-new":
+    'Write a JSON object here to create a task: {"title": "...", "description": "...", "status": "...", "labels": ["..."], "assignee": "..."}. Only the title is required.',
+  "comment-new": "Write the comment text here to add it to the task.",
 };
 
 /** Text of a read-only or action address, fetched when read. */
@@ -36,6 +41,11 @@ async function readOnlyText(
   if (address.kind === "milestones") return state.milestones(call, address.identifier);
   if (address.kind === "section")
     return (await state.readSection(call, address, { observe: true })).body;
+  if (address.kind === "list") return state.cards.list(call, address);
+  if (address.kind === "comments")
+    return state.cards.comments(call, address.identifier, address.source);
+  if (address.kind === "field")
+    return (await state.cards.readField(call, address, { observe: true })).text;
   return WRITE_TARGET_HINT[address.kind] ?? "";
 }
 
@@ -85,6 +95,37 @@ export function createEditorResolver(state: TaskState): ResourceResolver {
       if (!isTaskSource(source)) return { kind: "not-handled" };
       try {
         const address = parsed(source);
+        if (address.kind === "field") {
+          let snapshot = await state.cards.readField(
+            { cwd: context.cwd, signal: context.signal },
+            address,
+            { observe: false },
+          );
+          return {
+            kind: "resolved",
+            resource: {
+              source: address.source,
+              get sourceBytes() {
+                return Buffer.from(snapshot.text, "utf8");
+              },
+              read: () => Promise.resolve([{ type: "text", text: snapshot.text }]),
+              async write(blocks, operation) {
+                const text = textOf(blocks, address.source);
+                try {
+                  const saved = await state.cards.saveEdit(
+                    { cwd: context.cwd, signal: operation.signal },
+                    address,
+                    text,
+                    snapshot.version,
+                  );
+                  snapshot = { text, version: saved.version };
+                } catch (error) {
+                  throw resourceFailure(error, address.source);
+                }
+              },
+            },
+          };
+        }
         if (address.kind !== "section") {
           return {
             kind: "resolved",
@@ -131,6 +172,68 @@ export function createEditorResolver(state: TaskState): ResourceResolver {
       } catch (error) {
         return { kind: "failed", error: resourceFailure(error, source) };
       }
+    },
+  };
+}
+
+interface TaskSearchPayload {
+  readonly source: string;
+  readonly tasks: readonly Task[];
+  readonly next?: string;
+}
+
+const SEARCH_LIMIT = 20;
+
+/**
+ * Search resolver: the query's words against the tasks of the project's task provider. The path
+ * `task://` searches all tasks; `task://?status=...` narrows the search.
+ */
+export function createSearchResolver(state: TaskState): SearchResolver {
+  return {
+    id: "task-memory",
+    readResources: (request) => (isTaskSource(request.path) ? [request.path] : []),
+    async tryResolve(request, context) {
+      if (!isTaskSource(request.path)) return { kind: "not-handled" };
+      const address = parseTaskAddress(request.path);
+      if (address?.kind !== "list")
+        return {
+          kind: "failed",
+          error: new ResourceError("TASK_MEMORY_INVALID_ADDRESS", request.path, "not-applied"),
+        };
+      try {
+        const filter = {
+          ...address.filter,
+          query: request.query,
+          limit: request.limit ?? address.filter.limit ?? SEARCH_LIMIT,
+        };
+        const page = await state.cards.page(
+          { cwd: context.cwd, signal: context.signal },
+          address.source,
+          filter,
+        );
+        const payload: TaskSearchPayload = {
+          source: address.source,
+          tasks: page.tasks,
+          ...(page.nextCursor ? { next: listSource({ ...filter, cursor: page.nextCursor }) } : {}),
+        };
+        return { kind: "resolved", payload };
+      } catch (error) {
+        return { kind: "failed", error: resourceFailure(error, address.source) };
+      }
+    },
+    toScriptData: (payload) => ({
+      kind: "custom",
+      resolverId: "task-memory",
+      value: { tasks: (payload as TaskSearchPayload).tasks },
+    }),
+    format(raw) {
+      const payload = raw as TaskSearchPayload;
+      const text = formatTaskList(
+        payload.tasks,
+        payload.next ? { source: payload.next } : undefined,
+        "No tasks match.",
+      );
+      return { content: [{ type: "text", text }], details: { source: payload.source, payload } };
     },
   };
 }
@@ -190,6 +293,48 @@ export async function executeWrite(
           summary: `Added milestone #${added.id} to ${log}.`,
           data: { kind: "task-memory-milestone", effect: "applied", milestoneId: added.id },
           script: { source: log, milestoneId: added.id },
+        };
+      }
+      case "field": {
+        const saved = await state.cards.writeWhole(call, address, input.content);
+        const summary = saved.unchanged
+          ? `${address.source} already has this text.`
+          : `Updated ${address.source}.`;
+        return {
+          source: address.source,
+          summary,
+          data: {
+            kind: "task-field",
+            effect: "applied",
+            unchanged: saved.unchanged,
+            version: saved.version,
+          },
+          script: { source: address.source, version: saved.version },
+        };
+      }
+      case "task-new": {
+        const task = await state.cards.create(call, address.source, input.content);
+        const source = `task://${task.id}`;
+        return {
+          source,
+          summary: `Created ${source}: ${task.title}${task.url ? `\nLinear: ${task.url}` : ""}`,
+          data: { kind: "task-created", effect: "applied", id: task.id, status: task.status },
+          script: { source, id: task.id, status: task.status, url: task.url },
+        };
+      }
+      case "comment-new": {
+        const comment = await state.cards.addComment(
+          call,
+          address.identifier,
+          address.source,
+          input.content,
+        );
+        const log = `task://${address.identifier}/comments`;
+        return {
+          source: log,
+          summary: `Added a comment to ${log}.`,
+          data: { kind: "task-comment", effect: "applied", commentId: comment.id },
+          script: { source: log, commentId: comment.id },
         };
       }
       case "sync": {

@@ -156,6 +156,9 @@ importers:
       pi-agent-ide:
         specifier: workspace:^1.1.0
         version: link:../..
+      pi-agent-linear:
+        specifier: workspace:*
+        version: link:../linear
       yaml:
         specifier: ^2.9.0
         version: 2.9.0

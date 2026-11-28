@@ -1,7 +1,14 @@
 import { ResourceError } from "pi-agent-ide/api/resource";
 import { AgentDataError, type AgentDataErrorCode } from "#agent-data/errors.ts";
-import type { MilestoneProvider, MirrorReport, StateProvider } from "#agent-data/providers.ts";
+import type {
+  MilestoneProvider,
+  MirrorReport,
+  StateProvider,
+  TaskProvider,
+} from "#agent-data/providers.ts";
 import type { SectionAddress, TaskAddress } from "./address.ts";
+import { readCardView } from "./card-view.ts";
+import { TaskCards } from "./cards.ts";
 import { formatHistory, formatMilestones, formatOverview } from "./format.ts";
 
 export const MAX_SECTION_LENGTH = 200_000;
@@ -10,11 +17,16 @@ const OVERVIEW_MILESTONES = 5;
 const MILESTONE_LOG_LIMIT = 200;
 const HISTORY_LIMIT = 100;
 
-/** The providers that hold one project's task state. `key` tells two stores apart. */
+/**
+ * The providers that hold one project's task state. `key` tells two stores apart. `tasks` is
+ * present when the project's config gives the tasks domain to this integration (`local` or
+ * `linear`); with `default` the task cards stay with the Linear extension.
+ */
 export interface TaskStateStores {
   readonly key: string;
   readonly state: StateProvider;
   readonly milestones: MilestoneProvider;
+  readonly tasks?: TaskProvider;
 }
 
 /** Where a call runs: the working directory selects the project's providers. */
@@ -67,15 +79,19 @@ export class TaskState {
   private readonly stores: (cwd: string) => Promise<TaskStateStores>;
   private readonly author: () => string;
   private readonly observed = new Map<string, number>();
+  /** The task card operations on the same providers. */
+  readonly cards: TaskCards;
 
   constructor(stores: (cwd: string) => Promise<TaskStateStores>, author: () => string) {
     this.stores = stores;
     this.author = author;
+    this.cards = new TaskCards(stores, author);
   }
 
   /** Forget what the previous session read. */
   resetSession(): void {
     this.observed.clear();
+    this.cards.resetSession();
   }
 
   private async open(call: TaskStateCall): Promise<TaskStateStores> {
@@ -92,13 +108,14 @@ export class TaskState {
   }
 
   async overview(call: TaskStateCall, identifier: string): Promise<string> {
-    const { state, milestones } = await this.open(call);
-    const [mirror, sections, latest] = await Promise.all([
+    const { state, milestones, tasks } = await this.open(call);
+    const [mirror, sections, latest, card] = await Promise.all([
       state.mirror?.status(identifier),
       state.listSections(identifier),
       milestones.list(identifier, { limit: OVERVIEW_MILESTONES }),
+      readCardView(tasks, identifier),
     ]);
-    return formatOverview(identifier, mirror, sections, latest);
+    return formatOverview(identifier, mirror, sections, latest, card);
   }
 
   /** Current body and version; a missing section reads as empty text at version 0. */

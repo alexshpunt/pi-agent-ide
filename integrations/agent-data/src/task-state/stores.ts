@@ -1,5 +1,8 @@
 import { type AgentDataConfig, type ProviderChoice, resolveConfig } from "#agent-data/config.ts";
 import { createLocalProviders, type LocalProviders } from "#agent-data/local/index.ts";
+import { createLinearOperations } from "#agent-data/linear/operations.ts";
+import { LinearTaskProvider } from "#agent-data/linear/provider.ts";
+import type { TaskProvider } from "#agent-data/providers.ts";
 import { createSupabaseProviders, type SupabaseProviders } from "#agent-data/supabase/provider.ts";
 import type { TaskStateStores } from "./service.ts";
 
@@ -57,14 +60,33 @@ export function createStoreResolver(
 
   const isLocal = (choice: ProviderChoice): boolean => choice === "local";
 
+  /** The task provider the config chooses; `default` leaves task cards to the Linear extension. */
+  const linears = new Map<string, TaskProvider>();
+  const tasksFor = (config: AgentDataConfig, cwd: string): TaskProvider | undefined => {
+    if (config.providers.tasks === "local") return local(config).tasks;
+    if (config.providers.tasks !== "linear" || !config.linear) return undefined;
+    const key = `${config.linear.workspace}\u0000${config.linear.team}\u0000${cwd}`;
+    let provider = linears.get(key);
+    if (!provider) {
+      provider = new LinearTaskProvider({
+        team: config.linear.team,
+        operations: createLinearOperations({ workspace: config.linear.workspace, cwd }),
+      });
+      linears.set(key, provider);
+    }
+    return provider;
+  };
+
   return async (cwd) => {
     const config = await configFor(cwd);
-    const { state, milestones } = config.providers;
+    const { state, milestones, tasks } = config.providers;
     const folder = config.local?.folder ?? "";
+    const provider = tasksFor(config, cwd);
     return {
-      key: `${state}/${milestones}/${folder}`,
+      key: `${tasks}/${state}/${milestones}/${folder}/${config.linear?.workspace ?? ""}`,
       state: isLocal(state) ? local(config).state : remote().state,
       milestones: isLocal(milestones) ? local(config).milestones : remote().milestones,
+      ...(provider ? { tasks: provider } : {}),
     };
   };
 }

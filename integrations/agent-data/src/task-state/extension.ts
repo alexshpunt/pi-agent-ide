@@ -9,10 +9,12 @@ import {
   TEXT_EDITOR_API_VERSION,
   TEXT_EDITOR_PROTOCOL,
 } from "pi-agent-ide/api/text-editor";
+import { connectSearchPlugin, SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-ide/api/search";
 import { isTaskSource } from "./address.ts";
 import {
   createEditorResolver,
   createReadResolver,
+  createSearchResolver,
   executeWrite,
   inputRecord,
   isTaskWrite,
@@ -50,6 +52,17 @@ export async function registerTaskState(pi: ExtensionAPI): Promise<void> {
   ]);
 
   await Promise.all([
+    connectSearchPlugin(pi, {
+      protocol: SEARCH_PROTOCOL,
+      apiVersion: SEARCH_API_VERSION,
+      id: "task-memory",
+      setup(api) {
+        api.addResolver({ priority: -200, resolver: createSearchResolver(state) });
+        api.describe(
+          "Search task:// for tasks of the project's task provider by words in title and description; narrow with task://?status=...&label=....",
+        );
+      },
+    }),
     connectReadPlugin(pi, {
       protocol: READ_PROTOCOL,
       apiVersion: READ_API_VERSION,
