@@ -1,0 +1,211 @@
+import { readFile, realpath } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { AgentDataError } from "#agent-data/errors.ts";
+import { TASK_PREFIX } from "#agent-data/identifiers.ts";
+import { DOMAINS, type Domain } from "#agent-data/providers.ts";
+import { git } from "#agent-data/storage/git.ts";
+
+/**
+ * Where a domain keeps its data. `default` leaves the domain to the extension that handles it
+ * without this integration: Linear for tasks, Supabase for state and milestones, and the
+ * pi-agent-memory store for memory.
+ */
+export type ProviderChoice = "default" | "local" | "linear" | "supabase";
+
+const ALLOWED: Readonly<Record<Domain, readonly ProviderChoice[]>> = {
+  tasks: ["default", "local", "linear"],
+  state: ["default", "local", "supabase"],
+  milestones: ["default", "local", "supabase"],
+  memory: ["default", "local"],
+};
+
+export const DEFAULT_TASK_PREFIX = "TASK";
+
+export interface LocalConfig {
+  /** The absolute folder of the local provider; it lies outside the project. */
+  readonly folder: string;
+  /** The prefix of new local task identifiers, such as `AGENT` for `AGENT-12`. */
+  readonly taskPrefix: string;
+}
+
+export interface AgentDataConfig {
+  /** The project directory whose entry applied; undefined when the config has none for this session. */
+  readonly project: string | undefined;
+  readonly providers: Readonly<Record<Domain, ProviderChoice>>;
+  readonly local: LocalConfig | undefined;
+}
+
+const UNCONFIGURED: AgentDataConfig = {
+  project: undefined,
+  providers: { tasks: "default", state: "default", milestones: "default", memory: "default" },
+  local: undefined,
+};
+
+/** `${PI_CODING_AGENT_DIR:-~/.pi/agent}/config/pi-agent-data.json` */
+export function configPath(env: NodeJS.ProcessEnv = process.env): string {
+  const agentDir = env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
+  return path.join(agentDir, "config", "pi-agent-data.json");
+}
+
+function bad(message: string): AgentDataError {
+  return new AgentDataError("AGENT_DATA_CONFIG_INVALID", message);
+}
+
+function record(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw bad(`${label} must be an object.`);
+  return value as Record<string, unknown>;
+}
+
+function noOtherKeys(
+  value: Record<string, unknown>,
+  allowed: readonly string[],
+  label: string,
+): void {
+  const unknown = Object.keys(value).find((key) => !allowed.includes(key));
+  if (unknown !== undefined) throw bad(`${label} has an unknown key "${unknown}".`);
+}
+
+async function canonical(target: string): Promise<string> {
+  const resolved = path.resolve(target);
+  const missing: string[] = [];
+  for (let current = resolved; ; current = path.dirname(current)) {
+    try {
+      return path.join(await realpath(current), ...missing.reverse());
+    } catch {
+      if (path.dirname(current) === current) return resolved;
+      missing.push(path.basename(current));
+    }
+  }
+}
+
+function inside(child: string, parent: string): boolean {
+  const relative = path.relative(parent, child);
+  // oxlint-disable-next-line repo/no-parent-paths -- the check that a path stays below its parent
+  const above = relative === ".." || relative.startsWith(`..${path.sep}`);
+  return !above && !path.isAbsolute(relative);
+}
+
+function ancestors(directory: string): string[] {
+  const chain: string[] = [];
+  for (let current = directory; ; current = path.dirname(current)) {
+    chain.push(current);
+    if (path.dirname(current) === current) return chain;
+  }
+}
+
+/** The work tree roots of `directory`: its own and, in a linked worktree, the main one. */
+async function repositoryRoots(directory: string): Promise<string[]> {
+  const roots: string[] = [];
+  try {
+    roots.push((await git(directory, ["rev-parse", "--show-toplevel"])).trim());
+    const common = (
+      await git(directory, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+    ).trim();
+    if (path.basename(common) === ".git") roots.push(path.dirname(common));
+  } catch {
+    // Not in Git: the directory alone identifies the project.
+  }
+  return roots.filter((root, index) => root && roots.indexOf(root) === index);
+}
+
+function parseProject(
+  entry: unknown,
+  label: string,
+): { providers: Record<Domain, ProviderChoice>; local: unknown } {
+  const project = record(entry, label);
+  noOtherKeys(project, ["providers", "local"], label);
+  const configured =
+    project.providers === undefined ? {} : record(project.providers, `${label}.providers`);
+  noOtherKeys(configured, DOMAINS, `${label}.providers`);
+  const providers = { ...UNCONFIGURED.providers } as Record<Domain, ProviderChoice>;
+  for (const domain of DOMAINS) {
+    const choice = configured[domain];
+    if (choice === undefined) continue;
+    if (typeof choice !== "string" || !(ALLOWED[domain] as readonly string[]).includes(choice)) {
+      throw bad(`${label}.providers.${domain} must be one of: ${ALLOWED[domain].join(", ")}.`);
+    }
+    providers[domain] = choice as ProviderChoice;
+  }
+  return { providers, local: project.local };
+}
+
+function parseLocal(value: unknown, label: string): LocalConfig {
+  const local = record(value, label);
+  noOtherKeys(local, ["folder", "taskPrefix"], label);
+  const { folder, taskPrefix = DEFAULT_TASK_PREFIX } = local;
+  if (typeof folder !== "string" || !path.isAbsolute(folder))
+    throw bad(`${label}.folder must be an absolute path.`);
+  if (typeof taskPrefix !== "string" || !TASK_PREFIX.test(taskPrefix)) {
+    throw bad(
+      `${label}.taskPrefix must be 1 to 10 upper case letters and digits, starting with a letter.`,
+    );
+  }
+  return { folder: path.resolve(folder), taskPrefix };
+}
+
+/**
+ * Resolve the config of the project that holds `cwd`. The config file lives outside every
+ * project and maps a project's canonical directory to its providers:
+ *
+ * ```json
+ * { "projects": { "/work/app": {
+ *     "providers": { "tasks": "local", "state": "local", "milestones": "local", "memory": "local" },
+ *     "local": { "folder": "/data/app-agent-data", "taskPrefix": "APP" } } } }
+ * ```
+ *
+ * The entry applies to `cwd` when its key is `cwd`, a folder above it, or the main work tree
+ * of the Git repository whose linked worktree `cwd` is. Without an entry, or without the file,
+ * every domain is `default`. The file is read on every call, so an edit applies without a reload.
+ */
+export async function resolveConfig(
+  cwd: string,
+  options: { readonly file?: string; readonly env?: NodeJS.ProcessEnv } = {},
+): Promise<AgentDataConfig> {
+  const file = options.file ?? configPath(options.env);
+  let raw: string;
+  try {
+    raw = await readFile(file, "utf8");
+  } catch (error) {
+    if (error && typeof error === "object" && (error as { code?: string }).code === "ENOENT")
+      return UNCONFIGURED;
+    throw bad(`The config file ${file} cannot be read.`);
+  }
+  let projects: Record<string, unknown>;
+  try {
+    const parsed = record(JSON.parse(raw), "The config");
+    noOtherKeys(parsed, ["projects"], "The config");
+    projects = parsed.projects === undefined ? {} : record(parsed.projects, "projects");
+  } catch (error) {
+    throw error instanceof AgentDataError
+      ? error
+      : bad(`The config file ${file} is not valid JSON.`);
+  }
+  const directory = await canonical(cwd);
+  const keys = new Map<string, string>();
+  for (const key of Object.keys(projects)) {
+    if (!path.isAbsolute(key))
+      throw bad(`The project key ${JSON.stringify(key)} must be an absolute directory.`);
+    keys.set(await canonical(key), key);
+  }
+  const repositories = await repositoryRoots(directory);
+  const candidates = [directory, ...ancestors(directory), ...repositories.flatMap(ancestors)];
+  const project = candidates.find((candidate) => keys.has(candidate));
+  if (project === undefined) return UNCONFIGURED;
+  const key = keys.get(project) ?? project;
+  const label = `projects[${JSON.stringify(key)}]`;
+  const { providers, local } = parseProject(projects[key], label);
+  const needsLocal = DOMAINS.some((domain) => providers[domain] === "local");
+  if (local !== undefined && !needsLocal)
+    throw bad(`${label}.local is set but no domain uses the local provider.`);
+  if (!needsLocal) return { project, providers, local: undefined };
+  if (local === undefined) throw bad(`${label}.local.folder is required by the local provider.`);
+  const parsedLocal = parseLocal(local, `${label}.local`);
+  const folder = await canonical(parsedLocal.folder);
+  const protectedRoots = [project, directory, ...repositories];
+  if (protectedRoots.some((root) => inside(folder, root))) {
+    throw bad(`${label}.local.folder must be outside the project and its repository.`);
+  }
+  return { project, providers, local: { ...parsedLocal, folder } };
+}
