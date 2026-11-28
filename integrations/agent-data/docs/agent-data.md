@@ -2,7 +2,7 @@
 
 Agent data is what an agent keeps about its work: tasks, task state sections, milestones and memory. This integration defines one provider interface per domain and a local provider that stores every domain as Markdown files with front matter. A per-project config chooses the provider for each domain.
 
-This version adds the interfaces, the config, the local provider and the shared Git commit code. It registers no tools or resources: `task://` and `memory://` move onto the interfaces in later versions, and until then Linear, Supabase and pi-agent-memory keep serving them.
+This version has the interfaces, the config, the local provider, the shared Git commit code and the memory domain: `memory://` resources, recall, the file-tool guard and the Notion mirror run on the memory interface (see [Memory](#memory)). `task://` moves onto the interfaces in later versions, and until then Linear and Supabase keep serving it.
 
 ## Providers and domains
 
@@ -56,8 +56,9 @@ The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/a
 
 - The key of `projects` is the project's canonical directory (symbolic links resolved). An entry applies to a session whose working directory is that directory or a folder below it, and to a linked Git worktree of a repository whose main work tree is that directory.
 - `providers` names the provider of each domain. Allowed values: `tasks`: `default`, `local`, `linear`; `state` and `milestones`: `default`, `local`, `supabase`; `memory`: `default`, `local`. A domain without a value is `default`.
-- `default` is today's behavior: Linear tasks through `linear://`, Supabase state and milestones through pi-agent-state, and memory through pi-agent-memory. Without the file, or without an entry for the project, every domain is `default`.
+- `default` is today's behavior: Linear tasks through `linear://`, Supabase state and milestones through pi-agent-state, and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project, every domain is `default`.
 - `local.folder` is an absolute folder outside the project and its Git repository. Agent data never lives in a project's repository. It is required when any domain is `local`.
+- `local.memoryFolder` is where memory records live below `local.folder`: a relative folder such as `memory` (the default) or `notes/memory`. It cannot be `tasks`.
 - `local.taskPrefix` is the prefix of new task IDs, such as `APP` for `APP-12`: 1 to 10 upper case letters and digits, starting with a letter. It defaults to `TASK`.
 
 An invalid config fails with `AGENT_DATA_CONFIG_INVALID`; it is never silently ignored. The `linear` and `supabase` providers are not part of this version, so those values leave their domains to the existing extensions.
@@ -111,3 +112,23 @@ When the folder is inside a Git work tree, each change is one commit that holds 
 When Git refuses the commit (a hook, a missing identity, a lock), the files are restored and the call fails with `AGENT_DATA_COMMIT_FAILED`; nothing is saved. A folder outside Git, a folder its repository ignores, and a machine without Git get plain atomic file writes and no commits. Section history and the milestone log do not depend on Git.
 
 The shared commit code is `applyChanges` in `src/storage/change-set.ts`.
+
+## Memory
+
+Memory is the domain that serves `memory://`: records with front matter, grouped in catalogs, read and edited with the ordinary tools. The agent guide is `docs:memory` ([memory.md](memory.md)). Code is in `src/memory`:
+
+- `domain.ts` is the memory domain over a `MemoryProvider`: address parsing (`address.ts`), the record rules (`record.ts`: front matter, kinds, summaries, dates), whole-write-needs-a-read, search, and the mapping of provider codes (`AGENT_DATA_*`) to the `MEMORY_*` codes the agent sees. The provider stores text and checks placement only.
+- `resources.ts` registers the `memory://` read, search and text-editor resources, the guide, and a guard that refuses file tools on the store's files.
+- `recall.ts`, `turns.ts` and `extension.ts` look up relevant records when the user sends a message and put `<memory-pointers>` after the message. A record's summary is all a classifier sees. See the recall notes at the top of `recall.ts`.
+- `notion-sync.ts` and `bin/notion-sync.ts` mirror the records committed in the store's Git repository to a Notion data source.
+
+### Choosing the store
+
+1. `pi-agent-data.json` with `providers.memory: "local"` stores memory in `<local.folder>/<local.memoryFolder>`.
+2. While `providers.memory` is `default` and the project has no entry, the store of `pi-agent-memory.json` (the config of the standalone pi-agent-memory) keeps working in place: `{ "projects": { "/path/to/project": ["/path/to/store"] } }` in the Pi agent directory, with the exact project directory and one store. The folder holds catalogs and records directly, and the integration adds a `.agent-data` folder that Git ignores for its lock. Remove the standalone extension from Pi's settings so `memory://` is registered once.
+
+Neither config makes memory available when it names no store; the widget shows nothing and `memory://` reads fail with `MEMORY_DISABLED`. A store inside a Git work tree gets one commit per change; elsewhere the files are saved without a commit.
+
+### Notion mirror
+
+`node bin/notion-sync.ts` (also `pnpm notion-sync` in this package) pushes the store's repository when it has local commits and mirrors the records committed at `HEAD` to a Notion data source, one page per record; the pages are read-only copies. It reads `~/.config/pi-agent-memory/notion.json` (or the file named by `PI_AGENT_MEMORY_NOTION_CONFIG`) with `token`, `dataSourceId`, `repository` and `store` (the store folder relative to the repository). `deploy/pi-agent-memory-notion-sync.service` and `.timer` run it every 30 minutes as a systemd user timer.

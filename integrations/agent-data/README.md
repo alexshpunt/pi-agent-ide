@@ -2,7 +2,7 @@
 
 Pluggable storage for agent data in Pi Agent IDE: tasks, task state sections, milestones and memory. One provider interface per domain, a per-project config that chooses the provider of each domain, and a local provider that keeps every domain as Markdown files in a folder outside the project. In a Git folder each change is one commit; elsewhere the files are just saved.
 
-This version defines the interfaces, the config and the local provider, and registers no tools or resources. The extension loads without Linear, Supabase or any config.
+The extension serves `memory://`: records, recall of relevant records for each user message, the file-tool guard and a Notion mirror, all on the memory interface of the local provider. It loads without Linear, Supabase or any config. `task://` is not part of it yet.
 
 ## Setup
 
