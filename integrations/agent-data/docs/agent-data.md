@@ -82,6 +82,20 @@ The code is in `src/task-state`: `address.ts` parses the addresses, `cards.ts` m
 
 The names `title`, `status`, `labels`, `assignee`, `description`, `comments`, `milestones`, `sync` and `history` are reserved, so a memory section cannot use them.
 
+## Binding a session to a task
+
+The `bind_task` tool binds the current session to a task by identifier, shows the binding and clears it (`action`: `bind`, `show`, `clear`). The binding is a session entry (`agent-data-task-binding`, written with `pi.appendEntry`), so it follows reloads, resumes, forks and `/tree` moves: the last entry on the active branch decides. It does not depend on any goal of the session. Binding checks the task's card when the project's task provider serves one: an unknown identifier is refused and nothing is bound; when the provider is down or serves no card, the task is bound and the tool result says it was not checked.
+
+After every compaction (`session_compact`), the integration reads the bound task again from the project's providers and sends one custom message (`agent-data-task-context`, shown in the transcript) with:
+
+- the card: title, status, assignee, labels and description (cut at 6,000 characters);
+- the State section (cut at 30,000 characters);
+- the latest 5 milestones (each cut at 1,500 characters).
+
+Each part fails on its own. A part the provider could not read is named in the message with its public error code and the address to read, so a provider failure never goes unnoticed and never hides the other parts. A State that fits counts as read in the session, so a whole write of it needs no new read; a cut State does not.
+
+Where the message lands depends on when the compaction ran: while a run is active, or when an overflow retry follows at once, it joins the next model request; after a run ended and while the session is busy, it waits for the next prompt; an idle session just stores it. Code: `src/task-binding` (tool, entries, event handling) and `src/task-state/bound-context.ts` (the text); `TaskState.boundContext` collects the parts.
+
 ## Linear provider
 
 `src/linear/provider.ts` implements `TaskProvider` over a narrow port, `LinearOperations`, and `src/linear/operations.ts` backs the port with pi-agent-linear's operation backend, which owns the connection, the credentials and the transport. This integration has no Linear API code of its own, and it loads pi-agent-linear only when a project's config chooses the Linear provider. The backend uses the connection of the Pi agent directory; `LINEAR_AXI_CONNECTION_FILE` selects another.
