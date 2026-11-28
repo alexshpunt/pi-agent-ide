@@ -6,6 +6,8 @@ This version defines the interfaces, the config, the local provider and a Supaba
 
 It also serves `memory://`: records, recall of relevant records for each user message, the file-tool guard and a Notion mirror, all on the memory interface of the local provider. This integration replaces the standalone pi-agent-memory extension: remove it from Pi's settings, because both register `memory://`. A store listed in `pi-agent-memory.json` keeps working in place.
 
+The `bind_task` tool binds a session to a task; after every compaction the task's card, State and latest milestones come back into the agent's context (see [the guide](docs/agent-data.md#binding-a-session-to-a-task)).
+
 The extension loads without Linear, Supabase or any config.
 
 ## Setup
