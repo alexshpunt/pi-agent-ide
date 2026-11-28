@@ -20,7 +20,7 @@ export interface LocalProviders extends AgentDataProviders {
 
 /** Every domain on one local folder. */
 export function createLocalProviders(
-  options: LocalStoreOptions & { readonly taskPrefix: string },
+  options: LocalStoreOptions & { readonly taskPrefix: string; readonly memoryFolder?: string },
 ): LocalProviders {
   const store = new LocalStore(options);
   return {
@@ -28,7 +28,10 @@ export function createLocalProviders(
     tasks: new LocalTaskProvider(store, { prefix: options.taskPrefix }),
     state: new LocalStateProvider(store),
     milestones: new LocalMilestoneProvider(store),
-    memory: new LocalMemoryProvider(store),
+    memory: new LocalMemoryProvider(
+      store,
+      options.memoryFolder === undefined ? {} : { prefix: options.memoryFolder },
+    ),
   };
 }
 
