@@ -38,6 +38,8 @@ Read the agent directly in this Pi session before writing a plain text message t
 
 Messages use steering: they arrive after the recipient's current tool calls and before its next model request. An idle recipient starts immediately. Check a failed send's effect; never retry an unknown delivery automatically.
 
+Every message between agents names its sender inside the text, as `hc send` does: `<hc from="laptop/t7 reviewer">text</hc>`, with the sender's terminal address and name. The extension adds the tag to your writes, to the first task of a replica or sub-agent, and to the stop reports and wait results that arrive as messages. A `<hc from="…">` tag in a message you receive tells you who wrote it and where to answer; do not add one yourself.
+
 ## Waiting
 
 `wait_for_agents` waits until agents stop working: each is idle, waiting for the user, in error or exited. Find it through `tool_search`. Pass one address or a list as `path`. One result covers all listed agents and holds each agent's timeline, as a read does, with the read budget shared between them. It counts as a read for a later write.

@@ -2,7 +2,15 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { ResourceError } from "pi-agent-ide/api/resource";
-import { address, failure, sameTerminal, type Agent, type HerdrService } from "./service.ts";
+import {
+  address,
+  failure,
+  hcTag,
+  sameTerminal,
+  senderOf,
+  type Agent,
+  type HerdrService,
+} from "./service.ts";
 import { agentStatusOf, oneLine, replyHashOf, statusOf, type Inspection } from "./timeline.ts";
 
 export const WAIT_MESSAGE = "herdr-agents-wait";
@@ -120,7 +128,22 @@ export class AgentWaiter {
 
   /** Wait until every target stops; cwd selects the read-budget setting for the result. */
   async run(targets: Target[], signal: AbortSignal, cwd: string): Promise<string> {
-    return this.report((await this.settle(targets, signal)).observations, cwd);
+    return (await this.runFrom(targets, signal, cwd)).text;
+  }
+
+  /** Like `run`, also naming the agents the report comes from, as a message tag's sender. */
+  async runFrom(
+    targets: Target[],
+    signal: AbortSignal,
+    cwd: string,
+  ): Promise<{ text: string; from: string }> {
+    const { observations } = await this.settle(targets, signal);
+    return {
+      text: await this.report(observations, cwd),
+      from: observations
+        .map(({ target, value }) => senderOf(target.listed, value?.name))
+        .join(", "),
+    };
   }
 
   /** Wait until every target stops in a state other than `after`, a signature an earlier settle returned. */
@@ -332,10 +355,12 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
       const targets = await waiter.resolve(sources);
       const wait: ActiveWait = { controller: new AbortController(), sources };
       waits.set(toolCallId, wait);
-      const outcome = waiter.run(targets, wait.controller.signal, ctx.cwd).then(
-        (text) => ({ text, failed: false }),
+      const outcome = waiter.runFrom(targets, wait.controller.signal, ctx.cwd).then(
+        ({ text, from }) => ({ text, from, failed: false }),
         (error) =>
-          wait.controller.signal.aborted ? undefined : { text: messageOf(error), failed: true },
+          wait.controller.signal.aborted
+            ? undefined
+            : { text: messageOf(error), from: "", failed: true },
       );
       const deliverLater = () => {
         updateStatus();
@@ -354,7 +379,7 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
               customType: WAIT_MESSAGE,
               content: result.failed
                 ? `wait_for_agents failed for ${sources.join(", ")}: ${result.text}`
-                : result.text,
+                : hcTag(result.from, result.text),
               display: true,
               details,
             },
