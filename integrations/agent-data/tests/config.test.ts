@@ -171,7 +171,28 @@ describe("agent data config", () => {
     ],
     [
       "local settings no domain uses",
-      { providers: { tasks: "linear" }, local: { folder: "/data" } },
+      {
+        providers: { tasks: "linear" },
+        local: { folder: "/data" },
+        linear: { workspace: "acme", team: "APP" },
+      },
+    ],
+    ["the Linear provider without Linear settings", { providers: { tasks: "linear" } }],
+    [
+      "Linear settings without the Linear provider",
+      {
+        providers: { tasks: "local" },
+        local: { folder: "/data" },
+        linear: { workspace: "acme", team: "APP" },
+      },
+    ],
+    [
+      "a Linear workspace that is not a slug",
+      { providers: { tasks: "linear" }, linear: { workspace: "a b", team: "APP" } },
+    ],
+    [
+      "a Linear entry without a team",
+      { providers: { tasks: "linear" }, linear: { workspace: "acme" } },
     ],
     ["an unknown key", { providers: {}, folder: "/data" }],
   ])("rejects %s", async (_label, entry) => {
@@ -179,6 +200,26 @@ describe("agent data config", () => {
     try {
       await write({ projects: { [project]: entry } });
       await expectCode(resolveConfig(project, { file }), "AGENT_DATA_CONFIG_INVALID");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("resolves the Linear settings of a project that chooses the Linear task provider", async () => {
+    const { project, file, write, dispose } = await setup();
+    try {
+      await write({
+        projects: {
+          [project]: {
+            providers: { tasks: "linear" },
+            linear: { workspace: "acme", team: "APP" },
+          },
+        },
+      });
+      const resolved = await resolveConfig(project, { file });
+      expect(resolved.providers.tasks).toBe("linear");
+      expect(resolved.linear).toEqual({ workspace: "acme", team: "APP" });
+      expect(resolved.local).toBeUndefined();
     } finally {
       await dispose();
     }

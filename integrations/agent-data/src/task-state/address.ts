@@ -83,7 +83,7 @@ function parseListFilter(query: string): TaskFilter | undefined {
       filter[key] = limit;
     } else filter[key] = value;
   }
-  return filter as TaskFilter;
+  return filter;
 }
 
 /** The canonical `task://?...` address of a filter, as shown in a continuation link. */

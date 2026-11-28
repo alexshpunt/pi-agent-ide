@@ -7,6 +7,8 @@ Task memory is the persistent memory of your work on a task: named Markdown sect
 
 The addresses, editing and errors below are the same for both.
 
+When the project's config also names a task provider (`providers.tasks`: a local folder or Linear), the task has a card too: title, status, labels, assignee, description and comments. See Task card. Without a task provider, `task://` shows task memory only.
+
 ## Addresses
 
 The task identifier is case-insensitive; results use upper case.
@@ -17,6 +19,17 @@ The task identifier is case-insensitive; results use upper case.
 - `task://LPT-12/milestones`: the milestone log, oldest first.
 - `task://LPT-12/milestones/new`: write the text of one milestone here to add it.
 - `task://LPT-12/sync`: write any text, even empty, to mirror the task's pending changes to Linear now. With a local folder there is nothing to mirror, and the write only says so.
+
+## Task card
+
+With a task provider, `task://LPT-12` starts with the card, then the memory overview and the latest comments. The names `title`, `status`, `labels`, `assignee`, `description`, `comments`, `milestones`, `sync` and `history` belong to the card and the log, so a memory section cannot use them.
+
+- `task://LPT-12/title`, `status`, `labels`, `assignee` and `description`: one field as a file. `write` the new value; `labels` takes one label per line; an empty `assignee` clears it. `replace` and `insert` work on `description`, and a whole-description `write` needs a prior read of it. A save fails with `TASK_MEMORY_CONFLICT` when the task changed after your read.
+- `task://LPT-12/comments`: the comments, oldest first. `write` the text to `task://LPT-12/comments/new` to add one. A comment is posted as the provider's own user, so it does not carry an author you choose.
+- `task://new`: `write` a JSON object with `title` and optional `description`, `status`, `labels` (an array) and `assignee`. The result names the new task's identifier.
+- `task://`: list tasks, newest first. Filters go in the query: `task://?status=In%20Progress&label=Bug&assignee=Alex&query=words&limit=20`. A page that has more tasks ends with a `More:` address; read it for the next page. The Search tool takes the same filters: `path: "task://?status=Done"` and the words as `query`.
+
+Statuses, labels and assignees are the provider's own: a local folder takes any text, Linear only the workflow states, labels and users of its team. With Linear, `query` is Linear's relevance search, so it can return loosely related tasks, and a description in a list may be cut short; read the card for the full text.
 
 ## Edit sections
 
@@ -50,6 +63,8 @@ After a conflict, read the section again and redo your edit on the current text.
 - `TASK_MEMORY_TOO_LARGE`: a section holds at most 200,000 characters. Move details elsewhere and keep the section short.
 - `TASK_MEMORY_INVALID_MILESTONE`: a milestone needs 1 to 4,000 characters.
 - `TASK_MEMORY_VERSION_NOT_FOUND`: that version does not exist; read the section's history.
+- `TASK_INVALID_FIELD`: a card field or the `task://new` JSON has an invalid value; fix it and write again.
+- `TASK_PROVIDER_NOT_CONFIGURED`: the project's config has no task provider, so there is no card; tell the user.
 - `TASK_ISSUE_NOT_FOUND`: Linear has no issue with this identifier, or the sync job cannot see it. Check the identifier.
 - `TASK_SYNC_BUSY`: another sync has been running for over 30 seconds, and it may have started before your changes. They stay queued for the scheduled job. When Linear must show them now, such as at delivery, write to `sync` again a minute later.
 - A sync whose report lists Linear errors fails with that report. The changes stay queued, and the scheduled job retries them.

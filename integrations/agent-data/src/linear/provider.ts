@@ -164,7 +164,10 @@ export class LinearTaskProvider implements TaskProvider {
       );
     if (/NOT_CONFIGURED|AXI_NOT_FOUND/u.test(code))
       throw new AgentDataError("AGENT_DATA_NOT_CONFIGURED", `Linear is not set up: ${code}.`);
-    if (receipt.effect === "unknown" || /TIMEOUT|RATE_LIMIT|FAILED|UNAVAILABLE/u.test(code))
+    if (
+      receipt.effect === "unknown" ||
+      /TIMEOUT|RATE_LIMIT|FAILED|UNAVAILABLE|CAPABILITIES_UNKNOWN/u.test(code)
+    )
       throw new AgentDataError(
         "AGENT_DATA_UNAVAILABLE",
         `Linear did not answer: ${code || "unknown effect"}.`,

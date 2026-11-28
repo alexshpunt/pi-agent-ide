@@ -66,7 +66,10 @@ export interface TaskFilter {
   readonly status?: string;
   readonly label?: string;
   readonly assignee?: string;
-  /** Every word must appear in the title, identifier, description or labels. */
+  /**
+   * Every word must appear in the title, identifier, description or labels. A provider backed by
+   * a service may rank by relevance instead (Linear does), so it can return looser matches.
+   */
   readonly query?: string;
   /** At most this many tasks; 50 when omitted. */
   readonly limit?: number;

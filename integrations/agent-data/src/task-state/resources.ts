@@ -317,7 +317,7 @@ export async function executeWrite(
         const source = `task://${task.id}`;
         return {
           source,
-          summary: `Created ${source}: ${task.title}${task.url ? `\nLinear: ${task.url}` : ""}`,
+          summary: `Created ${source}: ${task.title}${task.url ? `\nLink: ${task.url}` : ""}`,
           data: { kind: "task-created", effect: "applied", id: task.id, status: task.status },
           script: { source, id: task.id, status: task.status, url: task.url },
         };

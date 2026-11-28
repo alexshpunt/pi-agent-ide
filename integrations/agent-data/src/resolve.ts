@@ -3,9 +3,9 @@ import { createLocalProviders } from "#agent-data/local/index.ts";
 import type { AgentDataProviders } from "#agent-data/providers.ts";
 
 /**
- * The providers this integration supplies for a project. A domain whose config says `default`,
- * `linear` or `supabase` is absent: the extension that handles it today keeps doing so until
- * its provider moves into this integration.
+ * The local providers this integration supplies for a project. A domain whose config says
+ * `default`, `linear` or `supabase` is absent here: the task-state stores build the Linear and
+ * Supabase providers, and `default` leaves the domain to the extension that handles it today.
  */
 export function providersFor(
   config: AgentDataConfig,

@@ -146,11 +146,18 @@ test("Pi tools work with tasks in a local folder chosen by the project config", 
   }
 }, 180_000);
 
+/** The Linear connection file of this machine's real agent directory; the test Pi process uses an isolated one. */
+const linearConnectionFile = path.join(
+  process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent"),
+  "config",
+  "linear-axi",
+  "connection.json",
+);
+
 /** Whether this machine has a Linear connection that the backend can use. */
 async function hasLinearConnection(): Promise<boolean> {
-  const agentDir = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
   try {
-    await readFile(path.join(agentDir, "config", "linear-axi", "connection.json"));
+    await readFile(linearConnectionFile);
     return true;
   } catch {
     return false;
@@ -166,8 +173,7 @@ async function deleteProbeIssues(marker: string): Promise<void> {
     limit: 20,
     fields: ["id", "uuid", "title"],
   });
-  const issues = (listed.data as { issues?: { id: string; uuid: string; title: string }[] })
-    ?.issues;
+  const issues = (listed.data as { issues?: { id: string; uuid: string; title: string }[] }).issues;
   // Named by a variable so that the Linear sources stay out of this package's typecheck.
   const module = "pi-agent-linear/src/api-backend.ts";
   const { createLinearApiExecutor } = (await import(module)) as {
@@ -204,7 +210,7 @@ test.skipIf(!(await hasLinearConnection()))(
       const result = await run(
         "task-cards-linear",
         cwd,
-        { PI_AGENT_DATA_CONFIG: config.file },
+        { PI_AGENT_DATA_CONFIG: config.file, LINEAR_AXI_CONNECTION_FILE: linearConnectionFile },
         flowScript(marker, ["Feature", "Refactor"]),
         240_000,
       );

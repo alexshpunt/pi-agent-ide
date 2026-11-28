@@ -13,22 +13,18 @@ import { type FieldAddress, listSource, type CardField, type TaskAddress } from 
 import { formatComments, formatTaskList } from "./format.ts";
 import type { TaskStateCall, TaskStateStores } from "./service.ts";
 
-const CREATE_KEYS = ["title", "description", "status", "labels", "assignee"];
+const CREATE_KEYS = new Set(["title", "description", "status", "labels", "assignee"]);
 
 /** A task field as the text of its file. */
 export function fieldText(task: Task, field: CardField): string {
-  switch (field) {
-    case "title":
-      return task.title;
-    case "status":
-      return task.status;
-    case "assignee":
-      return task.assignee ?? "";
-    case "description":
-      return task.description;
-    case "labels":
-      return task.labels.map((label) => `${label}\n`).join("");
-  }
+  const texts: Record<CardField, () => string> = {
+    title: () => task.title,
+    status: () => task.status,
+    assignee: () => task.assignee ?? "",
+    description: () => task.description,
+    labels: () => task.labels.map((label) => `${label}\n`).join(""),
+  };
+  return texts[field]();
 }
 
 function withoutFinalNewline(text: string): string {
@@ -37,23 +33,19 @@ function withoutFinalNewline(text: string): string {
 
 /** The change a write of `text` to a field file makes. */
 export function fieldChange(field: CardField, text: string): TaskUpdate {
-  switch (field) {
-    case "title":
-      return { title: withoutFinalNewline(text) };
-    case "status":
-      return { status: withoutFinalNewline(text) };
-    case "assignee":
-      return { assignee: withoutFinalNewline(text).trim() || null };
-    case "description":
-      return { description: text };
-    case "labels":
-      return {
-        labels: text
-          .split(/\r?\n/u)
-          .map((line) => line.trim())
-          .filter(Boolean),
-      };
-  }
+  const changes: Record<CardField, () => TaskUpdate> = {
+    title: () => ({ title: withoutFinalNewline(text) }),
+    status: () => ({ status: withoutFinalNewline(text) }),
+    assignee: () => ({ assignee: withoutFinalNewline(text).trim() || null }),
+    description: () => ({ description: text }),
+    labels: () => ({
+      labels: text
+        .split(/\r?\n/u)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    }),
+  };
+  return changes[field]();
 }
 
 /** Parse the JSON object written to `task://new`. */
@@ -69,7 +61,7 @@ export function parseNewTask(content: string, source: string): NewTask {
   const input = value as Record<string, unknown>;
   const { title, description, status, labels, assignee } = input;
   if (
-    Object.keys(input).some((key) => !CREATE_KEYS.includes(key)) ||
+    Object.keys(input).some((key) => !CREATE_KEYS.has(key)) ||
     typeof title !== "string" ||
     (description !== undefined && typeof description !== "string") ||
     (status !== undefined && typeof status !== "string") ||
@@ -82,7 +74,7 @@ export function parseNewTask(content: string, source: string): NewTask {
     title,
     ...(description === undefined ? {} : { description }),
     ...(status === undefined ? {} : { status }),
-    ...(labels === undefined ? {} : { labels: labels as string[] }),
+    ...(labels === undefined ? {} : { labels }),
     ...(assignee === undefined ? {} : { assignee }),
   };
 }

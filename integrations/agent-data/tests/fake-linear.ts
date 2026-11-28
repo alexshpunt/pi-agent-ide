@@ -73,10 +73,12 @@ export class FakeLinear implements LinearOperations {
         // A missing issue is not-applied without a code, as on the real backend.
         return issue ? { effect: "applied", data: this.view(issue) } : { effect: "not-applied" };
       }
-      case "save_issue":
+      case "save_issue": {
         return input.id === undefined ? this.create(input) : this.update(input);
-      case "list_issues":
+      }
+      case "list_issues": {
         return this.list(input);
+      }
       case "list_comments": {
         if (!this.issues.has(String(input.issueId))) return this.missing();
         const all = [...(this.comments.get(String(input.issueId)) ?? [])].reverse();
@@ -97,8 +99,9 @@ export class FakeLinear implements LinearOperations {
         this.comments.set(id, [...list, comment]);
         return { effect: "applied", data: this.comment(comment) };
       }
-      default:
+      default: {
         return { effect: "not-applied", error: "LINEAR_OPERATION_UNAVAILABLE" };
+      }
     }
   }
 
@@ -139,7 +142,7 @@ export class FakeLinear implements LinearOperations {
   }
 
   private list(input: Readonly<Record<string, unknown>>): LinearReceipt {
-    const words = String(input.query ?? "")
+    const words = (typeof input.query === "string" ? input.query : "")
       .toLowerCase()
       .split(/\s+/u)
       .filter(Boolean);
