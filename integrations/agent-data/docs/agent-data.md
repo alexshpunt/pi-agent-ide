@@ -1,0 +1,113 @@
+# Agent data
+
+Agent data is what an agent keeps about its work: tasks, task state sections, milestones and memory. This integration defines one provider interface per domain and a local provider that stores every domain as Markdown files with front matter. A per-project config chooses the provider for each domain.
+
+This version adds the interfaces, the config, the local provider and the shared Git commit code. It registers no tools or resources: `task://` and `memory://` move onto the interfaces in later versions, and until then Linear, Supabase and pi-agent-memory keep serving them.
+
+## Providers and domains
+
+| Domain       | Interface           | What it holds                                                            |
+| ------------ | ------------------- | ------------------------------------------------------------------------ |
+| `tasks`      | `TaskProvider`      | Create, read, update fields, comments, list and search                   |
+| `state`      | `StateProvider`     | Named Markdown sections per task with compare-and-swap saves and history |
+| `milestones` | `MilestoneProvider` | An append-only log per task                                              |
+| `memory`     | `MemoryProvider`    | Records and catalogs                                                     |
+
+The interfaces are in `src/providers.ts`. Every failure is an `AgentDataError` with one of the stable codes in `src/errors.ts`:
+
+| Code                           | Meaning                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------- |
+| `AGENT_DATA_TASK_NOT_FOUND`    | The task does not exist.                                                              |
+| `AGENT_DATA_VERSION_NOT_FOUND` | The section version does not exist.                                                   |
+| `AGENT_DATA_RECORD_NOT_FOUND`  | The memory record or catalog does not exist.                                          |
+| `AGENT_DATA_CONFLICT`          | The object changed since the version the caller based a change on, or already exists. |
+| `AGENT_DATA_ALREADY_EXISTS`    | A move or create would replace an existing memory record.                             |
+| `AGENT_DATA_INVALID_ARGUMENT`  | An identifier, name or field breaks the rules of the interface.                       |
+| `AGENT_DATA_PARENT_MISSING`    | A memory record needs its catalog first.                                              |
+| `AGENT_DATA_NOT_EMPTY`         | A memory catalog still holds records.                                                 |
+| `AGENT_DATA_COMMIT_FAILED`     | Git refused the commit; the files are restored.                                       |
+| `AGENT_DATA_LOCK_TIMEOUT`      | Another process held the store lock too long; nothing changed.                        |
+| `AGENT_DATA_CORRUPT_FILE`      | A stored file cannot be parsed.                                                       |
+| `AGENT_DATA_CONFIG_INVALID`    | The per-project config is invalid.                                                    |
+
+`message` of an error may name paths; only `code` is meant for the agent.
+
+A new provider (Linear, Supabase) runs the contract suites in `tests/contract/`: `describeTaskProviderContract`, `describeStateProviderContract`, `describeMilestoneProviderContract` and `describeMemoryProviderContract`. Each takes a function that opens a fresh, empty provider.
+
+## Config
+
+The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/agent}/config/pi-agent-data.json`. It is read on every call, so an edit applies without a reload.
+
+```json
+{
+  "projects": {
+    "/work/app": {
+      "providers": {
+        "tasks": "local",
+        "state": "local",
+        "milestones": "local",
+        "memory": "local"
+      },
+      "local": { "folder": "/data/app-agent-data", "taskPrefix": "APP" }
+    }
+  }
+}
+```
+
+- The key of `projects` is the project's canonical directory (symbolic links resolved). An entry applies to a session whose working directory is that directory or a folder below it, and to a linked Git worktree of a repository whose main work tree is that directory.
+- `providers` names the provider of each domain. Allowed values: `tasks`: `default`, `local`, `linear`; `state` and `milestones`: `default`, `local`, `supabase`; `memory`: `default`, `local`. A domain without a value is `default`.
+- `default` is today's behavior: Linear tasks through `linear://`, Supabase state and milestones through pi-agent-state, and memory through pi-agent-memory. Without the file, or without an entry for the project, every domain is `default`.
+- `local.folder` is an absolute folder outside the project and its Git repository. Agent data never lives in a project's repository. It is required when any domain is `local`.
+- `local.taskPrefix` is the prefix of new task IDs, such as `APP` for `APP-12`: 1 to 10 upper case letters and digits, starting with a letter. It defaults to `TASK`.
+
+An invalid config fails with `AGENT_DATA_CONFIG_INVALID`; it is never silently ignored. The `linear` and `supabase` providers are not part of this version, so those values leave their domains to the existing extensions.
+
+## Local folder layout
+
+```text
+<folder>/
+  .agent-data/                       lock folder, ignored by Git
+  tasks/
+    APP-12/
+      task.md                        the task card
+      comments/000001.md             one file per comment
+      state/findings.md              current version of a section
+      state/findings.history/1.md    every earlier version
+      milestones/000001.md           one file per milestone
+  memory/
+    <catalog>/_catalog.md            a catalog's description
+    <catalog>/<name>.md              a record in a catalog
+    <name>.md                        a root record
+```
+
+Every file is Markdown with YAML front matter, a blank line, and the text exactly as the caller saved it:
+
+```markdown
+---
+id: APP-12
+title: Fix the parser
+status: Backlog
+labels:
+  - bug
+created_at: 2026-01-02T03:04:05.000Z
+updated_at: 2026-01-02T03:04:05.000Z
+version: 1
+---
+
+The description, as Markdown.
+```
+
+- Task cards hold `id`, `title`, `status`, `labels`, an optional `assignee`, `created_at`, `updated_at` and `version`; the body is the description. A task that has only state or milestones has no card.
+- Sections hold `version`, `updated_at` and `updated_by`. A save writes the new current file and copies the previous one to `<section>.history/<n>.md` in the same change, so the history works with and without Git.
+- Memory files are stored as given; the memory domain above the provider checks their front matter. A record's version is the first 12 hex digits of the SHA-256 of its text.
+- New task IDs are the prefix plus the highest counter found in `tasks/`, plus one. Creating a task, a comment or a milestone and saving a section run under a lock that holds across processes, so two agents on one folder get different IDs and never overwrite each other. The lock is the folder `.agent-data/lock`. A lock whose process on this machine is gone is taken over at once; a lock from another machine or without an owner is taken over after 30 seconds. If a call fails with `AGENT_DATA_LOCK_TIMEOUT` and no Pi session is using the folder, delete that folder.
+- A file that is a symbolic link is refused with `AGENT_DATA_CORRUPT_FILE`, so a link inside the store cannot expose a file from elsewhere.
+- A task's `version` grows with every change of its card and is meant to be compared for equality; the local provider counts 1, 2, 3.
+
+## Git and plain folders
+
+When the folder is inside a Git work tree, each change is one commit that holds exactly the changed files, made before the call returns. The commit message is the change, such as `State APP-12/findings: version 3`, with a `Pi-Session` trailer when the session ID is known. Other files in the repository, staged or not, stay out of the commit. A change that alters nothing makes no commit.
+
+When Git refuses the commit (a hook, a missing identity, a lock), the files are restored and the call fails with `AGENT_DATA_COMMIT_FAILED`; nothing is saved. A folder outside Git, a folder its repository ignores, and a machine without Git get plain atomic file writes and no commits. Section history and the milestone log do not depend on Git.
+
+The shared commit code is `applyChanges` in `src/storage/change-set.ts`.
