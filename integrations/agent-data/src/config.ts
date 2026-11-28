@@ -8,8 +8,8 @@ import { git } from "#agent-data/storage/git.ts";
 
 /**
  * Where a domain keeps its data. `default` leaves the domain to the extension that handles it
- * without this integration: Linear for tasks, Supabase for state and milestones, and the
- * pi-agent-memory store for memory.
+ * without a provider of this integration: Linear for tasks, Supabase for state and milestones,
+ * and the store that `pi-agent-memory.json` lists for the project, if any, for memory.
  */
 export type ProviderChoice = "default" | "local" | "linear" | "supabase";
 
@@ -22,11 +22,17 @@ const ALLOWED: Readonly<Record<Domain, readonly ProviderChoice[]>> = {
 
 export const DEFAULT_TASK_PREFIX = "TASK";
 
+/** A relative folder below the local folder; it cannot be the task, state or lock folders. */
+const MEMORY_FOLDER =
+  /^(?!tasks(?:\/|$))[A-Za-z0-9][A-Za-z0-9_-]*(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)*$/u;
+
 export interface LocalConfig {
   /** The absolute folder of the local provider; it lies outside the project. */
   readonly folder: string;
   /** The prefix of new local task identifiers, such as `AGENT` for `AGENT-12`. */
   readonly taskPrefix: string;
+  /** Where memory records live below `folder`, such as `memory` (the default) or `notes/memory`. */
+  readonly memoryFolder?: string;
 }
 
 export interface AgentDataConfig {
@@ -137,8 +143,8 @@ function parseProject(
 
 function parseLocal(value: unknown, label: string): LocalConfig {
   const local = record(value, label);
-  noOtherKeys(local, ["folder", "taskPrefix"], label);
-  const { folder, taskPrefix = DEFAULT_TASK_PREFIX } = local;
+  noOtherKeys(local, ["folder", "taskPrefix", "memoryFolder"], label);
+  const { folder, taskPrefix = DEFAULT_TASK_PREFIX, memoryFolder } = local;
   if (typeof folder !== "string" || !path.isAbsolute(folder))
     throw bad(`${label}.folder must be an absolute path.`);
   if (typeof taskPrefix !== "string" || !TASK_PREFIX.test(taskPrefix)) {
@@ -146,7 +152,19 @@ function parseLocal(value: unknown, label: string): LocalConfig {
       `${label}.taskPrefix must be 1 to 10 upper case letters and digits, starting with a letter.`,
     );
   }
-  return { folder: path.resolve(folder), taskPrefix };
+  if (
+    memoryFolder !== undefined &&
+    (typeof memoryFolder !== "string" || !MEMORY_FOLDER.test(memoryFolder))
+  ) {
+    throw bad(
+      `${label}.memoryFolder must be a relative folder path of letters, digits, dots, hyphens and underscores, such as "memory".`,
+    );
+  }
+  return {
+    folder: path.resolve(folder),
+    taskPrefix,
+    ...(memoryFolder === undefined ? {} : { memoryFolder }),
+  };
 }
 
 /**
