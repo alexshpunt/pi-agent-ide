@@ -9,10 +9,12 @@ import {
   TEXT_EDITOR_API_VERSION,
   TEXT_EDITOR_PROTOCOL,
 } from "pi-agent-ide/api/text-editor";
+import { connectSearchPlugin, SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-ide/api/search";
 import { isTaskSource } from "./address.ts";
 import {
   createEditorResolver,
   createReadResolver,
+  createSearchResolver,
   executeWrite,
   inputRecord,
   isTaskWrite,
@@ -40,7 +42,7 @@ export async function registerTaskState(pi: ExtensionAPI): Promise<void> {
     {
       id: "task-memory",
       description:
-        "Task memory: State, Findings and other sections of a task, milestones and the Linear mirror.",
+        "Task memory: State, Findings and other sections of a task, milestones and the Linear mirror; with a task provider also the task card, comments, and task list and search.",
       markdown: await readFile(new URL("./task-memory.md", import.meta.url), "utf8"),
       triggers: ["read", "write", "replace", "insert", "delete"].map((tool) => ({
         tool,
@@ -50,6 +52,17 @@ export async function registerTaskState(pi: ExtensionAPI): Promise<void> {
   ]);
 
   await Promise.all([
+    connectSearchPlugin(pi, {
+      protocol: SEARCH_PROTOCOL,
+      apiVersion: SEARCH_API_VERSION,
+      id: "task-memory",
+      setup(api) {
+        api.addResolver({ priority: -200, resolver: createSearchResolver(state) });
+        api.describe(
+          "Search task:// for tasks of the project's task provider by words in title and description; narrow with task://?status=...&label=....",
+        );
+      },
+    }),
     connectReadPlugin(pi, {
       protocol: READ_PROTOCOL,
       apiVersion: READ_API_VERSION,
@@ -88,7 +101,7 @@ export async function registerTaskState(pi: ExtensionAPI): Promise<void> {
             },
           });
         api.describe(
-          "Edit task://<TASK>/<section> like a file. Write task://<TASK>/milestones/new to add a milestone and task://<TASK>/sync to mirror to Linear now.",
+          "Edit task://<TASK>/<section> like a file. Write task://<TASK>/milestones/new to add a milestone and task://<TASK>/sync to mirror to Linear now. With a task provider, task://<TASK>/title, status, labels, assignee, description and comments are fields too; task://new creates a task and task:// lists tasks.",
         );
       },
     }),

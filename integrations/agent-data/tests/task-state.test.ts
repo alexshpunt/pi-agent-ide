@@ -51,10 +51,32 @@ describe("parseTaskAddress", () => {
       { kind: "milestone-new", source: "task://LPT-7/milestones/new" },
     ],
     ["task://LPT-7/sync", { kind: "sync", source: "task://LPT-7/sync" }],
+    ["task://", { kind: "list", filter: {}, source: "task://" }],
+    [
+      "task://?status=Done&label=bug&limit=5&query=two%20words",
+      {
+        kind: "list",
+        filter: { status: "Done", label: "bug", limit: 5, query: "two words" },
+        source: "task://?status=Done&label=bug&query=two+words&limit=5",
+      },
+    ],
+    ["task://NEW", { kind: "task-new", source: "task://new" }],
+    ["task://lpt-7/title", { kind: "field", field: "title", source: "task://LPT-7/title" }],
+    ["task://LPT-7/labels", { kind: "field", field: "labels" }],
+    ["task://LPT-7/description", { kind: "field", field: "description" }],
+    ["task://LPT-7/comments", { kind: "comments", source: "task://LPT-7/comments" }],
+    ["task://LPT-7/comments/new", { kind: "comment-new", source: "task://LPT-7/comments/new" }],
   ])("%s", (value, expected) => expect(parseTaskAddress(value)).toMatchObject(expected));
 
   it.each([
-    "task://",
+    "task://?unknown=1",
+    "task://?limit=0",
+    "task://?limit=251",
+    "task://?status=a&status=b",
+    "task://new?x=1",
+    "task://LPT-7?status=Done",
+    "task://LPT-7/title/more",
+    "task://LPT-7/comments/old",
     "task://LPT",
     "task://LPT-0",
     "task://7-LPT",

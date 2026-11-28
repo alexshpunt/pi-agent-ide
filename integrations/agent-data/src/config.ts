@@ -35,11 +35,21 @@ export interface LocalConfig {
   readonly memoryFolder?: string;
 }
 
+/** The Linear workspace and team of the Linear task provider. */
+export interface LinearConfig {
+  /** The workspace slug, such as `acme` in `linear.app/acme`. */
+  readonly workspace: string;
+  /** The team name or key that owns new tasks and bounds listing and search. */
+  readonly team: string;
+}
+
 export interface AgentDataConfig {
   /** The project directory whose entry applied; undefined when the config has none for this session. */
   readonly project: string | undefined;
   readonly providers: Readonly<Record<Domain, ProviderChoice>>;
   readonly local: LocalConfig | undefined;
+  /** Present when `providers.tasks` is `linear`. */
+  readonly linear?: LinearConfig | undefined;
 }
 
 const UNCONFIGURED: AgentDataConfig = {
@@ -123,9 +133,9 @@ async function repositoryRoots(directory: string): Promise<string[]> {
 function parseProject(
   entry: unknown,
   label: string,
-): { providers: Record<Domain, ProviderChoice>; local: unknown } {
+): { providers: Record<Domain, ProviderChoice>; local: unknown; linear: unknown } {
   const project = record(entry, label);
-  noOtherKeys(project, ["providers", "local"], label);
+  noOtherKeys(project, ["providers", "local", "linear"], label);
   const configured =
     project.providers === undefined ? {} : record(project.providers, `${label}.providers`);
   noOtherKeys(configured, DOMAINS, `${label}.providers`);
@@ -138,7 +148,20 @@ function parseProject(
     }
     providers[domain] = choice as ProviderChoice;
   }
-  return { providers, local: project.local };
+  return { providers, local: project.local, linear: project.linear };
+}
+
+const LINEAR_WORKSPACE = /^[A-Za-z0-9_-]{1,100}$/u;
+
+function parseLinear(value: unknown, label: string): LinearConfig {
+  const linear = record(value, label);
+  noOtherKeys(linear, ["workspace", "team"], label);
+  const { workspace, team } = linear;
+  if (typeof workspace !== "string" || !LINEAR_WORKSPACE.test(workspace))
+    throw bad(`${label}.workspace must be the Linear workspace slug.`);
+  if (typeof team !== "string" || !team.trim() || team.length > 100)
+    throw bad(`${label}.team must be the name or key of a Linear team.`);
+  return { workspace, team };
 }
 
 function parseLocal(value: unknown, label: string): LocalConfig {
@@ -217,11 +240,17 @@ export async function resolveConfig(
   if (project === undefined) return UNCONFIGURED;
   const key = keys.get(project) ?? project;
   const label = `projects[${JSON.stringify(key)}]`;
-  const { providers, local } = parseProject(projects[key], label);
+  const { providers, local, linear: rawLinear } = parseProject(projects[key], label);
   const needsLocal = DOMAINS.some((domain) => providers[domain] === "local");
   if (local !== undefined && !needsLocal)
     throw bad(`${label}.local is set but no domain uses the local provider.`);
-  if (!needsLocal) return { project, providers, local: undefined };
+  const needsLinear = providers.tasks === "linear";
+  if (rawLinear !== undefined && !needsLinear)
+    throw bad(`${label}.linear is set but providers.tasks is not "linear".`);
+  if (needsLinear && rawLinear === undefined)
+    throw bad(`${label}.linear.workspace and .team are required by the Linear provider.`);
+  const linear = needsLinear ? parseLinear(rawLinear, `${label}.linear`) : undefined;
+  if (!needsLocal) return { project, providers, local: undefined, ...(linear ? { linear } : {}) };
   if (local === undefined) throw bad(`${label}.local.folder is required by the local provider.`);
   const parsedLocal = parseLocal(local, `${label}.local`);
   const folder = await canonical(parsedLocal.folder);
@@ -229,5 +258,5 @@ export async function resolveConfig(
   if (protectedRoots.some((root) => inside(folder, root))) {
     throw bad(`${label}.local.folder must be outside the project and its repository.`);
   }
-  return { project, providers, local: { ...parsedLocal, folder } };
+  return { project, providers, local: { ...parsedLocal, folder }, ...(linear ? { linear } : {}) };
 }

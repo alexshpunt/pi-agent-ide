@@ -29,6 +29,7 @@
   "dependencies": {
     "@notionhq/client": "^5.31.1",
     "pi-agent-ide": "workspace:^1.1.0",
+    "pi-agent-linear": "workspace:*",
     "yaml": "^2.9.0"
   },
   "devDependencies": {

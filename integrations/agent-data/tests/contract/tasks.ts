@@ -13,6 +13,15 @@ export interface ContractStatuses {
   readonly closed: string;
 }
 
+/** What a provider may do differently from the local one. */
+export interface ContractOptions {
+  readonly statuses?: ContractStatuses;
+  /** False when the service's own text search ignores labels. */
+  readonly searchesLabels?: boolean;
+  /** False when the service posts a comment as its own user, whatever author the caller names. */
+  readonly keepsCommentAuthor?: boolean;
+}
+
 /**
  * The contract every task provider keeps. A provider test opens a fresh, empty provider for each
  * case; Linear and Supabase providers run the same suite.
@@ -20,8 +29,11 @@ export interface ContractStatuses {
 export function describeTaskProviderContract(
   label: string,
   open: () => Promise<Opened<TaskProvider>>,
-  statuses: ContractStatuses = { open: "Backlog", closed: "Done" },
+  options: ContractOptions = {},
 ): void {
+  const statuses = options.statuses ?? { open: "Backlog", closed: "Done" };
+  const searchesLabels = options.searchesLabels ?? true;
+  const keepsCommentAuthor = options.keepsCommentAuthor ?? true;
   describe(`${label}: task provider contract`, () => {
     let opened: Opened<TaskProvider>;
     let tasks: TaskProvider;
@@ -178,7 +190,8 @@ export function describeTaskProviderContract(
         labels: ["perf"],
       });
       expect((await tasks.search("stale restart")).map((found) => found.id)).toEqual([task.id]);
-      expect((await tasks.search("PERF cache")).map((found) => found.id)).toEqual([task.id]);
+      if (searchesLabels)
+        expect((await tasks.search("PERF cache")).map((found) => found.id)).toEqual([task.id]);
       expect(await tasks.search("nonexistentword")).toEqual([]);
     });
 
@@ -191,7 +204,9 @@ export function describeTaskProviderContract(
       const second = (await tasks.addComment(task.id, { body: "Second", author: "agent" })).comment;
       expect(first.id).not.toBe(second.id);
       expect(await tasks.comments(task.id)).toEqual([first, second]);
-      expect(first).toMatchObject({ body: "First\n\nwith a gap", author: "alex" });
+      expect(first).toMatchObject({ body: "First\n\nwith a gap" });
+      if (keepsCommentAuthor) expect(first.author).toBe("alex");
+      expect(first.author.length).toBeGreaterThan(0);
       await expectCode(
         tasks.addComment(task.id, { body: "  ", author: "a" }),
         "AGENT_DATA_INVALID_ARGUMENT",

@@ -4,9 +4,19 @@ import { AgentDataError } from "./errors.ts";
 const TASK_ID = /^([A-Za-z][A-Za-z0-9]{0,9})-([1-9]\d{0,9})$/u;
 /** The prefix of local task identifiers. */
 export const TASK_PREFIX = /^[A-Z][A-Z0-9]{0,9}$/u;
-/** A section name; `milestones` and `sync` name other `task://` resources. */
+/** A section name; the reserved names below are other `task://<ID>/...` resources. */
 export const SECTION_NAME = /^[a-z][a-z0-9-]{0,39}$/u;
-const RESERVED_SECTIONS = new Set(["milestones", "sync", "history"]);
+export const RESERVED_SECTIONS: ReadonlySet<string> = new Set([
+  "milestones",
+  "sync",
+  "history",
+  "comments",
+  "title",
+  "status",
+  "labels",
+  "assignee",
+  "description",
+]);
 /** A memory catalog or record name. */
 export const MEMORY_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 /** The record name of a catalog's own description. */
