@@ -1,0 +1,9 @@
+[Unit]
+Description=Push Pi memory and mirror it to Notion
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node %h/dev/pi/pi-agent-ide/integrations/agent-data/bin/notion-sync.ts
+TimeoutStartSec=15min

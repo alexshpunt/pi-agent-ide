@@ -150,6 +150,9 @@ importers:
 
   integrations/agent-data:
     dependencies:
+      '@notionhq/client':
+        specifier: ^5.31.1
+        version: 5.32.0
       pi-agent-ide:
         specifier: workspace:^1.1.0
         version: link:../..
@@ -2051,6 +2054,10 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || ^2.0.0-alpha.4
       '@emnapi/runtime': ^1.7.1 || ^2.0.0-alpha.4
+
+  '@notionhq/client@5.32.0':
+    resolution: {integrity: sha512-LyZvKSiynL3Kh8d3iBaRkrvZc7hnYoMHSi53av4tKprLX89tCKdfvnvKsX4Vc+Lu2GyecBqMU0m7LEr6gLlMCA==}
+    engines: {node: '>=22'}
 
   '@opentelemetry/api@1.9.0':
     resolution: {integrity: sha512-3giAOQvZiH5F9bMlMiv8+GSPMeqg0dbaeo58/0SlA9sxSqZhnUtxzX9/2FzyhS9sWQf5S0GJE0AKBrFqjpeYcg==}
@@ -4997,6 +5004,8 @@ snapshots:
       '@emnapi/runtime': 1.10.0
       '@tybys/wasm-util': 0.10.3
     optional: true
+
+  '@notionhq/client@5.32.0': {}
 
   '@opentelemetry/api@1.9.0':
     optional: true

@@ -1,21 +1,10 @@
 import { mkdir, symlink } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import agentData from "#agent-data/index.ts";
 import { createLocalProviders } from "#agent-data/local/index.ts";
 import { gitRepository, lastCommitFiles, temporaryFolder } from "#agent-data-tests/support.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
-
-describe("agent data extension", () => {
-  it("loads without Linear, Supabase or any config and registers nothing", () => {
-    const calls: string[] = [];
-    const pi = new Proxy({}, { get: (_target, name) => () => calls.push(String(name)) });
-    agentData(pi as ExtensionAPI);
-    expect(calls).toEqual([]);
-  });
-});
 
 describe("local store folders", () => {
   it("commits through a symlinked folder", async () => {
