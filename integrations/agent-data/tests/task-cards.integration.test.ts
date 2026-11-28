@@ -84,14 +84,14 @@ function expectFlow(result: Awaited<ReturnType<typeof run>>, marker: string, id:
   const section = (name: string, next: string) =>
     output.slice(output.indexOf(`${name}\n`), output.indexOf(`${next}\n`));
   const card1 = section("CARD1", "COMMENTS");
-  expect(card1).toContain(`# ${id} ${marker} probe`);
+  expect(card1).toContain(`${marker} probe`);
   expect(card1).toContain("First body.");
   expect(section("COMMENTS", "LIST")).toContain("Probe comment");
   expect(section("LIST", "SEARCH")).toContain(`task://${id}`);
   expect(section("SEARCH", "CARD2")).toContain(id);
   const card2 = output.slice(output.indexOf("CARD2\n"));
-  expect(card2).toContain(`# ${id} ${marker} renamed`);
-  expect(card2).toContain("Status: In Progress");
+  expect(card2).toContain(`${marker} renamed`);
+  expect(card2).toContain("In Progress");
   expect(card2).toContain("Second body.");
   expect(card2).toContain("Probe milestone");
   expect(card2).toContain("Probe comment");

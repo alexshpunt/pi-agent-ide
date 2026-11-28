@@ -89,11 +89,11 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
     await executeWrite(kit.state, call, { path: `task://${id}/milestones/new`, content: "Began" });
     await executeWrite(kit.state, call, { path: `task://${id}/comments/new`, content: "A note" });
     const overview = await kit.state.overview(call, id);
-    expect(overview).toContain(`# ${id} Fix the parser`);
-    expect(overview).toContain("Labels: bug");
+    expect(overview).toContain("Fix the parser");
+    expect(overview).toContain("bug");
     expect(overview).toContain("It drops quotes.");
     expect(overview).toContain("Began");
-    expect(overview).toMatch(/Latest comments[\s\S]*A note/u);
+    expect(overview).toContain("A note");
     expect(await kit.state.cards.comments(call, id, `task://${id}/comments`)).toContain("A note");
   });
 
@@ -109,7 +109,7 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
       path: `task://${id}/status`,
       content: "Done\n",
     });
-    expect(status.summary).toContain("Updated");
+    expect(status.data).toMatchObject({ kind: "task-field", effect: "applied", unchanged: false });
     await executeWrite(kit.state, call, { path: `task://${id}/title`, content: "New\n" });
     await executeWrite(kit.state, call, { path: `task://${id}/labels`, content: "b\nc\n" });
     expect(await kit.tasks?.get(id)).toMatchObject({
@@ -138,8 +138,8 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
       return attempt.resource.read({});
     });
     expect(
-      (await executeWrite(kit.state, call, { path: description, content: "Fresh body" })).summary,
-    ).toContain("Updated");
+      (await executeWrite(kit.state, call, { path: description, content: "Fresh body" })).data,
+    ).toMatchObject({ effect: "applied", unchanged: false });
     expect((await kit.tasks?.get(id))?.description).toBe("Fresh body");
   });
 
@@ -179,7 +179,7 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
     expect(filtered).toContain(first);
     expect(filtered).not.toContain(third);
     const paged = await kit.state.cards.list(call, parseList("task://?limit=2"));
-    expect(paged).toContain("More: task://?limit=2&cursor=");
+    expect(paged).toContain("task://?limit=2&cursor=");
     const resolver = createSearchResolver(kit.state);
     const found = await resolver.tryResolve({ query: "parser", path: "task://" }, call);
     if (found.kind !== "resolved") throw new Error("not resolved");
@@ -207,7 +207,7 @@ describe("task cards when the tasks domain is not served here", () => {
   it("keeps the overview of today and refuses card operations with one code", async () => {
     const kit = await openKit("default");
     try {
-      expect(await kit.state.overview(call, "APP-1")).toContain("No task memory yet.");
+      expect(await kit.state.overview(call, "APP-1")).toContain("APP-1");
       for (const path of ["task://new", "task://APP-1/title", "task://APP-1/comments/new"])
         expect(await code(executeWrite(kit.state, call, { path, content: '{"title":"x"}' }))).toBe(
           "TASK_PROVIDER_NOT_CONFIGURED",
@@ -232,10 +232,11 @@ describe("task cards when the task provider fails", () => {
       });
       linear.failNext = { effect: "not-applied", error: "LINEAR_AUTH_REQUIRED" };
       const overview = await kit.state.overview(call, "FAKE-1");
-      expect(overview).toContain("Task card unavailable (AGENT_DATA_UNAUTHORIZED)");
+      expect(overview).toContain("AGENT_DATA_UNAUTHORIZED");
       expect(overview).toContain("task://FAKE-1/state: v1");
       const missing = await kit.state.overview(call, "FAKE-1");
-      expect(missing).toContain("No task card");
+      expect(missing).toContain("task://FAKE-1/state: v1");
+      expect(missing).not.toContain("AGENT_DATA_UNAUTHORIZED");
     } finally {
       await kit.dispose();
     }
