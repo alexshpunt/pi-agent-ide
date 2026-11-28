@@ -42,6 +42,11 @@ describe("agent data config", () => {
   it("lives next to the other Pi agent configs", () => {
     expect(configPath({ PI_CODING_AGENT_DIR: "/agent" })).toBe("/agent/config/pi-agent-data.json");
   });
+  it("takes another file from the environment", () => {
+    expect(
+      configPath({ PI_CODING_AGENT_DIR: "/agent", PI_AGENT_DATA_CONFIG: "/elsewhere/data.json" }),
+    ).toBe("/elsewhere/data.json");
+  });
 
   it("leaves every domain on today's behavior without a file or an entry", async () => {
     const { project, file, write, dispose } = await setup();

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "erasableSyntaxOnly": true },
+  "include": [
+    "src/errors.ts",
+    "src/identifiers.ts",
+    "src/providers.ts",
+    "src/config.ts",
+    "src/local/**/*.ts",
+    "src/storage/**/*.ts"
+  ]
+}

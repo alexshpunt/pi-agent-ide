@@ -122,6 +122,11 @@ export interface SectionMeta {
   readonly updatedBy: string;
   /** The body length in characters. */
   readonly length: number;
+  /**
+   * The version last mirrored to an outside service, or null when it never was. Absent when the
+   * provider does not mirror.
+   */
+  readonly mirroredVersion?: number | null;
 }
 
 export interface Section extends SectionMeta {
@@ -142,11 +147,38 @@ export interface SectionWrite {
   readonly version: number;
 }
 
+/** Where a provider last mirrored a task's state to an outside service, such as Linear comments. */
+export interface MirrorStatus {
+  /** A link to the task in the outside service. */
+  readonly url?: string;
+  readonly lastSyncAt?: string | null;
+  readonly lastSyncError?: string | null;
+}
+
+/** What one mirror run did. `errors` lists failures; the pending changes stay queued. */
+export interface MirrorReport {
+  readonly commentsCreated: number;
+  readonly commentsUpdated: number;
+  readonly milestoneBatches: number;
+  readonly attachments: number;
+  readonly errors: readonly string[];
+}
+
+/** One-way mirroring of a task's sections and milestones to an outside service. */
+export interface Mirror {
+  /** Undefined when the provider knows nothing about the task yet. */
+  status(taskId: string): Promise<MirrorStatus | undefined>;
+  /** Mirror the pending changes now. Fails with AGENT_DATA_SYNC_BUSY while another run is going. */
+  sync(taskId: string): Promise<MirrorReport>;
+}
+
 /**
  * Named Markdown sections of a task with compare-and-swap saves and full version history.
  * A task need not exist as a card to hold sections.
  */
 export interface StateProvider {
+  /** Present when the provider mirrors sections and milestones to an outside service. */
+  readonly mirror?: Mirror;
   /** The task's sections ordered by name; empty when it has none. */
   listSections(taskId: string): Promise<readonly SectionMeta[]>;
   /** Undefined when the section does not exist. */
@@ -175,11 +207,16 @@ export interface StateProvider {
 // ---------------------------------------------------------------- milestones
 
 export interface Milestone {
-  /** Grows by one with each milestone of the task, starting at 1. */
+  /**
+   * Unique and growing with each milestone of the task. A local provider counts 1, 2, 3 per
+   * task; a service may number across tasks, so compare ids only for order.
+   */
   readonly id: number;
   readonly body: string;
   readonly author: string;
   readonly createdAt: string;
+  /** Whether the milestone was mirrored to an outside service; absent when the provider does not mirror. */
+  readonly mirrored?: boolean;
 }
 
 /** An append-only log per task. */
