@@ -4,9 +4,11 @@ import type {
   MilestoneProvider,
   MirrorReport,
   StateProvider,
+  Task,
   TaskProvider,
 } from "#agent-data/providers.ts";
-import type { SectionAddress, TaskAddress } from "./address.ts";
+import { issueSource, type SectionAddress, sectionSource, type TaskAddress } from "./address.ts";
+import { BOUND_MILESTONES, type BoundContext, type Part, STATE_LIMIT } from "./bound-context.ts";
 import { readCardView } from "./card-view.ts";
 import { TaskCards } from "./cards.ts";
 import { formatHistory, formatMilestones, formatOverview } from "./format.ts";
@@ -63,6 +65,12 @@ export function resourceFailure(error: unknown, source: string): unknown {
     );
   if (error instanceof Error && error.name === "AbortError") return error;
   return new ResourceError("TASK_MEMORY_FAILED", source, "unknown");
+}
+
+/** The public code of a failure, for a message that must name it without throwing. */
+export function failureCode(error: unknown, source: string): string {
+  const code = (resourceFailure(error, source) as { code?: unknown }).code;
+  return typeof code === "string" ? code : "TASK_MEMORY_FAILED";
 }
 
 export interface SavedSection {
@@ -227,5 +235,48 @@ export class TaskState {
   async sync(call: TaskStateCall, identifier: string): Promise<MirrorReport | undefined> {
     const { state } = await this.open(call);
     return state.mirror?.sync(identifier);
+  }
+
+  /**
+   * The card of a task, or undefined when the project's tasks domain stays with the Linear
+   * extension. Fails with AGENT_DATA_TASK_NOT_FOUND when the provider has no such task.
+   */
+  async findCard(call: TaskStateCall, identifier: string): Promise<Task | undefined> {
+    const { tasks } = await this.open(call);
+    return tasks?.get(identifier);
+  }
+
+  /**
+   * What a session bound to a task gets back after a compaction: the card, the State section and
+   * the latest milestones. Each part fails on its own, and a failure names its public code. The
+   * State counts as read in this session, unless it was cut, so a whole write can replace it.
+   */
+  async boundContext(call: TaskStateCall, identifier: string): Promise<BoundContext> {
+    const stores = await this.open(call);
+    const base = issueSource(identifier);
+    const settle = async <T>(source: string, run: () => Promise<T>): Promise<Part<T>> => {
+      try {
+        return { ok: true, value: await run() };
+      } catch (error) {
+        return { ok: false, code: failureCode(error, source) };
+      }
+    };
+    const stateSource = sectionSource(identifier, "state");
+    const { tasks } = stores;
+    const [card, state, milestones] = await Promise.all([
+      tasks ? settle(base, () => tasks.get(identifier)) : undefined,
+      settle(stateSource, async () => {
+        const section = await stores.state.readSection(identifier, "state");
+        const body = section?.body ?? "";
+        const truncated = body.length > STATE_LIMIT;
+        const version = section?.version ?? 0;
+        if (!truncated) this.observed.set(this.observedKey(stores, stateSource), version);
+        return { body: truncated ? body.slice(0, STATE_LIMIT) : body, version, truncated };
+      }),
+      settle(`${base}/milestones`, () =>
+        stores.milestones.list(identifier, { limit: BOUND_MILESTONES }),
+      ),
+    ]);
+    return { identifier, ...(card ? { card } : {}), state, milestones };
   }
 }

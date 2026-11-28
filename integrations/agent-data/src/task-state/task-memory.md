@@ -43,6 +43,10 @@ Edit a section with the ordinary tools, as a file: `read`, `replace`, `insert`, 
 
 Every save creates a new version, and the previous versions stay readable in the history. To restore one, read it and write its text to the section.
 
+## Bind the session to a task
+
+Use `bind_task` with `action: "bind"` and the task identifier to bind the session to the task you work on. After every compaction its card, State and latest milestones come back as a message; a part that could not be read is named there with its error code, so read that address yourself. Update State as you work: the message holds State as of the compaction.
+
 ## Concurrency
 
 Several agents can work on one task. A save succeeds only if the section still has the version your edit was based on:

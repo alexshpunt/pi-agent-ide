@@ -1,0 +1,139 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  assistantMessage,
+  getToolExecution,
+  getToolResultText,
+  PiIntegrationTest,
+  testArtifactsDir,
+  text,
+  toolCall,
+} from "pi-coding-agent-test/base";
+import { expect, test } from "vitest";
+import { createLocalProviders } from "#agent-data/local/index.ts";
+import { currentIde } from "./fixtures/current-ide.ts";
+
+// Contract: a session bound to a task with the bind_task tool gets the task's card, State and
+// latest milestones back in the next model request after a compaction, with the provider the
+// project config chooses, and a part the provider cannot read is reported instead of skipped.
+const root = path.dirname(import.meta.dirname);
+const once = { chunks: { kind: "fixed" as const, size: Number.MAX_SAFE_INTEGER } };
+
+async function project(providers: Record<string, string>) {
+  await mkdir(path.join(root, ".tmp"), { recursive: true });
+  const cwd = await mkdtemp(path.join(root, ".tmp", "task-binding-"));
+  const data = await mkdtemp(path.join(os.tmpdir(), "task-binding-data-"));
+  const configFolder = await mkdtemp(path.join(os.tmpdir(), "task-binding-config-"));
+  const file = path.join(configFolder, "pi-agent-data.json");
+  // The harness runs Pi in its own workspace folder below `.tmp`; the entry covers every folder under it.
+  await writeFile(
+    file,
+    JSON.stringify({
+      projects: {
+        [path.join(root, ".tmp")]: { providers, local: { folder: data, taskPrefix: "TEST" } },
+      },
+    }),
+  );
+  const stored = createLocalProviders({ folder: data, taskPrefix: "TEST" });
+  const { task } = await stored.tasks.create({
+    title: "Bound probe task",
+    description: "Probe card description.",
+    status: "In Progress",
+  });
+  await stored.state.writeSection(task.id, "state", "Probe state: step two of three.\n", {
+    expectedVersion: 0,
+    author: "test",
+  });
+  await stored.milestones.append(task.id, { body: "Probe milestone one.", author: "test" });
+  await stored.milestones.append(task.id, { body: "Probe milestone two.", author: "test" });
+  return {
+    cwd,
+    file,
+    id: task.id,
+    dispose: async () => {
+      await rm(cwd, { recursive: true, force: true });
+      await rm(data, { recursive: true, force: true });
+      await rm(configFolder, { recursive: true, force: true });
+    },
+  };
+}
+
+async function run(name: string, cwd: string, file: string, id: string) {
+  const ide = await currentIde();
+  const result = await new PiIntegrationTest({
+    testName: name,
+    artifactsDir: testArtifactsDir(import.meta.filename),
+    cwd,
+    isolateUserResources: true,
+    environment: { PI_AGENT_DATA_CONFIG: file },
+    extensions: [
+      ide.extension,
+      path.join(root, "src/index.ts"),
+      path.join(import.meta.dirname, "fixtures/compact-once.ts"),
+    ],
+    tools: ["bind_task", "read"],
+    timeoutMs: 120_000,
+    conversation: [
+      assistantMessage(
+        [
+          toolCall({
+            id: "bind",
+            name: "bind_task",
+            arguments: { action: "bind", task: id },
+            ...once,
+          }),
+        ],
+        { stopReason: "toolUse" },
+      ),
+      // Pi keeps the latest 20,000 tokens as they are, so a long reply gives the compaction older
+      // messages to summarize.
+      assistantMessage([text(`Bound. ${"Padding of the reply. ".repeat(5000)}`, once)]),
+      assistantMessage([text("Continuing from the restored task.", once)]),
+    ],
+  }).run("Bind the session to the task.");
+  await ide.record(result.artifacts.directory);
+  return result;
+}
+
+/** The text of each model request's messages. */
+function requestTexts(result: Awaited<ReturnType<typeof run>>): string[] {
+  return result.providerRequests.map((request) => JSON.stringify(request));
+}
+
+test("a bound session gets its task back in the request after a compaction", async () => {
+  const kit = await project({ tasks: "local", state: "local", milestones: "local" });
+  try {
+    const result = await run("task-binding-local", kit.cwd, kit.file, kit.id);
+    expect(getToolExecution(result, "bind").isError, getToolResultText(result, "bind")).toBe(false);
+    expect(getToolResultText(result, "bind")).toContain(kit.id);
+    const requests = requestTexts(result);
+    expect(requests).toHaveLength(3);
+    // Before the compaction nothing but the bind result names the task data.
+    expect(requests[1]).not.toContain("Probe state");
+    const after = requests[2] ?? "";
+    expect(after).toContain("Summary of the earlier work.");
+    expect(after).toContain("Bound probe task");
+    expect(after).toContain("Probe card description.");
+    expect(after).toContain("Probe state: step two of three.");
+    expect(after).toContain("Probe milestone one.");
+    expect(after).toContain("Probe milestone two.");
+  } finally {
+    await kit.dispose();
+  }
+}, 180_000);
+
+test("a task part the provider cannot read is reported in the restored context", async () => {
+  // Supabase has no configuration in the isolated test environment, so State cannot be read.
+  const kit = await project({ tasks: "local", state: "supabase", milestones: "local" });
+  try {
+    const result = await run("task-binding-failure", kit.cwd, kit.file, kit.id);
+    const after = requestTexts(result)[2] ?? "";
+    expect(after).toContain("Bound probe task");
+    expect(after).toContain("Probe milestone two.");
+    expect(after).toContain("TASK_MEMORY_NOT_CONFIGURED");
+    expect(after).not.toContain("Probe state");
+  } finally {
+    await kit.dispose();
+  }
+}, 180_000);
