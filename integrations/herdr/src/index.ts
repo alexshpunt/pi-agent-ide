@@ -405,6 +405,26 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 "Write a plain text message with path and content.",
               );
             const receipts: RecoveryReceipt[] = [];
+            if (
+              source === "herdr:" ||
+              source === "herdr:@helpers" ||
+              (source !== PROFILES && /^herdr:(?!t[a-zA-Z0-9]+$)[^\s/:#]+$/u.test(source))
+            ) {
+              const outcomes = await service.broadcast(source, input.content, receipts);
+              return {
+                source,
+                summary: outcomes.length
+                  ? outcomes
+                      .map(
+                        ({ terminal, outcome, reason }) =>
+                          `${terminal}: ${outcome}${reason ? ` (${reason})` : ""}`,
+                      )
+                      .join("\n")
+                  : "No recipients.",
+                data: { kind: "herdr-broadcast", outcomes, herdrReceipts: receipts },
+                script: { source, outcomes },
+              };
+            }
             await service.send(source, input.content, receipts);
             return {
               source,

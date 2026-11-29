@@ -11,8 +11,14 @@ import {
 } from "./timeline.ts";
 
 export type RecoveryReceipt = { id: string; revision: string };
+export type BroadcastOutcome = {
+  terminal: string;
+  outcome: "submitted" | "refused" | "unknown";
+  reason?: string;
+};
 export interface Bridge {
   version: number;
+  origin?(): Promise<{ terminal: string }>;
   command(name: string, args: Record<string, unknown>): Promise<unknown>;
   commandTracked?(
     name: string,
@@ -422,6 +428,138 @@ export class HerdrService {
         refused ? "not-applied" : "unknown",
       );
     }
+  }
+  /** Send to a snapshot of the listed recipients, without authorizing later single-agent writes. */
+  async broadcast(
+    source: string,
+    message: string,
+    receipts?: RecoveryReceipt[],
+  ): Promise<BroadcastOutcome[]> {
+    if (!message.trim())
+      throw failure("HERDR_INVALID_MESSAGE", source, "Supply a non-empty message.");
+    const self = this.env.HC_TERMINAL_ID?.trim();
+    if (!self)
+      throw failure("HERDR_UNAVAILABLE", source, "Run Pi in a Herdr terminal to broadcast.");
+    const owner = this.owner();
+    const agents = await this.list(true, receipts);
+    let bridge: Bridge | undefined;
+    this.pi.events.emit("herdr:bridge", {
+      provide: (value: Bridge) => {
+        bridge = value;
+      },
+    });
+    const origin = bridge?.origin ? await bridge.origin() : undefined;
+    const matches = agents.filter((agent) =>
+      origin ? agent.terminal === origin.terminal : sameTerminal(agent.terminal, self),
+    );
+    if (matches.length !== 1)
+      throw failure(
+        "HERDR_UNAVAILABLE",
+        source,
+        "The sender cannot be uniquely identified in the current agent list.",
+      );
+    const own = matches[0];
+    const selector = source.slice("herdr:".length);
+    const helpers = this.replicas.get(owner) ?? new Set<string>();
+    let localName: string | undefined;
+    if (selector && selector !== "@helpers") {
+      const catalog = await this.command<{
+        local?: { name?: string };
+        machines?: { name?: string }[];
+      }>("machine.list", {}, source);
+      if (
+        typeof catalog.local?.name !== "string" ||
+        !Array.isArray(catalog.machines) ||
+        catalog.machines.some((machine) => typeof machine.name !== "string")
+      )
+        throw failure(
+          "HERDR_INVALID_REPLY",
+          source,
+          "Herdr returned an invalid machine list. Update the App and reload Pi.",
+        );
+      localName = catalog.local.name;
+      if (selector !== localName && !catalog.machines.some((machine) => machine.name === selector))
+        throw failure(
+          "HERDR_UNKNOWN_MACHINE",
+          source,
+          "That machine is not in the initiating App's registry.",
+        );
+      if (selector === localName && catalog.machines.some((machine) => machine.name === selector))
+        throw failure(
+          "HERDR_AMBIGUOUS_ADDRESS",
+          source,
+          "This name identifies more than one machine.",
+        );
+    }
+    const recipients = agents.filter(
+      (agent) =>
+        agent.terminal !== own.terminal &&
+        (!selector ||
+          (selector === "@helpers"
+            ? [...helpers].some((helper) => agent.terminal === helper)
+            : agent.terminal.startsWith(`${selector}/`) ||
+              (selector === localName && !agent.terminal.includes("/")))),
+    );
+    const tagged = hcTag(senderOf(own.terminal, own.name), message);
+    const results: BroadcastOutcome[] = [];
+    for (const agent of recipients) {
+      const target = `herdr:${agent.terminal}`;
+      let identity: Inspection;
+      try {
+        identity = await this.inspect(target, true, receipts);
+      } catch (error) {
+        results.push({
+          terminal: agent.terminal,
+          outcome: "refused",
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        continue;
+      }
+      if (this.owner() !== owner) {
+        results.push({
+          terminal: agent.terminal,
+          outcome: "refused",
+          reason: "The sending session changed before delivery.",
+        });
+        continue;
+      }
+      try {
+        await this.command(
+          "agent.send",
+          {
+            terminal: agent.terminal,
+            pid: identity.pid,
+            session: identity.session,
+            message: tagged,
+          },
+          target,
+          null,
+          receipts,
+        );
+        this.sends.set(`${owner}\0${agent.terminal}`, {
+          at: Date.now(),
+          pid: identity.pid,
+          session: identity.session,
+          replyHash: replyHashOf(identity),
+        });
+        results.push({ terminal: agent.terminal, outcome: "submitted" });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        const refused =
+          error instanceof ResourceError
+            ? error.effect === "not-applied"
+            : staleIdentity.test(reason) ||
+              /waiting for the user|blocked|still starting|startup|before acting|cannot send.*self/iu.test(
+                reason,
+              );
+        results.push({
+          terminal: agent.terminal,
+          outcome: refused ? "refused" : "unknown",
+          reason,
+        });
+      }
+    }
+    return results;
   }
   /** End the agent read in this session and close its dedicated tab through Herdr's agent.remove. */
   async remove(source: string, receipts?: RecoveryReceipt[]): Promise<void> {
