@@ -33,6 +33,7 @@ test("capability bridge supports agent resource and launch routes", async () => 
       tools: ["read", "write", "delete", "replicate", "subagent", "tame", "wait_for_agents"],
       timeoutMs: 90000,
       conversation: [
+        call("owner-send", "write", { path: "herdr:fixture/t7", content: "owner-fixture" }),
         call("list", "read", { path: "herdr:" }),
         call("read", "read", { path: "herdr:fixture/t7" }),
         call("wait", "wait_for_agents", { path: "herdr:fixture/t7" }),
@@ -55,6 +56,7 @@ test("capability bridge supports agent resource and launch routes", async () => 
       ],
     }).run("Exercise the Herdr capability fixture.");
     for (const id of [
+      "owner-send",
       "list",
       "read",
       "send",
@@ -72,7 +74,7 @@ test("capability bridge supports agent resource and launch routes", async () => 
     ])
       expect(getToolExecution(result, id).isError, id).toBe(false);
     expect(await readFile(path.join(cwd, "herdr-journal.txt"), "utf8")).toBe(
-      'send:fixture/t7:hello-fixture\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">broadcast-fixture</hc>\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">helpers-fixture</hc>\nsubagent:check-fixture:research\nremove:fixture/t9\nreplicate:check-fixture\nsend:fixture/t9:hello-fixture\nremove:fixture/t9\n',
+      'send:fixture/t7:owner-fixture\nsend:fixture/t7:hello-fixture\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">broadcast-fixture</hc>\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">helpers-fixture</hc>\nsubagent:check-fixture:research\nremove:fixture/t9\nreplicate:check-fixture\nsend:fixture/t9:hello-fixture\nremove:fixture/t9\n',
     );
   } finally {
     await rm(cwd, { recursive: true, force: true });
