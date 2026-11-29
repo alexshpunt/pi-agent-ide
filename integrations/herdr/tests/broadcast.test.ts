@@ -4,6 +4,7 @@ import { HerdrService } from "#herdr/service.ts";
 function setup(
   agents = ["workstation/t1", "workstation/t2", "workstation/t3", "other/t4"],
   origin?: string,
+  machines = ["other", "empty"],
 ) {
   const sends: { terminal: string; message: string }[] = [];
   const events = {
@@ -16,7 +17,7 @@ function setup(
           if (name === "machine.list")
             return {
               local: { name: "workstation", id: "local-id" },
-              machines: [{ name: "other" }, { name: "empty" }],
+              machines: machines.map((name) => ({ name })),
             };
           if (name === "agent.inspect")
             return {
@@ -46,9 +47,9 @@ describe("broadcast", () => {
     const { service, sends } = setup();
     const results = await service.broadcast("herdr:", "fixture");
     expect(results.map(({ terminal, outcome }) => [terminal, outcome])).toEqual([
-      ["workstation/t2", "submitted"],
+      ["workstation/t2", "delivered"],
       ["workstation/t3", "refused"],
-      ["other/t4", "submitted"],
+      ["other/t4", "delivered"],
     ]);
     expect(sends.map(({ terminal }) => terminal)).toEqual(["workstation/t2", "other/t4"]);
     expect(sends.every(({ message }) => message === '<hc from="workstation/t1">fixture</hc>')).toBe(
@@ -66,6 +67,19 @@ describe("broadcast", () => {
       code: "HERDR_UNAVAILABLE",
     });
     expect(unknown.sends).toEqual([]);
+  });
+  it("refuses a machine and terminal collision and names explicit alternatives", async () => {
+    const { service, sends } = setup(["t1", "t7", "t7/t8"], "t1", ["t7"]);
+    await expect(service.isBroadcast("herdr:t7")).rejects.toMatchObject({
+      code: "HERDR_AMBIGUOUS_ADDRESS",
+      message: expect.stringContaining("herdr:@machine/t7"),
+    });
+    expect(sends).toEqual([]);
+    expect(await service.isBroadcast("herdr:@terminal/t7")).toBe(false);
+    expect(await service.isBroadcast("herdr:@machine/t7")).toBe(true);
+    expect(
+      (await service.broadcast("herdr:@machine/t7", "fixture")).map((item) => item.terminal),
+    ).toEqual(["t7/t8"]);
   });
   it("includes bare local terminal addresses in a local-machine broadcast", async () => {
     const { service } = setup(["t1", "t2", "other/t4"], "t1");
