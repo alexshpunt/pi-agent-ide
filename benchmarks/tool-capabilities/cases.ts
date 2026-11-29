@@ -1827,6 +1827,7 @@ add(
 const overviewFixtures = [
   { name: "lines", rows: 2100, padding: "  consume(value);" },
   { name: "bytes", rows: 1000, padding: `  consume("${"界".repeat(30)}");` },
+  { name: "large", rows: 2100, padding: `  consume("${"x".repeat(260)}");` },
 ].map(({ name, rows, padding }) => ({
   name,
   rows,
