@@ -23,6 +23,7 @@ export function terminalPendingWork(
         state,
         wakes: running || !session.completionDelivered,
         startedAt: session.startedAt,
+        ...(session.endedAt === undefined ? {} : { endedAt: session.endedAt }),
       },
     ];
   });

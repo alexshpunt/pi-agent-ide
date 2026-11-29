@@ -6,6 +6,7 @@ export interface PendingWork {
   state: string;
   wakes: boolean;
   startedAt: number;
+  endedAt?: number;
 }
 
 /** Publish a current snapshot to any consumer without retaining a second lifecycle. */

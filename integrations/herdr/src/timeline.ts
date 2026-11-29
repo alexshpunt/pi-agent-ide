@@ -16,6 +16,7 @@ export interface PendingItem {
   state: string;
   wakes: boolean | null;
   startedAt: number;
+  endedAt?: number;
 }
 export interface Inspection {
   terminal: string;
@@ -81,7 +82,7 @@ export function budgetValue(raw: unknown): number {
 }
 
 function pendingLine(item: PendingItem, now = Date.now()): string {
-  const seconds = Math.max(0, Math.floor((now - item.startedAt) / 1000));
+  const seconds = Math.max(0, Math.floor(((item.endedAt ?? now) - item.startedAt) / 1000));
   const age = seconds >= 60 ? `${Math.floor(seconds / 60)}m` : `${seconds}s`;
   const started =
     Number.isFinite(item.startedAt) && Math.abs(item.startedAt) <= 8.64e15

@@ -48,7 +48,7 @@ describe("terminal pending snapshot", () => {
     expect(items[0]).toMatchObject({ wakes: true, startedAt: 1000 });
     expect(items[0]?.summary).toContain("cargo fixture");
     expect(items[0]?.summary).not.toContain("private second line");
-    expect(items[1]).toMatchObject({ wakes: false });
+    expect(items[1]).toMatchObject({ wakes: false, startedAt: 1000, endedAt: 2000 });
     expect(items[1]?.state).toContain("3");
     expect(terminalPendingWork(manager, "owner", 400_000)).toHaveLength(1);
     expect(terminalPendingWork(manager)).toEqual([]);
