@@ -102,6 +102,25 @@ add(
   },
 );
 add(
+  "herdr-helper-broadcast",
+  ["herdr.helper-broadcast"],
+  'Claim herdr:fixture/t7 with tame, write "helpers-fixture" to herdr:@helpers, then release that helper with tame. Do not modify local files.',
+  [
+    { tool: "tame", args: { terminal: "herdr:fixture/t7", action: "claim" } },
+    { tool: "write", args: { path: "herdr:@helpers", content: "helpers-fixture" }, after: [0] },
+    { tool: "tame", args: { terminal: "herdr:fixture/t7", action: "release" }, after: [1] },
+  ],
+  {
+    setup: "herdr",
+    files: {},
+    expected: {
+      "herdr-journal.txt":
+        'send:fixture/t7:<hc from="fixture/t0 fixture-sender">helpers-fixture</hc>\n',
+    },
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+add(
   "herdr-subagent",
   ["herdr.profile-subagent"],
   'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. After the launch returns, Delete the returned agent address to close it. Do not write or modify local files.',
