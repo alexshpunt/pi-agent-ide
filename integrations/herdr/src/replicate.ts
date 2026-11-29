@@ -498,10 +498,13 @@ export class ReplicaWatcher {
     )
       return;
     const source = `herdr:${replica.terminal}`;
-    this.deliver(replica, owner, signal, `Inspection ended for ${replica.name} in ${source}.`, {
-      status: "exited",
-      final: true,
-    });
+    this.deliver(
+      replica,
+      owner,
+      signal,
+      `${titleOf(replica.kind)} ${replica.name} in ${source} exited before it could be inspected. Read its tab in Herdr for the error.`,
+      { status: "exited", final: true },
+    );
   }
 
   /** Wait until the helper answers and its ownership is verified. */
@@ -562,10 +565,13 @@ export class ReplicaWatcher {
       await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
       if (signal.aborted) return undefined;
     }
-    this.deliver(replica, owner, signal, `Unconfirmed ${replica.name} in ${source}.`, {
-      status: "failed",
-      final: true,
-    });
+    this.deliver(
+      replica,
+      owner,
+      signal,
+      `Could not verify startup of ${titleOf(replica.kind).toLowerCase()} ${replica.name} in ${source}. Inspect it in Herdr before taking further action.`,
+      { status: "failed", final: true },
+    );
     return undefined;
   }
 }
