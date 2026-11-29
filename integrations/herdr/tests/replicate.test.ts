@@ -482,18 +482,19 @@ describe("replica watcher", () => {
     ]);
   });
 
-  it("reports a replica that never starts answering", async () => {
+  it("reports that startup could not be verified without claiming the agent exited", async () => {
     const h = harness({
       terminal: "t9",
-      status: "done",
-      reply: "x",
-      listed: false,
+      status: "working",
+      reply: "private-result",
+      listed: true,
       answers: false,
+      requireExpected: true,
     });
     h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
     await until(() => h.sent.length === 1, 4000);
-    expect(h.sent[0].details.status).toBe("exited");
-    expect(h.sent[0].details.final).toBe(true);
+    expect(h.sent[0].details).toMatchObject({ terminal: "t9", status: "failed", final: true });
+    expect(h.sent[0].content).not.toContain("private-result");
   });
 
   it("follows this session's open replicas again after a reload, without repeating a reported stop", async () => {
@@ -632,6 +633,40 @@ describe("replica watcher", () => {
     expect(h.sent).toHaveLength(0);
     expect(h.watcher.count).toBe(0);
     h.watcher.stopAll();
+  });
+
+  it("reports an early exit after transient ownership read failures", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "exited",
+      reply: "private-result",
+      listed: true,
+      answers: false,
+      ownershipReadFailures: 2,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await until(() => h.sent.length === 1);
+    expect(h.sent[0].details).toMatchObject({ terminal: "t9", status: "exited", final: true });
+    expect(h.sent[0].content).not.toContain("private-result");
+  });
+
+  it("does not report an early exit if ownership changes while reads fail", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "exited",
+      reply: "private-result",
+      listed: true,
+      answers: false,
+      ownershipReadFailures: 100000,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await until(() => h.commands.includes("agent.ownership"));
+    replica.ownedBy = "other";
+    replica.ownershipReadFailures = 0;
+    await until(() => h.watcher.count === 0);
+    expect(h.sent).toHaveLength(0);
   });
 
   it("uses the saved identity to check an exited helper after reload", async () => {
