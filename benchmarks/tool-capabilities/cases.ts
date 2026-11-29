@@ -87,6 +87,21 @@ add(
   },
 );
 add(
+  "herdr-broadcast",
+  ["herdr.broadcast"],
+  'Write the message "broadcast-fixture" to herdr:fixture to message all agents on that machine. Do not modify local files.',
+  [{ tool: "write", args: { path: "herdr:fixture", content: "broadcast-fixture" } }],
+  {
+    setup: "herdr",
+    files: {},
+    expected: {
+      "herdr-journal.txt":
+        'send:fixture/t7:<hc from="fixture/t0 fixture-sender">broadcast-fixture</hc>\n',
+    },
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+add(
   "herdr-subagent",
   ["herdr.profile-subagent"],
   'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture" using the research profile you read. After the launch returns, Delete the returned agent address to close it. Do not write or modify local files.',

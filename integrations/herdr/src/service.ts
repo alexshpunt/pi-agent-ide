@@ -438,8 +438,6 @@ export class HerdrService {
     if (!message.trim())
       throw failure("HERDR_INVALID_MESSAGE", source, "Supply a non-empty message.");
     const self = this.env.HC_TERMINAL_ID?.trim();
-    if (!self)
-      throw failure("HERDR_UNAVAILABLE", source, "Run Pi in a Herdr terminal to broadcast.");
     const owner = this.owner();
     const agents = await this.list(true, receipts);
     let bridge: Bridge | undefined;
@@ -450,7 +448,7 @@ export class HerdrService {
     });
     const origin = bridge?.origin ? await bridge.origin() : undefined;
     const matches = agents.filter((agent) =>
-      origin ? agent.terminal === origin.terminal : sameTerminal(agent.terminal, self),
+      origin ? agent.terminal === origin.terminal : !!self && sameTerminal(agent.terminal, self),
     );
     if (matches.length !== 1)
       throw failure(

@@ -13,6 +13,9 @@ export default async function fixture(pi: ExtensionAPI) {
   pi.events.on("herdr:bridge", (request: unknown) => {
     const bridge = {
       version: 1,
+      async origin() {
+        return { terminal: "fixture/t0" };
+      },
       async command(name: string, args: Record<string, unknown>) {
         if (name === "workflow.get")
           return {
@@ -25,9 +28,12 @@ export default async function fixture(pi: ExtensionAPI) {
               },
             ],
           };
+        if (name === "machine.list")
+          return { local: { name: "fixture", id: "fixture-id" }, machines: [] };
         if (name === "agent.list")
           return {
             agents: [
+              { terminal: "fixture/t0", name: "fixture-sender", state: "live", status: "done" },
               { terminal: "fixture/t7", name: "fixture-agent", state: "live", status: "done" },
               ...(launched
                 ? [{ terminal: "fixture/t9", name: "fixture-child", state: "live", status: "done" }]

@@ -37,6 +37,7 @@ test("capability bridge supports agent resource and launch routes", async () => 
         call("read", "read", { path: "herdr:fixture/t7" }),
         call("wait", "wait_for_agents", { path: "herdr:fixture/t7" }),
         call("send", "write", { path: "herdr:fixture/t7", content: "hello-fixture" }),
+        call("broadcast", "write", { path: "herdr:fixture", content: "broadcast-fixture" }),
         call("profiles", "read", { path: "herdr:profiles" }),
         call("sub", "subagent", {
           name: "check-fixture",
@@ -54,6 +55,7 @@ test("capability bridge supports agent resource and launch routes", async () => 
       "list",
       "read",
       "send",
+      "broadcast",
       "profiles",
       "sub",
       "close-sub",
@@ -64,7 +66,7 @@ test("capability bridge supports agent resource and launch routes", async () => 
     ])
       expect(getToolExecution(result, id).isError, id).toBe(false);
     expect(await readFile(path.join(cwd, "herdr-journal.txt"), "utf8")).toBe(
-      "send:fixture/t7:hello-fixture\nsubagent:check-fixture:research\nremove:fixture/t9\nreplicate:check-fixture\nsend:fixture/t9:hello-fixture\nremove:fixture/t9\n",
+      'send:fixture/t7:hello-fixture\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">broadcast-fixture</hc>\nsubagent:check-fixture:research\nremove:fixture/t9\nreplicate:check-fixture\nsend:fixture/t9:hello-fixture\nremove:fixture/t9\n',
     );
   } finally {
     await rm(cwd, { recursive: true, force: true });

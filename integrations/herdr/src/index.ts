@@ -419,7 +419,10 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                         ({ terminal, outcome, reason }) =>
                           `${terminal}: ${outcome}${reason ? ` (${reason})` : ""}`,
                       )
-                      .join("\n")
+                      .join("\n") +
+                    (outcomes.some(({ outcome }) => outcome === "unknown")
+                      ? "\nInspect unknown deliveries before retrying them."
+                      : "")
                   : "No recipients.",
                 data: { kind: "herdr-broadcast", outcomes, herdrReceipts: receipts },
                 script: { source, outcomes },
@@ -483,7 +486,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
             },
           });
         api.describe(
-          "Write to herdr:<terminal> to send a steering message; delete it to close the agent and its tab. Read the target first in this session.",
+          "Write to herdr:<terminal> to send a steering message; delete it to close the agent and its tab. Read the target first in this session. Broadcast with herdr: (all), herdr:<machine>, or herdr:@helpers (your helpers).",
         );
       },
     }),
