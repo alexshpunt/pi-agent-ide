@@ -38,13 +38,13 @@ export async function registerBuiltinModules<TApi extends ExtensionAPI>(
         dependents.length > 0 ? `, except ${dependents.join(", ")}, which need it` : ""
       }.`;
       problems.report({
-        summary: `${module.name ?? module.id} could not start`,
+        summary: `${module.name ?? module.id} module failed to load`,
         error,
-        ...(missing ? { displayError: `Unavailable package: ${missing}` } : {}),
-        context: [`Builtin: ${module.id}`, ...(missing ? [`Unavailable package: ${missing}`] : [])],
+        ...(missing ? { displayError: `Missing dependency: ${missing}` } : {}),
+        context: [`Module: ${module.id}`, ...(missing ? [`Missing dependency: ${missing}`] : [])],
         consequence: missing
-          ? `${remaining} Refresh the installation.`
-          : `${remaining} Tell the maintainers.`,
+          ? `${remaining} The pi-agent-ide installation may be incomplete. Reinstall the package and restart Pi.`
+          : `${remaining} Please report this so it can be fixed:`,
       });
     }
   }
