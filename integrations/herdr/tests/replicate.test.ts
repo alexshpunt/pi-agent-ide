@@ -196,6 +196,25 @@ describe("replica watcher", () => {
     h.watcher.stopAll();
   });
 
+  it("delivers a stop after temporary ownership read failures", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.ownershipReadFailures = 2;
+    replica.status = "done";
+    answer(replica, "finished-result");
+    await until(() => h.sent.some((item) => item.content.includes("finished-result")));
+    expect(h.watcher.count).toBe(1);
+    h.watcher.stopAll();
+  });
+
   it("removes implicit write authority when a helper is released", async () => {
     const replica: Fake = {
       terminal: "t9",
