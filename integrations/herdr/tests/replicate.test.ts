@@ -583,6 +583,38 @@ describe("replica watcher", () => {
     h.watcher.stopAll();
   });
 
+  it("does not resume a stale ownership revision after reload", async () => {
+    const h = harness({
+      terminal: "t9",
+      status: "done",
+      reply: "new-owner-result",
+      listed: true,
+      answers: true,
+      revision: 2,
+    });
+    const branch = [
+      {
+        type: "custom",
+        customType: "herdr-helper-tamed",
+        data: { terminal: "t9", name: "r", owner: "owner" },
+      },
+      {
+        type: "custom",
+        customType: "herdr-helper-identity",
+        data: { terminal: "t9", owner: "owner", pid: 7, session: "replica-session", revision: 0 },
+      },
+    ];
+    h.watcher.restore({
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch },
+    } as never);
+    await settle();
+    expect(h.sent).toHaveLength(0);
+    expect(h.watcher.count).toBe(0);
+    h.watcher.stopAll();
+  });
+
   it("uses the saved identity to check an exited helper after reload", async () => {
     const h = harness({
       terminal: "t9",
