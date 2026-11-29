@@ -40,6 +40,7 @@ export async function registerBuiltinModules<TApi extends ExtensionAPI>(
       problems.report({
         summary: `${module.name ?? module.id} module failed to load`,
         error,
+        ...(missing ? { displayError: `Missing dependency: ${missing}` } : {}),
         context: [`Module: ${module.id}`, ...(missing ? [`Missing dependency: ${missing}`] : [])],
         consequence: missing
           ? `${remaining} The pi-agent-ide installation may be incomplete. Reinstall the package and restart Pi.`

@@ -174,6 +174,47 @@ describe("module registration", () => {
     started.length = 0;
   });
 
+  test.each([
+    {
+      code: "ERR_MODULE_NOT_FOUND",
+      message: "Cannot find package '@fixture/dependency' imported from /tmp/test.mjs",
+      expected: "@fixture/dependency",
+    },
+    { code: "MODULE_NOT_FOUND", message: "Cannot find module './fixture.js'", expected: undefined },
+    {
+      code: "MODULE_NOT_FOUND",
+      message: "Cannot find module 'C:\\fixture.js'",
+      expected: undefined,
+    },
+    {
+      code: "SOME_OTHER_ERROR",
+      message: "Cannot find module 'fixture-dependency'",
+      expected: undefined,
+    },
+  ])(
+    "distinguishes missing packages from other load failures: $message",
+    async ({ code, message, expected }) => {
+      const { api } = fakeApi();
+      const problems: Problem[] = [];
+      await registerBuiltinModules(
+        [
+          module("doctor", () => {
+            throw Object.assign(new Error(message), { code });
+          }),
+        ],
+        api,
+        { preferences: {} },
+        {
+          guard: (target, owner) => guardExtensionApi(target, owner, () => {}),
+          report: (problem) => problems.push(problem),
+        },
+      );
+      expect(problems).toHaveLength(1);
+      if (expected) expect(problems[0]?.displayError).toContain(expected);
+      else expect(problems[0]?.displayError).toBeUndefined();
+    },
+  );
+
   test("a module that throws while registering leaves the other modules working", async () => {
     const { api, hooks } = fakeApi();
     const problems: Problem[] = [];
