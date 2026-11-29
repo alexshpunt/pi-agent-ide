@@ -7,6 +7,7 @@ function setup(
   machines = ["other", "empty"],
 ) {
   const sends: { terminal: string; message: string }[] = [];
+  const owners: Record<string, string | null> = {};
   const events = {
     emit(_name: string, request: { provide(api: unknown): void }) {
       request.provide({
@@ -26,6 +27,17 @@ function setup(
               session: "session",
               inspection: { busy: false, events: [] },
             };
+          if (name === "agent.ownership")
+            return {
+              owner:
+                owners[String(args.terminal)] === null
+                  ? null
+                  : {
+                      session: owners[String(args.terminal)] ?? "owner",
+                      terminal: "workstation/t1",
+                    },
+              revision: 1,
+            };
           if (name === "agent.send") {
             if (args.terminal === "workstation/t3") throw new Error("waiting for the user");
             sends.push({ terminal: String(args.terminal), message: String(args.message) });
@@ -39,6 +51,7 @@ function setup(
   return {
     service: new HerdrService({ events } as never, () => "owner", { HC_TERMINAL_ID: "t1" }),
     sends,
+    owners,
   };
 }
 
@@ -117,6 +130,29 @@ describe("broadcast", () => {
       { terminal: "t2", outcome: "unknown" },
     ]);
     expect(attempts).toBe(1);
+  });
+  it("refuses helpers whose ownership has been released or transferred", async () => {
+    const { service, sends, owners } = setup();
+    service.adopt("workstation/t2");
+    service.adopt("other/t4");
+    owners["workstation/t2"] = null;
+    owners["other/t4"] = "another-session";
+    expect(await service.broadcast("herdr:@helpers", "fixture")).toMatchObject([
+      { terminal: "workstation/t2", outcome: "refused" },
+      { terminal: "other/t4", outcome: "refused" },
+    ]);
+    expect(sends).toEqual([]);
+  });
+  it("resolves an unambiguous bare helper address without messaging a similarly numbered agent", async () => {
+    const unique = setup(["workstation/t1", "other/t4"]);
+    unique.service.adopt("t4");
+    expect(await unique.service.broadcast("herdr:@helpers", "fixture")).toMatchObject([
+      { terminal: "other/t4", outcome: "delivered" },
+    ]);
+    const ambiguous = setup(["workstation/t1", "workstation/t4", "other/t4"]);
+    ambiguous.service.adopt("t4");
+    expect(await ambiguous.service.broadcast("herdr:@helpers", "fixture")).toEqual([]);
+    expect(ambiguous.sends).toEqual([]);
   });
   it("limits machine and helper broadcasts and refuses unknown machines", async () => {
     const { service } = setup();
