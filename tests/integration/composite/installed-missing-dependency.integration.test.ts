@@ -46,6 +46,7 @@ test("a broken installed dependency disables the affected module without stoppin
       artifactsDir: testArtifactsDir(import.meta.filename),
       cwd: root,
       extensions: [extension],
+      environment: { NODE_OPTIONS: "--no-global-search-paths" },
       tools: ["bash"],
       rawMode: false,
       conversation: [
