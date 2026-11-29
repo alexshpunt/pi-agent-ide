@@ -75,16 +75,26 @@ describe("a message written to an agent", () => {
   });
 
   it("uses the caller's exact origin when terminal IDs collide across machines", async () => {
-    const b = bridge({ "agent.list": () => ({ agents: [self, { terminal: "t3", name: "local" }] }) });
-    const events = { emit(name: string, request: { provide(api: unknown): void }) {
-      b.events.emit(name, { provide(api) { request.provide({ ...(api as object), origin: async () => ({ terminal: "t3" }) }); } });
-    } };
+    const b = bridge({
+      "agent.list": () => ({ agents: [self, { terminal: "t3", name: "local" }] }),
+    });
+    const events = {
+      emit(name: string, request: { provide(api: unknown): void }) {
+        b.events.emit(name, {
+          provide(api) {
+            request.provide({ ...(api as object), origin: async () => ({ terminal: "t3" }) });
+          },
+        });
+      },
+    };
     const service = new HerdrService({ events } as never, () => "owner", env);
     expect(await service.sender()).toBe("t3 local");
   });
 
   it("does not attribute a sender to another machine when origin is unavailable and IDs collide", async () => {
-    const b = bridge({ "agent.list": () => ({ agents: [self, { terminal: "t3", name: "local" }] }) });
+    const b = bridge({
+      "agent.list": () => ({ agents: [self, { terminal: "t3", name: "local" }] }),
+    });
     const service = new HerdrService({ events: b.events } as never, () => "owner", env);
     expect(await service.sender()).toBe("t3");
   });

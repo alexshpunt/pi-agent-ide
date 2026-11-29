@@ -137,15 +137,26 @@ export class HerdrService {
     if (this.self?.terminal === id && Date.now() - this.self.at < SELF_TTL_MS)
       return this.self.sender;
     try {
-      const agents = await Promise.race([
-        this.list(),
+      let bridge: Bridge | undefined;
+      this.pi.events.emit("herdr:bridge", {
+        provide: (value: Bridge) => {
+          bridge = value;
+        },
+      });
+      const [agents, origin] = await Promise.race([
+        Promise.all([
+          this.list(),
+          bridge?.origin ? bridge.origin().catch(() => undefined) : Promise.resolve(undefined),
+        ]),
         new Promise<never>((_, reject) => {
           setTimeout(() => reject(new Error("lookup timed out")), SELF_LOOKUP_MS).unref();
         }),
       ]);
-      const own = agents.find(
-        (agent) => agent.terminal === id || agent.terminal.endsWith(`/${id}`),
-      );
+      const matches = origin?.terminal
+        ? agents.filter((agent) => agent.terminal === origin.terminal)
+        : agents.filter((agent) => sameTerminal(agent.terminal, id));
+      const own = matches.length === 1 ? matches[0] : undefined;
+      if (!own && origin?.terminal) return origin.terminal;
       if (own) {
         const sender = senderOf(own.terminal, own.name);
         this.self = { terminal: id, sender, at: Date.now() };
