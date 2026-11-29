@@ -67,6 +67,43 @@ describe("broadcast", () => {
     });
     expect(unknown.sends).toEqual([]);
   });
+  it("includes bare local terminal addresses in a local-machine broadcast", async () => {
+    const { service } = setup(["t1", "t2", "other/t4"], "t1");
+    expect(
+      (await service.broadcast("herdr:workstation", "fixture")).map((item) => item.terminal),
+    ).toEqual(["t2"]);
+  });
+  it("reports an uncertain send without retrying it", async () => {
+    let attempts = 0;
+    const events = {
+      emit(_name: string, request: { provide(api: unknown): void }) {
+        request.provide({
+          version: 1,
+          origin: async () => ({ terminal: "t1" }),
+          async command(name: string, args: Record<string, unknown>) {
+            if (name === "agent.list") return { agents: [{ terminal: "t1" }, { terminal: "t2" }] };
+            if (name === "agent.inspect")
+              return {
+                terminal: args.terminal,
+                pid: 1,
+                session: "s",
+                inspection: { busy: false, events: [] },
+              };
+            if (name === "agent.send") {
+              attempts++;
+              throw new Error("connection lost");
+            }
+            throw new Error("Unexpected command");
+          },
+        });
+      },
+    };
+    const service = new HerdrService({ events } as never, () => "owner", {});
+    expect(await service.broadcast("herdr:", "fixture")).toMatchObject([
+      { terminal: "t2", outcome: "unknown" },
+    ]);
+    expect(attempts).toBe(1);
+  });
   it("limits machine and helper broadcasts and refuses unknown machines", async () => {
     const { service } = setup();
     service.adopt("workstation/t2");
