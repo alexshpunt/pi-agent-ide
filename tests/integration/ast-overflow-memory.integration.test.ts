@@ -39,6 +39,7 @@ test("a large C++ overview does not retain the parser's linear memory", async ()
       artifactsDir: testArtifactsDir(import.meta.filename),
       cwd,
       transport: "rpc",
+      environment: { JITI_DEBUG: "1" },
       timeoutMs: 180_000,
       extensions: [
         path.resolve("src/pi-agent-ide.ts"),
