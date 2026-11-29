@@ -4,6 +4,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import {
+  address,
   failure,
   hcTag,
   sameTerminal,
@@ -17,6 +18,8 @@ import { signature, sleep, type AgentWaiter, type Target } from "./wait.ts";
 
 export const REPLICA_MESSAGE = "herdr-replica";
 export const REPLICA_CLOSED = "herdr-replica-closed";
+export const HELPER_TAMED = "herdr-helper-tamed";
+export const HELPER_IDENTITY = "herdr-helper-identity";
 export const namePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 /** Herdr's refusal of a replica or sub-agent of an agent that is already nested as deep as allowed. */
 export const NESTING_LIMIT = /nesting stops at depth/u;
@@ -55,6 +58,8 @@ export interface Replica {
   since?: number;
   after?: string;
   restored: boolean;
+  identity?: Identity;
+  revision?: number;
 }
 /** The tools whose results start a followed agent. */
 const LAUNCH_TOOLS = new Map<unknown, HelperKind>([
@@ -96,10 +101,46 @@ export function replicaAssignment(name: string, task: string): string {
   ].join("\n");
 }
 
+type Ownership = { owner: { terminal: string; session: string } | null; revision: number };
+type Identity = { pid: number; session: string };
+
+async function ownership(
+  service: AgentWaiter["service"],
+  terminal: string,
+  action: "read" | "claim" | "release",
+  expected: Identity | undefined,
+  revision?: number,
+): Promise<Ownership> {
+  const value: unknown = await service.command(
+    "agent.ownership",
+    {
+      action,
+      terminal,
+      ...(expected === undefined ? {} : { expected }),
+      ...(revision === undefined ? {} : { revision }),
+    },
+    `herdr:${terminal}`,
+  );
+  const result = record(value);
+  const holder = result?.owner === null ? null : record(result?.owner);
+  if (
+    !result ||
+    typeof result.revision !== "number" ||
+    !Number.isSafeInteger(result.revision) ||
+    result.revision < 0 ||
+    (holder !== null &&
+      (!holder || typeof holder.session !== "string" || typeof holder.terminal !== "string"))
+  )
+    throw new Error("Invalid helper ownership result");
+  return result as Ownership;
+}
 /** Follows each replica of the current session and reports every new stop to it as a message. */
 export class ReplicaWatcher {
   /** Followed agents by terminal: the watch to abort and what kind of agent it is. */
-  private readonly follows = new Map<string, { controller: AbortController; kind: HelperKind }>();
+  private readonly follows = new Map<
+    string,
+    { controller: AbortController; kind: HelperKind; owner: string }
+  >();
   private readonly followed = new Set<string>();
   private context: ExtensionContext | undefined;
   constructor(
@@ -194,10 +235,41 @@ export class ReplicaWatcher {
           finished.add(details.terminal);
         } else if (replica)
           replica.after = typeof details.signature === "string" ? details.signature : undefined;
+      } else if (entry?.type === "custom" && entry.customType === HELPER_TAMED) {
+        const data = record(entry.data);
+        if (data?.owner === owner && typeof data.terminal === "string") {
+          for (const key of finished) if (sameTerminal(key, data.terminal)) finished.delete(key);
+          for (const key of replicas.keys())
+            if (sameTerminal(key, data.terminal)) replicas.delete(key);
+          replicas.set(data.terminal, {
+            terminal: data.terminal,
+            name: typeof data.name === "string" ? data.name : data.terminal,
+            kind: "subagent",
+            restored: true,
+          });
+        }
+      } else if (entry?.type === "custom" && entry.customType === HELPER_IDENTITY) {
+        const data = record(entry.data);
+        if (
+          data?.owner === owner &&
+          typeof data.terminal === "string" &&
+          typeof data.pid === "number" &&
+          typeof data.session === "string" &&
+          typeof data.revision === "number"
+        ) {
+          const replica = [...replicas.values()].find((item) =>
+            sameTerminal(item.terminal, data.terminal as string),
+          );
+          if (replica) {
+            replica.identity = { pid: data.pid, session: data.session };
+            replica.revision = data.revision;
+          }
+        }
       } else if (entry?.type === "custom" && entry.customType === REPLICA_CLOSED) {
         const data = record(entry.data);
         if (data?.owner === owner && typeof data.terminal === "string") {
-          replicas.delete(data.terminal);
+          for (const key of replicas.keys())
+            if (sameTerminal(key, data.terminal)) replicas.delete(key);
           finished.add(data.terminal);
         }
       }
@@ -209,46 +281,92 @@ export class ReplicaWatcher {
   /** Follow a replica until it exits, is closed or the session changes. */
   follow(replica: Replica, cwd: string): void {
     this.followed.add(replica.terminal);
-    this.follows.get(replica.terminal)?.controller.abort();
+    for (const [terminal, existing] of this.follows) {
+      if (sameTerminal(terminal, replica.terminal)) {
+        existing.controller.abort();
+        this.follows.delete(terminal);
+        this.service.unadopt(terminal, existing.owner);
+      }
+    }
     const controller = new AbortController();
-    this.follows.set(replica.terminal, { controller, kind: replica.kind ?? "replica" });
-    this.waiter.service.adopt(replica.terminal);
-    this.updateStatus();
     const owner = this.owner();
-    // Any failure ends the watch; the original must hear that its replica is no longer followed.
+    this.follows.set(replica.terminal, { controller, kind: replica.kind ?? "replica", owner });
+    this.updateStatus();
+    // Never disclose a timeline without verifying ownership.
     void this.run(replica, controller.signal, cwd, owner)
-      .catch((error) =>
-        this.deliver(
-          replica,
-          owner,
-          controller.signal,
-          `Following ${titleOf(replica.kind).toLowerCase()} ${replica.name} in herdr:${replica.terminal} failed: ${messageOf(error)}\nRead it, and call wait_for_agents for it when you need its next result.`,
-          { status: "failed", final: true },
-        ),
-      )
       .catch(() => {
-        /* Pi refused the message; nothing is left to tell. */
+        // Never disclose a helper's timeline when ownership cannot be verified.
       })
       .finally(() => {
         if (this.follows.get(replica.terminal)?.controller === controller) {
           this.follows.delete(replica.terminal);
+          this.service.unadopt(replica.terminal, owner);
           this.updateStatus();
         }
       });
   }
 
+  async tame(
+    source: string,
+    action: "claim" | "release" | "status",
+    cwd: string,
+  ): Promise<{
+    terminal: string;
+    action: "claim" | "release" | "status";
+    status?: "free" | "mine" | "other";
+  }> {
+    const target = address(source.startsWith("herdr:") ? source : `herdr:${source}`);
+    if (!target || target.history)
+      throw failure("HERDR_INVALID_ADDRESS", source, "Use a Herdr agent address.");
+    if (process.env.HC_TERMINAL_ID && sameTerminal(target.terminal, process.env.HC_TERMINAL_ID))
+      throw new Error("Cannot tame the calling agent");
+    const owner = this.owner();
+    const value = await this.service.inspect(`herdr:${target.terminal}`);
+    const identity = { pid: value.pid, session: value.session };
+    const current = await ownership(this.service, target.terminal, "read", identity);
+    if (owner !== this.owner()) throw new Error("Session changed; inspect the agent again");
+    if (action === "status")
+      return {
+        terminal: target.terminal,
+        action,
+        status:
+          current.owner === null ? "free" : current.owner.session === owner ? "mine" : "other",
+      };
+    if (action === "claim") {
+      const claimed = await ownership(this.service, target.terminal, "claim", identity);
+      if (claimed.owner?.session !== owner || owner !== this.owner())
+        throw new Error("Session changed; inspect ownership before retrying");
+      const name = value.name || target.terminal;
+      this.pi.appendEntry(HELPER_TAMED, { terminal: target.terminal, name, owner });
+      this.follow({ terminal: target.terminal, name, kind: "subagent", restored: false }, cwd);
+    } else {
+      if (current.owner?.session !== owner)
+        throw new Error("Only the owner can release this agent");
+      await ownership(this.service, target.terminal, "release", identity, current.revision);
+      if (owner === this.owner()) this.closed(target.terminal);
+    }
+    return { terminal: target.terminal, action };
+  }
   /** The original closed the replica, by its full or bare address: stop following it and keep that across reloads. */
   closed(address: string): void {
     const terminal = [...this.follows.keys()].find((key) => sameTerminal(key, address));
-    if (terminal === undefined) return;
-    this.follows.get(terminal)?.controller.abort();
+    if (terminal === undefined) {
+      this.pi.appendEntry(REPLICA_CLOSED, { terminal: address, owner: this.owner() });
+      return;
+    }
+    const follow = this.follows.get(terminal);
+    follow?.controller.abort();
     this.follows.delete(terminal);
+    this.service.unadopt(terminal, follow?.owner);
     this.pi.appendEntry(REPLICA_CLOSED, { terminal, owner: this.owner() });
     this.updateStatus();
   }
 
   stopAll(): void {
-    for (const { controller } of this.follows.values()) controller.abort();
+    for (const [terminal, { controller, owner }] of this.follows) {
+      controller.abort();
+      this.service.unadopt(terminal, owner);
+    }
     this.follows.clear();
     this.updateStatus();
   }
@@ -280,6 +398,29 @@ export class ReplicaWatcher {
     );
   }
 
+  private async stillOwned(
+    terminal: string,
+    identity: Identity,
+    revision: number,
+    owner: string,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    while (!signal.aborted && owner === this.owner()) {
+      try {
+        const current = await ownership(this.service, terminal, "read", identity);
+        signal.throwIfAborted();
+        return (
+          owner === this.owner() &&
+          current.owner?.session === owner &&
+          current.revision === revision
+        );
+      } catch {
+        await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
+      }
+    }
+    return false;
+  }
+
   private async run(
     replica: Replica,
     signal: AbortSignal,
@@ -287,52 +428,96 @@ export class ReplicaWatcher {
     owner: string,
   ): Promise<void> {
     const source = `herdr:${replica.terminal}`;
-    const listed = await this.start(replica, signal, owner);
-    if (!listed) return;
+    const started = await this.start(replica, signal, owner);
+    if (!started) return;
+    const { listed, identity, revision } = started;
+    if (signal.aborted || owner !== this.owner()) return;
+    this.pi.appendEntry(HELPER_IDENTITY, {
+      terminal: replica.terminal,
+      owner,
+      ...identity,
+      revision,
+    });
+    this.service.adopt(replica.terminal);
     const target: Target = { source, terminal: replica.terminal, listed };
     let after = replica.after;
-    for (;;) {
-      const { observations, signature: current } = await this.waiter.settle(
-        [target],
-        signal,
-        after,
-      );
-      if (signal.aborted) return;
-      const value = observations[0].value;
-      const status: Status = value ? statusOf(value) : "exited";
-      const final = status === "exited";
-      const head = final
-        ? `${titleOf(replica.kind)} ${replica.name} in ${source} exited.`
-        : `${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
-      const hint = final
-        ? "Inspect the delivered timeline and check its result. Close its tab with delete after checking it."
-        : status === "waiting"
-          ? "It waits for the user's answer to a question in its tab, and writes to it are refused until the user answers. Check that the question is one only the user can answer; then end your turn without a message. You hear again when it stops after the answer."
-          : "Inspect the delivered timeline and determine why it stopped. If its work is finished, check the result and close it with delete. If it needs input, answer its question or steer it with write. When nothing significant happened and it keeps working, stay silent: end your turn without a message.";
+    try {
+      for (;;) {
+        const { observations, signature: current } = await this.waiter.settle(
+          [target],
+          signal,
+          after,
+        );
+        signal.throwIfAborted();
+        const value = observations[0].value;
+        const status: Status = value ? statusOf(value) : "exited";
+        const final = status === "exited";
+        const head = final
+          ? `${titleOf(replica.kind)} ${replica.name} in ${source} exited.`
+          : `${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
+        const hint = final
+          ? "Inspect the delivered timeline and check its result. Close its tab with delete after checking it."
+          : status === "waiting"
+            ? "It waits for the user's answer to a question in its tab, and writes to it are refused until the user answers. Check that the question is one only the user can answer; then end your turn without a message. You hear again when it stops after the answer."
+            : "Inspect the delivered timeline and determine why it stopped. If its work is finished, check the result and close it with delete. If it needs input, answer its question or steer it with write. When nothing significant happened and it keeps working, stay silent: end your turn without a message.";
+        const report = await this.waiter.report(observations, cwd, { head, hint });
+        if (value && (value.pid !== identity.pid || value.session !== identity.session)) return;
+        if (!(await this.stillOwned(replica.terminal, identity, revision, owner, signal))) return;
+        this.deliver(replica, owner, signal, report, { signature: current, status, final });
+        if (final) return;
+        after = current;
+      }
+    } catch (error) {
+      if (!(await this.stillOwned(replica.terminal, identity, revision, owner, signal))) return;
       this.deliver(
         replica,
         owner,
         signal,
-        await this.waiter.report(observations, cwd, { head, hint }),
-        { signature: current, status, final },
+        `Following ${titleOf(replica.kind).toLowerCase()} ${replica.name} in ${source} failed: ${messageOf(error)}\nRead it, and call wait_for_agents for it when you need its next result.`,
+        { status: "failed", final: true },
       );
-      if (final) return;
-      after = current;
     }
   }
 
-  /** Wait until the replica answers an inspection; returns its listed address, or undefined after reporting why not. */
+  private async earlyExit(replica: Replica, signal: AbortSignal, owner: string): Promise<void> {
+    let current: Awaited<ReturnType<typeof ownership>> | undefined;
+    while (!signal.aborted && owner === this.owner()) {
+      try {
+        current = await ownership(this.service, replica.terminal, "read", replica.identity);
+        break;
+      } catch {
+        await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
+      }
+    }
+    if (
+      !current ||
+      current.owner?.session !== owner ||
+      (replica.revision !== undefined && current.revision !== replica.revision) ||
+      signal.aborted ||
+      owner !== this.owner()
+    )
+      return;
+    const source = `herdr:${replica.terminal}`;
+    this.deliver(
+      replica,
+      owner,
+      signal,
+      `${titleOf(replica.kind)} ${replica.name} in ${source} exited before it could be inspected. Read its tab in Herdr for the error.`,
+      { status: "exited", final: true },
+    );
+  }
+
+  /** Wait until the helper answers and its ownership is verified. */
   private async start(
     replica: Replica,
     signal: AbortSignal,
     owner: string,
-  ): Promise<string | undefined> {
+  ): Promise<{ listed: string; identity: Identity; revision: number } | undefined> {
     const source = `herdr:${replica.terminal}`,
       service = this.waiter.service;
     // After a reload the Herdr bridge may need a moment; a replica missing from a successful list is gone.
     const deadline =
       Date.now() + (replica.restored ? this.limits.restoreMs : this.limits.startupMs);
-    let lastError: unknown;
     for (;;) {
       let agent: Agent | undefined;
       try {
@@ -340,12 +525,11 @@ export class ReplicaWatcher {
           sameTerminal(item.terminal, replica.terminal),
         );
         if (!agent && replica.restored) {
-          lastError = undefined;
-          break;
+          await this.earlyExit(replica, signal, owner);
+          return undefined;
         }
         if (agent && agentStatusOf(agent) !== "exited") {
           const value = await service.inspect(source);
-          if (owner === this.owner()) service.cursors.pin(owner, value);
           // The inherited timeline is not a stop; anything the replica did after the copy is, even if it already finished.
           if (
             replica.after === undefined &&
@@ -355,37 +539,38 @@ export class ReplicaWatcher {
             replica.after = signature([
               { target: { source, terminal: replica.terminal, listed: agent.terminal }, value },
             ]);
-          return agent.terminal;
+          const identity = { pid: value.pid, session: value.session };
+          const current = await ownership(service, replica.terminal, "read", identity);
+          if (
+            current.owner?.session !== owner ||
+            (replica.revision !== undefined && current.revision !== replica.revision) ||
+            (replica.identity !== undefined &&
+              (identity.pid !== replica.identity.pid ||
+                identity.session !== replica.identity.session)) ||
+            signal.aborted ||
+            owner !== this.owner()
+          )
+            return undefined;
+          return { listed: agent.terminal, identity, revision: current.revision };
         }
       } catch (error) {
         if (signal.aborted) return undefined;
-        lastError = error;
+        void error;
       }
       if (agent && agentStatusOf(agent) === "exited") {
-        this.deliver(
-          replica,
-          owner,
-          signal,
-          replica.restored
-            ? `${titleOf(replica.kind)} ${replica.name} in ${source} exited. It no longer runs. Close its tab with delete when you no longer need it.`
-            : `${titleOf(replica.kind)} ${replica.name} in ${source} exited before it started working. Read its tab in Herdr for the error, and close it with delete.`,
-          { status: "exited", final: true },
-        );
+        await this.earlyExit(replica, signal, owner);
         return undefined;
       }
       if (Date.now() >= deadline) break;
       await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
       if (signal.aborted) return undefined;
     }
-    const why = lastError ? ` Last error: ${oneLine(messageOf(lastError)).slice(0, 300)}` : "";
     this.deliver(
       replica,
       owner,
       signal,
-      replica.restored
-        ? `${titleOf(replica.kind)} ${replica.name} in ${source} is no longer running.${why}`
-        : `${titleOf(replica.kind)} ${replica.name} in ${source} did not start answering within ${Math.round(this.limits.startupMs / 1000)} seconds.${why} Look at its tab in Herdr; close it with delete if it failed.`,
-      { status: "exited", final: true },
+      `Could not verify startup of ${titleOf(replica.kind).toLowerCase()} ${replica.name} in ${source}. Inspect it in Herdr before taking further action.`,
+      { status: "failed", final: true },
     );
     return undefined;
   }
@@ -427,14 +612,53 @@ export function registerReplicate(
     );
   });
   pi.registerTool({
+    name: "tame",
+    label: "Tame",
+    description:
+      "Use tame to follow a free Herdr agent as your helper, or to release a helper you own.",
+    promptSnippet: "Take or release ownership of a Herdr helper.",
+    parameters: Type.Object(
+      {
+        terminal: Type.String({
+          minLength: 1,
+          description: "Herdr agent address, such as herdr:workstation/t7.",
+        }),
+        action: Type.Optional(
+          Type.Union([Type.Literal("claim"), Type.Literal("release"), Type.Literal("status")], {
+            description:
+              "Claim a free agent (default), release your helper, or check ownership with status.",
+          }),
+        ),
+      },
+      { additionalProperties: false },
+    ),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const result = await watcher.tame(params.terminal, params.action ?? "claim", ctx.cwd);
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              result.action === "claim"
+                ? `Following herdr:${result.terminal} as your helper.`
+                : result.action === "release"
+                  ? `Released herdr:${result.terminal}.`
+                  : `herdr:${result.terminal} ownership: ${result.status}.`,
+          },
+        ],
+        details: result,
+      };
+    },
+  });
+  pi.registerTool({
     name: "replicate",
     label: "Replicate",
     description:
-      "Use replicate to run a substantial, self-contained block of your task in parallel with a copy of yourself in a new Herdr tab while you work on a different block. Each time the copy stops, its timeline arrives here as a message until you close it.",
+      "Use replicate to run a substantial, self-contained block of your task in parallel with a copy of yourself in its own Herdr space while you work on a different block. Each time the copy stops, its timeline arrives here as a message until you close it.",
     promptSnippet:
       "Run a self-contained block of your task in parallel with a copy of yourself while you work on a different block.",
     promptGuidelines: [
-      "Use replicate for a part of your own task that needs your context: the copy knows everything you know. For side work that does not need your context, such as research, a search or an isolated task, use subagent instead.",
+      "Use replicate when you need a result from a worker that needs your conversation. Use subagent for work you need back when a fresh agent has enough context, including a whole issue. Use agent only when the user explicitly asks for a separate, independent agent.",
       "Use replicate only from a task-ready state: you are already in the intended working location and understand the task. Do not replicate while still deciding the task, its scope, or where to work.",
       "Replicate a substantial, self-contained block: one you would otherwise do as a separate step and that needs no result from another block. Do small changes yourself.",
       "Replicas work in your directory at the same time. Give each replica that changes files its own area, such as a module or a set of files, and name it in the task. Read-only work, such as a review of your changes, needs no separate area.",
@@ -572,7 +796,7 @@ export function registerReplicate(
         content: [
           {
             type: "text",
-            text: `Replica ${params.name} started in ${source}, a new tab in your space, working in ${ctx.cwd}. Each time it stops, its timeline arrives here as a message. Steer it with write to ${source}; close it with delete once its work is done and checked.`,
+            text: `Replica ${params.name} started in ${source}, its own Herdr space, working in ${ctx.cwd}. Each time it stops, its timeline arrives here as a message. Steer it with write to ${source}; close it with delete once its work is done and checked.`,
           },
         ],
         details,

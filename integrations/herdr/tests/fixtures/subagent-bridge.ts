@@ -4,6 +4,8 @@ import herdr from '../../src/index.ts';
 
 /** Herdr bridge with workflow profiles and one fixture sub-agent; the conversation changes its state. */
 export default async function fixture(pi: ExtensionAPI) {
+  let ownerSession = '';
+  pi.on('session_start', (_event, ctx) => { ownerSession = ctx.sessionManager.getSessionId(); });
   let agent: { status: string; reply: string; at: string } | undefined;
   let launch: Record<string, unknown> | undefined;
   const sent: string[] = [], commands: string[] = [];
@@ -24,6 +26,7 @@ export default async function fixture(pi: ExtensionAPI) {
           agent = { status: 'working', reply: 'Starting the research.', at: new Date().toISOString() };
           return { outcome: 'started', terminal: 'laptop/t7', tab: 'laptop/tb7', space: 'laptop/sp1', model: profile.model };
         }
+        if (name === 'agent.ownership') return { owner: { terminal: 'workstation/t1', session: ownerSession }, revision: 0 };
         if (name === 'agent.list') return { agents: agent ? [{ terminal: 'laptop/t7', name: 'research-tooltips', state: 'live', status: agent.status }] : [] };
         if (name === 'agent.inspect') {
           if (!agent || args.terminal !== 'laptop/t7') throw Error('No such terminal');

@@ -235,7 +235,7 @@ async function ideInventory(
         .getAllTools()
         .filter((tool) =>
           integration === "herdr"
-            ? ["replicate", "subagent", "wait_for_agents"].includes(tool.name)
+            ? ["replicate", "subagent", "tame", "wait_for_agents"].includes(tool.name)
             : integration === "web-search"
               ? ["web_search", "image_search", "wait_for_web_searches"].includes(tool.name)
               : tool.namespace?.name.startsWith("ide_") && tool.exposure !== "hidden",

@@ -145,10 +145,35 @@ async function coverage(command: string): Promise<Inventory> {
         name: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
         task: { type: "string", minLength: 1 },
         profile: { type: "string", minLength: 1 },
+        requestId: { type: "string", minLength: 1 },
+        machine: { type: "string" },
+        model: { type: "string", minLength: 1 },
+        thinking: {
+          anyOf: ["off", "minimal", "low", "medium", "high", "xhigh"].map((value) => ({
+            type: "string",
+            const: value,
+          })),
+        },
+        fallbackModel: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] },
         folder: { type: "string", minLength: 1 },
         askUser: { type: "boolean" },
       },
       required: ["name", "task", "profile"],
+    },
+    tame: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        terminal: { type: "string", minLength: 1 },
+        action: {
+          anyOf: [
+            { type: "string", const: "claim" },
+            { type: "string", const: "release" },
+            { type: "string", const: "status" },
+          ],
+        },
+      },
+      required: ["terminal"],
     },
     wait_for_agents: {
       type: "object",

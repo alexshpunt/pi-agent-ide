@@ -9,6 +9,7 @@ export default async function fixture(pi: ExtensionAPI) {
   pi.events.on('herdr:bridge', (request: any) => request.provide({
     version: 1,
     async command(name: string) {
+      if (name === 'agent.ownership') return { owner: { terminal: 'workstation/t1', session }, revision: 0 };
       if (name === 'agent.list') return { agents: [{ terminal: 'fixture/t9', name: 'fixture', state: 'live', status: 'done' }] };
       if (name === 'agent.inspect') return { terminal: 'fixture/t9', name: 'fixture', state: 'live', pid: 9, session: 'helper', inspection: { busy: false, failed: false, omitted: { calls: 0, reasoning: 0 }, events: [{ kind: 'reply', at: replyAt, text: 'recovered-helper-result' }] } };
       throw new Error(`Unexpected fixture command ${name}`);
