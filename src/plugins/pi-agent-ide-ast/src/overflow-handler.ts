@@ -4,9 +4,12 @@ import {
   truncateHead,
 } from "@earendil-works/pi-coding-agent";
 import type { ReadOutputReducer, ReadPostReadHandler } from "pi-agent-read/api/tools/read";
-import type { SourceViewBlock } from "pi-agent-ide/api/code-view";
-// A static import keeps the outline code from the version this Pi loaded.
-import { AstOutlineManager, isSupportedOutlinePath } from "./ast/outline.ts";
+import { isSupportedOutlinePath } from "./ast/outline.ts";
+import { buildOverflowOutline } from "./ast/overflow-outline.ts";
+import { buildIsolatedOverflowOutline } from "./ast/isolated-overflow.ts";
+
+/** Large WASM parses permanently grow the in-process linear memory, even after deleting the tree. */
+const ISOLATED_OVERVIEW_MIN_CHARS = 512 * 1024;
 
 /** Builds a compact source view from recorded text, never from a newer filesystem snapshot. */
 export const reduceAstReadOutput: ReadOutputReducer = async (result, context, budget) => {
@@ -21,28 +24,16 @@ export const reduceAstReadOutput: ReadOutputReducer = async (result, context, bu
     return undefined;
   try {
     if (!isSupportedOutlinePath(source)) return undefined;
-    const format = (outline: SourceViewBlock): string =>
-      [
-        `Code overview of ${outline.path}, source lines 1-${outline.totalLines}: the requested text exceeded the output limit.`,
-        `Some source text is omitted. Read ${JSON.stringify(source)} with offset and limit for exact source text.`,
-        ...outline.renderedLines.map(
-          (line) => `${line.sourceLine?.lineNumber ?? "…"} | ${line.text}`,
-        ),
-      ].join("\n");
     context.signal?.throwIfAborted();
-    const outline = await new AstOutlineManager(12).readDocumentOutline(
-      source,
-      context.cwd,
-      lines.map((line) => line.content),
-      (candidate) => {
-        context.signal?.throwIfAborted();
-        // The two header lines and each rendered line take at least one output line.
-        if (candidate.renderedLines.length + 2 > budget.maxLines) return false;
-        return !truncateHead(format(candidate), budget).truncated;
-      },
-    );
-    const text = format(outline);
-    if (truncateHead(text, budget).truncated) return undefined;
+    const sourceLines = lines.map((line) => line.content);
+    const request = { source, cwd: context.cwd, lines: sourceLines, budget };
+    const size = sourceLines.reduce((total, line) => total + line.length + 1, 0);
+    const text =
+      size >= ISOLATED_OVERVIEW_MIN_CHARS
+        ? await buildIsolatedOverflowOutline(request, context.signal)
+        : await buildOverflowOutline(request, context.signal);
+    context.signal?.throwIfAborted();
+    if (text === undefined) return undefined;
     return {
       // The outline is presentation only; structured readers still receive exact source data.
       script: result.script,
