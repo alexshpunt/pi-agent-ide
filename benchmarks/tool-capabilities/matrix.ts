@@ -141,7 +141,7 @@ const groups: [string[], string[]][] = [
   [["edit.batch-overlap-recovery"], ["codemode-overlap-recovery"]],
   [
     ["read.overview-source", "compose.overview-search", "compose.overview-window"],
-    ["read-overview-search-lines", "read-overview-search-bytes"],
+    ["read-overview-search-lines", "read-overview-search-bytes", "read-overview-search-large"],
   ],
   [["compose.large-read-store-load"], ["read-large-store"]],
   [["codemode.read-exact-text"], ["read-large-json-script"]],

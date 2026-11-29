@@ -75,6 +75,7 @@ test("overflow overview preserves source coordinates for a later exact edit", as
 test.each([
   { name: "lines", body: "  consume(value);\n".repeat(2100) },
   { name: "bytes", body: `  consume("${"界".repeat(30)}");\n`.repeat(1000) },
+  { name: "isolated", body: `  consume("${"x".repeat(260)}");\n`.repeat(2100) },
 ])(
   "Codemode reads the exact text while direct reads keep the overflow outline ($name)",
   async ({ name, body }) => {
