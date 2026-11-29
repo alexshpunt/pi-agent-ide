@@ -18,6 +18,7 @@ const groups: [string[], string[]][] = [
   [["web-search.image-read"], ["image-search-resource"]],
   // Interrupted delivery is covered by recovered-helper.integration.test.ts, not these paid routes.
   [["herdr.read-message"], ["herdr-message"]],
+  [["herdr.owner-message"], ["herdr-owner-message"]],
   [["herdr.broadcast"], ["herdr-broadcast"]],
   [["herdr.helper-broadcast"], ["herdr-helper-broadcast"]],
   [["herdr.profile-subagent"], ["herdr-subagent"]],

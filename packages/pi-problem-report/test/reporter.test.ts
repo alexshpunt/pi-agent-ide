@@ -93,6 +93,18 @@ test("the panel buttons open the prefilled issue, copy the report and close the 
   expect(panel()).toBeUndefined();
 });
 
+test("a short display message keeps diagnostic details in the copied report", () => {
+  const { problems, ui, text, copy } = fixture();
+  const display = "DISPLAY-FIXTURE";
+  const detail = "DETAIL-FIXTURE";
+  problems.attach(ui);
+  problems.show({ summary: "failure", displayError: display, error: new Error(detail) });
+  expect(text()).toContain(display);
+  expect(text()).not.toContain(detail);
+  expect(problems.act("copy")).toBe(true);
+  expect(copy.mock.calls[0]?.[0]).toContain(detail);
+});
+
 test("Open issue copies the link when the terminal cannot open URLs", async () => {
   const { problems, ui, press, copy, openUrl } = fixture();
   openUrl.mockImplementation(() => {

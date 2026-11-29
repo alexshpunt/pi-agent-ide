@@ -92,6 +92,31 @@ describe("tracked Herdr calls", () => {
       effect: "not-applied",
     });
   });
+  it.each(["queue", "busy", undefined])(
+    "preserves the bridge refusal reason %s",
+    async (reason) => {
+      const events = {
+        emit(_name: string, request: { provide(api: unknown): void }) {
+          request.provide({
+            version: 1,
+            commandTracked: async () => {
+              throw Object.assign(new Error("fixture"), {
+                code: "HERDR_NOT_SUBMITTED",
+                effect: "not-applied",
+                reason,
+              });
+            },
+          });
+        },
+      };
+      const service = new HerdrService({ events } as never, () => "owner");
+      await expect(service.command("agent.list", {}, "herdr:", null)).rejects.toMatchObject({
+        code: "HERDR_NOT_SUBMITTED",
+        effect: "not-applied",
+        reason,
+      });
+    },
+  );
   it("forwards an explicit tool call ID for a direct call", async () => {
     const h = harness();
     await h.service.command("agent.replicate", {}, "herdr:", "call-fixture");

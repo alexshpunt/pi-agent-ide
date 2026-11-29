@@ -18,7 +18,7 @@ export default async function fixture(pi: ExtensionAPI) {
     const bridge = {
       version: 1,
       async origin() {
-        return { terminal: "fixture/t0" };
+        return { terminal: "fixture/t0", pid: 2, session: ownerSession };
       },
       async command(name: string, args: Record<string, unknown>) {
         if (name === "workflow.get")
@@ -65,6 +65,8 @@ export default async function fixture(pi: ExtensionAPI) {
         if (name === "agent.ownership") {
           const terminal = String(args.terminal);
           const current = owners.get(terminal);
+          if (terminal === "fixture/t0" && args.action === "read")
+            return { owner: { terminal: "fixture/t7", session: "fixture-session" }, revision: 0 };
           if (args.action === "claim") {
             if (current && current !== ownerSession) throw Error("Agent already owned");
             owners.set(terminal, ownerSession);
