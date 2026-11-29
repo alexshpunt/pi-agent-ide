@@ -87,6 +87,7 @@ test.each(["standalone", "ide-first", "linear-first"])(
         rawMode: false,
         timeoutMs: 90_000,
         extensions: [
+          path.resolve("tests/integration/fixtures/issued-reference-provider.ts"),
           "builtin:tool-search",
           ...(mode === "standalone"
             ? [fixture]
