@@ -94,6 +94,16 @@ describe("broadcast", () => {
       (await service.broadcast("herdr:@machine/t7", "fixture")).map((item) => item.terminal),
     ).toEqual(["t7/t8"]);
   });
+  it("refuses a collision appearing between address resolution and the recipient snapshot", async () => {
+    const agents = ["workstation/t1", "t7/t8"];
+    const { service, sends } = setup(agents, "workstation/t1", ["t7"]);
+    expect(await service.isBroadcast("herdr:t7")).toBe(true);
+    agents.push("workstation/t7");
+    await expect(service.broadcast("herdr:t7", "fixture")).rejects.toMatchObject({
+      code: "HERDR_AMBIGUOUS_ADDRESS",
+    });
+    expect(sends).toEqual([]);
+  });
   it("includes bare local terminal addresses in a local-machine broadcast", async () => {
     const { service } = setup(["t1", "t2", "other/t4"], "t1");
     expect(
@@ -151,7 +161,9 @@ describe("broadcast", () => {
     ]);
     const ambiguous = setup(["workstation/t1", "workstation/t4", "other/t4"]);
     ambiguous.service.adopt("t4");
-    expect(await ambiguous.service.broadcast("herdr:@helpers", "fixture")).toEqual([]);
+    expect(await ambiguous.service.broadcast("herdr:@helpers", "fixture")).toMatchObject([
+      { terminal: "t4", outcome: "refused" },
+    ]);
     expect(ambiguous.sends).toEqual([]);
   });
   it("limits machine and helper broadcasts and refuses unknown machines", async () => {

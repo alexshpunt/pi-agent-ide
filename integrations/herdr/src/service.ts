@@ -486,6 +486,17 @@ export class HerdrService {
       );
     return catalog as { local: { name: string }; machines: { name: string }[] };
   }
+  private assertUnambiguousMachine(source: string, selector: string, agents: Agent[]): void {
+    const terminals = agents
+      .filter((agent) => sameTerminal(agent.terminal, selector))
+      .map((agent) => `herdr:@terminal/${agent.terminal}`);
+    if (terminals.length)
+      throw failure(
+        "HERDR_AMBIGUOUS_ADDRESS",
+        source,
+        `This names machine herdr:@machine/${selector} and terminal ${terminals.join(", ")}. Use an explicit address.`,
+      );
+  }
   /** Resolve a bare terminal-shaped selector against both namespaces before any write. */
   async isBroadcast(source: string): Promise<boolean> {
     if (
@@ -503,15 +514,7 @@ export class HerdrService {
       catalog.local.name === selector || catalog.machines.some((item) => item.name === selector);
     if (!machine) return false;
     const agents = await this.list();
-    const terminals = agents
-      .filter((agent) => sameTerminal(agent.terminal, selector))
-      .map((agent) => `herdr:@terminal/${agent.terminal}`);
-    if (terminals.length)
-      throw failure(
-        "HERDR_AMBIGUOUS_ADDRESS",
-        source,
-        `This names machine herdr:@machine/${selector} and terminal ${terminals.join(", ")}. Use an explicit address.`,
-      );
+    this.assertUnambiguousMachine(source, selector, agents);
     return true;
   }
   /** Send to a snapshot of the listed recipients, without authorizing later single-agent writes. */
@@ -563,6 +566,8 @@ export class HerdrService {
           "This name identifies more than one machine.",
         );
     }
+    if (!source.startsWith("herdr:@machine/") && /^t[a-zA-Z0-9]+$/u.test(selector))
+      this.assertUnambiguousMachine(source, selector, agents);
     const recipients = agents.filter(
       (agent) =>
         agent.terminal !== own.terminal &&
@@ -578,6 +583,16 @@ export class HerdrService {
     );
     const tagged = hcTag(senderOf(own.terminal, own.name), message);
     const results: BroadcastOutcome[] = [];
+    if (selector === "@helpers") {
+      for (const helper of helpers) {
+        if (agents.filter((agent) => sameTerminal(agent.terminal, helper)).length > 1)
+          results.push({
+            terminal: helper,
+            outcome: "refused",
+            reason: "The helper address matches more than one listed agent.",
+          });
+      }
+    }
     for (const agent of recipients) {
       const target = `herdr:${agent.terminal}`;
       let identity: Inspection;
