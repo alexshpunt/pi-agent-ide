@@ -480,9 +480,15 @@ export class ReplicaWatcher {
   }
 
   private async earlyExit(replica: Replica, signal: AbortSignal, owner: string): Promise<void> {
-    const current = await ownership(this.service, replica.terminal, "read", replica.identity).catch(
-      () => undefined,
-    );
+    let current: Awaited<ReturnType<typeof ownership>> | undefined;
+    while (!signal.aborted && owner === this.owner()) {
+      try {
+        current = await ownership(this.service, replica.terminal, "read", replica.identity);
+        break;
+      } catch {
+        await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
+      }
+    }
     if (
       !current ||
       current.owner?.session !== owner ||
@@ -519,7 +525,8 @@ export class ReplicaWatcher {
           sameTerminal(item.terminal, replica.terminal),
         );
         if (!agent && replica.restored) {
-          break;
+          await this.earlyExit(replica, signal, owner);
+          return undefined;
         }
         if (agent && agentStatusOf(agent) !== "exited") {
           const value = await service.inspect(source);
@@ -558,7 +565,13 @@ export class ReplicaWatcher {
       await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
       if (signal.aborted) return undefined;
     }
-    await this.earlyExit(replica, signal, owner);
+    this.deliver(
+      replica,
+      owner,
+      signal,
+      `Could not verify startup of ${titleOf(replica.kind).toLowerCase()} ${replica.name} in ${source}. Inspect it in Herdr before taking further action.`,
+      { status: "failed", final: true },
+    );
     return undefined;
   }
 }
