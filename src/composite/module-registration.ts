@@ -33,17 +33,34 @@ export async function registerBuiltinModules<TApi extends ExtensionAPI>(
       disabled = true;
       failed.add(module.id);
       const dependents = dependentsOf(modules, module.id).map((item) => item.name ?? item.id);
+      const missing = missingPackage(error);
+      const remaining = `The other Pi Agent IDE modules keep working${
+        dependents.length > 0 ? `, except ${dependents.join(", ")}, which need it` : ""
+      }.`;
       problems.report({
         summary: `${module.name ?? module.id} module failed to load`,
         error,
-        context: [`Module: ${module.id}`],
-        consequence: `The other Pi Agent IDE modules keep working${
-          dependents.length > 0 ? `, except ${dependents.join(", ")}, which need it` : ""
-        }. Please report this so it can be fixed:`,
+        context: [`Module: ${module.id}`, ...(missing ? [`Missing dependency: ${missing}`] : [])],
+        consequence: missing
+          ? `${remaining} The pi-agent-ide installation may be incomplete. Reinstall the package and restart Pi.`
+          : `${remaining} Please report this so it can be fixed:`,
       });
     }
   }
   return failed;
+}
+
+/** Recognize Node's missing bare-package errors, not missing local files or unrelated failures. */
+function missingPackage(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const candidate = error as { code?: unknown; message?: unknown };
+  if (candidate.code !== "MODULE_NOT_FOUND" && candidate.code !== "ERR_MODULE_NOT_FOUND")
+    return undefined;
+  if (typeof candidate.message !== "string") return undefined;
+  const name = /^Cannot find (?:module|package) ['"]([^'"]+)['"]/u.exec(candidate.message)?.[1];
+  if (!name || name.startsWith(".") || name.startsWith("/") || /^[a-z]:[\\/]/iu.test(name))
+    return undefined;
+  return name;
 }
 
 /** Modules that need `id`, directly or through another module. */

@@ -171,6 +171,7 @@ describe("module registration", () => {
     started.length = 0;
     for (const startHook of hooks.get("session_start") ?? []) await startHook({}, {});
     expect(started).toEqual(["read"]);
+    started.length = 0;
   });
 
   test("a module that throws while registering leaves the other modules working", async () => {
