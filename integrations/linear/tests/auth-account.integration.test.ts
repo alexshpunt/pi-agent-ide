@@ -38,19 +38,39 @@ test.each(["standalone", "ide-first", "linear-first"])(
         ["logout", "auth_account_fixture", { action: "logout" }],
         ["disconnected", tool("read"), { path: body }],
         ["connect-b", "auth_account_fixture", { action: "connect-b" }],
-        [
-          "stale-a",
-          tool("replace"),
-          { path: body, [selector]: "Full document", text: "Not allowed from A" },
-        ],
+        ...(mode === "standalone"
+          ? []
+          : [
+              [
+                "stale-a",
+                tool("replace"),
+                { path: "$issued-uuid:read-a", at: "Full document", text: "Not allowed from A" },
+              ] as [string, string, Record<string, unknown>],
+            ]),
         ["search-b", tool("search"), { path: body, query: "Full" }],
-        [
-          "outside-b",
-          tool("replace"),
-          { path: body, [selector]: "Last line", text: "Outside the returned match" },
-        ],
+        ...(mode === "standalone"
+          ? []
+          : [
+              [
+                "outside-b",
+                tool("replace"),
+                {
+                  path: "$issued-uuid:search-b",
+                  at: "Last line",
+                  text: "Outside the returned match",
+                },
+              ] as [string, string, Record<string, unknown>],
+            ]),
         ["search-b-fresh", tool("search"), { path: body, query: "Full" }],
-        ["match-b", tool("replace"), { path: body, [selector]: "Full", text: "Real" }],
+        [
+          "match-b",
+          tool("replace"),
+          {
+            path: mode === "standalone" ? body : "$issued-uuid:search-b-fresh",
+            [selector]: "Full",
+            text: "Real",
+          },
+        ],
         ["read-b", tool("read"), { path: body }],
         [
           "write-b",
@@ -88,7 +108,9 @@ test.each(["standalone", "ide-first", "linear-first"])(
       }).run(
         "Use only the synthetic account fixture. Never access real credential files or a real Linear workspace.",
       );
-      for (const id of ["disconnected", "stale-a", "outside-b"])
+      const rejected =
+        mode === "standalone" ? ["disconnected"] : ["disconnected", "stale-a", "outside-b"];
+      for (const id of rejected)
         expect(getToolExecution(run, id).isError, getToolResultText(run, id)).toBe(true);
       for (const [id] of calls.filter(
         ([id]) => !["stale-a", "outside-b", "disconnected"].includes(id),

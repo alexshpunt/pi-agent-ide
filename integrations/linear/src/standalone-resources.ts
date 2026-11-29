@@ -13,7 +13,6 @@ import { searchAxiObjects } from "./object-search.ts";
 import { parseTextAddress } from "./text-address.ts";
 import { parseLinearFieldAddress } from "./fields.ts";
 import { linearOperationRoute } from "./operation-routes.ts";
-import { isLinearCommentBodySource } from "./comment-resource.ts";
 
 interface Context {
   readonly cwd: string;
@@ -93,25 +92,6 @@ function dangerousOutcome(data: Readonly<Record<string, unknown>>) {
 }
 /** A bounded standalone host for the same Linear resources and semantic mutations used by the IDE. */
 export function createStandaloneResources(options: StandaloneOptions) {
-  const acquired = new Map<string, Map<string, { content: string; ranges: Span[] }>>();
-  function body(source: string): boolean {
-    const address = parseTextAddress(source);
-    return (
-      (!!address && !["create-document", "create-comment"].includes(address.kind)) ||
-      isLinearCommentBodySource(source)
-    );
-  }
-  function remember(context: Context, source: string, content: string, ranges: Span[]): void {
-    if (!body(source)) return;
-    const entries =
-      acquired.get(context.cwd) ?? new Map<string, { content: string; ranges: Span[] }>();
-    entries.set(source, { content, ranges });
-    acquired.set(context.cwd, entries);
-  }
-  function clear(cwd?: string): void {
-    if (cwd === undefined) acquired.clear();
-    else acquired.delete(cwd);
-  }
   async function resolve(source: string, context: Context): Promise<Resource> {
     context.signal?.throwIfAborted();
     if (!source.startsWith("linear://") && !source.startsWith("https://linear.app/"))
@@ -172,13 +152,6 @@ export function createStandaloneResources(options: StandaloneOptions) {
     }
     if (start < lines.length && end === start && (input.limit ?? 150) !== 0)
       fail("LINEAR_LINE_TOO_LARGE", source);
-    if (end > start || text.length === 0) {
-      const from = lines[start]?.from ?? 0;
-      const to = lines[end - 1]?.to ?? from;
-      remember(context, source, text, [{ from, to }]);
-    } else if (body(source)) {
-      acquired.get(context.cwd)?.delete(source);
-    }
     const display = lines
       .slice(start, end)
       .map((line, index) =>
@@ -199,6 +172,7 @@ export function createStandaloneResources(options: StandaloneOptions) {
       complete: start === 0 && end === lines.length,
     });
   }
+  const searchResolver = createLinearSearchResolver(searchAxiObjects, readText);
   async function search(
     input: {
       path: string;
@@ -209,27 +183,10 @@ export function createStandaloneResources(options: StandaloneOptions) {
     },
     context: Context,
   ): Promise<StandaloneResult> {
-    let snapshot: Awaited<ReturnType<typeof readText>> | undefined;
-    const searchResolver = createLinearSearchResolver(searchAxiObjects, async (...args) => {
-      snapshot = await readText(...args);
-      return snapshot;
-    });
     const attempt = await searchResolver.tryResolve(input, context);
     if (attempt.kind === "failed") throw attempt.error;
     if (attempt.kind !== "resolved") fail("LINEAR_INVALID_SEARCH_SCOPE", input.path);
     const formatted = await searchResolver.format(attempt.payload, context);
-    if (snapshot && body(snapshot.source)) {
-      const result = formatted.details as { mode: string; matches?: { lineNumber: number }[] };
-      const lines = offsets(snapshot.content);
-      const ranges =
-        result.mode === "text"
-          ? (result.matches ?? []).flatMap((match) => {
-              const line = lines.at(match.lineNumber - 1);
-              return line ? [{ from: line.from, to: line.to }] : [];
-            })
-          : [];
-      remember(context, snapshot.source, snapshot.content, ranges);
-    }
     return result(
       formatted.content
         .filter((block) => block.type === "text")
@@ -346,12 +303,6 @@ export function createStandaloneResources(options: StandaloneOptions) {
       );
     }
     if (!resource?.write) fail("LINEAR_READ_ONLY", input.path);
-    const observed = body(resource.source)
-      ? acquired.get(context.cwd)?.get(resource.source)
-      : undefined;
-    if (body(resource.source) && !observed) fail("LINEAR_READ_REQUIRED", resource.source);
-    if (observed && observed.content !== current) fail("LINEAR_STALE_CONTENT", resource.source);
-    let authorizedSpan: Span | undefined;
     let span: Span;
     let insertion: string;
     if (operation === "write") {
@@ -369,7 +320,6 @@ export function createStandaloneResources(options: StandaloneOptions) {
       }
       if (operation === "insert") {
         span = lineExtent(current, span);
-        authorizedSpan = span;
         const point = input.before ? span.from : span.to;
         const separator = current.includes("\r\n") ? "\r\n" : "\n";
         if (input.text === undefined) fail("LINEAR_INVALID_INPUT", input.path);
@@ -402,19 +352,9 @@ export function createStandaloneResources(options: StandaloneOptions) {
           insertion += separator;
       }
     }
-    const requested = authorizedSpan ?? span;
-    if (
-      observed &&
-      !observed.ranges.some((range) => range.from <= requested.from && range.to >= requested.to)
-    )
-      fail("LINEAR_OUTSIDE_READ_SCOPE", resource.source);
     const next = current.slice(0, span.from) + insertion + current.slice(span.to);
     if (Buffer.byteLength(next) > maximumBytes) fail("LINEAR_CONTENT_TOO_LARGE", input.path);
-    try {
-      await resource.write([{ type: "text", text: next }], { signal: context.signal });
-    } finally {
-      if (observed) acquired.get(context.cwd)?.delete(resource.source);
-    }
+    await resource.write([{ type: "text", text: next }], { signal: context.signal });
     return result(
       `Linear ${operation}: applied.\nRead: ${resource.source}\nRead again before another edit.`,
       { source: resource.source, effect: "applied" },
@@ -428,7 +368,6 @@ export function createStandaloneResources(options: StandaloneOptions) {
   const guarded = <T>(context: Context, execute: () => Promise<T>) =>
     options.run ? options.run(context, execute) : execute();
   return {
-    clear,
     read: (...args: Parameters<typeof read>) =>
       args[0].path.startsWith("docs:") ? read(...args) : guarded(args[1], () => read(...args)),
     readText: (...args: Parameters<typeof readText>) =>
