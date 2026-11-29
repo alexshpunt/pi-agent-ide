@@ -6,13 +6,20 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 export default async function fixture(pi: ExtensionAPI) {
   let cwd = "";
   let launched = false;
+  let ownerSession = "";
+  const owners = new Map<string, string>();
+  let revision = 0;
   pi.on("session_start", (_event, context) => {
     cwd = context.cwd;
+    ownerSession = context.sessionManager.getSessionId();
   });
   const record = (text: string) => appendFile(path.join(cwd, "herdr-journal.txt"), `${text}\n`);
   pi.events.on("herdr:bridge", (request: unknown) => {
     const bridge = {
       version: 1,
+      async origin() {
+        return { terminal: "fixture/t0" };
+      },
       async command(name: string, args: Record<string, unknown>) {
         if (name === "workflow.get")
           return {
@@ -25,9 +32,12 @@ export default async function fixture(pi: ExtensionAPI) {
               },
             ],
           };
+        if (name === "machine.list")
+          return { local: { name: "fixture", id: "fixture-id" }, machines: [] };
         if (name === "agent.list")
           return {
             agents: [
+              { terminal: "fixture/t0", name: "fixture-sender", state: "live", status: "done" },
               { terminal: "fixture/t7", name: "fixture-agent", state: "live", status: "done" },
               ...(launched
                 ? [{ terminal: "fixture/t9", name: "fixture-child", state: "live", status: "done" }]
@@ -52,17 +62,39 @@ export default async function fixture(pi: ExtensionAPI) {
             },
           };
         }
+        if (name === "agent.ownership") {
+          const terminal = String(args.terminal);
+          const current = owners.get(terminal);
+          if (args.action === "claim") {
+            if (current && current !== ownerSession) throw Error("Agent already owned");
+            owners.set(terminal, ownerSession);
+            revision++;
+          } else if (args.action === "release") {
+            if (current !== ownerSession || args.revision !== revision)
+              throw Error("Ownership changed");
+            owners.delete(terminal);
+            revision++;
+          }
+          return {
+            owner: owners.has(terminal)
+              ? { terminal: "fixture/t0", session: owners.get(terminal) }
+              : null,
+            revision,
+          };
+        }
         if (name === "agent.replicate") {
           const rows = (await readFile(String(args.session), "utf8")).trim().split("\n");
           const header = JSON.parse(rows[0] ?? "null") as { id?: unknown } | null;
           if (typeof header?.id !== "string") throw Error("Invalid copied session");
           launched = true;
+          owners.set("fixture/t9", ownerSession);
           await record(`replicate:${String(args.name)}`);
           return { terminal: "fixture/t9", tab: "fixture/tb9", space: "fixture/sp1" };
         }
         if (name === "agent.subagent") {
           if (args.profile !== "research") throw Error("Unknown profile");
           launched = true;
+          owners.set("fixture/t9", ownerSession);
           await record(`subagent:${String(args.name)}:${args.profile}`);
           return {
             outcome: "started",

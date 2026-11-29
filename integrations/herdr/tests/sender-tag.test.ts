@@ -74,6 +74,31 @@ describe("a message written to an agent", () => {
     expect(sentMessages(calls)).toEqual(['<hc from="laptop/t3 conductor">Please review x.rs</hc>']);
   });
 
+  it("uses the caller's exact origin when terminal IDs collide across machines", async () => {
+    const b = bridge({
+      "agent.list": () => ({ agents: [self, { terminal: "t3", name: "local" }] }),
+    });
+    const events = {
+      emit(name: string, request: { provide(api: unknown): void }) {
+        b.events.emit(name, {
+          provide(api) {
+            request.provide({ ...(api as object), origin: async () => ({ terminal: "t3" }) });
+          },
+        });
+      },
+    };
+    const service = new HerdrService({ events } as never, () => "owner", env);
+    expect(await service.sender()).toBe("t3 local");
+  });
+
+  it("does not attribute a sender to another machine when origin is unavailable and IDs collide", async () => {
+    const b = bridge({
+      "agent.list": () => ({ agents: [self, { terminal: "t3", name: "local" }] }),
+    });
+    const service = new HerdrService({ events: b.events } as never, () => "owner", env);
+    expect(await service.sender()).toBe("t3");
+  });
+
   it("looks the sender up once for a series of messages", async () => {
     const { service, calls } = await sendTo({ "agent.list": () => ({ agents: [self] }) });
     await service.send("herdr:laptop/t7", "one");
@@ -111,6 +136,7 @@ describe("what a followed agent reports and what a caller launches", () => {
     }),
     "agent.inspect": (args: Record<string, unknown>) =>
       inspection(String(args.terminal), "found it"),
+    "agent.ownership": () => ({ owner: { terminal: "laptop/t3", session: "owner" }, revision: 1 }),
     ...extra,
   });
   function setup(handlers: Record<string, Handler>) {

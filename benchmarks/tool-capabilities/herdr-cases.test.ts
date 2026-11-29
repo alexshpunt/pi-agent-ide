@@ -79,6 +79,16 @@ for (const mode of ["direct", "codemode"]) {
       assert.ok(!validateRoute(task, events(calls.slice(0, -1), mode), mode).passed);
     }
   });
+  void test(`Herdr helper broadcast requires claim, delivery and release (${mode})`, () => {
+    const task = capabilityCases.find((item) => item.id === "herdr-helper-broadcast");
+    assert.ok(task);
+    const claim = { tool: "tame", args: { terminal: "herdr:fixture/t7", action: "claim" } };
+    const send = { tool: "write", args: { path: "herdr:@helpers", content: "helpers-fixture" } };
+    const release = { tool: "tame", args: { terminal: "herdr:fixture/t7", action: "release" } };
+    assert.ok(validateRoute(task, events([claim, send, release], mode), mode).passed);
+    assert.ok(!validateRoute(task, events([send, claim, release], mode), mode).passed);
+    assert.ok(!validateRoute(task, events([claim, send], mode), mode).passed);
+  });
   void test(`Herdr message route checks the target and order (${mode})`, () => {
     const task = capabilityCases.find((item) => item.id === "herdr-message");
     assert.ok(task);

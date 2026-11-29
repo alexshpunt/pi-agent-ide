@@ -14,6 +14,7 @@ export default async function fixture(pi: ExtensionAPI) {
       async command(name: string, args: Record<string, unknown>) {
         requests.push({ name, args });
         await writeFile(path.join(cwd, 'bridge-requests.json'), JSON.stringify(requests));
+        if (name === 'machine.list') return { local: { name: 'fixture', id: 'local' }, machines: [] };
         if (name === 'agent.list') return { agents: [
           ...['working', 'blocked', 'error', 'done', 'idle'].map((status, index) => ({ terminal: `t${index + 7}`, name: 'bridge-fixture-agent', state: 'live', status })),
           { terminal: 't12', name: 'bridge-fixture-agent', state: 'live', status: 'exited' },

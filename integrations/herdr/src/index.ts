@@ -405,6 +405,25 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 "Write a plain text message with path and content.",
               );
             const receipts: RecoveryReceipt[] = [];
+            if (await service.isBroadcast(source)) {
+              const outcomes = await service.broadcast(source, input.content, receipts);
+              return {
+                source,
+                summary: outcomes.length
+                  ? outcomes
+                      .map(
+                        ({ terminal, outcome, reason }) =>
+                          `${terminal}: ${outcome}${reason ? ` (${reason})` : ""}`,
+                      )
+                      .join("\n") +
+                    (outcomes.some(({ outcome }) => outcome === "unknown")
+                      ? "\nInspect unknown deliveries before retrying them."
+                      : "")
+                  : "No recipients.",
+                data: { kind: "herdr-broadcast", outcomes, herdrReceipts: receipts },
+                script: { source, outcomes },
+              };
+            }
             await service.send(source, input.content, receipts);
             return {
               source,
@@ -463,7 +482,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
             },
           });
         api.describe(
-          "Write to herdr:<terminal> to send a steering message; delete it to close the agent and its tab. Read the target first in this session.",
+          "Write to herdr:<terminal> to send a steering message; delete it to close the agent and its tab. Read the target first in this session. Broadcast with herdr: (all), herdr:<machine>, or herdr:@helpers (your helpers).",
         );
       },
     }),
