@@ -292,7 +292,7 @@ export class ReplicaWatcher {
     const owner = this.owner();
     this.follows.set(replica.terminal, { controller, kind: replica.kind ?? "replica", owner });
     this.updateStatus();
-    // Ownership verification failures stop the watch without disclosing its timeline.
+    // Never disclose a timeline without verifying ownership.
     void this.run(replica, controller.signal, cwd, owner)
       .catch(() => {
         // Never disclose a helper's timeline when ownership cannot be verified.
@@ -398,6 +398,29 @@ export class ReplicaWatcher {
     );
   }
 
+  private async stillOwned(
+    terminal: string,
+    identity: Identity,
+    revision: number,
+    owner: string,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    while (!signal.aborted && owner === this.owner()) {
+      try {
+        const current = await ownership(this.service, terminal, "read", identity);
+        return (
+          !signal.aborted &&
+          owner === this.owner() &&
+          current.owner?.session === owner &&
+          current.revision === revision
+        );
+      } catch {
+        await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
+      }
+    }
+    return false;
+  }
+
   private async run(
     replica: Replica,
     signal: AbortSignal,
@@ -439,25 +462,13 @@ export class ReplicaWatcher {
             : "Inspect the delivered timeline and determine why it stopped. If its work is finished, check the result and close it with delete. If it needs input, answer its question or steer it with write. When nothing significant happened and it keeps working, stay silent: end your turn without a message.";
         const report = await this.waiter.report(observations, cwd, { head, hint });
         if (value && (value.pid !== identity.pid || value.session !== identity.session)) return;
-        const currentOwner = await ownership(this.service, replica.terminal, "read", identity);
-        if (
-          currentOwner.owner?.session !== owner ||
-          currentOwner.revision !== revision ||
-          owner !== this.owner()
-        )
-          return;
+        if (!(await this.stillOwned(replica.terminal, identity, revision, owner, signal))) return;
         this.deliver(replica, owner, signal, report, { signature: current, status, final });
         if (final) return;
         after = current;
       }
     } catch (error) {
-      const current = await ownership(this.service, replica.terminal, "read", identity);
-      if (
-        current.owner?.session !== owner ||
-        current.revision !== revision ||
-        owner !== this.owner()
-      )
-        return;
+      if (!(await this.stillOwned(replica.terminal, identity, revision, owner, signal))) return;
       this.deliver(
         replica,
         owner,
