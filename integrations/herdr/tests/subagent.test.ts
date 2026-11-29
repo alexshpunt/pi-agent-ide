@@ -14,7 +14,11 @@ function harness(replies: Partial<Record<string, (args: Record<string, unknown>)
         version: 1,
         async command(name: string, args: Record<string, unknown>) {
           calls.push([name, args]);
-          const reply = replies[name]?.(args);
+          const reply =
+            replies[name]?.(args) ??
+            (name === "agent.ownership"
+              ? { owner: { terminal: "workstation/t1", session: "owner" }, revision: 0 }
+              : undefined);
           if (!reply) throw new Error(`unexpected ${name}`);
           if (reply instanceof Error) throw reply;
           return reply;
@@ -180,6 +184,41 @@ describe("subagent", () => {
       pid: 7,
       session: "sub",
     });
+    h.watcher.stopAll();
+  });
+
+  it("passes the selected machine and model overrides to Herdr", async () => {
+    const h = harness({
+      "agent.subagent": () => ({ outcome: "started", terminal: "remote/t5" }),
+      "agent.list": () => live("remote/t5"),
+      "agent.inspect": () => timeline("remote/t5", "x"),
+    });
+    await h.run({
+      name: "worker",
+      task: "Do the task",
+      profile: "feature",
+      machine: "remote",
+      model: "p/model",
+      thinking: "low",
+      fallbackModel: null,
+    });
+    expect(h.calls[0][1]).toMatchObject({
+      machine: "remote",
+      model: "p/model",
+      thinking: "low",
+      fallbackModel: null,
+    });
+    h.watcher.stopAll();
+  });
+
+  it("reuses a caller-provided launch key for recovery", async () => {
+    const h = harness({
+      "agent.subagent": () => ({ outcome: "started", terminal: "t5" }),
+      "agent.list": () => live("t5"),
+      "agent.inspect": () => timeline("t5", "x"),
+    });
+    await h.run({ name: "worker", task: "Do the task", profile: "feature", requestId: "LPT-123" });
+    expect(h.calls[0][1].requestId).toBe("LPT-123");
     h.watcher.stopAll();
   });
 

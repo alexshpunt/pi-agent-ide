@@ -16,7 +16,7 @@ This integration is not published to npm.
 - `search({path: "herdr:workstation/t7", query: "fixture"})` searches session history.
 - `read({path: "herdr:workstation/t7/history", offset: 12, limit: 10})` opens history items.
 - `write({path: "herdr:workstation/t7", content: "Please wait before restarting the App."})` sends a steering message after a read.
-- `write({path: "herdr:@helpers", content: "Please stop editing and report your progress."})` sends a message to your replicas and sub-agents. Use `herdr:` for all agents or `herdr:workstation` for one machine.
+- `write({path: "herdr:@helpers", content: "Please stop editing and report your progress."})` sends a message to your helpers, including tamed agents. Use `herdr:` for all agents or `herdr:workstation` for one machine.
 - `delete({path: "herdr:workstation/t7"})` ends the agent after a read and closes its tab.
 - `wait_for_agents({path: ["herdr:workstation/t7", "herdr:workstation/t9"]})` waits until both agents stop working and returns their timelines in one result. Add `background: true` to get the result later as a message. The tool is deferred: agents find it through `tool_search`.
 - `replicate({name: "check-auth", task: "Check the auth module and report the risks."})` copies the session into a new tab of the caller's space. Each time the replica stops, its timeline arrives as a message, until the caller closes it with `delete` or it exits. The caller writes to the replica without reading it first.

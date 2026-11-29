@@ -317,7 +317,7 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
     executionMode: "parallel",
     namespace: { name: "Herdr", description: "Manage the user’s independent agents in Herdr App" },
     description:
-      "Use wait_for_agents to wait until the Herdr agents you coordinate stop working, then get each agent's status and latest timeline in one result. Call it after starting or messaging agents when you need their results.",
+      "Use wait_for_agents to wait until any Herdr agents you depend on stop working, then get each agent's status and latest timeline in one result. Your replicas and sub-agents report each stop automatically.",
     promptSnippet: "Wait until Herdr agents stop working.",
     parameters: Type.Object(
       {
