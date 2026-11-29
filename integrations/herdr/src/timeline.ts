@@ -10,6 +10,13 @@ export type Event =
       summary: string;
       state: "running" | "failed" | "done";
     };
+export interface PendingItem {
+  kind: string;
+  summary: string;
+  state: string;
+  wakes: boolean | null;
+  startedAt: number;
+}
 export interface Inspection {
   terminal: string;
   name?: string;
@@ -21,6 +28,8 @@ export interface Inspection {
   inspection: {
     busy: boolean;
     failed: boolean;
+    pending?: PendingItem[];
+    pendingOmitted?: number;
     pendingQuestion?: string;
     lastError?: string;
     omitted: { calls: number; reasoning: number };
@@ -71,11 +80,53 @@ export function budgetValue(raw: unknown): number {
   return value;
 }
 
+function pendingLine(item: PendingItem, now = Date.now()): string {
+  const seconds = Math.max(0, Math.floor((now - item.startedAt) / 1000));
+  const age = seconds >= 60 ? `${Math.floor(seconds / 60)}m` : `${seconds}s`;
+  const started =
+    Number.isFinite(item.startedAt) && Math.abs(item.startedAt) <= 8.64e15
+      ? new Date(item.startedAt).toISOString()
+      : "unknown";
+  return `${oneLine(item.kind)}: ${oneLine(item.summary)} · ${oneLine(item.state)} · started ${started} · ${age}${item.wakes === true ? " · can wake it" : item.wakes === null ? " · wake unknown" : " · no wake registered"}`;
+}
+
+export function pendingVerdict(value: Inspection | undefined): string {
+  const pending = value?.inspection.pending;
+  if (!pending) return "pending work: unknown (snapshot unavailable)";
+  if (value.inspection.pendingQuestion && !pending.some((item) => item.kind === "question"))
+    return `waiting: question · ${cut(oneLine(value.inspection.pendingQuestion), 180)}`;
+  const waking = pending.filter((item) => item.wakes);
+  if (waking.length)
+    return `waiting: ${waking.length} wake source${waking.length === 1 ? "" : "s"} · ${cut(pendingLine(waking[0]), 240)}`;
+  if (value.inspection.pendingOmitted) return "pending work: wake sources may be omitted";
+  if (pending.some((item) => item.wakes === null)) return "pending work: wake status unknown";
+  return "nothing pending will wake it";
+}
+
+function pendingBlock(value: Inspection, budget: number): string | undefined {
+  const pending = value.inspection.pending;
+  if (!pending) return undefined;
+  const lines: string[] = [];
+  let omitted = value.inspection.pendingOmitted ?? 0;
+  for (const item of pending) {
+    const line = cut(pendingLine(item), Math.max(80, Math.min(300, budget - 60)));
+    if (lines.join("\n").length + line.length + 40 > budget) {
+      omitted++;
+      continue;
+    }
+    lines.push(line);
+  }
+  if (omitted) lines.push(`… ${omitted} pending items omitted`);
+  return lines.length ? lines.join("\n") : "none";
+}
+
 export function renderTimeline(value: Inspection, budget: number, unchanged = false): string {
   const snapshot = value.inspection;
   const status = statusOf(value);
   let header = `status: ${status} · ${oneLine(value.name || value.terminal)}`;
   const sticky: { prefix: string; text: string }[] = [];
+  const pending = pendingBlock(value, Math.floor(budget * 0.4));
+  if (pending) sticky.push({ prefix: "pending: ", text: pending });
   if (status === "waiting" && snapshot.pendingQuestion)
     sticky.push({ prefix: "question: ", text: clean(snapshot.pendingQuestion) });
   if (snapshot.lastError) sticky.push({ prefix: "error: ", text: clean(snapshot.lastError) });

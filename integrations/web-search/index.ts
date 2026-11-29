@@ -86,13 +86,23 @@ const imageSearchDescription =
 export default async function registerWebSearch(pi: ExtensionAPI): Promise<void> {
   await connectResultsResource(pi);
   const background = new BackgroundSearchRuntime(pi);
+  const removePendingPublisher = pi.events.on("agent:pending-work", (value: unknown) => {
+    if (!value || typeof value !== "object") return;
+    const request = value as { version?: unknown; add?: unknown };
+    if (request.version !== 1 || typeof request.add !== "function") return;
+    const add = request.add as (item: ReturnType<typeof background.pendingWork>[number]) => void;
+    for (const item of background.pendingWork()) add(item);
+  });
   pi.on("tool_execution_start", (event) =>
     background.executionStarted(event.toolCallId, event.parentToolCallId),
   );
   pi.on("tool_execution_end", (event) => background.executionEnded(event.toolCallId));
   pi.on("session_start", (_event, ctx) => background.reset(ctx));
   pi.on("session_tree", (_event, ctx) => background.reset(ctx));
-  pi.on("session_shutdown", () => background.reset());
+  pi.on("session_shutdown", () => {
+    removePendingPublisher();
+    background.reset();
+  });
   pi.on("turn_start", (_event, ctx) => background.resume(ctx));
   pi.on("turn_end", (event, ctx) => {
     background.setContext(ctx);

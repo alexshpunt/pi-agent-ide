@@ -57,6 +57,16 @@ export default async function fixture(pi: ExtensionAPI) {
             inspection: {
               busy: false,
               failed: false,
+              pending: [
+                {
+                  kind: "shell",
+                  summary: "fixture-build · /fixture",
+                  state: "running",
+                  wakes: true,
+                  startedAt: 1794873600000,
+                },
+              ],
+              pendingOmitted: 0,
               omitted: { calls: 0, reasoning: 0 },
               events: [{ kind: "reply", at: "2026-11-17T00:00:00Z", text: "fixture-reply" }],
             },

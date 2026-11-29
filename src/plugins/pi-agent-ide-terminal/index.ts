@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerIdeCapability } from "#src/api/capabilities.ts";
+import { publishPendingWork } from "#src/api/pending-work.ts";
 import { connectAgentDocumentation, loadPackagedAgentGuide } from "pi-agent-documentation";
 import {
   forgetReloadResource,
@@ -8,6 +9,7 @@ import {
 } from "#src/core/reload-resource-store.ts";
 import { agentIdeProcessRegistry } from "#src/plugins/pi-agent-ide-processes/src/registry.ts";
 import { terminalProcessProvider } from "#src/plugins/pi-agent-ide-terminal/src/process-provider.ts";
+import { terminalPendingWork } from "#src/plugins/pi-agent-ide-terminal/src/pending.ts";
 import { registerTerminalResources } from "#src/plugins/pi-agent-ide-terminal/src/resources.ts";
 import { registerTerminalSearch } from "#src/plugins/pi-agent-ide-terminal/src/search.ts";
 import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
@@ -55,6 +57,9 @@ export default async function registerTerminal(
   // Listing and searching `shell:` cover the sessions this Pi session started.
   let ownerSessionId: string | undefined;
   const currentSessionId = (): string | undefined => ownerSessionId;
+  const removePendingPublisher = publishPendingWork(pi, () =>
+    terminalPendingWork(manager, ownerSessionId),
+  );
   pi.on("session_start", (_event, context) => {
     ownerSessionId = context.sessionManager.getSessionId();
   });
@@ -129,6 +134,7 @@ export default async function registerTerminal(
   });
   pi.on("agent_settled", (_event, context) => ui.onAgentSettled(context));
   pi.on("session_shutdown", async (event) => {
+    removePendingPublisher();
     removeSteeringObserver();
     ui.dispose();
     removeProcessProvider();
