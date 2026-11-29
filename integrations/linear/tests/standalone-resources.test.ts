@@ -73,16 +73,25 @@ test.each([
   expect(execute).toHaveBeenCalledWith(expect.anything(), semanticInput);
 });
 
-test("standalone writes need no prior read", async () => {
+test("body writes require a full current read and a fresh read after saving", async () => {
   const f = fixture();
+  await expect(
+    f.host.mutate("write", { path: source, content: "Changed" }, context),
+  ).rejects.toMatchObject({ code: "LINEAR_READ_REQUIRED" });
+  await f.host.read({ path: source, limit: 1 }, context);
+  await expect(
+    f.host.mutate("write", { path: source, content: "Changed" }, context),
+  ).rejects.toMatchObject({ code: "LINEAR_OUTSIDE_READ_SCOPE" });
+  await f.host.read({ path: source }, context);
   await f.host.mutate("write", { path: source, content: "Changed" }, context);
+  await expect(
+    f.host.mutate("write", { path: source, content: "Again" }, context),
+  ).rejects.toMatchObject({ code: "LINEAR_READ_REQUIRED" });
   expect(f.content).toBe("Changed");
-  await f.host.mutate("write", { path: source, content: "Again" }, context);
-  expect(f.content).toBe("Again");
-  expect(f.write).toHaveBeenCalledTimes(2);
+  expect(f.write).toHaveBeenCalledOnce();
 });
 
-test("a partial Read gives anchors and does not limit later edits", async () => {
+test("a partial Read only authorizes edits within its returned lines", async () => {
   const f = fixture();
   const read = await f.host.read(
     { path: source, offset: 2, limit: 1, views: ["anchors"] },
@@ -90,14 +99,26 @@ test("a partial Read gives anchors and does not limit later edits", async () => 
   );
   const anchor = read.content[0].type === "text" ? read.content[0].text.split(" ")[0] : "";
   expect(anchor).toMatch(/^2#[A-F0-9]{8}$/u);
+  await expect(
+    f.host.mutate("replace", { path: source, start: "First line", text: "Other" }, context),
+  ).rejects.toMatchObject({ code: "LINEAR_OUTSIDE_READ_SCOPE" });
   await f.host.mutate("replace", { path: source, start: anchor, text: "New second" }, context);
   expect(f.content).toBe("First line\nNew second\nThird line\n");
-  await f.host.mutate(
-    "replace",
-    { path: source, start: "First line", text: "Other first" },
-    context,
-  );
-  expect(f.content).toBe("Other first\nNew second\nThird line\n");
+});
+
+test("changed remote content and invalidated auth prevent reuse of acquired text", async () => {
+  const f = fixture();
+  await f.host.read({ path: source }, context);
+  f.content = "First line\nExternally changed\n";
+  await expect(
+    f.host.mutate("replace", { path: source, start: "First line", text: "Other" }, context),
+  ).rejects.toMatchObject({ code: "LINEAR_STALE_CONTENT" });
+  await f.host.read({ path: source }, context);
+  f.host.clear(context.cwd);
+  await expect(
+    f.host.mutate("replace", { path: source, start: "First line", text: "Other" }, context),
+  ).rejects.toMatchObject({ code: "LINEAR_READ_REQUIRED" });
+  expect(f.write).not.toHaveBeenCalled();
 });
 
 test.each(["\ud83e", "\r"])(
@@ -132,9 +153,12 @@ test("whole-line deletion keeps adjacent unselected lines", async () => {
   expect(f.content).toBe("First line\nThird line\n");
 });
 
-test("a search does not limit later edits", async () => {
+test("a search authorizes only returned lines", async () => {
   const f = fixture();
   await f.host.search({ path: source, query: "Second" }, context);
+  await expect(
+    f.host.mutate("replace", { path: source, start: "First", text: "Other" }, context),
+  ).rejects.toMatchObject({ code: "LINEAR_OUTSIDE_READ_SCOPE" });
   await f.host.mutate("replace", { path: source, start: "Second", text: "Found" }, context);
   expect(f.content).toBe("First line\nFound line\nThird line\n");
 });

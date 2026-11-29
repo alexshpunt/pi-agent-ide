@@ -59,8 +59,11 @@ test("AXI diagnoses reach direct and nested Read without private text or replay"
       hash.update(file + "\0");
       hash.update(await readFile(path.join(axiSource, file)));
     }
-    hash.update("provider-package-lock.json\0");
-    hash.update(await readFile(path.join(root, "package-lock.json")));
+    const workspaceRoot = (
+      await git("git", ["-C", root, "rev-parse", "--show-toplevel"])
+    ).stdout.trim();
+    hash.update("workspace-pnpm-lock.yaml\0");
+    hash.update(await readFile(path.join(workspaceRoot, "pnpm-lock.yaml")));
     return { source: axiSource, head, sourceSha256: hash.digest("hex") };
   };
   const before = await snapshot();

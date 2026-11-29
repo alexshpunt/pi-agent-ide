@@ -63,7 +63,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 /** Bind provider resources and mutations to an explicit auth generation. */
 export function createLinearAuthBoundary(options: LinearAuthBoundaryOptions) {
-  const epochs = new Map<string, string>();
+  const epochs = new Map<string, { epoch: string; connectionId?: string }>();
   const sources = new Map<string, Set<string>>();
   let acquisitions = new WeakMap<object, Acquisition>();
   const track = (cwd: string, source: string) => {
@@ -103,8 +103,15 @@ export function createLinearAuthBoundary(options: LinearAuthBoundaryOptions) {
       fail("LINEAR_AUTH_CONTEXT_UNAVAILABLE", "linear-auth");
     const root = path.resolve(cwd);
     const previous = epochs.get(root);
-    if (previous !== undefined && previous !== result.epoch) invalidate(root);
-    epochs.set(root, result.epoch);
+    if (
+      previous !== undefined &&
+      (previous.epoch !== result.epoch || previous.connectionId !== result.connectionId)
+    )
+      invalidate(root);
+    epochs.set(root, {
+      epoch: result.epoch,
+      connectionId: result.connectionId,
+    });
     if (result.state === "signed-out") fail("LINEAR_AUTH_REQUIRED", "linear-auth");
     return { cwd: root, epoch: result.epoch, connectionId: result.connectionId };
   }
@@ -228,7 +235,9 @@ export function createLinearAuthBoundary(options: LinearAuthBoundaryOptions) {
         const script = result.script;
         if (result.isError || script?.kind !== "text" || script.source !== state.source)
           return result;
-        if (epochs.get(acquired.cwd) !== acquired.epoch) fail("LINEAR_AUTH_CHANGED", state.source);
+        const current = epochs.get(acquired.cwd);
+        if (current?.epoch !== acquired.epoch || current.connectionId !== acquired.connectionId)
+          fail("LINEAR_AUTH_CHANGED", state.source);
         if (!script.target || !options.targets) return result;
         const selected = options.targets.resolve(script.target, acquired.cwd);
         const guarded = options.targets.register(

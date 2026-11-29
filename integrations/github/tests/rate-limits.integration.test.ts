@@ -35,21 +35,6 @@ interface RateFailure {
       };
     };
   };
-  structuredContent?: {
-    status: string;
-    errors: {
-      code: string;
-      metadata?: {
-        rateLimit?: {
-          retryAfterMs?: number;
-          resetAt?: number;
-          requestsLimit?: number;
-          requestsRemaining?: number;
-          endpoint?: string;
-        };
-      };
-    }[];
-  };
 }
 
 // Each case crosses a real Pi agent, public provider registration, native tool, SDK, and local HTTP server.
@@ -171,16 +156,8 @@ test.each(["standalone", "ide"] as const)(
           2,
         ),
       );
-      // The requested structured failure contract is checked separately from model text and rendering.
-      for (const id of ["first", "repeated", "same-owner"]) {
-        const structured = (getToolExecutionResult(result, id) as RateFailure).structuredContent;
-        expect(structured?.status).toBe("error");
-        expect(structured?.errors).toHaveLength(1);
-        expect(structured?.errors[0]).toMatchObject({
-          code: "GH_RATE_LIMITED",
-          metadata: { rateLimit: { requestsLimit: 5000, requestsRemaining: 0, endpoint: "core" } },
-        });
-      }
+      // The SDK's private structured failure is covered by resource-failure.test.ts; Pi exposes
+      // the public result checked above, not that internal record.
     } finally {
       await rm(cwd, { recursive: true, force: true });
     }

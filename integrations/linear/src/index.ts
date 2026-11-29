@@ -69,12 +69,12 @@ export default async function linearExtension(pi: ExtensionAPI): Promise<void> {
   let searchConnected = false;
   const requirePermit = connectLinearPermissionGate(pi, () => standaloneMode);
   const targets = connectResultTargets(pi);
-  let invalidateProvider = () => {};
+  let invalidateProvider = (_cwd: string) => {};
   const selection = createSessionConnectionSelection((type, data) => pi.appendEntry(type, data));
   const auth = createLinearAuthBoundary({
     readEpoch: (cwd, signal) => readAuthEpoch(cwd, signal, selection.get()),
     targets,
-    onChange: () => invalidateProvider(),
+    onChange: (cwd) => invalidateProvider(cwd),
   });
   pi.on("session_start", async (_event, context) => {
     try {
@@ -154,7 +154,8 @@ export default async function linearExtension(pi: ExtensionAPI): Promise<void> {
     guides,
     run: (context, execute) => auth.run(context.cwd, context.signal, execute),
   });
-  invalidateProvider = () => {
+  invalidateProvider = (cwd) => {
+    standalone.clear(cwd);
     requirePermit.clear();
     apiRequests.clear();
   };

@@ -127,6 +127,23 @@ async function observe(
   return outcome.transform?.(result) ?? result;
 }
 
+test("changing the selected connection invalidates acquisitions even when epochs match", async () => {
+  let connectionId = "profile-a";
+  const onChange = vi.fn();
+  const boundary = createLinearAuthBoundary({
+    readEpoch: async () => ({ epoch: "same-epoch", state: "connected", connectionId }),
+    onChange,
+  });
+  const a = await resource(boundary);
+  await observe(boundary, a.value);
+  connectionId = "profile-b";
+  await expect(required(a.value.write)([{ type: "text", text: "Changed" }], {})).rejects.toThrow(
+    "LINEAR_AUTH_CHANGED",
+  );
+  expect(onChange).toHaveBeenCalledWith(cwd, [source]);
+  expect(a.write).not.toHaveBeenCalled();
+});
+
 test("a resolved resource cannot read or write under a replacement account even when text is unchanged", async () => {
   const f = setup();
   const a = await resource(f.boundary);

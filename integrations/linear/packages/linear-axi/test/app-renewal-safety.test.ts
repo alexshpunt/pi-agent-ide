@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -23,9 +24,12 @@ void test("an uncertain app renewal is fenced across instances and cannot be rev
   let exchanges = 0;
   let fencedAtDispatch = false;
   const fetchImpl: typeof fetch = async (url) => {
-    if (String(url).includes("/token")) {
+    const requestUrl = url instanceof Request ? url.url : url instanceof URL ? url.href : url;
+    if (requestUrl.includes("/token")) {
       exchanges++;
-      const persisted = JSON.parse(await readFile(env.LINEAR_AXI_CONNECTION_FILE, "utf8"));
+      const persisted = JSON.parse(await readFile(env.LINEAR_AXI_CONNECTION_FILE, "utf8")) as {
+        appRenewalPending?: boolean;
+      };
       fencedAtDispatch = persisted.appRenewalPending === true;
       throw new Error("lost response");
     }
@@ -52,7 +56,9 @@ void test("an uncertain app renewal is fenced across instances and cannot be rev
   await assert.rejects(connection.authorization(true));
   assert.equal(exchanges, 1);
   assert.equal(fencedAtDispatch, true);
-  const stored = JSON.parse(await readFile(env.LINEAR_AXI_CONNECTION_FILE, "utf8"));
+  const stored = JSON.parse(await readFile(env.LINEAR_AXI_CONNECTION_FILE, "utf8")) as {
+    appRenewalPending?: boolean;
+  };
   assert.equal(stored.appRenewalPending, true);
   const reopened = new ManagedConnection({ env, fetchImpl });
   await assert.rejects(reopened.authorization());

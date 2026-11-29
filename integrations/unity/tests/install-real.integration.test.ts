@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -7,9 +7,8 @@ import { hostProbe, installCli } from "#unity/install.ts";
 import { cli } from "#unity/backend.ts";
 
 // Downloads and runs Unity's real installer. Set UNITY_TEST_REAL_INSTALL=1 to run it.
-void test(
+test.skipIf(!process.env.UNITY_TEST_REAL_INSTALL)(
   "official POSIX installer produces a usable CLI in an isolated home",
-  { skip: !process.env.UNITY_TEST_REAL_INSTALL },
   async () => {
     const home = await mkdtemp(path.join(os.tmpdir(), "unity-real-install-"));
     const old = { ...process.env };

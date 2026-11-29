@@ -6,8 +6,11 @@ import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { NamedConnections } from "../src/named-connections.ts";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { NamedConnections } from "#axi/named-connections.ts";
+
+const packageRoot = dirname(fileURLToPath(import.meta.resolve("#axi-package")));
 
 void test("cancellation during login setup cleans up the reservation", async () => {
   const program = `
@@ -24,14 +27,14 @@ void test("cancellation during login setup cleans up the reservation", async () 
     catch (error) { if (error.message !== 'LINEAR_AUTH_CANCELLED') process.exitCode = 1; }
   `;
   const child = spawn(process.execPath, ["--input-type=module", "-e", program], {
-    cwd: join(import.meta.dirname, ".."),
+    cwd: packageRoot,
     stdio: ["ignore", "pipe", "pipe"],
   });
   try {
     let output = "";
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("login setup did not start")), 5000);
-      child.stdout.on("data", (chunk) => {
+      child.stdout.on("data", (chunk: Buffer) => {
         output += chunk.toString();
         if (output.includes("starting")) {
           clearTimeout(timer);
@@ -46,7 +49,7 @@ void test("cancellation during login setup cleans up the reservation", async () 
     });
     const exited = once(child, "close");
     child.kill("SIGTERM");
-    const [code] = await exited;
+    const [code] = (await exited) as [number | null];
     assert.equal(code, 0);
     assert.match(output, /cleaned/);
   } finally {
@@ -82,7 +85,7 @@ void test("cancelling interactive login releases the reserved name", async () =>
       "--json",
     ],
     {
-      cwd: join(import.meta.dirname, ".."),
+      cwd: packageRoot,
       env,
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -91,7 +94,7 @@ void test("cancelling interactive login releases the reserved name", async () =>
     let output = "";
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("login did not start")), 5000);
-      child.stdout.on("data", (chunk) => {
+      child.stdout.on("data", (chunk: Buffer) => {
         output += chunk.toString();
         if (output.includes('"event":"authorization"')) {
           clearTimeout(timer);

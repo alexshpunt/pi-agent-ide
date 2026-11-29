@@ -88,13 +88,12 @@ test.each(["standalone", "ide-first", "linear-first"])(
       }).run(
         "Use only the synthetic account fixture. Never access real credential files or a real Linear workspace.",
       );
+      for (const id of ["disconnected", "stale-a", "outside-b"])
+        expect(getToolExecution(run, id).isError, getToolResultText(run, id)).toBe(true);
       for (const [id] of calls.filter(
         ([id]) => !["stale-a", "outside-b", "disconnected"].includes(id),
       ))
         expect(getToolExecution(run, id).isError, getToolResultText(run, id)).toBe(false);
-      expect(getToolExecution(run, "disconnected").isError).toBe(true);
-      expect(getToolExecution(run, "stale-a").isError).toBe(true);
-      expect(getToolExecution(run, "outside-b").isError).toBe(true);
       expect(getToolResultText(run, "verify-b")).toContain("Updated by B");
       expect(getToolResultText(run, "read-b")).toContain("Real document");
       expect(
