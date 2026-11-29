@@ -504,6 +504,7 @@ describe("replica watcher", () => {
       reply: "reported",
       listed: true,
       answers: true,
+      ownedBy: "owner",
     };
     const h = harness(replica);
     // Learn the signature of the state the original was already told about.
@@ -556,7 +557,7 @@ describe("replica watcher", () => {
     expect(h.sent[1].content).toContain("new-after-reload");
     // The restored owner can still write without a manual read of the helper.
     await expect(h.service.send("herdr:t9", "continue")).resolves.toBeUndefined();
-    expect(replica.ownedBy ?? "owner").toBe("owner");
+    expect(replica.ownedBy).toBe("owner");
     h.watcher.stopAll();
   });
 
