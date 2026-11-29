@@ -34,7 +34,7 @@ Read `herdr:<terminal>/history` for the last 20 items. One numbered line is one 
 
 ## Messages
 
-Read the agent directly in this Pi session before writing a plain text message to `herdr:<terminal>`. Your own replicas and sub-agents need no prior read. The extension checks the identity it read without exposing a PID or session. If the agent changed, read it again before sending. A waiting agent and an agent still starting refuse messages.
+Read the agent directly in this Pi session before writing a plain text message to `herdr:<terminal>`. Your own helpers and your current owner need no prior read. The extension checks the identity it read without exposing a PID or session. If the agent changed, read it again before sending. A waiting agent and an agent still starting refuse messages.
 
 Messages use steering: they arrive after the recipient's current tool calls and before its next model request. An idle recipient starts immediately. Check a failed send's effect; never retry an unknown delivery automatically.
 
@@ -50,7 +50,7 @@ Use `write` with a plain text message and one of these destinations:
 
 A broadcast does not require a prior read. It inspects each recipient and reports `delivered`, `refused` or `unknown` separately. An empty recipient list sends nothing. One refusal does not stop delivery to the other recipients. Inspect an unknown delivery before retrying it.
 
-A bare terminal ID can also be a machine name. If both exist, the write is refused before delivery. Use `herdr:@machine/<name>` for the machine or `herdr:@terminal/<address>` for the individual terminal. Individual writes still require a prior read unless the agent is your helper.
+A bare terminal ID can also be a machine name. If both exist, the write is refused before delivery. Use `herdr:@machine/<name>` for the machine or `herdr:@terminal/<address>` for the individual terminal. Individual writes still require a prior read unless the agent is your helper or current owner.
 
 ## Waiting
 
@@ -76,7 +76,7 @@ A replica can replicate and start sub-agents too; they report to it, not to you.
 
 ## Tame and release
 
-`tame({terminal})` claims a free agent as your helper and follows its stops. `tame({terminal, action: "release"})` stops following and releases your helper so another agent can claim it. An agent already owned by another session must be released by that owner first. Ownership survives session reloads. If a claim or release has an unknown outcome, use `tame({terminal, action: "status"})` to inspect ownership before retrying.
+`tame({terminal})` claims a free agent as your helper and follows its stops. `tame({terminal, action: "release"})` stops following and releases your helper so another agent can claim it. An agent already owned by another session must be released by that owner first. Ownership survives session reloads. A helper started before Herdr App fork-0.1.18-97 may appear free after a reload; claim it once with `tame({terminal})` to resume following it. If a claim or release has an unknown outcome, use `tame({terminal, action: "status"})` to inspect ownership before retrying.
 
 ## Sub-agents
 
