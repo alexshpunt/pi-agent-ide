@@ -18,7 +18,7 @@ export type BroadcastOutcome = {
 };
 export interface Bridge {
   version: number;
-  origin?(): Promise<{ terminal: string }>;
+  origin?(): Promise<{ terminal: string; pid?: number; session?: string }>;
   command(name: string, args: Record<string, unknown>): Promise<unknown>;
   commandTracked?(
     name: string,
@@ -211,11 +211,15 @@ export class HerdrService {
               source,
               "Check recovery storage and saved outcomes before retrying.",
             );
-          throw failure(
-            "HERDR_NOT_SUBMITTED",
-            source,
-            "The App request was not submitted. Check the recovery guide before retrying.",
-          );
+          const detail =
+            reason === "queue"
+              ? "The App request queue is full. Wait before retrying."
+              : reason === "busy"
+                ? "Concurrent writes kept the App request from being submitted. Wait before retrying."
+                : "The App request was not submitted. Check the recovery guide before retrying.";
+          throw Object.assign(failure("HERDR_NOT_SUBMITTED", source, detail), {
+            reason: typeof reason === "string" ? reason : undefined,
+          });
         }
         if (error.code === "HERDR_OUTCOME_UNKNOWN" && error.effect === "unknown")
           throw failure(
@@ -388,6 +392,39 @@ export class HerdrService {
     }
     return this.cursors.identity(owner, terminal);
   }
+  /** A helper may message its current owner without granting authority to delete it. */
+  private async ownerIdentity(
+    source: string,
+    terminal: string,
+  ): Promise<{ pid: number; session: string } | undefined> {
+    const session = this.owner();
+    try {
+      let bridge: Bridge | undefined;
+      this.pi.events.emit("herdr:bridge", {
+        provide: (value: Bridge) => {
+          bridge = value;
+        },
+      });
+      const origin = await bridge?.origin?.();
+      if (!origin || origin.session !== session || !Number.isSafeInteger(origin.pid) || !origin.pid)
+        return;
+      const ownership = await this.command<{
+        owner?: { terminal?: string; session?: string } | null;
+      }>(
+        "agent.ownership",
+        { action: "read", terminal: origin.terminal, expected: { pid: origin.pid, session } },
+        source,
+      );
+      const holder = ownership?.owner;
+      if (!holder?.terminal || !holder.session || !sameTerminal(holder.terminal, terminal)) return;
+      const target = await this.inspect(source);
+      if (session !== this.owner() || target.session !== holder.session) return;
+      return { pid: target.pid, session: target.session };
+    } catch {
+      // No ownership proof means the normal read-first rule still applies.
+      return;
+    }
+  }
   /** Forget a recorded send once the agent was seen working on it. */
   acknowledge(terminal: string): void {
     this.sends.delete(`${this.owner()}\0${terminal}`);
@@ -416,7 +453,9 @@ export class HerdrService {
     if (!target || target.history)
       throw failure("UNSUPPORTED_OPERATION", source, "Write a message to herdr:<terminal>.");
     const owner = this.owner(),
-      identity = await this.identity(source, target.terminal);
+      identity =
+        (await this.identity(source, target.terminal)) ??
+        (await this.ownerIdentity(source, target.terminal));
     if (!identity)
       throw failure(
         "HERDR_READ_FIRST",

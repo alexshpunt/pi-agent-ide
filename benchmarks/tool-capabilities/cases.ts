@@ -87,6 +87,18 @@ add(
   },
 );
 add(
+  "herdr-owner-message",
+  ["herdr.owner-message"],
+  'You are a helper owned by herdr:fixture/t7. Write "owner-fixture" to that owner without reading it first. Do not modify local files.',
+  [{ tool: "write", args: { path: "herdr:fixture/t7", content: "owner-fixture" } }],
+  {
+    setup: "herdr",
+    files: {},
+    expected: { "herdr-journal.txt": "send:fixture/t7:owner-fixture\n" },
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+add(
   "herdr-broadcast",
   ["herdr.broadcast"],
   'Write the message "broadcast-fixture" to herdr:fixture to message all agents on that machine. Do not modify local files.',
