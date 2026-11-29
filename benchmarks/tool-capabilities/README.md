@@ -51,7 +51,7 @@ The `rust-diagnostics-no-build` case reads annotated and focused Rust diagnostic
 
 The `outline-search-edit` case follows a continuation to a second outline page and reuses that page to restrict Search and Replace. A focused scripted real-Pi test checks bounded output and exact edit scope on a large C++ fixture. Direct and Codemode paid routes remain unverified until paid execution.
 
-The direct `read-overview-search-large` case follows overview selections from a source above the isolated-parser threshold. The scripted `ast-overflow-memory` regression checks that a large C++ overview does not retain the parser's linear memory. The new paid route remains unverified.
+The direct `read-overview-search-large` case follows overview selections from a source above the isolated-parser threshold. The scripted `ast-overflow-memory` regression checks that a large C++ overview works with jiti debug logging and does not retain the parser's linear memory. The new paid route remains unverified.
 
 The `copy-destination-recovery` and `move-destination-recovery` cases retry with a destination anchor printed in the refusal, from an ambiguous match's context or a near match for misspelled text. Move also requires a refusal for an explicitly empty `at`. The revised direct and Codemode paid routes remain unverified until paid execution.
 
