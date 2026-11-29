@@ -431,7 +431,7 @@ export class ReplicaWatcher {
         const final = status === "exited";
         const head = final
           ? `${titleOf(replica.kind)} ${replica.name} in ${source} exited.`
-          : `${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
+          : `${titleOf(replica.kind)} ${replica.name} at ${source}: ${status}.`;
         const hint = final
           ? "Inspect the delivered timeline and check its result. Close its tab with delete after checking it."
           : status === "waiting"
