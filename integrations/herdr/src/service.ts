@@ -568,7 +568,11 @@ export class HerdrService {
         agent.terminal !== own.terminal &&
         (!selector ||
           (selector === "@helpers"
-            ? [...helpers].some((helper) => agent.terminal === helper)
+            ? [...helpers].some(
+                (helper) =>
+                  sameTerminal(agent.terminal, helper) &&
+                  agents.filter((item) => sameTerminal(item.terminal, helper)).length === 1,
+              )
             : agent.terminal.startsWith(`${selector}/`) ||
               (selector === localName && !agent.terminal.includes("/")))),
     );
@@ -586,6 +590,31 @@ export class HerdrService {
           reason: error instanceof Error ? error.message : String(error),
         });
         continue;
+      }
+      if (selector === "@helpers") {
+        try {
+          const ownership = await this.command<{ owner?: { session?: string } | null }>(
+            "agent.ownership",
+            {
+              action: "read",
+              terminal: agent.terminal,
+              expected: { pid: identity.pid, session: identity.session },
+            },
+            target,
+          );
+          if (
+            ownership?.owner?.session !== owner ||
+            ![...helpers].some((helper) => sameTerminal(agent.terminal, helper))
+          )
+            throw new Error("This agent is no longer owned by the sending session.");
+        } catch (error) {
+          results.push({
+            terminal: agent.terminal,
+            outcome: "refused",
+            reason: error instanceof Error ? error.message : String(error),
+          });
+          continue;
+        }
       }
       if (this.owner() !== owner) {
         results.push({
