@@ -33,7 +33,7 @@ test("a broken installed dependency disables the affected module without stoppin
     });
 
     const extension = path.join(root, "node_modules", "pi-agent-ide", "dist", "pi-agent-ide.js");
-    const resolveFromPackage = createRequire(extension);
+    const resolveFromPackage = createRequire(await realpath(extension));
     const spawn = resolveFromPackage.resolve("cross-spawn");
     const which = createRequire(spawn).resolve("which");
     const isexe = createRequire(which).resolve("isexe");
