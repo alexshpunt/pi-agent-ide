@@ -523,7 +523,15 @@ export class ReplicaWatcher {
             ]);
           const identity = { pid: value.pid, session: value.session };
           const current = await ownership(service, replica.terminal, "read", identity);
-          if (current.owner?.session !== owner || signal.aborted || owner !== this.owner())
+          if (
+            current.owner?.session !== owner ||
+            (replica.revision !== undefined && current.revision !== replica.revision) ||
+            (replica.identity !== undefined &&
+              (identity.pid !== replica.identity.pid ||
+                identity.session !== replica.identity.session)) ||
+            signal.aborted ||
+            owner !== this.owner()
+          )
             return undefined;
           return { listed: agent.terminal, identity, revision: current.revision };
         }
