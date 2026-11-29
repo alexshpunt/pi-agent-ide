@@ -342,8 +342,8 @@ export class ReplicaWatcher {
     } else {
       if (current.owner?.session !== owner)
         throw new Error("Only the owner can release this agent");
-      this.closed(target.terminal);
       await ownership(this.service, target.terminal, "release", identity, current.revision);
+      if (owner === this.owner()) this.closed(target.terminal);
     }
     return { terminal: target.terminal, action };
   }
@@ -522,10 +522,7 @@ export class ReplicaWatcher {
               { target: { source, terminal: replica.terminal, listed: agent.terminal }, value },
             ]);
           const identity = { pid: value.pid, session: value.session };
-          const current = await ownership(service, replica.terminal, "read", identity).catch(
-            () => undefined,
-          );
-          if (!current) return undefined;
+          const current = await ownership(service, replica.terminal, "read", identity);
           if (current.owner?.session !== owner || signal.aborted || owner !== this.owner())
             return undefined;
           return { listed: agent.terminal, identity, revision: current.revision };
