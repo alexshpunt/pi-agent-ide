@@ -460,12 +460,7 @@ export class ReplicaWatcher {
           : status === "waiting"
             ? "It waits for the user's answer to a question in its tab, and writes to it are refused until the user answers. Check that the question is one only the user can answer; then end your turn without a message. You hear again when it stops after the answer."
             : "Inspect the delivered timeline and determine why it stopped. If its work is finished, check the result and close it with delete. If it needs input, answer its question or steer it with write. When nothing significant happened and it keeps working, stay silent: end your turn without a message.";
-        const report = await this.waiter.report(observations, cwd, {
-          head: "Changed heading",
-          hint: "Changed guidance",
-        });
-        void head;
-        void hint;
+        const report = await this.waiter.report(observations, cwd, { head, hint });
         if (value && (value.pid !== identity.pid || value.session !== identity.session)) return;
         if (!(await this.stillOwned(replica.terminal, identity, revision, owner, signal))) return;
         this.deliver(replica, owner, signal, report, { signature: current, status, final });
