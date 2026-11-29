@@ -144,6 +144,35 @@ describe("module registration", () => {
     },
   });
 
+  test("a missing installed dependency identifies the missing module and leaves other modules active", async () => {
+    const { api, hooks } = fakeApi();
+    const problems: Problem[] = [];
+    const missing = "fixture-dependency";
+    const failure = Object.assign(new Error(`Cannot find module '${missing}'`), {
+      code: "MODULE_NOT_FOUND",
+    });
+    const failed = await registerBuiltinModules(
+      [
+        module("doctor", () => {
+          throw failure;
+        }),
+        module("read", () => {}),
+      ],
+      api,
+      { preferences: {} },
+      {
+        guard: (target, owner) => guardExtensionApi(target, owner, () => {}),
+        report: (problem) => problems.push(problem),
+      },
+    );
+    expect([...failed]).toEqual(["doctor"]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.context?.some((entry) => entry.includes(missing))).toBe(true);
+    started.length = 0;
+    for (const startHook of hooks.get("session_start") ?? []) await startHook({}, {});
+    expect(started).toEqual(["read"]);
+  });
+
   test("a module that throws while registering leaves the other modules working", async () => {
     const { api, hooks } = fakeApi();
     const problems: Problem[] = [];
