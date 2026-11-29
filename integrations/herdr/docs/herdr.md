@@ -40,6 +40,18 @@ Messages use steering: they arrive after the recipient's current tool calls and 
 
 Every message between agents names its sender inside the text, as `hc send` does: `<hc from="laptop/t7 reviewer">text</hc>`, with the sender's terminal address and name. The extension adds the tag to your writes, to the first task of a replica or sub-agent, and to the stop reports and wait results that arrive as messages. A `<hc from="…">` tag in a message you receive tells you who wrote it and where to answer; do not add one yourself.
 
+## Broadcasts
+
+Use `write` with a plain text message and one of these destinations:
+
+- `herdr:` sends to all listed Pi agents except the sender.
+- `herdr:workstation` sends to agents on that machine. The machine must be in the initiating App's configured machine list, even when it has no agents.
+- `herdr:@helpers` sends to the replicas and sub-agents owned by the current session.
+
+A broadcast does not require a prior read. It inspects each recipient and reports `delivered`, `refused` or `unknown` separately. An empty recipient list sends nothing. One refusal does not stop delivery to the other recipients. Inspect an unknown delivery before retrying it.
+
+A bare terminal ID can also be a machine name. If both exist, the write is refused before delivery. Use `herdr:@machine/<name>` for the machine or `herdr:@terminal/<address>` for the individual terminal. Individual writes still require a prior read unless the agent is your helper.
+
 ## Waiting
 
 `wait_for_agents` waits until agents stop working: each is idle, waiting for the user, in error or exited. Find it through `tool_search`. Pass one address or a list as `path`. One result covers all listed agents and holds each agent's timeline, as a read does, with the read budget shared between them. It counts as a read for a later write.
