@@ -27,7 +27,7 @@ test("a broken installed dependency disables the affected module without stoppin
       `pi-agent-ide-${manifest.version}.tgz`,
     );
     await writeFile(path.join(root, "package.json"), JSON.stringify({ private: true }));
-    execFileSync("pnpm", ["add", "--offline", "--ignore-scripts", tarball], {
+    execFileSync("pnpm", ["add", "--prefer-offline", "--ignore-scripts", tarball], {
       cwd: root,
       stdio: "inherit",
     });
