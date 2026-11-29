@@ -11,7 +11,7 @@ export default async function bootstrap(pi: ExtensionAPI): Promise<void> {
   const directory = path.dirname(fileURLToPath(import.meta.url));
   await loadWithPretransforms(loader, directory, async () => {
     const entryName = "./pi-agent-ide.js";
-    const entry = await import(entryName);
+    const entry = (await import(entryName)) as { default: (api: ExtensionAPI) => void | Promise<void> };
     await entry.default(pi);
   });
 }

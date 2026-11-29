@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { Type } from "typebox";
+import * as PiAI from "@earendil-works/pi-ai";
 import { resolveToolConfigPaths } from "pi-agent-ide/api/tool-config";
 import { connectSearchPlugin, SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-ide/api/search";
 import { VERSION, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -43,7 +44,7 @@ export default async function registerReleaseProbe(pi: ExtensionAPI): Promise<vo
         paths.map(async (file) => JSON.parse(await readFile(file, "utf8")) as unknown),
       );
       return {
-        content: [{ type: "text", text: JSON.stringify({ version: VERSION, paths, configs }) }],
+        content: [{ type: "text", text: JSON.stringify({ version: VERSION, paths, configs, typeIdentity: (PiAI as Record<string, unknown>).Type === Type }) }],
         details: {},
       };
     },

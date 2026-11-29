@@ -53,11 +53,18 @@ function sha256(source: string | Buffer): string {
   return createHash("sha256").update(source).digest("hex");
 }
 
+function hasModuleCache(value: unknown): value is { _cache: Record<string, CachedModule> } {
+  return (
+    (typeof value === "function" || (typeof value === "object" && value !== null)) &&
+    "_cache" in value && typeof value._cache === "object" && value._cache !== null
+  );
+}
+
 /** Only the exact transformer used to produce the shipped templates is safe to reuse. */
 export function identifyPretransformHost(value: unknown): string {
   if (process.platform !== "linux") return "platform";
   if (typeof value !== "function" && (typeof value !== "object" || value === null)) return "loader";
-  const options = (value as JitiLike).options;
+  const options = (value as { options?: JitiOptions }).options;
   if (
     !options?.fsCache ||
     options.rebuildFsCache ||
@@ -68,8 +75,8 @@ export function identifyPretransformHost(value: unknown): string {
     typeof options.transform !== "function"
   )
     return "options";
-  const cache = (Module as unknown as { _cache: Record<string, CachedModule> })._cache;
-  for (const [filename, module] of Object.entries(cache)) {
+  if (!hasModuleCache(Module)) return "transformer";
+  for (const [filename, module] of Object.entries(Module._cache)) {
     if (!filename.endsWith(`${path.sep}jiti${path.sep}lib${path.sep}jiti.cjs`)) continue;
     try {
       const root = path.dirname(path.dirname(filename));
@@ -94,8 +101,16 @@ export function relocatePretransform(
   filename: string,
   async: boolean,
 ): string | undefined {
-  if (path.basename(filename) !== template.filename || sha256(source) !== template.sourceHash)
-    return undefined;
+  if (
+    typeof template.filename !== "string" ||
+    typeof template.sourceHash !== "string" ||
+    typeof template.sentinel !== "string" ||
+    typeof template.sync !== "string" ||
+    typeof template.async !== "string" ||
+    template.sentinel !== path.posix.join("/__pi_agent_ide_pretransform__/dist", template.filename) ||
+    path.basename(filename) !== template.filename ||
+    sha256(source) !== template.sourceHash
+  ) return undefined;
   const sentinel = template.sentinel;
   const replacements = [
     [JSON.stringify(pathToFileURL(sentinel).href), JSON.stringify(pathToFileURL(filename).href)],
@@ -115,21 +130,29 @@ export async function loadWithPretransforms<T>(
 ): Promise<T> {
   const reason = identifyPretransformHost(loader);
   if (reason !== "supported") {
-    debug("pretransform fallback: %s", reason);
+    debug("%j", { event: "release-pretransform", mode: "fallback", reason });
     return load();
   }
   let templates: Record<string, PretransformTemplate>;
   try {
-    templates = JSON.parse(
+    const parsed: unknown = JSON.parse(
       readFileSync(path.join(directory, "pretransforms.json"), "utf8"),
-    ) as Record<string, PretransformTemplate>;
+    );
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("Invalid pretransform artifact");
+    templates = parsed as Record<string, PretransformTemplate>;
   } catch {
-    debug("pretransform fallback: artifact");
+    debug("%j", { event: "release-pretransform", mode: "fallback", reason: "artifact" });
     return load();
   }
   const options = (loader as JitiLike).options;
-  const originalTransform = options.transform!;
+  const originalTransform = options.transform;
+  if (originalTransform === undefined) {
+    debug("%j", { event: "release-pretransform", mode: "fallback", reason: "transformer" });
+    return load();
+  }
   const originalCache = options.fsCache;
+  let transformed = 0;
+  let fallbackChunks = 0;
   options.fsCache = false;
   options.transform = (input) => {
     if (
@@ -149,16 +172,20 @@ export async function loadWithPretransforms<T>(
           input.filename,
           input.async === true,
         );
-        if (code !== undefined) return { code };
+        if (code !== undefined) {
+          transformed++;
+          return { code };
+        }
       }
     }
+    if (input.filename && path.dirname(input.filename) === directory) fallbackChunks++;
     return originalTransform(input);
   };
-  debug("pretransform enabled");
   try {
     return await load();
   } finally {
     options.transform = originalTransform;
     options.fsCache = originalCache;
+    debug("%j", { event: "release-pretransform", mode: transformed ? (fallbackChunks ? "mixed" : "precompiled") : "fallback", reason: transformed ? "verified" : "no-matching-chunks", transformed, fallbackChunks });
   }
 }

@@ -70,6 +70,41 @@ describe.skipIf(installation === undefined)("installed release runtime", () => {
     if (directory.length > 0) await rm(directory, { recursive: true, force: true });
   });
 
+  test.each([
+    { name: "precompiled", environment: { NODE_DEBUG: "pi-agent-ide-loader" }, mode: process.platform === "linux" && process.env.PI_AGENT_IDE_TEST_UNBUNDLED !== "1" ? "precompiled" : "fallback" },
+    { name: "fallback", environment: { NODE_DEBUG: "pi-agent-ide-loader", JITI_FS_CACHE: "false" }, mode: "fallback" },
+  ])("installed runtime chooses the $name loader path", async ({ name, environment, mode }) => {
+    const testName = `installed-loader-${name}`;
+    const artifactsDir = testArtifactsDir(import.meta.filename);
+    const result = await new PiIntegrationTest({
+      testName,
+      transport: "rpc",
+      artifactsDir,
+      cwd: directory,
+      piCommand: process.env.PI_COMMAND,
+      extensions: [entry, probe],
+      isolateUserResources: true,
+      environment,
+      tools: ["read", "package_config_probe"],
+      conversation: [
+        assistantMessage([toolCall({ id: "read", name: "read", arguments: { path: "example.ts" } })], { stopReason: "toolUse" }),
+        assistantMessage([toolCall({ id: "identity", name: "package_config_probe", arguments: {} })], { stopReason: "toolUse" }),
+        assistantMessage([text("Done")]),
+      ],
+    }).run("Read the fixture");
+    expect(getToolExecution(result, "read").isError).toBe(false);
+    expect(getToolResultText(result, "read")).toContain("startupMarker");
+    expect(getToolExecution(result, "identity").isError).toBe(false);
+    expect(JSON.parse(getToolResultText(result, "identity"))).toMatchObject({ typeIdentity: true });
+    const stderr = await readFile(path.join(artifactsDir, testName, "rpc-stderr.log"), "utf8");
+    const events = stderr.split("\n").flatMap((line) => {
+      const start = line.indexOf("{");
+      if (start < 0) return [];
+      try { return [JSON.parse(line.slice(start)) as { event?: string; mode?: string }]; } catch { return []; }
+    });
+    expect(events).toContainEqual(expect.objectContaining({ event: "release-pretransform", mode }));
+  });
+
   test("installed runtime keeps core tools, resources, and first-use optional capabilities", async () => {
     const calls = [
       { id: "read", name: "read", arguments: { path: "example.ts" } },
@@ -131,6 +166,7 @@ describe.skipIf(installation === undefined)("installed release runtime", () => {
       version: string;
       paths: string[];
       configs: { version: number }[];
+      typeIdentity: boolean;
     };
     expect(
       config.paths.every((file) =>
@@ -138,6 +174,7 @@ describe.skipIf(installation === undefined)("installed release runtime", () => {
       ),
     ).toBe(true);
     expect(config.configs).toHaveLength(3);
+    expect(config.typeIdentity).toBe(true);
     expect(config.configs.every((value) => value.version === 1)).toBe(true);
   });
 

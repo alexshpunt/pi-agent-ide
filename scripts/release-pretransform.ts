@@ -7,11 +7,15 @@ import {
   type PretransformTemplate,
 } from "#src/composite/release-pretransform.ts";
 
-const require = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
-const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false }) as {
-  options: { fsCache: boolean | string };
+interface BuildJiti {
+  options: { fsCache: boolean | string; transform: (input: unknown) => { code: string } };
   transform(options: { filename: string; source: string; async: boolean; ts: boolean }): string;
-};
+}
+
+const require = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
+const jitiModule = require("jiti") as { createJiti(id: string, options: { fsCache: boolean }): BuildJiti };
+export const createBuildJiti = (): BuildJiti => jitiModule.createJiti(import.meta.url, { fsCache: false });
+const jiti = createBuildJiti();
 
 let checkedTransformer = false;
 
