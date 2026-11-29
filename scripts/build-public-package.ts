@@ -407,7 +407,7 @@ function validatePackage(
     "Release manifest must expose one Pi extension",
   );
   assert(
-    packagedManifest.pi.extensions[0] === "./dist/pi-agent-ide.js",
+    packagedManifest.pi.extensions[0] === "./dist/pi-agent-ide-bootstrap.js",
     "Unexpected Pi extension entrypoint",
   );
   assert(

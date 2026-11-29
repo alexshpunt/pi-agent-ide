@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { build } from "esbuild";
+import { createPretransformTemplate } from "#scripts/release-pretransform.ts";
 
 /** A source workspace package and the copies shipped in one release tree. */
 export interface RuntimePackage {
@@ -75,7 +76,15 @@ export async function buildReleaseRuntime(
     }
     const pi = manifest.pi as { extensions?: string[] } | undefined;
     if (pi?.extensions !== undefined) {
-      manifest.pi = { ...pi, extensions: pi.extensions.map(redirect) };
+      manifest.pi = {
+        ...pi,
+        extensions: pi.extensions.map((target) => {
+          const compiled = redirect(target);
+          return directory === targetRoot && compiled === "./dist/pi-agent-ide.js"
+            ? "./dist/pi-agent-ide-bootstrap.js"
+            : compiled;
+        }),
+      };
     }
     if (directory === targetRoot) {
       manifest.files = [...new Set([...(manifest.files as string[]), "dist"])];
@@ -138,6 +147,31 @@ export async function buildReleaseRuntime(
         },
       },
     ],
+  });
+
+  if (process.platform === "linux") {
+    const templates = Object.fromEntries(
+      readdirSync(outputDirectory)
+        .filter((filename) => filename.endsWith(".js"))
+        .map((filename) => [
+          filename,
+          createPretransformTemplate(
+            filename,
+            readFileSync(path.join(outputDirectory, filename), "utf8"),
+          ),
+        ]),
+    );
+    writeFileSync(path.join(outputDirectory, "pretransforms.json"), JSON.stringify(templates));
+  }
+  await build({
+    absWorkingDir: repositoryRoot,
+    entryPoints: [path.join(repositoryRoot, "src/composite/release-bootstrap.ts")],
+    outfile: path.join(outputDirectory, "pi-agent-ide-bootstrap.js"),
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    minify: true,
   });
 
   // Compiled files must go through Pi's extension loader. jiti imports a `.js` file of a
