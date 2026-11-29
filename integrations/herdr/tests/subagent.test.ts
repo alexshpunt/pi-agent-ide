@@ -14,7 +14,11 @@ function harness(replies: Partial<Record<string, (args: Record<string, unknown>)
         version: 1,
         async command(name: string, args: Record<string, unknown>) {
           calls.push([name, args]);
-          const reply = replies[name]?.(args);
+          const reply =
+            replies[name]?.(args) ??
+            (name === "agent.ownership"
+              ? { owner: { terminal: "workstation/t1", session: "owner" }, revision: 0 }
+              : undefined);
           if (!reply) throw new Error(`unexpected ${name}`);
           if (reply instanceof Error) throw reply;
           return reply;
