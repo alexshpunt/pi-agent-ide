@@ -52,7 +52,12 @@ for (const mode of ["direct", "codemode"]) {
         kind === "subagent"
           ? {
               tool: "subagent",
-              args: { name: "check-fixture", task: "Inspect the fixture", profile: "research" },
+              args: {
+                name: "check-fixture",
+                task: "Inspect the fixture",
+                profile: "research",
+                requestId: "fixture-task",
+              },
               text: "herdr:fixture/t9",
             }
           : {

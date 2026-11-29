@@ -434,7 +434,7 @@ export function registerReplicate(
     promptSnippet:
       "Run a self-contained block of your task in parallel with a copy of yourself while you work on a different block.",
     promptGuidelines: [
-      "Use replicate for a part of your own task that needs your context: the copy knows everything you know. For side work that does not need your context, such as research, a search or an isolated task, use subagent instead.",
+      "Use replicate when you need a result from a worker that needs your conversation. Use subagent for work you need back when a fresh agent has enough context, including a whole issue. Use agent only when the user explicitly asks for a separate, independent agent.",
       "Use replicate only from a task-ready state: you are already in the intended working location and understand the task. Do not replicate while still deciding the task, its scope, or where to work.",
       "Replicate a substantial, self-contained block: one you would otherwise do as a separate step and that needs no result from another block. Do small changes yourself.",
       "Replicas work in your directory at the same time. Give each replica that changes files its own area, such as a module or a set of files, and name it in the task. Read-only work, such as a review of your changes, needs no separate area.",

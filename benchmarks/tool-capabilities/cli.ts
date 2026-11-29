@@ -145,6 +145,7 @@ async function coverage(command: string): Promise<Inventory> {
         name: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
         task: { type: "string", minLength: 1 },
         profile: { type: "string", minLength: 1 },
+        requestId: { type: "string", minLength: 1 },
         folder: { type: "string", minLength: 1 },
         askUser: { type: "boolean" },
       },

@@ -84,12 +84,11 @@ export function registerSubagent(
     name: "subagent",
     label: "Sub-agent",
     description:
-      "Use subagent to hand a side track of your work, such as research, a search or an isolated task, to a fresh agent in a new Herdr tab, so your own context stays on your task. It starts without your conversation, with the workflow profile you choose. Each time it stops, its timeline arrives here as a message until you close it.",
-    promptSnippet:
-      "Hand a side track that does not need your context, such as research or an isolated task, to a fresh agent you follow.",
+      "Use subagent to delegate work whose result you need to a fresh agent in a new Herdr tab. It starts without your conversation, with the workflow profile you choose. Each time it stops, its timeline arrives here as a message until you close it.",
+    promptSnippet: "Delegate work whose result you need to a fresh agent you follow.",
     promptGuidelines: [
-      "Use subagent for side work that does not need your context: research, a search, an investigation or an isolated task. For a part of your own task that needs your context, use replicate; for an independent task for the user, use agent.",
-      "Read herdr:profiles before starting a sub-agent, and choose the profile whose description fits the side task.",
+      "Use subagent for work whose result you need, including a whole task with an issue ID, when the worker does not need your context. Use replicate when it does. Use agent only when the user explicitly asks for a separate, independent agent.",
+      "Read herdr:profiles before starting a sub-agent, and choose the profile whose description fits the task.",
       "Write the task so that it stands alone: the sub-agent knows nothing of your conversation. Name what to find out or do, where, and the result you expect back.",
       "Start independent side tracks together and continue your own work. Each time a sub-agent stops, its timeline arrives as a message: answer its question or steer it with write to its herdr: address, and close it with delete once its result is in and checked. When nothing significant happened and the sub-agent keeps working, stay silent: end your turn without a message. Do not poll; after finishing your own work, end your turn.",
       "If you are a sub-agent, complete only your assignment and follow its rules, then stop with a final message: the result, the files you changed, and what is left or failed.",
@@ -103,8 +102,15 @@ export function registerSubagent(
         }),
         task: Type.String({
           minLength: 1,
-          description: "The complete, self-contained side task and the result you expect back.",
+          description: "The complete, self-contained task and the result you expect back.",
         }),
+        requestId: Type.Optional(
+          Type.String({
+            minLength: 1,
+            description:
+              "Stable unique launch key, such as an issue ID. After interruption reuse the same key and inputs; never retry an uncertain launch with a new key. Defaults to the session and tool call ID.",
+          }),
+        ),
         profile: Type.String({
           minLength: 1,
           description:
@@ -151,7 +157,8 @@ export function registerSubagent(
         );
       const since = Date.now();
       // One call is one launch: a retried call with the same ID reuses its receipt instead of starting a second agent.
-      const requestId = `subagent-${ctx.sessionManager.getSessionId()}-${toolCallId}`;
+      const requestId =
+        params.requestId ?? `subagent-${ctx.sessionManager.getSessionId()}-${toolCallId}`;
       let receipt: Receipt;
       const receipts: RecoveryReceipt[] = [];
       try {

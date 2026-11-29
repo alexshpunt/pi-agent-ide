@@ -183,6 +183,17 @@ describe("subagent", () => {
     h.watcher.stopAll();
   });
 
+  it("reuses a caller-provided launch key for recovery", async () => {
+    const h = harness({
+      "agent.subagent": () => ({ outcome: "started", terminal: "t5" }),
+      "agent.list": () => live("t5"),
+      "agent.inspect": () => timeline("t5", "x"),
+    });
+    await h.run({ name: "worker", task: "Do the task", profile: "feature", requestId: "LPT-123" });
+    expect(h.calls[0][1].requestId).toBe("LPT-123");
+    h.watcher.stopAll();
+  });
+
   it("lets a sub-agent ask the user only with askUser and reports its wait for the answer", async () => {
     let question: string | undefined;
     const replies = () => ({
