@@ -272,6 +272,7 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
         summary: wait.sources.join(", "),
         state: "waiting",
         wakes: true,
+        wakeOn: "agents stopping",
         startedAt: wait.startedAt,
       })),
   );

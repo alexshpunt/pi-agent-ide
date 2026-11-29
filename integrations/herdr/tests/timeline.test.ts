@@ -45,12 +45,14 @@ describe("agent timeline", () => {
         summary: "cargo fixture · /fixture",
         state: "running",
         wakes: true,
+        wakeOn: "fixture-event",
         startedAt: Date.parse("2026-01-01T00:00:00Z"),
       },
     ];
     const text = renderTimeline(value, 500);
     expect(text.length).toBeLessThanOrEqual(500);
     expect(text).toContain("cargo fixture");
+    expect(text).toContain("fixture-event");
     expect(text).toContain("2026-01-01");
     expect(pendingVerdict(value)).toContain("cargo fixture");
     value.inspection.pending[0].wakes = null;

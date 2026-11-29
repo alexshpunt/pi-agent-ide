@@ -5,6 +5,7 @@ export interface PendingItem {
   summary: string;
   state: string;
   wakes: boolean | null;
+  wakeOn?: string;
   startedAt: number;
 }
 

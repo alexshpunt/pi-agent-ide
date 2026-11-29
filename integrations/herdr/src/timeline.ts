@@ -15,6 +15,7 @@ export interface PendingItem {
   summary: string;
   state: string;
   wakes: boolean | null;
+  wakeOn?: string;
   startedAt: number;
   endedAt?: number;
 }
@@ -88,7 +89,7 @@ function pendingLine(item: PendingItem, now = Date.now()): string {
     Number.isFinite(item.startedAt) && Math.abs(item.startedAt) <= 8.64e15
       ? new Date(item.startedAt).toISOString()
       : "unknown";
-  return `${oneLine(item.kind)}: ${oneLine(item.summary)} · ${oneLine(item.state)} · started ${started} · ${age}${item.wakes === true ? " · can wake it" : item.wakes === null ? " · wake unknown" : " · no wake registered"}`;
+  return `${oneLine(item.kind)}: ${oneLine(item.summary)} · ${oneLine(item.state)} · started ${started} · ${age}${item.wakes === true ? ` · wakes on ${oneLine(item.wakeOn || "its event")}` : item.wakes === null ? " · wake unknown" : " · no wake registered"}`;
 }
 
 export function pendingVerdict(value: Inspection | undefined): string {

@@ -5,6 +5,7 @@ export interface PendingWork {
   summary: string;
   state: string;
   wakes: boolean;
+  wakeOn?: string;
   startedAt: number;
   endedAt?: number;
 }

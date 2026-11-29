@@ -172,6 +172,7 @@ export class ReplicaWatcher {
         summary: `${follow.name} · herdr:${terminal}`,
         state: follow.status,
         wakes: follow.wakes,
+        wakeOn: "its next stop",
         startedAt: follow.startedAt,
       })),
     );

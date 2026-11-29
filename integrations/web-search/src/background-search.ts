@@ -74,6 +74,7 @@ export class BackgroundSearchRuntime {
       summary: job.query,
       state: job.finished ? "delivering" : "running",
       wakes: true,
+      wakeOn: "results",
       startedAt: job.startedAt,
     }));
   }

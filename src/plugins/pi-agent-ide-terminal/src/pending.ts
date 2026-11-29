@@ -22,6 +22,7 @@ export function terminalPendingWork(
         summary: `${session.source}: ${session.command.split(/\r?\n/u)[0]} · ${session.cwd}`,
         state,
         wakes: running || !session.completionDelivered,
+        wakeOn: "completion",
         startedAt: session.startedAt,
         ...(session.endedAt === undefined ? {} : { endedAt: session.endedAt }),
       },
