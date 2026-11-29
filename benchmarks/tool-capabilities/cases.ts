@@ -104,12 +104,17 @@ add(
 add(
   "herdr-subagent",
   ["herdr.profile-subagent"],
-  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture" using the research profile you read. After the launch returns, Delete the returned agent address to close it. Do not write or modify local files.',
+  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. After the launch returns, Delete the returned agent address to close it. Do not write or modify local files.',
   [
     { tool: "read", args: { path: "herdr:profiles" }, contains: "research" },
     {
       tool: "subagent",
-      args: { name: "check-fixture", task: "Inspect the fixture", profile: "research" },
+      args: {
+        name: "check-fixture",
+        task: "Inspect the fixture",
+        profile: "research",
+        requestId: "fixture-task",
+      },
       contains: "herdr:fixture/t9",
       after: [0],
     },

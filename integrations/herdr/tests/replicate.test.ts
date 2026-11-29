@@ -18,6 +18,11 @@ type Fake = {
   listed: boolean;
   answers: boolean;
   pid?: number;
+  ownedBy?: string | null;
+  revision?: number;
+  requireExpected?: boolean;
+  releaseFails?: boolean;
+  ownershipReadFailures?: number;
 };
 const inherited = "2026-11-19T00:00:00Z";
 /** Give the fake replica a reply it wrote now, after the copy. */
@@ -60,6 +65,37 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000) {
               },
             };
           }
+          if (name === "agent.ownership") {
+            if (args.action === "read" && (replica.ownershipReadFailures ?? 0) > 0) {
+              replica.ownershipReadFailures = (replica.ownershipReadFailures ?? 0) - 1;
+              throw new Error("temporary ownership failure");
+            }
+            if (args.action === "release" && replica.releaseFails)
+              throw new Error("release failed");
+            if (replica.requireExpected && !args.expected)
+              throw new Error("expected identity required");
+            const current = replica.ownedBy === undefined ? owner : replica.ownedBy;
+            if (args.action === "claim") {
+              if (current && current !== owner)
+                throw Object.assign(new Error("already owned"), { code: "HERDR_OWNERSHIP_BUSY" });
+              replica.ownedBy = owner;
+              replica.revision = (replica.revision ?? 0) + 1;
+            } else if (args.action === "release") {
+              if (current !== owner || args.revision !== (replica.revision ?? 0))
+                throw new Error("ownership changed");
+              replica.ownedBy = null;
+              replica.revision = (replica.revision ?? 0) + 1;
+            }
+            return {
+              owner: (replica.ownedBy === undefined ? owner : replica.ownedBy)
+                ? {
+                    terminal: "t1",
+                    session: replica.ownedBy === undefined ? owner : replica.ownedBy,
+                  }
+                : null,
+              revision: replica.revision ?? 0,
+            };
+          }
           if (name === "agent.send") return { outcome: "submitted" };
           if (name === "agent.remove") return { outcome: "removed" };
           throw new Error(`unexpected ${name}`);
@@ -97,6 +133,210 @@ const until = async (check: () => boolean, ms = 3000) => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 describe("replica watcher", () => {
+  it("claims a free agent, follows it, and persists a release", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      ownedBy: null,
+    };
+    const h = harness(replica);
+    await h.watcher.tame("herdr:t9", "claim", "/repo");
+    expect(replica.ownedBy).toBe("owner");
+    expect(h.watcher.count).toBe(1);
+    expect(h.entries.some((e) => e.customType === "herdr-helper-tamed")).toBe(true);
+    await h.watcher.tame("herdr:t9", "release", "/repo");
+    expect(replica.ownedBy).toBeNull();
+    expect(h.watcher.count).toBe(0);
+    expect(h.entries.some((e) => e.customType === REPLICA_CLOSED)).toBe(true);
+  });
+
+  it("keeps following an owned helper when release fails", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      ownedBy: null,
+    };
+    const h = harness(replica);
+    await h.watcher.tame("t9", "claim", "/repo");
+    await settle();
+    replica.releaseFails = true;
+    await expect(h.watcher.tame("t9", "release", "/repo")).rejects.toBeInstanceOf(Error);
+    expect(replica.ownedBy).toBe("owner");
+    expect(h.watcher.count).toBe(1);
+    expect(h.entries.some((entry) => entry.customType === REPLICA_CLOSED)).toBe(false);
+    replica.status = "done";
+    answer(replica, "finished-result");
+    await until(() => h.sent.length > 0);
+    expect(h.sent[0].content).toContain("finished-result");
+    h.watcher.stopAll();
+  });
+
+  it("retries a temporary ownership read failure while starting a watcher", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      ownershipReadFailures: 1,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.status = "done";
+    answer(replica, "finished-result");
+    await until(() => h.sent.length > 0);
+    expect(h.sent[0].content).toContain("finished-result");
+    h.watcher.stopAll();
+  });
+
+  it("delivers a stop after temporary ownership read failures", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.ownershipReadFailures = 2;
+    replica.status = "done";
+    answer(replica, "finished-result");
+    await until(() => h.sent.some((item) => item.content.includes("finished-result")));
+    expect(h.watcher.count).toBe(1);
+    h.watcher.stopAll();
+  });
+
+  it("removes implicit write authority when a helper is released", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      ownedBy: null,
+    };
+    const h = harness(replica);
+    await h.watcher.tame("t9", "claim", "/repo");
+    await settle();
+    await h.service.send("herdr:t9", "before");
+    await h.watcher.tame("t9", "release", "/repo");
+    await expect(h.service.send("herdr:t9", "after")).rejects.toMatchObject({
+      code: "HERDR_READ_FIRST",
+    });
+  });
+
+  it("restores a tamed agent and remembers release through an alternate address", async () => {
+    const h = harness({
+      terminal: "host/t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    });
+    const branch: unknown[] = [
+      {
+        type: "custom",
+        customType: "herdr-helper-tamed",
+        data: { terminal: "host/t9", owner: "owner", name: "r" },
+      },
+      { type: "custom", customType: REPLICA_CLOSED, data: { terminal: "t9", owner: "owner" } },
+    ];
+    const ctx = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch },
+    };
+    h.watcher.restore(ctx as never);
+    expect(h.watcher.count).toBe(0);
+    branch.push({
+      type: "custom",
+      customType: "herdr-helper-tamed",
+      data: { terminal: "t9", owner: "owner", name: "r" },
+    });
+    h.watcher.restore(ctx as never);
+    expect(h.watcher.count).toBe(1);
+    h.watcher.stopAll();
+  });
+
+  it("shows ownership without changing it", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      ownedBy: "other",
+    };
+    const h = harness(replica);
+    expect(await h.watcher.tame("t9", "status", "/repo")).toMatchObject({ status: "other" });
+    replica.ownedBy = null;
+    expect(await h.watcher.tame("t9", "status", "/repo")).toMatchObject({ status: "free" });
+    expect(h.watcher.count).toBe(0);
+  });
+
+  it("does not follow or steal an agent owned by another session", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      ownedBy: "other",
+    };
+    const h = harness(replica);
+    await expect(h.watcher.tame("herdr:t9", "claim", "/repo")).rejects.toMatchObject({
+      code: "HERDR_OWNERSHIP_BUSY",
+    });
+    expect(h.watcher.count).toBe(0);
+    expect(replica.ownedBy).toBe("other");
+  });
+  it("stops without disclosing results after ownership changes", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.ownedBy = "other";
+    replica.revision = 1;
+    replica.status = "done";
+    answer(replica, "private-result");
+    await settle();
+    expect(h.sent).toHaveLength(0);
+    expect(h.watcher.count).toBe(0);
+  });
+  it("rejects a stop from a previous ownership revision even after reacquisition", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.revision = 2;
+    replica.status = "done";
+    answer(replica, "old-stop");
+    await settle();
+    expect(h.sent).toHaveLength(0);
+    expect(h.watcher.count).toBe(0);
+  });
+
   it("reports every new stop once, lets the original steer without a read, and reports the exit", async () => {
     // The copied conversation starts with the original's last reply.
     const replica: Fake = {
@@ -201,6 +441,10 @@ describe("replica watcher", () => {
     expect(h.sent).toHaveLength(0);
     expect(h.watcher.count).toBe(0);
     expect(h.entries).toEqual([
+      {
+        customType: "herdr-helper-identity",
+        data: { terminal: "t9", owner: "owner", pid: 7, session: "replica-session", revision: 0 },
+      },
       { customType: REPLICA_CLOSED, data: { terminal: "t9", owner: "owner" } },
     ]);
     expect(h.commands).toContain("agent.remove");
@@ -224,22 +468,33 @@ describe("replica watcher", () => {
     await settle();
     expect(h.sent).toHaveLength(0);
     expect(h.entries).toEqual([
+      {
+        customType: "herdr-helper-identity",
+        data: {
+          terminal: "laptop/t9",
+          owner: "owner",
+          pid: 7,
+          session: "replica-session",
+          revision: 0,
+        },
+      },
       { customType: REPLICA_CLOSED, data: { terminal: "laptop/t9", owner: "owner" } },
     ]);
   });
 
-  it("reports a replica that never starts answering", async () => {
+  it("reports that startup could not be verified without claiming the agent exited", async () => {
     const h = harness({
       terminal: "t9",
-      status: "done",
-      reply: "x",
-      listed: false,
+      status: "working",
+      reply: "private-result",
+      listed: true,
       answers: false,
+      requireExpected: true,
     });
     h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
     await until(() => h.sent.length === 1, 4000);
-    expect(h.sent[0].details.status).toBe("exited");
-    expect(h.sent[0].details.final).toBe(true);
+    expect(h.sent[0].details).toMatchObject({ terminal: "t9", status: "failed", final: true });
+    expect(h.sent[0].content).not.toContain("private-result");
   });
 
   it("follows this session's open replicas again after a reload, without repeating a reported stop", async () => {
@@ -346,6 +601,102 @@ describe("replica watcher", () => {
     h.watcher.restore(ctx as never);
     expect(h.watcher.count).toBe(0);
     h.watcher.stopAll();
+  });
+
+  it("does not resume a stale ownership revision after reload", async () => {
+    const h = harness({
+      terminal: "t9",
+      status: "done",
+      reply: "new-owner-result",
+      listed: true,
+      answers: true,
+      revision: 2,
+    });
+    const branch = [
+      {
+        type: "custom",
+        customType: "herdr-helper-tamed",
+        data: { terminal: "t9", name: "r", owner: "owner" },
+      },
+      {
+        type: "custom",
+        customType: "herdr-helper-identity",
+        data: { terminal: "t9", owner: "owner", pid: 7, session: "replica-session", revision: 0 },
+      },
+    ];
+    h.watcher.restore({
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch },
+    } as never);
+    await settle();
+    expect(h.sent).toHaveLength(0);
+    expect(h.watcher.count).toBe(0);
+    h.watcher.stopAll();
+  });
+
+  it("reports an early exit after transient ownership read failures", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "exited",
+      reply: "private-result",
+      listed: true,
+      answers: false,
+      ownershipReadFailures: 2,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await until(() => h.sent.length === 1);
+    expect(h.sent[0].details).toMatchObject({ terminal: "t9", status: "exited", final: true });
+    expect(h.sent[0].content).not.toContain("private-result");
+  });
+
+  it("does not report an early exit if ownership changes while reads fail", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "exited",
+      reply: "private-result",
+      listed: true,
+      answers: false,
+      ownershipReadFailures: 100000,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await until(() => h.commands.includes("agent.ownership"));
+    replica.ownedBy = "other";
+    replica.ownershipReadFailures = 0;
+    await until(() => h.watcher.count === 0);
+    expect(h.sent).toHaveLength(0);
+  });
+
+  it("uses the saved identity to check an exited helper after reload", async () => {
+    const h = harness({
+      terminal: "t9",
+      status: "exited",
+      reply: "x",
+      listed: true,
+      answers: false,
+      requireExpected: true,
+    });
+    const branch = [
+      {
+        type: "custom",
+        customType: "herdr-helper-tamed",
+        data: { terminal: "t9", name: "r", owner: "owner" },
+      },
+      {
+        type: "custom",
+        customType: "herdr-helper-identity",
+        data: { terminal: "t9", owner: "owner", pid: 7, session: "replica-session", revision: 0 },
+      },
+    ];
+    h.watcher.restore({
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch },
+    } as never);
+    await until(() => h.sent.length === 1);
+    expect(h.sent[0].details).toMatchObject({ status: "exited", final: true });
   });
 
   it("reports a followed replica that exited while the original reloaded as exited, not as failed to start", async () => {

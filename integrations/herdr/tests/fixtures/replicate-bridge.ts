@@ -5,6 +5,8 @@ import herdr from '../../src/index.ts';
 
 /** Herdr bridge that starts one fixture replica; the conversation and messages change its state. */
 export default async function fixture(pi: ExtensionAPI) {
+  let ownerSession = '';
+  pi.on('session_start', (_event, ctx) => { ownerSession = ctx.sessionManager.getSessionId(); });
   // `at` is when the replica wrote its reply; the inherited reply predates the copy.
   let replica: { status: string; reply: string; at: string } | undefined;
   let launch: Record<string, unknown> | undefined, refusedSession: string | undefined;
@@ -26,6 +28,7 @@ export default async function fixture(pi: ExtensionAPI) {
           replica = { status: 'done', reply: 'inherited-reply', at: '2026-11-19T00:00:00Z' };
           return { terminal: 'laptop/t9', tab: 'laptop/tb9', space: 'laptop/sp1' };
         }
+        if (name === 'agent.ownership') return { owner: { terminal: 'workstation/t1', session: ownerSession }, revision: 0 };
         if (name === 'agent.list') return { agents: replica ? [{ terminal: 'laptop/t9', name: 'check-auth', state: 'live', status: replica.status }] : [] };
         if (name === 'agent.inspect') {
           if (!replica || args.terminal !== 'laptop/t9') throw Error('No such terminal');

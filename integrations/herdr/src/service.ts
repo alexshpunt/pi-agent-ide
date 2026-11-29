@@ -120,6 +120,7 @@ export class HerdrService {
     { at: number; pid: number; session: string; replyHash?: string }
   >();
   private readonly replicas = new Map<string, Set<string>>();
+  private readonly replicaPins = new Map<string, Map<string, string>>();
   private self: { terminal: string; sender: string; at: number } | undefined;
   constructor(
     private pi: Pick<ExtensionAPI, "events">,
@@ -342,6 +343,20 @@ export class HerdrService {
     if (!terminals) this.replicas.set(owner, (terminals = new Set()));
     terminals.add(terminal);
   }
+  /** End the automatic authority granted to a followed helper. */
+  unadopt(terminal: string, owner = this.owner()): void {
+    const terminals = this.replicas.get(owner);
+    for (const value of terminals ?? [])
+      if (sameTerminal(value, terminal)) terminals?.delete(value);
+    const pins = this.replicaPins.get(owner);
+    for (const [key, value] of pins ?? []) {
+      if (sameTerminal(key, terminal)) {
+        this.cursors.forget(owner, value);
+        pins?.delete(key);
+      }
+    }
+    this.cursors.forget(owner, terminal);
+  }
   /** The identity a write or delete is checked against: the last read, or a replica's current one. */
   private async identity(
     source: string,
@@ -365,7 +380,12 @@ export class HerdrService {
         `The replica in ${terminal} does not answer yet; it may still be starting. Try again shortly.`,
       );
     }
-    if (owner === this.owner()) this.cursors.pin(owner, value);
+    if (owner === this.owner()) {
+      this.cursors.pin(owner, value);
+      let pins = this.replicaPins.get(owner);
+      if (!pins) this.replicaPins.set(owner, (pins = new Map<string, string>()));
+      pins.set(terminal, value.terminal);
+    }
     return this.cursors.identity(owner, terminal);
   }
   /** Forget a recorded send once the agent was seen working on it. */

@@ -3,8 +3,8 @@
 Use resources to read, search, message and close Herdr agents. Three tools start them, and each agent has an owner:
 
 - `replicate`: a copy of you for a part of your own task that needs your context. You own it.
-- `subagent`: a fresh agent for side work that does not need your context, such as research, a search or an isolated task. You own it.
-- `agent` (deferred, in the `Herdr` namespace): an independent agent for the user, at the user's request or as the orchestrator of a series of tasks the user gave you. The user owns it.
+- `subagent`: a fresh agent for work you need back when it does not need your conversation, including a whole issue. You own it.
+- `agent` (deferred, in the `Herdr` namespace): a separate, independent agent for the user. Start one only when the user explicitly asks for it. The user owns it.
 
 You follow your replicas and sub-agents, answer them and close them. Close other agents only when the user asks.
 
@@ -42,7 +42,7 @@ Every message between agents names its sender inside the text, as `hc send` does
 
 ## Waiting
 
-`wait_for_agents` waits until agents stop working: each is idle, waiting for the user, in error or exited. Find it through `tool_search`. Pass one address or a list as `path`. One result covers all listed agents and holds each agent's timeline, as a read does, with the read budget shared between them. It counts as a read for a later write.
+`wait_for_agents` waits until any agents you depend on stop working: each is idle, waiting for the user, in error or exited. Your replicas and sub-agents report each stop automatically. Find it through `tool_search`. Pass one address or a list as `path`. One result covers all listed agents and holds each agent's timeline, as a read does, with the read budget shared between them. It counts as a read for a later write.
 
 Calling it right after a write to an idle agent waits for that agent's reply. An agent also stops to compact, teleport or reload Pi; call the wait again for it when its timeline shows such a pause.
 
@@ -50,7 +50,7 @@ By default the call waits. A new message to you during the wait moves it to the 
 
 ## Replicas
 
-`replicate({name, task})` copies your current session and starts the copy in a new tab of your space, with the same model, thinking level and directory. The copy receives a task message: it is a replica, completes only its assignment, changes only the files the assignment covers, does not commit or change Git state, does not ask the user, and stops with a final message about what it did, the files it changed and what is left. The tool returns the replica's address, such as `herdr:workstation/t9`.
+`replicate({name, task})` copies your current session and starts the copy in its own Herdr space, with the same model, thinking level and directory. The copy receives a task message: it is a replica, completes only its assignment, changes only the files the assignment covers, does not commit or change Git state, does not ask the user, and stops with a final message about what it did, the files it changed and what is left. The tool returns the replica's address, such as `herdr:workstation/t9`.
 
 There is no worktree, branch or automatic join: the replica's changes appear in your directory as it makes them. Give each replica that changes files its own area, and commit the combined result yourself after checking it.
 
@@ -62,9 +62,15 @@ A replica can replicate and start sub-agents too; they report to it, not to you.
 
 `replicate` fails without starting anything with `HERDR_UNAVAILABLE` outside a Herdr terminal, `HERDR_REPLICATE_UNSUPPORTED` when Herdr App is too old (update it and reload Pi), `HERDR_NESTING_LIMIT` past the nesting depth, `HERDR_REPLICATE_REFUSED` for launch input Herdr rejects, `HERDR_REPLICATE_UNSAVED` in a session that is not saved, and `HERDR_REPLICATE_NO_MODEL` without a selected model. `HERDR_REPLICATE_FAILED` and `HERDR_INVALID_REPLY` have an unknown effect: read `herdr:` before replicating again, because the replica may be running.
 
+## Tame and release
+
+`tame({terminal})` claims a free agent as your helper and follows its stops. `tame({terminal, action: "release"})` stops following and releases your helper so another agent can claim it. An agent already owned by another session must be released by that owner first. Ownership survives session reloads. If a claim or release has an unknown outcome, use `tame({terminal, action: "status"})` to inspect ownership before retrying.
+
 ## Sub-agents
 
-`subagent({name, task, profile, folder?, askUser?})` starts a fresh Pi in a new tab of your space with the profile's model and thinking level, in `folder` (default: your directory). It does not see your conversation, so write a task that stands alone. Its first message tells it that it is a sub-agent, completes only its assignment, does not ask the user, and stops with a final message about the result, the files it changed and what is left. In your directory, or a folder that holds it or lies inside it, it also changes only the files its assignment covers and does not commit or change Git state unless the assignment says so.
+`subagent({name, task, profile, requestId?, folder?, machine?, model?, thinking?, fallbackModel?, askUser?})` starts a fresh Pi in its own Herdr space with the profile's model and thinking level, in `folder` (default: your directory). It does not see your conversation, so write a task that stands alone. Its first message tells it that it is a sub-agent, completes only its assignment, does not ask the user, and stops with a final message about the result, the files it changed and what is left. In your directory, or a folder that holds it or lies inside it, it also changes only the files its assignment covers and does not commit or change Git state unless the assignment says so.
+
+Supply a stable `requestId`, such as an issue ID, to recover an interrupted launch. Reuse the same key and inputs; do not start a second agent under a new key when the outcome is unknown. Without it the key is derived from the session and tool call.
 
 With `askUser: true` the first message lets the sub-agent ask the user with `ask_user` for a decision only the user can make, such as accepting a task or choosing between real options; its other questions still come to you. Use it for a sub-agent that works for the user directly, such as a project manager that gets a task accepted. While it waits for the user's answer, you get a stop notice with status `waiting` and the question; writes to it are refused until the user answers, and you hear again when it stops after the answer.
 
