@@ -87,7 +87,7 @@ export class ProblemPanel implements Component {
 
   render(width: number): string[] {
     const theme = this.theme;
-    const message = errorMessage(this.problem.error);
+    const message = this.problem.displayError ?? errorMessage(this.problem.error);
     const inner = Math.max(1, width - 3);
     const wrap = (text: string): string[] =>
       wrapTextWithAnsi(text, inner).map((line) => `   ${line}`);
