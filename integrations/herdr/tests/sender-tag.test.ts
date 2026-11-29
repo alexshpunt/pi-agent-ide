@@ -136,6 +136,7 @@ describe("what a followed agent reports and what a caller launches", () => {
     }),
     "agent.inspect": (args: Record<string, unknown>) =>
       inspection(String(args.terminal), "found it"),
+    "agent.ownership": () => ({ owner: { terminal: "laptop/t3", session: "owner" }, revision: 1 }),
     ...extra,
   });
   function setup(handlers: Record<string, Handler>) {
