@@ -50,7 +50,7 @@ By default the call waits. A new message to you during the wait moves it to the 
 
 ## Replicas
 
-`replicate({name, task})` copies your current session and starts the copy in a new tab of your space, with the same model, thinking level and directory. The copy receives a task message: it is a replica, completes only its assignment, changes only the files the assignment covers, does not commit or change Git state, does not ask the user, and stops with a final message about what it did, the files it changed and what is left. The tool returns the replica's address, such as `herdr:workstation/t9`.
+`replicate({name, task})` copies your current session and starts the copy in its own Herdr space, with the same model, thinking level and directory. The copy receives a task message: it is a replica, completes only its assignment, changes only the files the assignment covers, does not commit or change Git state, does not ask the user, and stops with a final message about what it did, the files it changed and what is left. The tool returns the replica's address, such as `herdr:workstation/t9`.
 
 There is no worktree, branch or automatic join: the replica's changes appear in your directory as it makes them. Give each replica that changes files its own area, and commit the combined result yourself after checking it.
 
@@ -62,9 +62,13 @@ A replica can replicate and start sub-agents too; they report to it, not to you.
 
 `replicate` fails without starting anything with `HERDR_UNAVAILABLE` outside a Herdr terminal, `HERDR_REPLICATE_UNSUPPORTED` when Herdr App is too old (update it and reload Pi), `HERDR_NESTING_LIMIT` past the nesting depth, `HERDR_REPLICATE_REFUSED` for launch input Herdr rejects, `HERDR_REPLICATE_UNSAVED` in a session that is not saved, and `HERDR_REPLICATE_NO_MODEL` without a selected model. `HERDR_REPLICATE_FAILED` and `HERDR_INVALID_REPLY` have an unknown effect: read `herdr:` before replicating again, because the replica may be running.
 
+## Tame and release
+
+`tame({terminal})` claims a free agent as your helper and follows its stops. `tame({terminal, action: "release"})` stops following and releases your helper so another agent can claim it. An agent already owned by another session must be released by that owner first. Ownership survives session reloads. If a claim or release has an unknown outcome, use `tame({terminal, action: "status"})` to inspect ownership before retrying.
+
 ## Sub-agents
 
-`subagent({name, task, profile, requestId?, folder?, askUser?})` starts a fresh Pi in a new tab of your space with the profile's model and thinking level, in `folder` (default: your directory). It does not see your conversation, so write a task that stands alone. Its first message tells it that it is a sub-agent, completes only its assignment, does not ask the user, and stops with a final message about the result, the files it changed and what is left. In your directory, or a folder that holds it or lies inside it, it also changes only the files its assignment covers and does not commit or change Git state unless the assignment says so.
+`subagent({name, task, profile, requestId?, folder?, machine?, model?, thinking?, fallbackModel?, askUser?})` starts a fresh Pi in its own Herdr space with the profile's model and thinking level, in `folder` (default: your directory). It does not see your conversation, so write a task that stands alone. Its first message tells it that it is a sub-agent, completes only its assignment, does not ask the user, and stops with a final message about the result, the files it changed and what is left. In your directory, or a folder that holds it or lies inside it, it also changes only the files its assignment covers and does not commit or change Git state unless the assignment says so.
 
 Supply a stable `requestId`, such as an issue ID, to recover an interrupted launch. Reuse the same key and inputs; do not start a second agent under a new key when the outcome is unknown. Without it the key is derived from the session and tool call.
 

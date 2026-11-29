@@ -183,6 +183,30 @@ describe("subagent", () => {
     h.watcher.stopAll();
   });
 
+  it("passes the selected machine and model overrides to Herdr", async () => {
+    const h = harness({
+      "agent.subagent": () => ({ outcome: "started", terminal: "remote/t5" }),
+      "agent.list": () => live("remote/t5"),
+      "agent.inspect": () => timeline("remote/t5", "x"),
+    });
+    await h.run({
+      name: "worker",
+      task: "Do the task",
+      profile: "feature",
+      machine: "remote",
+      model: "p/model",
+      thinking: "low",
+      fallbackModel: null,
+    });
+    expect(h.calls[0][1]).toMatchObject({
+      machine: "remote",
+      model: "p/model",
+      thinking: "low",
+      fallbackModel: null,
+    });
+    h.watcher.stopAll();
+  });
+
   it("reuses a caller-provided launch key for recovery", async () => {
     const h = harness({
       "agent.subagent": () => ({ outcome: "started", terminal: "t5" }),
