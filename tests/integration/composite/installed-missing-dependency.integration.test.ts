@@ -29,7 +29,7 @@ test("a broken installed dependency disables the affected module without stoppin
     await writeFile(path.join(root, "package.json"), JSON.stringify({ private: true }));
     execFileSync("pnpm", ["add", "--offline", "--ignore-scripts", tarball], {
       cwd: root,
-      stdio: "pipe",
+      stdio: "inherit",
     });
 
     const extension = path.join(root, "node_modules", "pi-agent-ide", "dist", "pi-agent-ide.js");
