@@ -94,14 +94,14 @@ test("the panel buttons open the prefilled issue, copy the report and close the 
 });
 
 test("a short display message keeps diagnostic details in the copied report", () => {
-  const { problems, ui, text, press, copy } = fixture();
+  const { problems, ui, text, copy } = fixture();
   const display = "DISPLAY-FIXTURE";
   const detail = "DETAIL-FIXTURE";
   problems.attach(ui);
   problems.show({ summary: "failure", displayError: display, error: new Error(detail) });
   expect(text()).toContain(display);
   expect(text()).not.toContain(detail);
-  press(COPY);
+  expect(problems.act("copy")).toBe(true);
   expect(copy.mock.calls[0]?.[0]).toContain(detail);
 });
 

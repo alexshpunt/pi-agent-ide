@@ -59,7 +59,7 @@ function missingPackage(error: unknown): string | undefined {
     return undefined;
   if (typeof candidate.message !== "string") return undefined;
   const name = /^Cannot find (?:module|package) ['"]([^'"]+)['"]/u.exec(candidate.message)?.[1];
-  if (!name || name.startsWith(".") || name.startsWith("/") || /^[a-z]:[\\/]/iu.test(name))
+  if (!name || name.startsWith(".") || name.startsWith("/") || /[:\\]/u.test(name))
     return undefined;
   return name;
 }

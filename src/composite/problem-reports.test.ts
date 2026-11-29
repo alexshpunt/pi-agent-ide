@@ -182,6 +182,11 @@ describe("module registration", () => {
     },
     { code: "MODULE_NOT_FOUND", message: "Cannot find module './fixture.js'", expected: undefined },
     {
+      code: "ERR_MODULE_NOT_FOUND",
+      message: "Cannot find module 'file:///tmp/fixture.js'",
+      expected: undefined,
+    },
+    {
       code: "MODULE_NOT_FOUND",
       message: "Cannot find module 'C:\\fixture.js'",
       expected: undefined,
