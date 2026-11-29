@@ -408,8 +408,8 @@ export class ReplicaWatcher {
     while (!signal.aborted && owner === this.owner()) {
       try {
         const current = await ownership(this.service, terminal, "read", identity);
+        signal.throwIfAborted();
         return (
-          !signal.aborted &&
           owner === this.owner() &&
           current.owner?.session === owner &&
           current.revision === revision
