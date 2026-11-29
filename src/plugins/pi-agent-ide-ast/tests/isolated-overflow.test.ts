@@ -21,6 +21,19 @@ test("isolated overview matches the in-process overview for the same snapshot", 
   expect(await buildIsolatedOverflowOutline(request)).toEqual(local);
 }, 60_000);
 
+test("isolated overview works with jiti debug logging enabled", async () => {
+  const previous = process.env.JITI_DEBUG;
+  process.env.JITI_DEBUG = "1";
+  try {
+    const local = await buildOverflowOutline(request);
+    expect(local).toBeDefined();
+    expect(await buildIsolatedOverflowOutline(request)).toEqual(local);
+  } finally {
+    if (previous === undefined) delete process.env.JITI_DEBUG;
+    else process.env.JITI_DEBUG = previous;
+  }
+}, 60_000);
+
 test("an aborted overview rejects without returning a result", async () => {
   const controller = new AbortController();
   controller.abort();
