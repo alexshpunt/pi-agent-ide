@@ -50,6 +50,16 @@ const boundary = () => ({
 });
 
 describe("background search delivery", () => {
+  it("reports an outstanding search until its result is delivered", async () => {
+    const { runtime, ctx } = setup();
+    const search = deferred();
+    runtime.start("fixture", "fixture-query", () => search.promise, ctx);
+    expect(runtime.pendingWork()).toMatchObject([{ summary: "fixture-query", wakes: true }]);
+    search.resolve(details);
+    await vi.waitFor(() => expect(runtime.readyCount()).toBe(1));
+    runtime.deliverBoundary(boundary());
+    expect(runtime.pendingWork()).toEqual([]);
+  });
   it("keeps ready results out of active tool pairs and appends them once at a safe boundary", async () => {
     const { runtime, ctx, sendMessage } = setup();
     const slow = deferred(),

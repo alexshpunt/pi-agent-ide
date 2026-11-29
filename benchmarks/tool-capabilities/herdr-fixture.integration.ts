@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   assistantMessage,
   getToolExecution,
+  getToolResultText,
   PiIntegrationTest,
   testArtifactsDir,
   text,
@@ -73,6 +74,8 @@ test("capability bridge supports agent resource and launch routes", async () => 
       "wait",
     ])
       expect(getToolExecution(result, id).isError, id).toBe(false);
+    expect(getToolResultText(result, "read")).toContain("fixture-build");
+    expect(getToolResultText(result, "wait")).toContain("fixture-build");
     expect(await readFile(path.join(cwd, "herdr-journal.txt"), "utf8")).toBe(
       'send:fixture/t7:owner-fixture\nsend:fixture/t7:hello-fixture\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">broadcast-fixture</hc>\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">helpers-fixture</hc>\nsubagent:check-fixture:research\nremove:fixture/t9\nreplicate:check-fixture\nsend:fixture/t9:hello-fixture\nremove:fixture/t9\n',
     );

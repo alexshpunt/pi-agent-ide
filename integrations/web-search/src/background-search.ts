@@ -37,6 +37,8 @@ interface SearchJob {
   requestId: string;
   parentToolCallId?: string;
   controller: AbortController;
+  query: string;
+  startedAt: number;
   done: Promise<void>;
   finish: () => void;
   finished?: boolean;
@@ -65,6 +67,17 @@ export class BackgroundSearchRuntime {
   private idleDeliveryPending = false;
 
   constructor(private readonly pi: Pick<ExtensionAPI, "sendMessage" | "appendEntry">) {}
+
+  pendingWork() {
+    return [...this.jobs.values()].map((job) => ({
+      kind: "web search",
+      summary: job.query,
+      state: job.finished ? "delivering" : "running",
+      wakes: true,
+      wakeOn: "results",
+      startedAt: job.startedAt,
+    }));
+  }
 
   /** Resolves only observed execution ancestry; an unknown parent remains ownerless. */
   executionStarted(toolCallId: string, parentToolCallId?: string): void {
@@ -105,6 +118,8 @@ export class BackgroundSearchRuntime {
     let finish!: () => void;
     const job: SearchJob = {
       requestId,
+      query,
+      startedAt: Date.now(),
       parentToolCallId: this.owners.get(requestId),
       controller: new AbortController(),
       done: new Promise((resolve) => {
@@ -175,6 +190,8 @@ export class BackgroundSearchRuntime {
     let finish!: () => void;
     const job: SearchJob = {
       requestId,
+      query,
+      startedAt: Date.now(),
       parentToolCallId: this.owners.get(requestId),
       controller: new AbortController(),
       done: new Promise((resolve) => {

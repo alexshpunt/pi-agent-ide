@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { publishPending } from "./pending.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import {
   address,
@@ -55,6 +56,8 @@ export const signature = (observations: Observation[]) =>
             value.inspection.events.length,
             value.inspection.pendingQuestion ?? "",
             value.inspection.lastError ?? "",
+            value.inspection.pending ?? null,
+            value.inspection.pendingOmitted ?? null,
           ]
         : [target.terminal, "gone"],
     ),
@@ -151,6 +154,7 @@ export class AgentWaiter {
     targets: Target[],
     signal: AbortSignal,
     after?: string,
+    onStatus?: (terminal: string, status: string) => void,
   ): Promise<{ observations: Observation[]; signature: string }> {
     let failures = 0;
     // A reloading Pi looks idle for a moment; only a stopped state seen on two polls in a row ends the wait.
@@ -158,7 +162,7 @@ export class AgentWaiter {
     for (;;) {
       signal.throwIfAborted();
       try {
-        const observations = await this.observe(targets);
+        const observations = await this.observe(targets, onStatus);
         failures = 0;
         const current = observations && signature(observations);
         if (observations && current && current === previous && current !== after)
@@ -180,11 +184,15 @@ export class AgentWaiter {
   }
 
   /** Returns observations once every target has stopped, or undefined while any still works. */
-  private async observe(targets: Target[]): Promise<Observation[] | undefined> {
+  private async observe(
+    targets: Target[],
+    onStatus?: (terminal: string, status: string) => void,
+  ): Promise<Observation[] | undefined> {
     const listed = new Map((await this.service.list()).map((agent) => [agent.terminal, agent]));
     let working = false;
     for (const target of targets) {
       const agent = listed.get(target.listed);
+      onStatus?.(target.terminal, agent ? agentStatusOf(agent) : "exited");
       if (agent && agentStatusOf(agent) === "working") {
         this.service.acknowledge(target.terminal);
         working = true;
@@ -250,11 +258,24 @@ interface ActiveWait {
   controller: AbortController;
   sources: string[];
   release?: () => void;
+  startedAt: number;
 }
 
 /** Register wait_for_agents with foreground waits that a new message moves to the background. */
 export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): void {
   const waits = new Map<string, ActiveWait>();
+  const removePendingPublisher = publishPending(pi, () =>
+    [...waits.values()]
+      .filter((wait) => !wait.release)
+      .map((wait) => ({
+        kind: "agent wait",
+        summary: wait.sources.join(", "),
+        state: "waiting",
+        wakes: true,
+        wakeOn: "agents stopping",
+        startedAt: wait.startedAt,
+      })),
+  );
   let context: ExtensionContext | undefined;
   const updateStatus = () => {
     const background = [...waits.values()].filter((wait) => !wait.release).length;
@@ -278,6 +299,7 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
     context = ctx;
   });
   pi.on("session_shutdown", () => {
+    removePendingPublisher();
     cancelAll();
     context = undefined;
   });
@@ -353,7 +375,11 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
       context = ctx;
       const sources = [...new Set(Array.isArray(params.path) ? params.path : [params.path])];
       const targets = await waiter.resolve(sources);
-      const wait: ActiveWait = { controller: new AbortController(), sources };
+      const wait: ActiveWait = {
+        controller: new AbortController(),
+        sources,
+        startedAt: Date.now(),
+      };
       waits.set(toolCallId, wait);
       const outcome = waiter.runFrom(targets, wait.controller.signal, ctx.cwd).then(
         ({ text, from }) => ({ text, from, failed: false }),

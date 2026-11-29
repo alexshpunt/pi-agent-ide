@@ -148,15 +148,17 @@ describe("wait_for_agents waiter", () => {
 
   it("stops treating a send as pending once the agent worked on it or the grace period ends", async () => {
     const agents: Fake[] = [{ terminal: "t7", status: "done" }];
+    let workingPoll = Infinity;
     const worked = harness(agents, {
       onList: (poll) => {
-        agents[0].status = poll === 2 ? "working" : "done";
+        agents[0].status = poll === workingPoll ? "working" : "done";
       },
     });
     await worked.service.read("herdr:t7", 3000);
     await worked.service.send("herdr:t7", "go");
+    workingPoll = worked.polls() + 2; // resolve lists once before the first observation
     await run(worked.waiter(), ["herdr:t7"]);
-    expect(worked.polls()).toBe(4);
+    expect(worked.polls()).toBe(workingPoll + 2);
     const silent = harness([{ terminal: "t7", status: "done" }]);
     await silent.service.read("herdr:t7", 3000);
     await silent.service.send("herdr:t7", "go");

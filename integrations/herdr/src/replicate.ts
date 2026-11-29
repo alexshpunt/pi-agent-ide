@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { publishPending } from "./pending.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import {
   address,
@@ -13,7 +14,14 @@ import {
   type RecoveryReceipt,
 } from "./service.ts";
 import { writeReplicaSession, type ForkEntry, type ForkMessage } from "./fork.ts";
-import { agentStatusOf, oneLine, statusOf, type Inspection, type Status } from "./timeline.ts";
+import {
+  agentStatusOf,
+  oneLine,
+  pendingVerdict,
+  statusOf,
+  type Inspection,
+  type Status,
+} from "./timeline.ts";
 import { signature, sleep, type AgentWaiter, type Target } from "./wait.ts";
 
 export const REPLICA_MESSAGE = "herdr-replica";
@@ -139,16 +147,41 @@ export class ReplicaWatcher {
   /** Followed agents by terminal: the watch to abort and what kind of agent it is. */
   private readonly follows = new Map<
     string,
-    { controller: AbortController; kind: HelperKind; owner: string }
+    {
+      controller: AbortController;
+      kind: HelperKind;
+      owner: string;
+      name: string;
+      startedAt: number;
+      status: string;
+      wakes: boolean | null;
+    }
   >();
   private readonly followed = new Set<string>();
   private context: ExtensionContext | undefined;
+  private readonly removePendingPublisher: () => void;
   constructor(
     private pi: ExtensionAPI,
     private waiter: AgentWaiter,
     private owner: () => string,
     private limits = { startupMs: STARTUP_MS, restoreMs: RESTORE_MS },
-  ) {}
+  ) {
+    this.removePendingPublisher = publishPending(pi, () =>
+      [...this.follows.entries()].map(([terminal, follow]) => ({
+        kind: follow.kind,
+        summary: `${follow.name} · herdr:${terminal}`,
+        state: follow.status,
+        wakes: follow.wakes,
+        wakeOn: "its next stop",
+        startedAt: follow.startedAt,
+      })),
+    );
+  }
+
+  dispose(): void {
+    this.removePendingPublisher();
+    this.stopAll();
+  }
 
   get count(): number {
     return this.follows.size;
@@ -290,7 +323,15 @@ export class ReplicaWatcher {
     }
     const controller = new AbortController();
     const owner = this.owner();
-    this.follows.set(replica.terminal, { controller, kind: replica.kind ?? "replica", owner });
+    this.follows.set(replica.terminal, {
+      controller,
+      kind: replica.kind ?? "replica",
+      owner,
+      name: replica.name,
+      startedAt: replica.since ?? Date.now(),
+      status: "following",
+      wakes: null,
+    });
     this.updateStatus();
     // Never disclose a timeline without verifying ownership.
     void this.run(replica, controller.signal, cwd, owner)
@@ -447,14 +488,38 @@ export class ReplicaWatcher {
           [target],
           signal,
           after,
+          (terminal, status) => {
+            const follow = this.follows.get(terminal);
+            if (follow) {
+              if (follow.status !== status) {
+                follow.wakes = status === "working" ? true : status === "exited" ? false : null;
+                follow.status = status;
+              }
+            }
+          },
         );
         signal.throwIfAborted();
         const value = observations[0].value;
         const status: Status = value ? statusOf(value) : "exited";
+        const follow = this.follows.get(replica.terminal);
+        if (follow) {
+          follow.status = status;
+          const pending = value?.inspection.pending;
+          follow.wakes =
+            status === "working"
+              ? true
+              : !pending || value.inspection.pendingOmitted
+                ? null
+                : pending.some((item) => item.wakes === true)
+                  ? true
+                  : pending.some((item) => item.wakes === null)
+                    ? null
+                    : false;
+        }
         const final = status === "exited";
         const head = final
           ? `${titleOf(replica.kind)} ${replica.name} in ${source} exited.`
-          : `${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
+          : `${pendingVerdict(value)} · ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
         const hint = final
           ? "Inspect the delivered timeline and check its result. Close its tab with delete after checking it."
           : status === "waiting"
@@ -586,7 +651,7 @@ export function registerReplicate(
   const watcher = new ReplicaWatcher(pi, waiter, owner, limits);
   pi.on("session_start", (_event, ctx) => watcher.restore(ctx));
   pi.on("session_tree", (_event, ctx) => watcher.restore(ctx));
-  pi.on("session_shutdown", () => watcher.stopAll());
+  pi.on("session_shutdown", () => watcher.dispose());
   pi.events.on("herdr:recovery-persisted", (event: unknown) => {
     const ctx = record(event)?.ctx as ExtensionContext | undefined;
     if (ctx) watcher.reconcile(ctx);

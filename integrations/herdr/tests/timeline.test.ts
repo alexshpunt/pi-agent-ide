@@ -6,6 +6,7 @@ import {
   ReadCursor,
   cut,
   budgetValue,
+  pendingVerdict,
   type Inspection,
 } from "#herdr/timeline.ts";
 
@@ -36,6 +37,32 @@ const inspection = (extra: Partial<Inspection> = {}): Inspection => ({
 });
 
 describe("agent timeline", () => {
+  it("renders registered wake sources within the budget and distinguishes an older snapshot", () => {
+    const value = inspection();
+    value.inspection.pending = [
+      {
+        kind: "shell",
+        summary: "cargo fixture · /fixture",
+        state: "running",
+        wakes: true,
+        wakeOn: "fixture-event",
+        startedAt: Date.parse("2026-01-01T00:00:00Z"),
+      },
+    ];
+    const text = renderTimeline(value, 500);
+    expect(text.length).toBeLessThanOrEqual(500);
+    expect(text).toContain("cargo fixture");
+    expect(text).toContain("fixture-event");
+    expect(text).toContain("2026-01-01");
+    expect(pendingVerdict(value)).toContain("cargo fixture");
+    value.inspection.pending[0].wakes = null;
+    const unknown = pendingVerdict(value);
+    value.inspection.pending = [];
+    const empty = pendingVerdict(value);
+    expect(unknown).not.toBe(empty);
+    delete value.inspection.pending;
+    expect(pendingVerdict(value)).not.toBe(empty);
+  });
   it("maps list status and lifecycle into the timeline vocabulary", () => {
     for (const [status, expected] of [
       ["working", "working"],

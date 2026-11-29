@@ -110,6 +110,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000) {
     maxFailures: 50,
   });
   const pi = {
+    events: { on: () => () => {} },
     sendMessage(message: { content: string; details: ReplicaMessageDetails }, options: unknown) {
       sent.push({ ...message, options });
     },
