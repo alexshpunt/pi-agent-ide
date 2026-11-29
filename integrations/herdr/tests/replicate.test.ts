@@ -21,6 +21,8 @@ type Fake = {
   ownedBy?: string | null;
   revision?: number;
   requireExpected?: boolean;
+  releaseFails?: boolean;
+  ownershipReadFailures?: number;
 };
 const inherited = "2026-11-19T00:00:00Z";
 /** Give the fake replica a reply it wrote now, after the copy. */
@@ -64,6 +66,12 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000) {
             };
           }
           if (name === "agent.ownership") {
+            if (args.action === "read" && (replica.ownershipReadFailures ?? 0) > 0) {
+              replica.ownershipReadFailures = (replica.ownershipReadFailures ?? 0) - 1;
+              throw new Error("temporary ownership failure");
+            }
+            if (args.action === "release" && replica.releaseFails)
+              throw new Error("release failed");
             if (replica.requireExpected && !args.expected)
               throw new Error("expected identity required");
             const current = replica.ownedBy === undefined ? owner : replica.ownedBy;
@@ -143,6 +151,49 @@ describe("replica watcher", () => {
     expect(replica.ownedBy).toBeNull();
     expect(h.watcher.count).toBe(0);
     expect(h.entries.some((e) => e.customType === REPLICA_CLOSED)).toBe(true);
+  });
+
+  it("keeps following an owned helper when release fails", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      ownedBy: null,
+    };
+    const h = harness(replica);
+    await h.watcher.tame("t9", "claim", "/repo");
+    await settle();
+    replica.releaseFails = true;
+    await expect(h.watcher.tame("t9", "release", "/repo")).rejects.toBeInstanceOf(Error);
+    expect(replica.ownedBy).toBe("owner");
+    expect(h.watcher.count).toBe(1);
+    expect(h.entries.some((entry) => entry.customType === REPLICA_CLOSED)).toBe(false);
+    replica.status = "done";
+    answer(replica, "finished-result");
+    await until(() => h.sent.length > 0);
+    expect(h.sent[0].content).toContain("finished-result");
+    h.watcher.stopAll();
+  });
+
+  it("retries a temporary ownership read failure while starting a watcher", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      ownershipReadFailures: 1,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.status = "done";
+    answer(replica, "finished-result");
+    await until(() => h.sent.length > 0);
+    expect(h.sent[0].content).toContain("finished-result");
+    h.watcher.stopAll();
   });
 
   it("removes implicit write authority when a helper is released", async () => {
