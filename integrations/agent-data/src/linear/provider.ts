@@ -36,6 +36,7 @@ export interface LinearTaskOptions {
   readonly operations: LinearOperations;
   /** The team name or key that owns new tasks and bounds listing and search. */
   readonly team: string;
+  readonly project?: string;
 }
 
 const DEFAULT_LIMIT = 50;
@@ -135,10 +136,12 @@ function toComment(value: unknown): TaskComment {
 export class LinearTaskProvider implements TaskProvider {
   private readonly operations: LinearOperations;
   private readonly team: string;
+  private readonly project: string | undefined;
 
   constructor(options: LinearTaskOptions) {
     this.operations = options.operations;
     this.team = options.team;
+    this.project = options.project;
   }
 
   /** Run an operation and return its data; `subject` names the task whose absence is a not-found. */
@@ -194,6 +197,7 @@ export class LinearTaskProvider implements TaskProvider {
     const data = await this.call("save_issue", {
       title,
       team: this.team,
+      ...(this.project ? { project: this.project } : {}),
       ...(input.description ? { description: input.description } : {}),
       ...(input.status === undefined ? {} : { state: input.status }),
       ...(labels.length ? { labels } : {}),
@@ -246,6 +250,7 @@ export class LinearTaskProvider implements TaskProvider {
     const data = object(
       await this.call("list_issues", {
         team: this.team,
+        ...(this.project ? { project: this.project } : {}),
         limit,
         orderBy: "createdAt",
         fields: FIELDS,

@@ -2,17 +2,10 @@ import { type AgentDataConfig, type ProviderChoice, resolveConfig } from "#agent
 import { createLocalProviders, type LocalProviders } from "#agent-data/local/index.ts";
 import { createLinearOperations } from "#agent-data/linear/operations.ts";
 import { LinearTaskProvider } from "#agent-data/linear/provider.ts";
+import { projectTeam } from "#agent-data/linear/project.ts";
 import type { TaskProvider } from "#agent-data/providers.ts";
 import { createSupabaseProviders, type SupabaseProviders } from "#agent-data/supabase/provider.ts";
 import type { TaskStateStores } from "./service.ts";
-
-/** How long a resolved project config is reused; the file is re-read after that. */
-const CONFIG_TTL_MS = 2000;
-
-interface CachedConfig {
-  readonly config: AgentDataConfig;
-  readonly expires: number;
-}
 
 /**
  * Picks the state and milestone providers of the project that holds a working directory. `default`
@@ -27,7 +20,6 @@ export function createStoreResolver(
     readonly supabase?: SupabaseProviders;
   } = {},
 ): (cwd: string) => Promise<TaskStateStores> {
-  const configs = new Map<string, CachedConfig>();
   const locals = new Map<string, LocalProviders>();
   let supabase = options.supabase;
 
@@ -47,43 +39,74 @@ export function createStoreResolver(
     return providers;
   };
 
-  async function configFor(cwd: string): Promise<AgentDataConfig> {
-    const cached = configs.get(cwd);
-    if (cached && cached.expires > Date.now()) return cached.config;
-    const config = await resolveConfig(cwd, {
-      ...(options.file ? { file: options.file } : {}),
-      ...(options.env ? { env: options.env } : {}),
-    });
-    configs.set(cwd, { config, expires: Date.now() + CONFIG_TTL_MS });
-    return config;
-  }
-
   const isLocal = (choice: ProviderChoice): boolean => choice === "local";
 
   /** The task provider the config chooses; `default` leaves task cards to the Linear extension. */
   const linears = new Map<string, TaskProvider>();
-  const tasksFor = (config: AgentDataConfig, cwd: string): TaskProvider | undefined => {
+  const tasksFor = async (
+    config: AgentDataConfig,
+    cwd: string,
+  ): Promise<TaskProvider | undefined> => {
     if (config.providers.tasks === "local") return local(config).tasks;
-    if (config.providers.tasks !== "linear" || !config.linear) return undefined;
-    const key = `${config.linear.workspace}\u0000${config.linear.team}\u0000${cwd}`;
+    if (config.providers.tasks !== "linear") return undefined;
+    const binding = config.linearProject;
+    const workspace = config.linear?.workspace ?? binding?.workspace;
+    if (!workspace || (!config.linear && !binding)) return undefined;
+    const operations = createLinearOperations({ workspace, cwd });
+    const key = JSON.stringify([
+      workspace,
+      config.linear ? "team" : "project",
+      config.linear?.team ?? binding?.project,
+      cwd,
+    ]);
     let provider = linears.get(key);
     if (!provider) {
-      provider = new LinearTaskProvider({
-        team: config.linear.team,
-        operations: createLinearOperations({ workspace: config.linear.workspace, cwd }),
-      });
+      const linear = config.linear;
+      let pending: Promise<TaskProvider> | undefined;
+      const open = () => {
+        pending ??= (async () =>
+          new LinearTaskProvider({
+            team: linear ? linear.team : await projectTeam(operations, binding?.project ?? ""),
+            operations,
+            ...(binding ? { project: binding.project } : {}),
+          }))().catch((error: unknown) => {
+          pending = undefined;
+          throw error;
+        });
+        return pending;
+      };
+      provider = {
+        get: async (...args) => (await open()).get(...args),
+        create: async (...args) => (await open()).create(...args),
+        update: async (...args) => (await open()).update(...args),
+        list: async (...args) => (await open()).list(...args),
+        search: async (...args) => (await open()).search(...args),
+        comments: async (...args) => (await open()).comments(...args),
+        addComment: async (...args) => (await open()).addComment(...args),
+      };
       linears.set(key, provider);
     }
     return provider;
   };
 
   return async (cwd) => {
-    const config = await configFor(cwd);
+    const config = await resolveConfig(cwd, {
+      ...(options.file ? { file: options.file } : {}),
+      ...(options.env ? { env: options.env } : {}),
+    });
     const { state, milestones, tasks } = config.providers;
     const folder = config.local?.folder ?? "";
-    const provider = tasksFor(config, cwd);
+    const provider = await tasksFor(config, cwd);
     return {
-      key: `${tasks}/${state}/${milestones}/${folder}/${config.linear?.workspace ?? ""}`,
+      key: JSON.stringify([
+        tasks,
+        state,
+        milestones,
+        folder,
+        config.linear?.workspace ?? config.linearProject?.workspace ?? "",
+        config.linear ? "team" : "project",
+        config.linear?.team ?? config.linearProject?.project ?? "",
+      ]),
       state: isLocal(state) ? local(config).state : remote().state,
       milestones: isLocal(milestones) ? local(config).milestones : remote().milestones,
       ...(provider ? { tasks: provider } : {}),

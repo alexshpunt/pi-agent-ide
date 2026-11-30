@@ -46,6 +46,27 @@ describe("Linear provider failures", () => {
     expect(linear.calls.slice(before)).toEqual(["get_issue"]);
   });
 
+  it("creates and lists within the bound project", async () => {
+    const linear = new FakeLinear("FAKE");
+    const inputs: Array<{ operation: string; input: Readonly<Record<string, unknown>> }> = [];
+    const provider = new LinearTaskProvider({
+      team: "FAKE",
+      project: "project-id",
+      operations: {
+        invoke: (operation, input) => {
+          inputs.push({ operation, input });
+          return linear.invoke(operation, input);
+        },
+      },
+    });
+    await provider.create({ title: "Scoped" });
+    await provider.search("Scoped");
+    expect(inputs.map(({ operation, input }) => [operation, input.project])).toEqual([
+      ["save_issue", "project-id"],
+      ["list_issues", "project-id"],
+    ]);
+  });
+
   it("creates in its team and lists only what Linear returns for it", async () => {
     const { provider } = open();
     const { task } = await provider.create({ title: "Mine" });
