@@ -1,3 +1,4 @@
+import { setTimeout, clearTimeout } from "node:timers";
 import { rm } from "node:fs/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
@@ -165,6 +166,7 @@ export class ReplicaWatcher {
   private readonly followed = new Set<string>();
   private context: ExtensionContext | undefined;
   private readonly removePendingPublisher: () => void;
+  private readonly removeRecoveryProvider: () => void;
   constructor(
     private pi: ExtensionAPI,
     private waiter: AgentWaiter,
@@ -172,6 +174,16 @@ export class ReplicaWatcher {
     private limits = { startupMs: STARTUP_MS, restoreMs: RESTORE_MS },
     private reminderMs: (cwd: string) => Promise<number> = async () => 300_000,
   ) {
+    this.removeRecoveryProvider = pi.events.on("agent-ide:recovery-providers", (event: unknown) => {
+      const provide = record(event)?.provide;
+      if (typeof provide === "function") {
+        const add = provide as (provider: {
+          id: string;
+          list(sessionId: string | undefined): Promise<string[]>;
+        }) => void;
+        add({ id: "herdr", list: (sessionId) => this.recoveryItems(sessionId) });
+      }
+    });
     this.removePendingPublisher = publishPending(pi, () =>
       [...this.follows.entries()].map(([terminal, follow]) => ({
         kind: follow.kind,
@@ -186,7 +198,56 @@ export class ReplicaWatcher {
 
   dispose(): void {
     this.removePendingPublisher();
+    this.removeRecoveryProvider();
     this.stopAll();
+  }
+
+  /** Snapshot followed helpers only after checking their current ownership and identity. */
+  async recoveryItems(sessionId: string | undefined): Promise<string[]> {
+    const owner = this.owner();
+    if (!sessionId || owner !== sessionId) return [];
+    const items = await Promise.all(
+      [...this.follows.entries()].map(async ([terminal, follow]) => {
+        let cancelTimer = () => {};
+        try {
+          const inspect = async () => {
+            const value = await this.service.inspect(`herdr:${terminal}`);
+            if (statusOf(value) === "exited") return undefined;
+            const current = await ownership(this.service, terminal, "read", {
+              pid: value.pid,
+              session: value.session,
+            });
+            if (
+              current.owner?.session !== owner ||
+              owner !== this.owner() ||
+              this.follows.get(terminal) !== follow ||
+              follow.controller.signal.aborted
+            )
+              return undefined;
+            return `${titleOf(follow.kind)} ${oneLine(follow.name)} · herdr:${terminal} · ${statusOf(value)} · ${pendingVerdict(value)}`;
+          };
+          return await Promise.race([
+            inspect(),
+            new Promise<string>((resolve) => {
+              const timer = setTimeout(
+                () =>
+                  resolve(
+                    "Owned agent status unavailable (inspection or ownership check timed out). Read herdr: to find your agents.",
+                  ),
+                10000,
+              );
+              cancelTimer = () => clearTimeout(timer);
+            }),
+          ]);
+        } catch {
+          return "Owned agent status unavailable (inspection or ownership check failed). Read herdr: to find your agents.";
+        } finally {
+          cancelTimer();
+        }
+      }),
+    );
+    if (owner !== this.owner()) return [];
+    return [...new Set(items.filter((item): item is string => item !== undefined))];
   }
 
   get count(): number {

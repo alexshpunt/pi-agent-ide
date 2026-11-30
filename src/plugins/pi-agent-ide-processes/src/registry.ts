@@ -25,6 +25,8 @@ export interface AgentIdeProcess {
   readonly owned?: boolean;
   /** Pi session that started this process; omitted when unknown. */
   readonly sessionId?: string;
+  /** A short current snapshot for recovery after compaction or reload. */
+  readonly recoveryDetail?: string;
   renderSummary(theme: Theme): readonly string[];
   renderDetail(theme: Theme): Component;
   stop(): Promise<void>;
@@ -39,6 +41,12 @@ export interface AgentIdeProcessProvider {
   readonly compactionGuidance?: string;
   list(): readonly AgentIdeProcess[];
   onDidChange(listener: () => void): () => void;
+}
+
+/** External extensions contribute snapshots to the same recovery notice through the event bus. */
+interface RecoveryProvider {
+  readonly id: string;
+  list(sessionId: string | undefined): Promise<string[]>;
 }
 
 type Listener = () => void;
@@ -74,17 +82,20 @@ export class AgentIdeProcessRegistry {
    * Describe the processes of one Pi session for the agent after compaction has removed the
    * results that named them. Returns undefined when that session has no active process.
    */
-  compactionNotice(sessionId: string | undefined): string | undefined {
-    const lines: string[] = [];
+  compactionNotice(
+    sessionId: string | undefined,
+    external: readonly string[] = [],
+  ): string | undefined {
+    const entries: string[] = [];
     const guidance: string[] = [];
     for (const provider of this.#providers.values()) {
       const processes = provider
         .list()
         .filter((process) => process.sessionId === undefined || process.sessionId === sessionId);
       if (processes.length === 0) continue;
-      lines.push(
-        ...processes.map((process) =>
-          [
+      entries.push(
+        ...processes.map((process) => {
+          const head = [
             process.source,
             process.kind,
             process.status,
@@ -92,18 +103,42 @@ export class AgentIdeProcessRegistry {
             oneLine(process.description),
           ]
             .filter((part) => part.length > 0)
-            .join(" · "),
-        ),
+            .join(" · ");
+          return process.recoveryDetail ? `${head}\n${process.recoveryDetail}` : head;
+        }),
       );
       if (provider.compactionGuidance !== undefined) guidance.push(provider.compactionGuidance);
     }
-    if (lines.length === 0) return undefined;
-    return [
-      "Agent IDE processes still active after compaction:",
-      ...lines.map((line) => `- ${line}`),
-      "Read a source to inspect the process, then continue working with it.",
-      ...guidance,
-    ].join("\n");
+    // Give both local processes and external providers space when either has many entries.
+    const local = entries.splice(0);
+    for (let i = 0; i < Math.max(local.length, external.length); i++) {
+      const process = local[i];
+      const contribution = external[i];
+      if (process !== undefined) entries.push(process);
+      if (contribution !== undefined) entries.push(contribution);
+    }
+    if (entries.length === 0) return undefined;
+    const header = "Live processes and owned agents:";
+    const footer =
+      "Read each source for its full details. Read shell: for all terminal sessions; read herdr: for agents.";
+    const max = 6000;
+    const omission = "\nMore entries omitted; read shell: and herdr: to list them.";
+    let content = header;
+    let omitted = false;
+    for (const entry of entries) {
+      const limited =
+        entry.length > 1500 ? `${entry.slice(0, 400)}\n…\n${entry.slice(-1097)}` : entry;
+      const line = `\n- ${limited}`;
+      if (content.length + line.length + footer.length + omission.length + 2 > max) {
+        omitted = true;
+        break;
+      }
+      content += line;
+    }
+    const extra = guidance.join("\n");
+    if (extra && content.length + extra.length + footer.length + omission.length + 3 <= max)
+      content += `\n${extra}`;
+    return `${content}${omitted ? omission : ""}\n${footer}`;
   }
 
   onDidChange(listener: Listener): () => void {
@@ -138,8 +173,31 @@ export function agentIdeProcessRegistry(pi: ExtensionAPI): AgentIdeProcessRegist
     const created = new AgentIdeProcessRegistry();
     registry = created;
     registries.set(runtime, created);
-    pi.on("session_compact", (_event, context) => {
-      const content = created.compactionNotice(context.sessionManager.getSessionId());
+    let recoverOnNextTurn = false;
+    const notice = async (sessionId: string | undefined) => {
+      const providers = new Map<string, RecoveryProvider>();
+      pi.events.emit("agent-ide:recovery-providers", {
+        provide: (provider: RecoveryProvider) => providers.set(provider.id, provider),
+      });
+      const values = await Promise.all(
+        [...providers.values()].map((provider) => boundedProviderList(provider, sessionId)),
+      );
+      return created.compactionNotice(sessionId, values.flat());
+    };
+    pi.on("session_start", (event) => {
+      recoverOnNextTurn =
+        event.reason === "startup" || event.reason === "reload" || event.reason === "resume";
+    });
+    pi.on("before_agent_start", async (_event, context) => {
+      if (!recoverOnNextTurn) return;
+      recoverOnNextTurn = false;
+      const content = await notice(context.sessionManager.getSessionId());
+      if (content !== undefined)
+        return { message: { customType: PROCESSES_AFTER_COMPACTION, content, display: false } };
+    });
+    pi.on("session_compact", async (_event, context) => {
+      recoverOnNextTurn = false;
+      const content = await notice(context.sessionManager.getSessionId());
       if (content === undefined) return;
       pi.sendMessage(
         { customType: PROCESSES_AFTER_COMPACTION, content, display: false },
@@ -148,6 +206,35 @@ export function agentIdeProcessRegistry(pi: ExtensionAPI): AgentIdeProcessRegist
     });
   }
   return registry;
+}
+
+async function boundedProviderList(
+  provider: RecoveryProvider,
+  sessionId: string | undefined,
+): Promise<string[]> {
+  let cancelTimer = () => {};
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => provider.list(sessionId)),
+      new Promise<string[]>((resolve) => {
+        const timer = setTimeout(
+          () => resolve([unavailableProvider(provider.id, "timed out")]),
+          12000,
+        );
+        cancelTimer = () => clearTimeout(timer);
+      }),
+    ]);
+  } catch {
+    return [unavailableProvider(provider.id, "failed")];
+  } finally {
+    cancelTimer();
+  }
+}
+
+function unavailableProvider(id: string, reason: string): string {
+  return id === "herdr"
+    ? `Owned agents unavailable (${reason}). Read herdr: to find your agents.`
+    : `Recovery provider ${oneLine(id)} unavailable (${reason}).`;
 }
 
 /** Custom message type of the process list sent after compaction. */
