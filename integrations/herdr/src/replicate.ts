@@ -93,8 +93,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 function sameStopAfterRestart(previous: string | undefined, current: string): boolean {
   if (!previous || previous === current) return false;
   try {
-    const a = JSON.parse(previous),
-      b = JSON.parse(current);
+    const a: unknown = JSON.parse(previous),
+      b: unknown = JSON.parse(current);
     if (
       !Array.isArray(a) ||
       !Array.isArray(b) ||
@@ -104,7 +104,7 @@ function sameStopAfterRestart(previous: string | undefined, current: string): bo
       !Array.isArray(b[0])
     )
       return false;
-    a[0][2] = b[0][2];
+    (a[0] as unknown[])[2] = (b[0] as unknown[])[2];
     return JSON.stringify(a) === JSON.stringify(b);
   } catch {
     return false;
@@ -634,9 +634,15 @@ export class ReplicaWatcher {
         signal.throwIfAborted();
         const value = observations[0].value;
         if (!value) {
-          const listedNow = (await this.service.list()).find((item) =>
-            sameTerminal(item.terminal, replica.terminal),
-          );
+          let listedNow: Agent | undefined;
+          try {
+            listedNow = (await this.service.list()).find((item) =>
+              sameTerminal(item.terminal, replica.terminal),
+            );
+          } catch {
+            await sleep(this.waiter.timing.pollMs, signal);
+            continue;
+          }
           if (!listedNow || agentStatusOf(listedNow) !== "exited") {
             const follow = this.follows.get(replica.terminal);
             if (follow) {
@@ -722,6 +728,8 @@ export class ReplicaWatcher {
             continue;
           }
         }
+        // The settle callback can change resumed; static analysis cannot see that mutation.
+        // oxlint-disable-next-line typescript/no-unnecessary-condition
         if (!wasResumed && sameStopAfterRestart(after, current)) {
           after = current;
           continue;
@@ -739,7 +747,14 @@ export class ReplicaWatcher {
       }
     } catch (error) {
       const verified = await this.stillOwned(replica.terminal, identity, revision, owner, signal);
-      if (verified === "changed") {
+      if (
+        verified === "changed" ||
+        (verified &&
+          error instanceof ResourceError &&
+          (error.code === "HERDR_UNAVAILABLE" || error.code === "HERDR_WAIT_FAILED"))
+      ) {
+        // Cancellation can happen during the asynchronous ownership check.
+        // oxlint-disable-next-line typescript/no-unnecessary-condition
         if (!signal.aborted && owner === this.owner())
           this.follow(
             { ...replica, restored: true, identity, revision, after, idleSince, reminded },

@@ -27,6 +27,9 @@ type Fake = {
   requireExpected?: boolean;
   releaseFails?: boolean;
   ownershipReadFailures?: number;
+  bridgeUnavailable?: boolean;
+  missingListCalls?: number;
+  failMissingListAt?: number;
   pending?: { kind: string; summary: string; state: string; wakes: boolean; startedAt: number }[];
 };
 const inherited = "2026-11-19T00:00:00Z";
@@ -43,16 +46,23 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
   const commands: string[] = [];
   const events = {
     emit(_name: string, request: { provide(api: unknown): void }) {
+      if (replica.bridgeUnavailable) return;
       request.provide({
         version: 1,
         async command(name: string, args: Record<string, unknown>) {
           commands.push(name);
-          if (name === "agent.list")
+          if (name === "agent.list") {
+            if (!replica.listed) {
+              replica.missingListCalls = (replica.missingListCalls ?? 0) + 1;
+              if (replica.missingListCalls === replica.failMissingListAt)
+                throw new Error("temporary list failure");
+            }
             return {
               agents: replica.listed
                 ? [{ terminal: replica.terminal, name: "r", state: "live", status: replica.status }]
                 : [],
             };
+          }
           if (name === "agent.inspect") {
             if (!replica.listed || !replica.answers)
               throw new Error("No Pi answers in this terminal yet");
@@ -741,6 +751,51 @@ describe("replica watcher", () => {
     answer(replica, "new-result");
     await until(() => h.sent.length === 2);
     expect(h.sent[1].content).toContain("new-result");
+    h.watcher.stopAll();
+  });
+
+  it("continues following when the Herdr bridge temporarily disappears", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "old",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.bridgeUnavailable = true;
+    await settle();
+    replica.bridgeUnavailable = false;
+    await settle();
+    replica.status = "done";
+    answer(replica, "after-bridge-reconnect");
+    await until(() => h.sent.some((item) => item.content.includes("after-bridge-reconnect")));
+    expect(h.sent.some((item) => item.details.status === "failed")).toBe(false);
+    h.watcher.stopAll();
+  });
+
+  it("keeps following when listing fails while a helper reconnects", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "old",
+      listed: true,
+      answers: true,
+      failMissingListAt: 3,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.listed = false;
+    await until(() => (replica.missingListCalls ?? 0) >= 3);
+    await settle();
+    replica.listed = true;
+    replica.status = "done";
+    answer(replica, "after-list-reconnect");
+    await until(() => h.sent.some((item) => item.content.includes("after-list-reconnect")));
+    expect(h.sent.some((item) => item.details.status === "failed")).toBe(false);
     h.watcher.stopAll();
   });
 
