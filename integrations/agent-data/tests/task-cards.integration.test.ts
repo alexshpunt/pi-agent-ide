@@ -32,10 +32,10 @@ const created = await tools.write({
   path: "task://new",
   content: JSON.stringify({ title: marker + " probe", description: "First body.", labels: [${JSON.stringify(labels[0])}] }),
 });
-const found = await tools.read({ path: "task://?query=" + encodeURIComponent(marker) });
-const id = created?.id ?? /task:\\/\\/([A-Z]+-\\d+)/.exec(found?.text ?? "")?.[1];
+const id = created?.id;
+if (!id) throw new Error("no task identifier in creation receipt");
+await tools.write({ path: "created-task-id.txt", content: id });
 text("CREATED=" + JSON.stringify(created) + " ID=" + id);
-if (!id) throw new Error("no task identifier");
 text("CARD1\\n" + (await tools.read({ path: "task://" + id }))?.text);
 await tools.write({ path: "task://" + id + "/status", content: "In Progress" });
 await tools.write({ path: "task://" + id + "/title", content: marker + " renamed\\n" });
@@ -164,16 +164,30 @@ async function hasLinearConnection(): Promise<boolean> {
   }
 }
 
-/** Delete the test's own issues (found by their unique marker) from Linear; no other issue is touched. */
-async function deleteProbeIssues(marker: string): Promise<void> {
+async function createdIssueId(cwd: string, marker: string): Promise<string | undefined> {
+  try {
+    return (await readFile(path.join(cwd, "created-task-id.txt"), "utf8")).trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    console.error(`Creation receipt unavailable; inspect Linear for ${marker}`);
+    return undefined;
+  }
+}
+
+/** Delete only the issue whose identifier came from this test's creation receipt. */
+async function deleteProbeIssue(id: string, marker: string): Promise<void> {
+  if (!/^LPT-\d+$/u.test(id)) throw new Error(`Invalid created issue identifier: ${id}`);
   const operations = createLinearOperations({ workspace: WORKSPACE, cwd: root });
-  const listed = await operations.invoke("list_issues", {
-    team: TEAM,
-    query: marker,
-    limit: 20,
-    fields: ["id", "uuid", "title"],
-  });
-  const issues = (listed.data as { issues?: { id: string; uuid: string; title: string }[] }).issues;
+  const result = await operations.invoke("get_issue", { id });
+  const issue = result.data as { id?: string; uuid?: string; title?: string } | undefined;
+  if (
+    result.effect !== "applied" ||
+    issue?.id !== id ||
+    ![`${marker} probe`, `${marker} renamed`].includes(issue.title ?? "") ||
+    !/^[0-9a-f-]{36}$/iu.test(issue.uuid ?? "")
+  ) {
+    throw new Error(`Cannot verify created issue ${id}; leaving it untouched`);
+  }
   // Named by a variable so that the Linear sources stay out of this package's typecheck.
   const module = "pi-agent-linear/src/api-backend.ts";
   const { createLinearApiExecutor } = (await import(module)) as {
@@ -183,14 +197,16 @@ async function deleteProbeIssues(marker: string): Promise<void> {
       cwd: string,
     ) => Promise<unknown>;
   };
-  const execute = createLinearApiExecutor();
-  for (const issue of issues ?? []) {
-    if (!issue.title.includes(marker)) continue;
-    await execute(
-      WORKSPACE,
-      { query: `mutation { issueDelete(id: "${issue.uuid}") { success } }` },
-      root,
-    );
+  const deleted = (await createLinearApiExecutor()(
+    WORKSPACE,
+    {
+      query: "mutation($id: String!) { issueDelete(id: $id) { success } }",
+      variables: { id: issue.uuid },
+    },
+    root,
+  )) as { outcome?: string; data?: { issueDelete?: { success?: boolean } } };
+  if (deleted.outcome !== "success" || deleted.data?.issueDelete?.success !== true) {
+    throw new Error(`Deletion of ${id} was not confirmed; inspect the issue before retrying`);
   }
 }
 
@@ -205,7 +221,7 @@ test.skipIf(!(await hasLinearConnection()))(
       local: { folder: data, taskPrefix: "TEST" },
       linear: { workspace: WORKSPACE, team: TEAM },
     });
-    const marker = `TEMP LPT-1936 ${randomUUID().slice(0, 8)}`;
+    const marker = `TEMP LPT-1936 ${randomUUID()}`;
     try {
       const result = await run(
         "task-cards-linear",
@@ -229,7 +245,8 @@ test.skipIf(!(await hasLinearConnection()))(
         description: "Second body.",
       });
     } finally {
-      await deleteProbeIssues(marker);
+      const createdId = await createdIssueId(cwd, marker);
+      if (createdId) await deleteProbeIssue(createdId, marker);
       await rm(cwd, { recursive: true, force: true });
       await rm(data, { recursive: true, force: true });
       await config.dispose();

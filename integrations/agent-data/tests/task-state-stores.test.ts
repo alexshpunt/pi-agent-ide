@@ -57,6 +57,32 @@ describe("task state store resolver", () => {
     }
   });
 
+  it("does not reuse a project-bound provider for an explicit team of the same name", async () => {
+    const { cwd, file, dispose } = await project({});
+    try {
+      await writeFile(
+        path.join(cwd, ".linear-project"),
+        JSON.stringify({ workspace: "acme", project: "TEAM" }),
+      );
+      await writeFile(file, JSON.stringify({ linearProjectTasks: true }));
+      const resolve = createStoreResolver({ file });
+      const bound = await resolve(cwd);
+      await writeFile(
+        file,
+        JSON.stringify({
+          projects: {
+            [cwd]: { providers: { tasks: "linear" }, linear: { workspace: "acme", team: "TEAM" } },
+          },
+        }),
+      );
+      const explicit = await resolve(cwd);
+      expect(explicit.tasks).not.toBe(bound.tasks);
+      expect(explicit.key).not.toBe(bound.key);
+    } finally {
+      await dispose();
+    }
+  });
+
   it("reuses the local providers between calls so their caches survive", async () => {
     const { cwd, file, dispose } = await project({ state: "local", milestones: "local" });
     try {

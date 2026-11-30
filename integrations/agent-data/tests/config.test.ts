@@ -68,6 +68,53 @@ describe("agent data config", () => {
     }
   });
 
+  it("discovers the nearest Linear binding only with the global opt-in and no project override", async () => {
+    const { root, project, file, write, dispose } = await setup();
+    try {
+      const child = path.join(project, "manager");
+      await mkdir(child);
+      await writeFile(
+        path.join(root, ".linear-project"),
+        JSON.stringify({ workspace: "acme", project: "Outer" }),
+      );
+      await writeFile(
+        path.join(project, ".linear-project"),
+        JSON.stringify({ workspace: "acme", project: "Inner" }),
+      );
+      await write({});
+      expect((await resolveConfig(child, { file })).providers.tasks).toBe("default");
+      await write({ linearProjectTasks: true });
+      expect(await resolveConfig(child, { file })).toMatchObject({
+        providers: { tasks: "linear" },
+        linearProject: { workspace: "acme", project: "Inner" },
+      });
+      await write({
+        linearProjectTasks: true,
+        projects: { [project]: { providers: { tasks: "default" } } },
+      });
+      expect((await resolveConfig(child, { file })).providers.tasks).toBe("default");
+      await write({ linearProjectTasks: "yes" });
+      await expectCode(resolveConfig(child, { file }), "AGENT_DATA_CONFIG_INVALID");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("rejects a malformed nearest Linear binding instead of falling back", async () => {
+    const { root, project, file, write, dispose } = await setup();
+    try {
+      await writeFile(
+        path.join(root, ".linear-project"),
+        JSON.stringify({ workspace: "acme", project: "Outer" }),
+      );
+      await writeFile(path.join(project, ".linear-project"), JSON.stringify({ workspace: "acme" }));
+      await write({ linearProjectTasks: true });
+      await expectCode(resolveConfig(project, { file }), "AGENT_DATA_CONFIG_INVALID");
+    } finally {
+      await dispose();
+    }
+  });
+
   it("chooses the provider of each domain and the local settings of the project", async () => {
     const { project, data, file, write, dispose } = await setup();
     try {

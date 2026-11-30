@@ -48,8 +48,10 @@ export interface AgentDataConfig {
   readonly project: string | undefined;
   readonly providers: Readonly<Record<Domain, ProviderChoice>>;
   readonly local: LocalConfig | undefined;
-  /** Present when `providers.tasks` is `linear`. */
+  /** Explicit Linear workspace and team from a project entry. */
   readonly linear?: LinearConfig | undefined;
+  /** Linear binding selected by the global opt-in when no project entry applies. */
+  readonly linearProject?: { readonly workspace: string; readonly project: string } | undefined;
 }
 
 const UNCONFIGURED: AgentDataConfig = {
@@ -201,8 +203,9 @@ function parseLocal(value: unknown, label: string): LocalConfig {
  * ```
  *
  * The entry applies to `cwd` when its key is `cwd`, a folder above it, or the main work tree
- * of the Git repository whose linked worktree `cwd` is. Without an entry, or without the file,
- * every domain is `default`. The file is read on every call, so an edit applies without a reload.
+ * of the Git repository whose linked worktree `cwd` is. Without an entry, the global
+ * `linearProjectTasks` opt-in selects a Linear provider from the nearest `.linear-project`.
+ * Without the file, every domain is `default`. Edits apply without a reload.
  */
 export async function resolveConfig(
   cwd: string,
@@ -218,9 +221,13 @@ export async function resolveConfig(
     throw bad(`The config file ${file} cannot be read.`);
   }
   let projects: Record<string, unknown>;
+  let linearProjectTasks: boolean;
   try {
     const parsed = record(JSON.parse(raw), "The config");
-    noOtherKeys(parsed, ["projects"], "The config");
+    noOtherKeys(parsed, ["projects", "linearProjectTasks"], "The config");
+    if (parsed.linearProjectTasks !== undefined && typeof parsed.linearProjectTasks !== "boolean")
+      throw bad("linearProjectTasks must be a boolean.");
+    linearProjectTasks = parsed.linearProjectTasks === true;
     projects = parsed.projects === undefined ? {} : record(parsed.projects, "projects");
   } catch (error) {
     throw error instanceof AgentDataError
@@ -237,7 +244,38 @@ export async function resolveConfig(
   const repositories = await repositoryRoots(directory);
   const candidates = [directory, ...ancestors(directory), ...repositories.flatMap(ancestors)];
   const project = candidates.find((candidate) => keys.has(candidate));
-  if (project === undefined) return UNCONFIGURED;
+  if (project === undefined) {
+    if (!linearProjectTasks) return UNCONFIGURED;
+    for (const ancestor of ancestors(directory)) {
+      const file = path.join(ancestor, ".linear-project");
+      let contents: string;
+      try {
+        contents = await readFile(file, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw bad(`Cannot read ${file}.`);
+      }
+      let binding: Record<string, unknown>;
+      try {
+        binding = record(JSON.parse(contents), file);
+      } catch {
+        throw bad(`${file} must contain a workspace and project.`);
+      }
+      if (
+        typeof binding.workspace !== "string" ||
+        !LINEAR_WORKSPACE.test(binding.workspace) ||
+        typeof binding.project !== "string" ||
+        !binding.project.trim()
+      )
+        throw bad(`${file} must contain a workspace and project.`);
+      return {
+        ...UNCONFIGURED,
+        providers: { ...UNCONFIGURED.providers, tasks: "linear" },
+        linearProject: { workspace: binding.workspace, project: binding.project.trim() },
+      };
+    }
+    return UNCONFIGURED;
+  }
   const key = keys.get(project) ?? project;
   const label = `projects[${JSON.stringify(key)}]`;
   const { providers, local, linear: rawLinear } = parseProject(projects[key], label);
