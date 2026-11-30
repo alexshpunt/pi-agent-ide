@@ -7,7 +7,7 @@ Task memory is the persistent memory of your work on a task: named Markdown sect
 
 The addresses, editing and errors below are the same for both.
 
-When the project's config also names a task provider (`providers.tasks`: a local folder or Linear), the task has a card too: title, status, labels, assignee, description and comments. See Task card. Without a task provider, `task://` shows task memory only.
+When the project's config selects a task provider (`providers.tasks`: a local folder or Linear, or the global `linearProjectTasks` opt-in for a `.linear-project` binding), the task has a card too: title, status, labels, assignee, description and comments. See Task card. Without a task provider, `task://` shows task memory only.
 
 ## Addresses
 
