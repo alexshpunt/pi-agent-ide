@@ -35,8 +35,6 @@ export const namePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 export const NESTING_LIMIT = /nesting stops at depth/u;
 /** How long a new replica may take to start answering before the original hears that it did not start. */
 const STARTUP_MS = 180_000;
-/** How long a reloaded original retries Herdr before it reports a followed replica as gone. */
-const RESTORE_MS = 60_000;
 
 /** A replica copies its caller's conversation; a sub-agent starts fresh. The caller follows both the same way. */
 export type HelperKind = "replica" | "subagent";
@@ -192,7 +190,7 @@ export class ReplicaWatcher {
     private pi: ExtensionAPI,
     private waiter: AgentWaiter,
     private owner: () => string,
-    private limits = { startupMs: STARTUP_MS, restoreMs: RESTORE_MS },
+    private limits: { startupMs: number; restoreMs?: number } = { startupMs: STARTUP_MS },
     private reminderMs: (cwd: string) => Promise<number> = async () => 300_000,
   ) {
     this.removeRecoveryProvider = pi.events.on("agent-ide:recovery-providers", (event: unknown) => {
@@ -351,7 +349,7 @@ export class ReplicaWatcher {
         typeof details.terminal === "string"
       ) {
         const replica = replicas.get(details.terminal);
-        if (details.final) {
+        if (details.final && details.status !== "exited") {
           replicas.delete(details.terminal);
           finished.add(details.terminal);
         } else if (replica) {
@@ -731,11 +729,12 @@ export class ReplicaWatcher {
         this.deliver(replica, owner, signal, report, {
           signature: current,
           status,
-          final,
+          final: false,
           idleSince,
           reminded,
         });
-        if (final) return;
+        // A Pi can be restarted in the same kept terminal. Keep watching until
+        // the owner closes it, even after reporting an exit.
         after = current;
       }
     } catch (error) {
@@ -759,13 +758,20 @@ export class ReplicaWatcher {
     }
   }
 
-  private async earlyExit(replica: Replica, signal: AbortSignal, owner: string): Promise<void> {
+  private async earlyExit(replica: Replica, signal: AbortSignal, owner: string): Promise<boolean> {
     let current: Awaited<ReturnType<typeof ownership>> | undefined;
     while (!signal.aborted && owner === this.owner()) {
       try {
         current = await ownership(this.service, replica.terminal, "read", replica.identity);
         break;
       } catch {
+        try {
+          const latest = await this.service.inspect(`herdr:${replica.terminal}`);
+          if (replica.identity && latest.session !== replica.identity.session) return false;
+          if (!replica.identity || latest.pid !== replica.identity.pid) return true;
+        } catch {
+          /* Wait for ownership or a restarted Pi. */
+        }
         await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
       }
     }
@@ -776,15 +782,20 @@ export class ReplicaWatcher {
       signal.aborted ||
       owner !== this.owner()
     )
-      return;
+      return false;
     const source = `herdr:${replica.terminal}`;
-    this.deliver(
-      replica,
-      owner,
-      signal,
-      `${titleOf(replica.kind)} ${replica.name} in ${source} exited before it could be inspected. Read its tab in Herdr for the error.`,
-      { status: "exited", final: true },
-    );
+    const stopped = JSON.stringify([[replica.terminal, "gone"]]);
+    if (replica.after !== stopped) {
+      this.deliver(
+        replica,
+        owner,
+        signal,
+        `${titleOf(replica.kind)} ${replica.name} in ${source} exited before it could be inspected. Read its tab in Herdr for the error.`,
+        { status: "exited", final: false, signature: stopped },
+      );
+      replica.after = stopped;
+    }
+    return true;
   }
 
   /** Wait until the helper answers and its ownership is verified. */
@@ -796,8 +807,8 @@ export class ReplicaWatcher {
     const source = `herdr:${replica.terminal}`,
       service = this.waiter.service;
     // A restored helper may not appear until its machine and Pi reconnect.
-    const deadline =
-      Date.now() + (replica.restored ? this.limits.restoreMs : this.limits.startupMs);
+    const deadline = Date.now() + this.limits.startupMs;
+    let reportedExit = false;
     for (;;) {
       let agent: Agent | undefined;
       try {
@@ -831,13 +842,12 @@ export class ReplicaWatcher {
         if (signal.aborted) return undefined;
         void error;
       }
-      if (agent && agentStatusOf(agent) === "exited") {
-        await this.earlyExit(replica, signal, owner);
-        return undefined;
+      if (agent && agentStatusOf(agent) === "exited" && !reportedExit) {
+        if (!(await this.earlyExit(replica, signal, owner))) return undefined;
+        reportedExit = true;
       }
-      // A restored helper can be temporarily unavailable while its machine reconnects.
-      // Absence is not evidence of an exit, so keep the follow alive.
-      if (!replica.restored && Date.now() >= deadline) break;
+      // A restored or exited helper can reconnect in the same session.
+      if (!replica.restored && !reportedExit && Date.now() >= deadline) break;
       await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
       if (signal.aborted) return undefined;
     }
@@ -857,7 +867,7 @@ export function registerReplicate(
   pi: ExtensionAPI,
   waiter: AgentWaiter,
   owner: () => string,
-  limits?: { startupMs: number; restoreMs: number },
+  limits?: { startupMs: number; restoreMs?: number },
   reminderMs?: (cwd: string) => Promise<number>,
 ): ReplicaWatcher {
   const watcher = new ReplicaWatcher(pi, waiter, owner, limits, reminderMs);

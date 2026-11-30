@@ -140,7 +140,6 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
     () => owner,
     {
       startupMs: 2000,
-      restoreMs: 200,
     },
     async () => reminderMs,
   );
@@ -657,8 +656,9 @@ describe("replica watcher", () => {
     replica.answers = false;
     await until(() => h.sent.length === 3);
     expect(h.sent[2].content).toContain("herdr:laptop/t9");
-    expect(h.sent[2].details).toMatchObject({ status: "exited", final: true });
-    await until(() => h.watcher.count === 0);
+    expect(h.sent[2].details).toMatchObject({ status: "exited", final: false });
+    expect(h.watcher.count).toBe(1);
+    h.watcher.stopAll();
   });
 
   it("reports a replica that is already working at its first stop", async () => {
@@ -692,6 +692,32 @@ describe("replica watcher", () => {
     h.watcher.follow({ terminal: "t9", name: "r", since, restored: false }, "/repo");
     await until(() => h.sent.length === 1);
     expect(h.sent[0].content).toContain("done-quickly");
+    h.watcher.stopAll();
+  });
+
+  it("continues following after the helper exits and resumes its session", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "old",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.status = "exited";
+    replica.answers = false;
+    await until(() => h.sent.length === 1);
+    expect(h.sent[0].details).toMatchObject({ status: "exited", final: false });
+    replica.pid = 8;
+    replica.status = "working";
+    replica.answers = true;
+    await settle();
+    replica.status = "done";
+    answer(replica, "resumed-result");
+    await until(() => h.sent.length === 2);
+    expect(h.sent[1].content).toContain("resumed-result");
     h.watcher.stopAll();
   });
 
@@ -788,6 +814,49 @@ describe("replica watcher", () => {
     answer(replica, "returned");
     await until(() => h.sent.length === 1);
     expect(h.sent[0].content).toContain("returned");
+    h.watcher.stopAll();
+  });
+
+  it("restores a helper after an older final exit notice", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "after-exit",
+      listed: true,
+      answers: true,
+      pid: 8,
+    };
+    const h = harness(replica);
+    const branch = [
+      {
+        type: "custom",
+        customType: "herdr-helper-tamed",
+        data: { terminal: "t9", name: "r", owner: "owner" },
+      },
+      {
+        type: "custom",
+        customType: "herdr-helper-identity",
+        data: { terminal: "t9", owner: "owner", pid: 7, session: "replica-session", revision: 0 },
+      },
+      {
+        type: "custom_message",
+        customType: REPLICA_MESSAGE,
+        details: {
+          terminal: "t9",
+          owner: "owner",
+          status: "exited",
+          final: true,
+          signature: JSON.stringify([["t9", "gone"]]),
+        },
+      },
+    ];
+    h.watcher.restore({
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch },
+    } as never);
+    await until(() => h.sent.length === 1);
+    expect(h.sent[0].content).toContain("after-exit");
     h.watcher.stopAll();
   });
 
@@ -1071,8 +1140,15 @@ describe("replica watcher", () => {
     const h = harness(replica);
     h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
     await until(() => h.sent.length === 1);
-    expect(h.sent[0].details).toMatchObject({ terminal: "t9", status: "exited", final: true });
+    expect(h.sent[0].details).toMatchObject({ terminal: "t9", status: "exited", final: false });
     expect(h.sent[0].content).not.toContain("private-result");
+    replica.status = "done";
+    replica.answers = true;
+    replica.pid = 8;
+    answer(replica, "after-early-exit");
+    await until(() => h.sent.length === 2);
+    expect(h.sent[1].content).toContain("after-early-exit");
+    h.watcher.stopAll();
   });
 
   it("does not report an early exit if ownership changes while reads fail", async () => {
@@ -1120,7 +1196,8 @@ describe("replica watcher", () => {
       sessionManager: { getBranch: () => branch },
     } as never);
     await until(() => h.sent.length === 1);
-    expect(h.sent[0].details).toMatchObject({ status: "exited", final: true });
+    expect(h.sent[0].details).toMatchObject({ status: "exited", final: false });
+    h.watcher.stopAll();
   });
 
   it("reports a followed replica that exited while the original reloaded as exited, not as failed to start", async () => {
@@ -1134,7 +1211,8 @@ describe("replica watcher", () => {
     h.watcher.follow({ terminal: "t9", name: "r", since: 0, restored: true }, "/repo");
     await until(() => h.sent.length === 1);
     expect(h.sent[0].content).toContain("herdr:t9");
-    expect(h.sent[0].details).toMatchObject({ status: "exited", final: true });
+    expect(h.sent[0].details).toMatchObject({ status: "exited", final: false });
+    h.watcher.stopAll();
   });
 
   it("reports a watch that broke instead of going quiet", async () => {
