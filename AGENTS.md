@@ -35,6 +35,8 @@ After you delete or rename an exported symbol, search the whole repository for i
 
 # Packaging
 
+Before enabling a new pi-agent-data config key on a machine, update the extension that reads it and verify that the running version accepts it. Older versions reject unknown keys and can make task memory unavailable.
+
 The published package runs from bundled chunks in `dist/` (`pi.extensions` is `./dist/pi-agent-ide.js`), not from `src/`. A path computed from `import.meta.url` for a file under `src/<dir>/` points elsewhere there: find the package root by walking up to the `package.json` named `pi-agent-ide`, and check the result with `pnpm check:package`.
 
 After adding a workspace package as a dependency, pnpm 11 may answer `Already up to date` without linking it, because its repeat-install check trusts `node_modules/.pnpm-workspace-state-v1.json`. Run `pnpm install --config.optimistic-repeat-install=false` to link the new package.

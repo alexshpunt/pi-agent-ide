@@ -46,6 +46,7 @@ The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/a
 
 ```json
 {
+  "linearProjectTasks": true,
   "projects": {
     "/work/app": {
       "providers": {
@@ -64,9 +65,10 @@ The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/a
 }
 ```
 
+- `linearProjectTasks` opts in to Linear task cards in any folder with a `.linear-project` in it or an ancestor. Its JSON must contain `workspace` and `project`. The project's lead team is used, or its only team if it has no lead. For an ambiguous team, configure an explicit project entry. An explicit entry overrides this setting, including when its task provider is `default`. Omit the setting or set it to `false` to keep the default behavior.
 - The key of `projects` is the project's canonical directory (symbolic links resolved). An entry applies to a session whose working directory is that directory or a folder below it, and to a linked Git worktree of a repository whose main work tree is that directory.
 - `providers` names the provider of each domain. Allowed values: `tasks`: `default`, `local`, `linear`; `state` and `milestones`: `default`, `local`, `supabase`; `memory`: `default`, `local`. A domain without a value is `default`.
-- `default` is today's behavior: Linear tasks through `linear://`, Supabase state and milestones through this integration's Supabase provider (the same data and settings pi-agent-state used), and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project, every domain is `default`.
+- `default` is today's behavior: Linear tasks through `linear://`, Supabase state and milestones through this integration's Supabase provider (the same data and settings pi-agent-state used), and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project and the global opt-in, every domain is `default`.
 - `local.folder` is an absolute folder outside the project and its Git repository. Agent data never lives in a project's repository. It is required when any domain is `local`.
 - `local.memoryFolder` is where memory records live below `local.folder`: a relative folder such as `memory` (the default) or `notes/memory`. It cannot be `tasks`.
 - `local.taskPrefix` is the prefix of new task IDs, such as `APP` for `APP-12`: 1 to 10 upper case letters and digits, starting with a letter. It defaults to `TASK`.

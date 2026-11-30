@@ -25,6 +25,8 @@ The free inventory loads the optional Herdr integration with the IDE and checks 
 
 Idle reminders are a watcher notification, not a tool call. The existing executable Herdr cases do not verify a model's response to one; their paid routes remain unverified for this behavior. Focused watcher tests and a live Herdr check cover reminder delivery separately.
 
+The matrix has no `task://` provider cases. The Linear project-binding opt-in is checked with focused provider tests and real-Pi reads and comment writes; the paid direct and Codemode routes for that binding remain unverified.
+
 The free inventory loads optional Web Search with the IDE and checks the three tool schemas. The web and image cases use a deterministic Serper transport and a fixture credential, then reuse the returned `websearch:` resource with IDE Read and Search. A scripted real-Pi fixture checks the direct transport and resource routes. Direct and Codemode paid routes remain unverified until run; these cases do not contact Serper or verify background delivery.
 
 The scripted edit RPC regression checks the raw update and end records against a 128 KiB per-record limit for small edit arguments. It covers direct batching with and without the editor renderer and a Codemode batch of at least 12 edits on a shared file over 1 MiB, including Replace, Delete, Insert, Move and Write. It also checks the resulting file bytes. This does not replace the paid shared-file mixed probe.
