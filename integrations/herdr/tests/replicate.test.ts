@@ -21,6 +21,7 @@ type Fake = {
   listed: boolean;
   answers: boolean;
   pid?: number;
+  session?: string;
   ownedBy?: string | null;
   revision?: number;
   requireExpected?: boolean;
@@ -60,7 +61,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
               name: "r",
               state: "live",
               pid: replica.pid ?? 7,
-              session: "replica-session",
+              session: replica.session ?? "replica-session",
               inspection: {
                 busy: replica.busy ?? replica.status === "working",
                 failed: replica.failed ?? false,
@@ -652,7 +653,8 @@ describe("replica watcher", () => {
     await until(() => h.sent.length === 2);
     expect(h.sent[1].content).toContain("second-result");
 
-    replica.listed = false;
+    replica.status = "exited";
+    replica.answers = false;
     await until(() => h.sent.length === 3);
     expect(h.sent[2].content).toContain("herdr:laptop/t9");
     expect(h.sent[2].details).toMatchObject({ status: "exited", final: true });
@@ -690,6 +692,154 @@ describe("replica watcher", () => {
     h.watcher.follow({ terminal: "t9", name: "r", since, restored: false }, "/repo");
     await until(() => h.sent.length === 1);
     expect(h.sent[0].content).toContain("done-quickly");
+    h.watcher.stopAll();
+  });
+
+  it("does not repeat a delivered stop when only the helper PID changes", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "result",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await until(() => h.sent.length === 1);
+    replica.pid = 8;
+    await settle();
+    expect(h.sent).toHaveLength(1);
+    replica.status = "working";
+    await settle();
+    replica.status = "done";
+    answer(replica, "new-result");
+    await until(() => h.sent.length === 2);
+    expect(h.sent[1].content).toContain("new-result");
+    h.watcher.stopAll();
+  });
+
+  it("waits through a temporarily missing helper and reports its next stop", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "old",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.listed = false;
+    await settle();
+    expect(h.sent).toHaveLength(0);
+    replica.listed = true;
+    replica.pid = 8;
+    replica.status = "done";
+    answer(replica, "after-reconnect");
+    await until(() => h.sent.length === 1);
+    expect(h.sent[0].content).toContain("after-reconnect");
+    h.watcher.stopAll();
+  });
+
+  it("does not report a replacement session after the child restarts", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "old",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.pid = 8;
+    replica.session = "different-session";
+    replica.status = "done";
+    answer(replica, "private-replacement");
+    await until(() => h.watcher.count === 0);
+    expect(h.sent).toHaveLength(0);
+  });
+
+  it("keeps a restored follow while its machine is absent", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "old",
+      listed: false,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow(
+      {
+        terminal: "t9",
+        name: "r",
+        restored: true,
+        identity: { pid: 7, session: "replica-session" },
+        revision: 0,
+      },
+      "/repo",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(h.sent).toHaveLength(0);
+    expect(h.watcher.count).toBe(1);
+    replica.pid = 8;
+    replica.status = "done";
+    replica.listed = true;
+    answer(replica, "returned");
+    await until(() => h.sent.length === 1);
+    expect(h.sent[0].content).toContain("returned");
+    h.watcher.stopAll();
+  });
+
+  it("restores a helper whose process restarted in the same session", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "new-result",
+      listed: true,
+      answers: true,
+      pid: 8,
+    };
+    const h = harness(replica);
+    const branch = [
+      {
+        type: "custom",
+        customType: "herdr-helper-tamed",
+        data: { terminal: "t9", name: "r", owner: "owner" },
+      },
+      {
+        type: "custom",
+        customType: "herdr-helper-identity",
+        data: { terminal: "t9", owner: "owner", pid: 7, session: "replica-session", revision: 0 },
+      },
+    ];
+    h.watcher.restore({
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch },
+    } as never);
+    await until(() => h.sent.length === 1);
+    expect(h.sent[0].content).toContain("new-result");
+    h.watcher.stopAll();
+  });
+
+  it("continues following an owned helper restarted in the same session", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "old",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await settle();
+    replica.pid = 8;
+    replica.status = "done";
+    answer(replica, "after-restart");
+    await until(() => h.sent.length === 1);
+    expect(h.sent[0].content).toContain("after-restart");
+    expect(h.sent[0].details.final).toBe(false);
     h.watcher.stopAll();
   });
 

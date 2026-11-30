@@ -91,6 +91,27 @@ function begun(value: Inspection, since: number): boolean {
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** PID alone is not a new stop when a Pi resumes the same session. */
+function sameStopAfterRestart(previous: string | undefined, current: string): boolean {
+  if (!previous || previous === current) return false;
+  try {
+    const a = JSON.parse(previous),
+      b = JSON.parse(current);
+    if (
+      !Array.isArray(a) ||
+      !Array.isArray(b) ||
+      a.length !== 1 ||
+      b.length !== 1 ||
+      !Array.isArray(a[0]) ||
+      !Array.isArray(b[0])
+    )
+      return false;
+    a[0][2] = b[0][2];
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -527,7 +548,7 @@ export class ReplicaWatcher {
     revision: number,
     owner: string,
     signal: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<boolean | "changed"> {
     while (!signal.aborted && owner === this.owner()) {
       try {
         const current = await ownership(this.service, terminal, "read", identity);
@@ -538,6 +559,12 @@ export class ReplicaWatcher {
           current.revision === revision
         );
       } catch {
+        try {
+          const latest = await this.service.inspect(`herdr:${terminal}`);
+          if (latest.pid !== identity.pid || latest.session !== identity.session) return "changed";
+        } catch {
+          /* The target may be restarting; wait for it to answer. */
+        }
         await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
       }
     }
@@ -553,7 +580,8 @@ export class ReplicaWatcher {
     const source = `herdr:${replica.terminal}`;
     const started = await this.start(replica, signal, owner);
     if (!started) return;
-    const { listed, identity, revision } = started;
+    const { listed, revision } = started;
+    let { identity } = started;
     if (signal.aborted || owner !== this.owner()) return;
     this.pi.appendEntry(HELPER_IDENTITY, {
       terminal: replica.terminal,
@@ -607,6 +635,20 @@ export class ReplicaWatcher {
         );
         signal.throwIfAborted();
         const value = observations[0].value;
+        if (!value) {
+          const listedNow = (await this.service.list()).find((item) =>
+            sameTerminal(item.terminal, replica.terminal),
+          );
+          if (!listedNow || agentStatusOf(listedNow) !== "exited") {
+            const follow = this.follows.get(replica.terminal);
+            if (follow) {
+              follow.status = "following";
+              follow.wakes = null;
+            }
+            await sleep(this.waiter.timing.pollMs, signal);
+            continue;
+          }
+        }
         const status: Status = value ? statusOf(value) : "exited";
         if (status === "stopped by user") {
           after = current;
@@ -616,6 +658,7 @@ export class ReplicaWatcher {
           continue;
         }
         const reminder = current === after && (status === "idle" || status === "error") && !resumed;
+        const wasResumed = resumed;
         resumed = false;
         if (status === "idle" || status === "error") {
           idleSince ??= Date.now();
@@ -654,16 +697,36 @@ export class ReplicaWatcher {
           hint,
           includeReply: reminder,
         });
-        if (value && (value.pid !== identity.pid || value.session !== identity.session)) return;
-        if (!(await this.stillOwned(replica.terminal, identity, revision, owner, signal))) return;
+        if (value && value.session !== identity.session) return;
+        if (value && value.pid !== identity.pid) {
+          const next = { pid: value.pid, session: value.session };
+          const verified = await this.stillOwned(replica.terminal, next, revision, owner, signal);
+          if (verified === "changed") continue;
+          if (!verified) return;
+          identity = next;
+          this.pi.appendEntry(HELPER_IDENTITY, {
+            terminal: replica.terminal,
+            owner,
+            ...identity,
+            revision,
+          });
+        }
+        const verified = await this.stillOwned(replica.terminal, identity, revision, owner, signal);
+        if (verified === "changed") continue;
+        if (!verified) return;
         if (value && !final) {
           const latest = await this.service.inspect(source);
           signal.throwIfAborted();
-          if (latest.pid !== identity.pid || latest.session !== identity.session) return;
+          if (latest.session !== identity.session) return;
+          if (latest.pid !== identity.pid) continue;
           if (statusOf(latest) !== status || signature([{ target, value: latest }]) !== current) {
             reminded = false;
             continue;
           }
+        }
+        if (!wasResumed && sameStopAfterRestart(after, current)) {
+          after = current;
+          continue;
         }
         this.deliver(replica, owner, signal, report, {
           signature: current,
@@ -676,7 +739,16 @@ export class ReplicaWatcher {
         after = current;
       }
     } catch (error) {
-      if (!(await this.stillOwned(replica.terminal, identity, revision, owner, signal))) return;
+      const verified = await this.stillOwned(replica.terminal, identity, revision, owner, signal);
+      if (verified === "changed") {
+        if (!signal.aborted && owner === this.owner())
+          this.follow(
+            { ...replica, restored: true, identity, revision, after, idleSince, reminded },
+            cwd,
+          );
+        return;
+      }
+      if (!verified) return;
       this.deliver(
         replica,
         owner,
@@ -723,7 +795,7 @@ export class ReplicaWatcher {
   ): Promise<{ listed: string; identity: Identity; revision: number } | undefined> {
     const source = `herdr:${replica.terminal}`,
       service = this.waiter.service;
-    // After a reload the Herdr bridge may need a moment; a replica missing from a successful list is gone.
+    // A restored helper may not appear until its machine and Pi reconnect.
     const deadline =
       Date.now() + (replica.restored ? this.limits.restoreMs : this.limits.startupMs);
     for (;;) {
@@ -732,10 +804,6 @@ export class ReplicaWatcher {
         agent = (await service.list()).find((item) =>
           sameTerminal(item.terminal, replica.terminal),
         );
-        if (!agent && replica.restored) {
-          await this.earlyExit(replica, signal, owner);
-          return undefined;
-        }
         if (agent && agentStatusOf(agent) !== "exited") {
           const value = await service.inspect(source);
           // The inherited timeline is not a stop; anything the replica did after the copy is, even if it already finished.
@@ -752,9 +820,7 @@ export class ReplicaWatcher {
           if (
             current.owner?.session !== owner ||
             (replica.revision !== undefined && current.revision !== replica.revision) ||
-            (replica.identity !== undefined &&
-              (identity.pid !== replica.identity.pid ||
-                identity.session !== replica.identity.session)) ||
+            (replica.identity !== undefined && identity.session !== replica.identity.session) ||
             signal.aborted ||
             owner !== this.owner()
           )
@@ -769,7 +835,9 @@ export class ReplicaWatcher {
         await this.earlyExit(replica, signal, owner);
         return undefined;
       }
-      if (Date.now() >= deadline) break;
+      // A restored helper can be temporarily unavailable while its machine reconnects.
+      // Absence is not evidence of an exit, so keep the follow alive.
+      if (!replica.restored && Date.now() >= deadline) break;
       await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
       if (signal.aborted) return undefined;
     }
