@@ -43,6 +43,7 @@ import {
   type ReadStageOutcome,
   type ReadState,
   type ReadToolResult,
+  type ReadCompletionListener,
   type ReadViewRegistration,
   type ResourceResolverRegistration,
   type TextTargetResolverRegistration,
@@ -67,6 +68,7 @@ import {
 import { readRaw } from "#src/core/tools/read/raw-read.ts";
 import { readOutputSchema, structuredRead } from "./read/structured-result.ts";
 import { listReadResult } from "./read/list-result.ts";
+import { notifyReadListeners, readCompletionEvents } from "./read/completion-events.ts";
 
 const fallbackReadRenderer = createReadResultRenderer({ kind: "source" });
 
@@ -115,6 +117,7 @@ export interface ReadToolContributions {
   readonly handlers?: readonly ReadHandlerRegistration[];
   readonly views?: readonly ReadViewRegistration[];
   readonly fragments?: readonly FragmentResolverRegistration[];
+  readonly readListeners?: readonly ReadCompletionListener[];
 }
 
 type ReadObserver = (result: ReadToolResult, cwd: string, nested: boolean) => Promise<void>;
@@ -156,6 +159,7 @@ export function createReadTool(
   const temporaryResources = new TempResourceStore();
   let outputSaver: ((text: string) => Promise<string>) | undefined;
   let readObserver: ReadObserver | undefined;
+  const readListeners: ReadCompletionListener[] = [];
   const resolvers: RegisteredResolver[] = [
     {
       resolver: temporaryResources.resolver,
@@ -267,7 +271,14 @@ export function createReadTool(
             );
             const checked = withReadCancellation(result, request.path, signal);
             const structured = structuredRead(checked, { complete: nested });
-            if (!structured.isError) await readObserver?.(checked, context.cwd, nested);
+            if (!structured.isError) {
+              await readObserver?.(checked, context.cwd, nested);
+              if (readListeners.length > 0)
+                await notifyReadListeners(
+                  [...readListeners],
+                  readCompletionEvents(checked, { toolCallId, cwd: context.cwd, nested, request }),
+                );
+            }
             return withoutScriptData(structured);
           } catch (error) {
             if (signal?.aborted) throw error;
@@ -327,6 +338,9 @@ export function createReadTool(
       const incomingHandlers = [...(contributions.handlers ?? [])];
       const incomingViews = [...(contributions.views ?? [])];
       const incomingFragments = [...(contributions.fragments ?? [])];
+      const incomingReadListeners = [...(contributions.readListeners ?? [])];
+      if (incomingReadListeners.some((listener) => typeof listener !== "function"))
+        throw new TypeError(`Plugin ${pluginId} provided an invalid Read completion listener`);
       const guardIds = new Set(resourceGuards.map(({ registration }) => registration.id));
       for (const registration of incomingResourceGuards) {
         if (registration.id.trim().length === 0 || typeof registration.guard !== "function")
@@ -371,6 +385,7 @@ export function createReadTool(
 
       for (const registration of incomingResourceGuards)
         resourceGuards.push({ pluginId, registration });
+      readListeners.push(...incomingReadListeners);
 
       for (const registration of incomingResolvers) {
         resolvers.push({

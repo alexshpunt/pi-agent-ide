@@ -1,5 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { connectReadPlugin, READ_API_VERSION, READ_PROTOCOL, type ReadRequest } from "./read.ts";
+import {
+  connectReadPlugin,
+  READ_API_VERSION,
+  READ_PROTOCOL,
+  type ReadCompletionEvent,
+  type ReadRequest,
+} from "./read.ts";
 import {
   connectTextEditorPlugin,
   TEXT_EDITOR_API_VERSION,
@@ -145,6 +151,28 @@ export function connectBeforeReadHook(
             : { kind: "rejected", reason: result.reason };
         },
       });
+    },
+  });
+}
+
+/** One Resource that a successful Read tool call returned. */
+export type AfterReadEvent = ReadCompletionEvent;
+
+/** An observer of successful Read tool calls. */
+export interface AfterReadHook {
+  readonly id: string;
+  run(event: AfterReadEvent): void | Promise<void>;
+}
+
+/** Observe each Resource a successful Read tool call returns. Observer failures do not change its result. */
+export function connectAfterReadHook(pi: ExtensionAPI, hook: AfterReadHook): void | Promise<void> {
+  assertHook(hook);
+  return connectReadPlugin(pi, {
+    protocol: READ_PROTOCOL,
+    apiVersion: READ_API_VERSION,
+    id: `hook/after-read/${hook.id}`,
+    setup(api) {
+      api.onDidRead((event) => hook.run(event));
     },
   });
 }
