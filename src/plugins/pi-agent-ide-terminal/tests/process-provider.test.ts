@@ -30,3 +30,24 @@ test.runIf(process.platform !== "win32")(
     expect(manager.snapshot(session).output).toContain("received:from-overlay");
   },
 );
+
+test("includes elapsed time and latest output for a running session", () => {
+  const snapshot = {
+    source: "shell:watch",
+    command: "make watch",
+    shell: "bash",
+    status: "running",
+    elapsedMs: 123000,
+    output: `${"old line\n".repeat(100)}\u001b[31mlatest-line-827\u001b[0m\n`,
+    origin: { sessionId: "current" },
+  };
+  const provider = terminalProcessProvider({ list: () => [snapshot] } as never);
+  const item = provider.list()[0];
+  if (!item) throw new Error("Missing active terminal");
+  expect(item.source).toBe(snapshot.source);
+  expect(item.description).toBe(snapshot.command);
+  expect(item.recoveryDetail).toContain("123");
+  expect(item.recoveryDetail).toContain("latest-line-827");
+  expect(item.recoveryDetail).not.toContain("\u001b");
+  expect(item.recoveryDetail?.length).toBeLessThan(1200);
+});

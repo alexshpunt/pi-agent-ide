@@ -377,6 +377,123 @@ describe("process list after compaction", () => {
   });
 });
 
+describe("recovery notice", () => {
+  test("includes a process's current recovery detail and contributions from other providers", () => {
+    const registry = new AgentIdeProcessRegistry();
+    registry.add({
+      id: "terminal",
+      list: () => [
+        {
+          ...process("shell:watch", "terminal"),
+          recoveryDetail: "elapsed 123s\nlatest-output-427",
+        },
+      ],
+      onDidChange: () => () => undefined,
+    });
+    const notice = registry.compactionNotice("current", ["herdr:host/t123 · researcher · working"]);
+    expect(notice).toContain("shell:watch");
+    expect(notice).toContain("elapsed 123s");
+    expect(notice).toContain("latest-output-427");
+    expect(notice).toContain("herdr:host/t123");
+  });
+
+  test("retains both the end of a long output and an owned agent when processes are numerous", () => {
+    const registry = new AgentIdeProcessRegistry();
+    registry.add({
+      id: "terminal",
+      list: () =>
+        Array.from({ length: 20 }, (_, i) => ({
+          ...process(`shell:watch${i}`, "terminal"),
+          recoveryDetail: `${"x".repeat(2000)}output-tail-843`,
+        })),
+      onDidChange: () => () => undefined,
+    });
+    const notice = registry.compactionNotice("current", ["herdr:host/t123"]);
+    expect(notice).toContain("output-tail-843");
+    expect(notice).toContain("herdr:host/t123");
+    expect(notice?.length).toBeLessThanOrEqual(6000);
+  });
+
+  test("bounds the whole notice even when providers contribute many long entries", () => {
+    const registry = new AgentIdeProcessRegistry();
+    const notice = registry.compactionNotice(
+      "current",
+      Array.from({ length: 200 }, (_, i) => `herdr:host/t${i} ${"x".repeat(2000)}`),
+    );
+    expect(notice).toBeDefined();
+    expect(notice?.length).toBeLessThanOrEqual(6000);
+    expect(notice).toContain("herdr:host/t0");
+    expect(notice).toContain("herdr:");
+  });
+});
+
+describe("recovery lifecycle", () => {
+  test("reports an unavailable external snapshot instead of silently dropping it", async () => {
+    vi.useFakeTimers();
+    try {
+      const hooks = new Map<string, (event: unknown, context: unknown) => unknown>();
+      const sent = vi.fn();
+      const pi = {
+        on(name: string, handler: (event: unknown, context: unknown) => unknown) {
+          hooks.set(name, handler);
+        },
+        events: {
+          emit(_name: string, request: { provide(provider: unknown): void }) {
+            request.provide({ id: "herdr", list: () => new Promise(() => {}) });
+          },
+        },
+        sendMessage: sent,
+      };
+      agentIdeProcessRegistry(pi as never);
+      const pending = hooks.get("session_compact")?.(
+        {},
+        { sessionManager: { getSessionId: () => "current" } },
+      );
+      await vi.advanceTimersByTimeAsync(12000);
+      await pending;
+      expect(sent).toHaveBeenCalledTimes(1);
+      const message = sent.mock.calls[0]?.[0] as { content: string } | undefined;
+      expect(message?.content).toContain("herdr:");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  test("combines live process and external snapshots after compact and reload", async () => {
+    const hooks = new Map<string, (event: unknown, context: unknown) => unknown>();
+    const sent = vi.fn();
+    const pi = {
+      on(name: string, handler: (event: unknown, context: unknown) => unknown) {
+        hooks.set(name, handler);
+      },
+      events: {
+        emit(_name: string, request: { provide(provider: unknown): void }) {
+          request.provide({ id: "fixture", list: async () => ["herdr:host/t987"] });
+        },
+      },
+      sendMessage: sent,
+    };
+    const registry = agentIdeProcessRegistry(pi as never);
+    registry.add({
+      id: "terminal",
+      list: () => [process("shell:live-fixture", "terminal")],
+      onDidChange: () => () => {},
+    });
+    const context = { sessionManager: { getSessionId: () => "current" } };
+    await hooks.get("session_compact")?.({}, context);
+    expect(sent).toHaveBeenCalledTimes(1);
+    const compact = sent.mock.calls[0]?.[0] as { content: string };
+    expect(compact.content).toContain("shell:live-fixture");
+    expect(compact.content).toContain("herdr:host/t987");
+    hooks.get("session_start")?.({ reason: "reload" }, context);
+    const result = (await hooks.get("before_agent_start")?.({}, context)) as {
+      message: { content: string };
+    };
+    expect(result.message.content).toContain("shell:live-fixture");
+    expect(result.message.content).toContain("herdr:host/t987");
+    expect(await hooks.get("before_agent_start")?.({}, context)).toBeUndefined();
+  });
+});
+
 describe("Agent IDE process registry across built-in modules", () => {
   test("a process added by one module reaches the display of another", async () => {
     const host: Pick<ExtensionAPI, "on" | "events"> = {

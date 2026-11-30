@@ -25,6 +25,7 @@ type Fake = {
   requireExpected?: boolean;
   releaseFails?: boolean;
   ownershipReadFailures?: number;
+  pending?: { kind: string; summary: string; state: string; wakes: boolean; startedAt: number }[];
 };
 const inherited = "2026-11-19T00:00:00Z";
 /** Give the fake replica a reply it wrote now, after the copy. */
@@ -62,6 +63,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
               inspection: {
                 busy: replica.busy ?? replica.status === "working",
                 failed: replica.failed ?? false,
+                pending: replica.pending,
                 pendingQuestion: replica.pendingQuestion,
                 omitted: { calls: 0, reasoning: 0 },
                 events: [{ kind: "reply", at: replica.at ?? inherited, text: replica.reply }],
@@ -112,8 +114,16 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
     sendGraceMs: 5000,
     maxFailures: 50,
   });
+  const listeners = new Map<string, (value: unknown) => void>();
   const pi = {
-    events: { on: () => () => {} },
+    events: {
+      on: (name: string, listener: (value: unknown) => void) => {
+        listeners.set(name, listener);
+        return () => {
+          listeners.delete(name);
+        };
+      },
+    },
     sendMessage(message: { content: string; details: ReplicaMessageDetails }, options: unknown) {
       sent.push({ ...message, options });
     },
@@ -131,7 +141,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
     },
     async () => reminderMs,
   );
-  return { service, watcher, sent, entries, commands };
+  return { service, watcher, sent, entries, commands, listeners };
 }
 const until = async (check: () => boolean, ms = 3000) => {
   const end = Date.now() + ms;
@@ -143,6 +153,96 @@ const until = async (check: () => boolean, ms = 3000) => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 describe("replica watcher", () => {
+  it("recovers the current owner's live helpers with their status and pending verdict", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      pending: [
+        {
+          kind: "shell",
+          summary: "shell:worker-fixture",
+          state: "running",
+          wakes: true,
+          startedAt: 0,
+        },
+      ],
+    };
+    const h = harness(replica);
+    h.watcher.follow(
+      { terminal: "t9", name: "helper-nine", kind: "subagent", restored: true },
+      "/repo",
+    );
+    const providers: { id: string; list(sessionId: string): Promise<string[]> }[] = [];
+    h.listeners.get("agent-ide:recovery-providers")?.({
+      provide: (provider: (typeof providers)[number]) => providers.push(provider),
+    });
+    expect(providers).toHaveLength(1);
+    const lines = await providers[0].list("owner");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("herdr:t9");
+    expect(lines[0]).toContain("helper-nine");
+    expect(lines[0]).toContain("working");
+    expect(lines[0]).toContain("shell:worker-fixture");
+    expect(await h.watcher.recoveryItems("other")).toEqual([]);
+    h.watcher.stopAll();
+  });
+
+  it("recovers a helper when inspection and ownership checks take over two seconds", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "slow-helper", restored: true }, "/repo");
+    const inspect = h.service.inspect.bind(h.service);
+    h.service.inspect = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+      return inspect(...args);
+    };
+    try {
+      const lines = await h.watcher.recoveryItems("owner");
+      expect(lines[0]).toContain("slow-helper");
+      expect(lines[0]).toContain("herdr:t9");
+    } finally {
+      h.watcher.stopAll();
+    }
+  }, 5000);
+  it("reports when a followed helper cannot be inspected", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: false,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "helper-nine", restored: true }, "/repo");
+    const lines = await h.watcher.recoveryItems("owner");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("herdr:");
+    h.watcher.stopAll();
+  });
+
+  it("does not disclose helpers whose ownership has changed", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "helper-nine", restored: true }, "/repo");
+    replica.ownedBy = "someone-else";
+    expect(await h.watcher.recoveryItems("owner")).toEqual([]);
+    h.watcher.stopAll();
+  });
   it("reminds once per idle stretch and again after the helper works", async () => {
     const replica: Fake = {
       terminal: "t9",
