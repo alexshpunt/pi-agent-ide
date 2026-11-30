@@ -192,6 +192,7 @@ export function registerSubagent(
         params.requestId ?? `subagent-${ctx.sessionManager.getSessionId()}-${toolCallId}`;
       let receipt: Receipt;
       const receipts: RecoveryReceipt[] = [];
+      const unknownAdvice = `Launch of ${params.name} is unconfirmed. Read herdr: and inspect the space or tab named ${params.name}; if it exists, read its terminal and use tame to follow it. If absent, review any recovery notices and wait for any pending launch to finish: absence alone does not prove it cannot still start. Once you establish that no agent was created, retry with a new requestId; repeating this requestId may return the same unknown receipt.`;
       try {
         receipt = await watcher.service.command<Receipt>(
           "agent.subagent",
@@ -218,7 +219,11 @@ export function registerSubagent(
           receipts,
         );
       } catch (error) {
-        if (error instanceof ResourceError) throw error;
+        if (error instanceof ResourceError) {
+          if (error.code === "HERDR_OUTCOME_UNKNOWN")
+            throw failure("HERDR_OUTCOME_UNKNOWN", "herdr:", unknownAdvice, "unknown");
+          throw error;
+        }
         const reason = messageOf(error);
         if (/Unsupported Herdr bridge command/iu.test(reason))
           throw failure(
@@ -236,12 +241,7 @@ export function registerSubagent(
         if (/^agent\.subagent (refused|needs|is unavailable)/u.test(reason))
           throw failure("HERDR_SUBAGENT_REFUSED", "herdr:", reason);
         // The App may have opened the tab before the reply was lost.
-        throw failure(
-          "HERDR_SUBAGENT_FAILED",
-          "herdr:",
-          `${reason}. Read herdr: before starting it again: the sub-agent may be running.`,
-          "unknown",
-        );
+        throw failure("HERDR_SUBAGENT_FAILED", "herdr:", `${reason}. ${unknownAdvice}`, "unknown");
       }
       const outcome = typeof receipt.outcome === "string" ? receipt.outcome : "unknown";
       const detail = typeof receipt.detail === "string" ? `: ${oneLine(receipt.detail)}` : "";
@@ -249,13 +249,20 @@ export function registerSubagent(
         throw failure(
           "HERDR_SUBAGENT_FAILED",
           "herdr:",
-          `Herdr did not confirm the launch (${outcome}${detail}). Read herdr: before starting it again.`,
+          `Herdr did not confirm the launch (${outcome}${detail}). ${unknownAdvice}`,
           "unknown",
         );
       const source = `herdr:${receipt.terminal}`;
       // A failed start leaves its tab for inspection; it is still this agent's to close.
       watcher.service.adopt(receipt.terminal);
-      if (outcome === "model-failed" || outcome === "exited" || outcome === "unknown")
+      if (outcome === "unknown")
+        throw failure(
+          "HERDR_OUTCOME_UNKNOWN",
+          source,
+          `Sub-agent ${params.name} has an unconfirmed startup in ${source}${detail}. Read it and use tame to follow it; do not start a duplicate.`,
+          "unknown",
+        );
+      if (outcome === "model-failed" || outcome === "exited")
         throw failure(
           "HERDR_SUBAGENT_NOT_STARTED",
           source,

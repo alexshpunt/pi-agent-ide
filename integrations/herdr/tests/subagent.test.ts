@@ -9,6 +9,9 @@ type Reply = Record<string, unknown> | Error;
 function harness(replies: Partial<Record<string, (args: Record<string, unknown>) => Reply>>) {
   const calls: [string, Record<string, unknown>][] = [];
   const events = {
+    on() {
+      return () => {};
+    },
     emit(_name: string, request: { provide(api: unknown): void }) {
       request.provide({
         version: 1,
@@ -45,6 +48,7 @@ function harness(replies: Partial<Record<string, (args: Record<string, unknown>)
       }
     | undefined;
   const pi = {
+    events,
     sendMessage(message: { content: string; details: ReplicaMessageDetails }) {
       sent.push(message);
     },
@@ -158,7 +162,7 @@ describe("subagent", () => {
       model: "p/b",
       folder: "/repo",
     });
-    const [name, args] = h.calls[0];
+    const [name, args] = h.calls.find(([name]) => name === "agent.subagent")!;
     expect(name).toBe("agent.subagent");
     // A retried call reuses its launch receipt: the key is the session and the tool call.
     expect(args).toMatchObject({
@@ -170,6 +174,7 @@ describe("subagent", () => {
     expect(String(args.task)).toContain("research-tooltips");
     expect(String(args.task)).toContain("Find how GPUI shows tooltips.");
     expect(h.watcher.count).toBe(1);
+    await until(() => h.calls.some(([name]) => name === "agent.inspect"));
     reply = "found it";
     await until(() => h.sent.length === 1);
     expect(h.sent[0].content).toContain("herdr:laptop/t5");
@@ -180,7 +185,7 @@ describe("subagent", () => {
     await h.service.send("herdr:laptop/t5", "Also check popovers.");
     expect(h.calls.find(([name]) => name === "agent.send")?.[1]).toMatchObject({
       terminal: "laptop/t5",
-      message: "Also check popovers.",
+      message: expect.stringContaining("Also check popovers."),
       pid: 7,
       session: "sub",
     });
@@ -202,7 +207,7 @@ describe("subagent", () => {
       thinking: "low",
       fallbackModel: null,
     });
-    expect(h.calls[0][1]).toMatchObject({
+    expect(h.calls.find(([name]) => name === "agent.subagent")![1]).toMatchObject({
       machine: "remote",
       model: "p/model",
       thinking: "low",
@@ -218,7 +223,7 @@ describe("subagent", () => {
       "agent.inspect": () => timeline("t5", "x"),
     });
     await h.run({ name: "worker", task: "Do the task", profile: "feature", requestId: "LPT-123" });
-    expect(h.calls[0][1].requestId).toBe("LPT-123");
+    expect(h.calls.find(([name]) => name === "agent.subagent")![1].requestId).toBe("LPT-123");
     h.watcher.stopAll();
   });
 
@@ -235,11 +240,15 @@ describe("subagent", () => {
     const quiet = harness(replies());
     const plain = await quiet.run({ name: "plain", task: "x", profile: "feature" });
     quiet.watcher.stopAll();
-    expect(String(quiet.calls[0][1].task)).not.toContain("ask_user");
+    expect(String(quiet.calls.find(([name]) => name === "agent.subagent")![1].task)).not.toContain(
+      "ask_user",
+    );
     expect(plain.details.askUser).toBeUndefined();
     const h = harness(replies());
     const asking = await h.run({ name: "manager", task: "x", profile: "feature", askUser: true });
-    expect(String(h.calls[0][1].task)).toContain("ask_user");
+    expect(String(h.calls.find(([name]) => name === "agent.subagent")![1].task)).toContain(
+      "ask_user",
+    );
     expect(asking.details).toMatchObject({ name: "manager", askUser: true });
     question = "Accept LPT-1 as written?";
     await until(() => h.sent.length === 1);
@@ -282,7 +291,9 @@ describe("subagent", () => {
       "agent.inspect": () => timeline("t5", "x"),
     });
     await h.run({ name: "side", task: "Look around.", profile: "feature", folder: "/elsewhere" });
-    expect(h.calls[0][1]).toMatchObject({ folder: "/elsewhere" });
+    expect(h.calls.find(([name]) => name === "agent.subagent")![1]).toMatchObject({
+      folder: "/elsewhere",
+    });
     // A folder inside the caller's, or one that holds it, shares the caller's working tree.
     expect([
       overlaps("/repo", "/repo"),
@@ -323,6 +334,27 @@ describe("subagent", () => {
     await expect(
       harness({}).run({ name: "side", task: "x", profile: "feature", folder: "relative" }),
     ).rejects.toThrow(/^HERDR_INVALID_FOLDER/u);
+  });
+
+  it("explains recovery for an unknown launch, including a retained receipt", async () => {
+    for (const reply of [
+      { outcome: "unknown", detail: "lost reply" },
+      Object.assign(new Error("lost reply"), { code: "HERDR_OUTCOME_UNKNOWN", effect: "unknown" }),
+    ]) {
+      const h = harness({ "agent.subagent": () => reply });
+      await expect(h.run({ name: "lost-helper", task: "x", profile: "feature" })).rejects.toThrow(
+        /lost-helper[\s\S]*herdr:[\s\S]*new requestId/iu,
+      );
+      h.watcher.stopAll();
+    }
+  });
+
+  it("does not ask to close an agent whose startup outcome is unknown", async () => {
+    const h = harness({ "agent.subagent": () => ({ outcome: "unknown", terminal: "t5" }) });
+    await expect(h.run({ name: "lost-helper", task: "x", profile: "feature" })).rejects.toThrow(
+      /HERDR_OUTCOME_UNKNOWN[\s\S]*herdr:t5[\s\S]*tame/iu,
+    );
+    h.watcher.stopAll();
   });
 
   it("reports a sub-agent whose model failed at startup and leaves it to the caller to close", async () => {
