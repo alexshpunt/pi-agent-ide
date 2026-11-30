@@ -154,6 +154,96 @@ test("file hooks block resolved access and report saved-edit feedback", async ()
   });
 });
 
+test("after-read hooks observe each Resource that a Read tool call returns", async () => {
+  await withTempWorkspace(async (cwd) => {
+    await enableNativeCodemode(cwd);
+    await mkdir(path.join(cwd, "skills/demo"), { recursive: true });
+    await writeFile(path.join(cwd, "skills/demo/SKILL.md"), "---\nname: demo\n---\n\nBody\n");
+    await writeFile(path.join(cwd, "notes.txt"), "one\ntwo\nthree\n");
+    const run = await new PiIntegrationTest({
+      testName: "after-read-events",
+      rawMode: false,
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      extensions: [
+        "builtin:codemode",
+        path.resolve("src/pi-agent-ide.ts"),
+        path.resolve("tests/integration/support/after-read-events-extension.ts"),
+      ],
+      tools: ["read", "codemode"],
+      conversation: [
+        assistantMessage(
+          [
+            toolCall({
+              id: "read-skill",
+              name: "read",
+              arguments: { path: "skills/demo/SKILL.md" },
+            }),
+          ],
+          { stopReason: "toolUse" },
+        ),
+        assistantMessage(
+          [
+            toolCall({
+              id: "read-list",
+              name: "read",
+              arguments: { path: ["notes.txt", "missing.txt"], offset: 2, limit: 1 },
+            }),
+          ],
+          { stopReason: "toolUse" },
+        ),
+        assistantMessage(
+          [
+            toolCall({
+              id: "script",
+              name: "codemode",
+              arguments: { code: 'await tools.read({path:"skills/demo/SKILL.md"});' },
+            }),
+          ],
+          { stopReason: "toolUse" },
+        ),
+        assistantMessage([text("Done")]),
+      ],
+    }).run("Read files directly and from a script");
+
+    expect(getToolExecution(run, "read-skill").isError).toBe(false);
+    expect(getToolResultText(run, "read-skill")).toContain("Body");
+    const events = (await readFile(path.join(cwd, "read-events.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const skill = "skills/demo/SKILL.md";
+    expect(events).toEqual([
+      {
+        toolCallId: "read-skill",
+        nested: false,
+        requestedSource: skill,
+        resource: skill,
+        resolvedBy: "filesystem",
+        text: { startLine: 1, endLine: 5, totalLines: 5, complete: true },
+      },
+      {
+        toolCallId: "read-list",
+        nested: false,
+        requestedSource: "notes.txt",
+        resource: "notes.txt",
+        resolvedBy: "filesystem",
+        text: { startLine: 2, endLine: 2, totalLines: 3, complete: false },
+      },
+      {
+        toolCallId: events[2]?.toolCallId,
+        nested: true,
+        requestedSource: skill,
+        resource: skill,
+        resolvedBy: "filesystem",
+        text: { startLine: 1, endLine: 5, totalLines: 5, complete: true },
+      },
+    ]);
+    // Pi gives a call that another tool issued an ID under its parent's.
+    expect(events[2]?.toolCallId).toMatch(/^script\/./u);
+  });
+});
+
 test("file hook plans describe the transaction and correlate its confirmed effects", async () => {
   await withTempWorkspace(async (cwd) => {
     execFileSync("git", ["init", "-q", cwd]);
