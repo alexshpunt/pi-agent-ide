@@ -63,6 +63,14 @@ describe("agent timeline", () => {
     delete value.inspection.pending;
     expect(pendingVerdict(value)).not.toBe(empty);
   });
+  it("shows an aborted stop in a read and clears it while working", () => {
+    const value = inspection();
+    value.inspection.aborted = true;
+    expect(statusOf(value)).toBe("stopped by user");
+    expect(renderTimeline(value, 3000)).toContain("stopped by user");
+    value.inspection.busy = true;
+    expect(statusOf(value)).toBe("working");
+  });
   it("maps list status and lifecycle into the timeline vocabulary", () => {
     for (const [status, expected] of [
       ["working", "working"],

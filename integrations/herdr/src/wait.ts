@@ -226,7 +226,7 @@ export class AgentWaiter {
         return undefined;
       }
       if (
-        (status === "idle" || status === "error") &&
+        (status === "idle" || status === "error" || status === "stopped by user") &&
         this.service.sendPending(value, this.timing.sendGraceMs)
       )
         return undefined;
