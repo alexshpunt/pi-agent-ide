@@ -412,7 +412,7 @@ export class ReplicaWatcher {
       if (!this.followed.has(replica.terminal)) this.follow(replica, ctx.cwd);
   }
 
-  /** Follow a replica until it exits, is closed or the session changes. */
+  /** Follow a replica until it is closed, ownership changes or the session changes. */
   follow(replica: Replica, cwd: string): void {
     this.followed.add(replica.terminal);
     for (const [terminal, existing] of this.follows) {
