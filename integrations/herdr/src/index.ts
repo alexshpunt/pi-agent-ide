@@ -81,6 +81,14 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
       default: "3000",
       group: "features",
     },
+    {
+      kind: "text",
+      id: "herdr-idle-reminder-seconds",
+      name: "Herdr idle reminder delay",
+      description: "Seconds before one reminder for an idle helper; 0 disables reminders.",
+      default: "300",
+      group: "features",
+    },
   ]);
   connectAgentDocumentation(pi, [
     {
@@ -104,7 +112,22 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
     budgetValue((await readAgentIdeSetting(pi.events, "herdr-read-budget", cwd)).value);
   const waiter = new AgentWaiter(service, defaultBudget);
   registerWaitForAgents(pi, waiter);
-  const replicas = registerReplicate(pi, waiter, () => owner);
+  const replicas = registerReplicate(
+    pi,
+    waiter,
+    () => owner,
+    undefined,
+    async (cwd) => {
+      const { value } = await readAgentIdeSetting(pi.events, "herdr-idle-reminder-seconds", cwd);
+      if (
+        typeof value !== "string" ||
+        !/^\d+$/u.test(value) ||
+        !Number.isSafeInteger(Number(value))
+      )
+        throw new Error("Herdr idle reminder delay must be a non-negative integer in seconds");
+      return Number(value) * 1000;
+    },
+  );
   registerSubagent(pi, replicas, () => owner);
   const inputResolver: ResourceResolver = {
     id: "herdr-input",
