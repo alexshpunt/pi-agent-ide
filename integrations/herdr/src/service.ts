@@ -317,9 +317,13 @@ export class HerdrService {
     return value as Inspection;
   }
   /** Render an inspection as a read: advances the reply cursor and authorizes a later send. */
-  render(value: Inspection, budget: number): string {
+  render(value: Inspection, budget: number, includeReply = false): string {
     const owner = this.owner();
-    const rendered = renderTimeline(value, budget, this.cursors.unchanged(owner, value));
+    const rendered = renderTimeline(
+      value,
+      budget,
+      !includeReply && this.cursors.unchanged(owner, value),
+    );
     // Never let a completed read from a replaced owner authorize the new session.
     if (owner === this.owner()) this.cursors.record(owner, value);
     return rendered;

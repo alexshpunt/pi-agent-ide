@@ -155,6 +155,7 @@ export class AgentWaiter {
     signal: AbortSignal,
     after?: string,
     onStatus?: (terminal: string, status: string) => void,
+    repeat?: (observations: Observation[], signature: string) => boolean,
   ): Promise<{ observations: Observation[]; signature: string }> {
     let failures = 0;
     // A reloading Pi looks idle for a moment; only a stopped state seen on two polls in a row ends the wait.
@@ -165,7 +166,12 @@ export class AgentWaiter {
         const observations = await this.observe(targets, onStatus);
         failures = 0;
         const current = observations && signature(observations);
-        if (observations && current && current === previous && current !== after)
+        if (
+          observations &&
+          current &&
+          current === previous &&
+          (current !== after || repeat?.(observations, current))
+        )
           return { observations, signature: current };
         previous = current;
       } catch (error) {
@@ -214,6 +220,7 @@ export class AgentWaiter {
     for (const { target, value } of observations) {
       if (!value) continue;
       const status = statusOf(value);
+      onStatus?.(target.terminal, status);
       if (status === "working") {
         this.service.acknowledge(target.terminal);
         return undefined;
@@ -231,7 +238,7 @@ export class AgentWaiter {
   async report(
     observations: Observation[],
     cwd: string,
-    framing?: { head: string; hint: string },
+    framing?: { head: string; hint: string; includeReply?: boolean },
   ): Promise<string> {
     const budget = Math.max(
       MIN_AGENT_BUDGET,
@@ -241,7 +248,7 @@ export class AgentWaiter {
       ({ target, value, error }) =>
         `${target.source}\n${
           value
-            ? this.service.render(value, budget)
+            ? this.service.render(value, budget, framing?.includeReply)
             : `status: exited\nerror: ${oneLine(messageOf(error)).slice(0, 300)}`
         }`,
     );

@@ -28,6 +28,7 @@ export const REPLICA_MESSAGE = "herdr-replica";
 export const REPLICA_CLOSED = "herdr-replica-closed";
 export const HELPER_TAMED = "herdr-helper-tamed";
 export const HELPER_IDENTITY = "herdr-helper-identity";
+const HELPER_ACTIVE = "herdr-helper-active";
 export const namePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 /** Herdr's refusal of a replica or sub-agent of an agent that is already nested as deep as allowed. */
 export const NESTING_LIMIT = /nesting stops at depth/u;
@@ -57,6 +58,8 @@ export interface ReplicaMessageDetails {
   signature?: string;
   status: Status | "failed";
   final: boolean;
+  idleSince?: number;
+  reminded?: boolean;
 }
 /** `since` is when the agent was started; `after` is the signature of the last state the caller was told about. */
 export interface Replica {
@@ -65,6 +68,8 @@ export interface Replica {
   kind?: HelperKind;
   since?: number;
   after?: string;
+  idleSince?: number;
+  reminded?: boolean;
   restored: boolean;
   identity?: Identity;
   revision?: number;
@@ -165,6 +170,7 @@ export class ReplicaWatcher {
     private waiter: AgentWaiter,
     private owner: () => string,
     private limits = { startupMs: STARTUP_MS, restoreMs: RESTORE_MS },
+    private reminderMs: (cwd: string) => Promise<number> = async () => 300_000,
   ) {
     this.removePendingPublisher = publishPending(pi, () =>
       [...this.follows.entries()].map(([terminal, follow]) => ({
@@ -266,8 +272,11 @@ export class ReplicaWatcher {
         if (details.final) {
           replicas.delete(details.terminal);
           finished.add(details.terminal);
-        } else if (replica)
+        } else if (replica) {
           replica.after = typeof details.signature === "string" ? details.signature : undefined;
+          replica.idleSince = typeof details.idleSince === "number" ? details.idleSince : undefined;
+          replica.reminded = details.reminded === true;
+        }
       } else if (entry?.type === "custom" && entry.customType === HELPER_TAMED) {
         const data = record(entry.data);
         if (data?.owner === owner && typeof data.terminal === "string") {
@@ -280,6 +289,18 @@ export class ReplicaWatcher {
             kind: "subagent",
             restored: true,
           });
+        }
+      } else if (entry?.type === "custom" && entry.customType === HELPER_ACTIVE) {
+        const data = record(entry.data);
+        if (data?.owner === owner && typeof data.terminal === "string") {
+          const replica = [...replicas.values()].find((item) =>
+            sameTerminal(item.terminal, data.terminal as string),
+          );
+          if (replica) {
+            replica.idleSince = undefined;
+            replica.reminded = false;
+            replica.after = undefined;
+          }
         }
       } else if (entry?.type === "custom" && entry.customType === HELPER_IDENTITY) {
         const data = record(entry.data);
@@ -482,13 +503,30 @@ export class ReplicaWatcher {
     this.service.adopt(replica.terminal);
     const target: Target = { source, terminal: replica.terminal, listed };
     let after = replica.after;
+    let idleSince = replica.idleSince;
+    let reminded = replica.reminded ?? false;
+    let resumed = false;
     try {
       for (;;) {
+        const reminderDelay = await this.reminderMs(cwd);
         const { observations, signature: current } = await this.waiter.settle(
           [target],
           signal,
           after,
           (terminal, status) => {
+            if (status === "working") {
+              if (!resumed) {
+                resumed = true;
+                if (
+                  (after !== undefined || idleSince !== undefined) &&
+                  !signal.aborted &&
+                  owner === this.owner()
+                )
+                  this.pi.appendEntry(HELPER_ACTIVE, { terminal: replica.terminal, owner });
+              }
+              idleSince = undefined;
+              reminded = false;
+            }
             const follow = this.follows.get(terminal);
             if (follow) {
               if (follow.status !== status) {
@@ -497,10 +535,24 @@ export class ReplicaWatcher {
               }
             }
           },
+          (observations) => {
+            const value = observations[0].value;
+            if (!value || (statusOf(value) !== "idle" && statusOf(value) !== "error")) return false;
+            idleSince ??= Date.now();
+            return (
+              resumed || (!reminded && reminderDelay > 0 && Date.now() - idleSince >= reminderDelay)
+            );
+          },
         );
         signal.throwIfAborted();
         const value = observations[0].value;
         const status: Status = value ? statusOf(value) : "exited";
+        const reminder = current === after && (status === "idle" || status === "error") && !resumed;
+        resumed = false;
+        if (status === "idle" || status === "error") {
+          idleSince ??= Date.now();
+          if (reminder) reminded = true;
+        }
         const follow = this.follows.get(replica.terminal);
         if (follow) {
           follow.status = status;
@@ -519,16 +571,39 @@ export class ReplicaWatcher {
         const final = status === "exited";
         const head = final
           ? `${titleOf(replica.kind)} ${replica.name} in ${source} exited.`
-          : `${pendingVerdict(value)} · ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
+          : reminder
+            ? `${pendingVerdict(value)} · Idle reminder: ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}) for ${Math.floor((Date.now() - (idleSince ?? Date.now())) / 1000)} seconds.`
+            : `${pendingVerdict(value)} · ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
         const hint = final
           ? "Inspect the delivered timeline and check its result. Close its tab with delete after checking it."
           : status === "waiting"
             ? "It waits for the user's answer to a question in its tab, and writes to it are refused until the user answers. Check that the question is one only the user can answer; then end your turn without a message. You hear again when it stops after the answer."
-            : "Inspect the delivered timeline and determine why it stopped. If its work is finished, check the result and close it with delete. If it needs input, answer its question or steer it with write. When nothing significant happened and it keeps working, stay silent: end your turn without a message.";
-        const report = await this.waiter.report(observations, cwd, { head, hint });
+            : reminder
+              ? "Decide whether the stop is justified and it should wait, whether it has work to do now and should be sent back, or whether no further work is planned and it should be closed."
+              : "Inspect the delivered timeline and determine why it stopped. If its work is finished, check the result and close it with delete. If it needs input, answer its question or steer it with write. When nothing significant happened and it keeps working, stay silent: end your turn without a message.";
+        const report = await this.waiter.report(observations, cwd, {
+          head,
+          hint,
+          includeReply: reminder,
+        });
         if (value && (value.pid !== identity.pid || value.session !== identity.session)) return;
         if (!(await this.stillOwned(replica.terminal, identity, revision, owner, signal))) return;
-        this.deliver(replica, owner, signal, report, { signature: current, status, final });
+        if (reminder) {
+          const latest = await this.service.inspect(source);
+          signal.throwIfAborted();
+          if (latest.pid !== identity.pid || latest.session !== identity.session) return;
+          if (statusOf(latest) !== status || signature([{ target, value: latest }]) !== current) {
+            reminded = false;
+            continue;
+          }
+        }
+        this.deliver(replica, owner, signal, report, {
+          signature: current,
+          status,
+          final,
+          idleSince,
+          reminded,
+        });
         if (final) return;
         after = current;
       }
@@ -647,8 +722,9 @@ export function registerReplicate(
   waiter: AgentWaiter,
   owner: () => string,
   limits?: { startupMs: number; restoreMs: number },
+  reminderMs?: (cwd: string) => Promise<number>,
 ): ReplicaWatcher {
-  const watcher = new ReplicaWatcher(pi, waiter, owner, limits);
+  const watcher = new ReplicaWatcher(pi, waiter, owner, limits, reminderMs);
   pi.on("session_start", (_event, ctx) => watcher.restore(ctx));
   pi.on("session_tree", (_event, ctx) => watcher.restore(ctx));
   pi.on("session_shutdown", () => watcher.dispose());
@@ -666,7 +742,12 @@ export function registerReplicate(
     const kind = titleOf(details?.kind);
     const title = failed
       ? theme.fg("error", `${kind} watch failed`)
-      : theme.fg("toolTitle", theme.bold(`${kind} ${details?.final ? "exited" : "stopped"}`));
+      : theme.fg(
+          "toolTitle",
+          theme.bold(
+            `${kind} ${details?.final ? "exited" : details?.reminded ? "idle reminder" : "stopped"}`,
+          ),
+        );
     const who = details
       ? `${oneLine(details.name)} · herdr:${oneLine(details.terminal)}${details.final || failed ? "" : ` · ${details.status}`}`
       : "";
