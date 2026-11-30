@@ -13,6 +13,8 @@ type Fake = {
   terminal: string;
   status: string;
   busy?: boolean;
+  pendingQuestion?: string;
+  failed?: boolean;
   reply: string;
   at?: string;
   listed: boolean;
@@ -32,7 +34,7 @@ const answer = (replica: Fake, reply: string) => {
 };
 
 /** A Herdr bridge with one replica whose state the test changes, and a Pi that records delivered messages. */
-function harness(replica: Fake, owner = "owner", budget = async () => 3000) {
+function harness(replica: Fake, owner = "owner", budget = async () => 3000, reminderMs = 300_000) {
   const sent: { content: string; details: ReplicaMessageDetails; options: unknown }[] = [];
   const entries: { customType: string; data: unknown }[] = [];
   const commands: string[] = [];
@@ -59,7 +61,8 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000) {
               session: "replica-session",
               inspection: {
                 busy: replica.busy ?? replica.status === "working",
-                failed: false,
+                failed: replica.failed ?? false,
+                pendingQuestion: replica.pendingQuestion,
                 omitted: { calls: 0, reasoning: 0 },
                 events: [{ kind: "reply", at: replica.at ?? inherited, text: replica.reply }],
               },
@@ -118,10 +121,16 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000) {
       entries.push({ customType, data });
     },
   };
-  const watcher = new ReplicaWatcher(pi as never, waiter, () => owner, {
-    startupMs: 2000,
-    restoreMs: 200,
-  });
+  const watcher = new ReplicaWatcher(
+    pi as never,
+    waiter,
+    () => owner,
+    {
+      startupMs: 2000,
+      restoreMs: 200,
+    },
+    async () => reminderMs,
+  );
   return { service, watcher, sent, entries, commands };
 }
 const until = async (check: () => boolean, ms = 3000) => {
@@ -134,6 +143,136 @@ const until = async (check: () => boolean, ms = 3000) => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 describe("replica watcher", () => {
+  it("reminds once per idle stretch and again after the helper works", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "result",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica, "owner", async () => 3000, 30);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await settle();
+      replica.status = "done";
+      answer(replica, "first-result");
+      await until(() => h.sent.length === 2);
+      expect(h.sent[0].details.reminded).toBe(false);
+      expect(h.sent[1].details.reminded).toBe(true);
+      expect(h.sent[1].content).toContain("first-result");
+      await settle();
+      expect(h.sent).toHaveLength(2);
+      replica.status = "working";
+      await settle();
+      replica.status = "done";
+      answer(replica, "second-result");
+      await until(() => h.sent.length === 4);
+      expect(h.sent[3].details.reminded).toBe(true);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("restores the idle timer and does not repeat a delivered reminder", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "restored-result",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica, "owner", async () => 3000, 150);
+    const branch: unknown[] = [
+      {
+        type: "message",
+        message: {
+          role: "toolResult",
+          toolName: "replicate",
+          isError: false,
+          details: { terminal: "t9", name: "r", owner: "owner", since: 0 },
+        },
+      },
+    ];
+    const ctx = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch },
+    };
+    const saveLast = () =>
+      branch.push({
+        type: "custom_message",
+        customType: REPLICA_MESSAGE,
+        details: h.sent[h.sent.length - 1].details,
+      });
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await until(() => h.sent.length === 1);
+      saveLast();
+      h.watcher.stopAll();
+      h.watcher.restore(ctx as never);
+      await until(() => h.sent.length === 2);
+      expect(h.sent[1].details.reminded).toBe(true);
+      expect(h.sent[1].content).toContain("restored-result");
+      saveLast();
+      h.watcher.stopAll();
+      h.watcher.restore(ctx as never);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(h.sent).toHaveLength(2);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("does not remind when the helper waits for the user", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "result",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica, "owner", async () => 3000, 20);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await settle();
+      replica.status = "blocked";
+      replica.pendingQuestion = "fixture-question";
+      await until(() => h.sent.length === 1);
+      await settle();
+      expect(h.sent).toHaveLength(1);
+      expect(h.sent[0].details.status).toBe("waiting");
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+  it.each([
+    { delay: 20, count: 2 },
+    { delay: 0, count: 1 },
+  ])("handles an error stop with reminder delay $delay", async ({ delay, count }) => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "result",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica, "owner", async () => 3000, delay);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await settle();
+      replica.status = "error";
+      replica.failed = true;
+      await until(() => h.sent.length === count);
+      await settle();
+      expect(h.sent).toHaveLength(count);
+      expect(h.sent[0].details.status).toBe("error");
+      if (delay) expect(h.sent[1].details.reminded).toBe(true);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
   it("claims a free agent, follows it, and persists a release", async () => {
     const replica: Fake = {
       terminal: "t9",
