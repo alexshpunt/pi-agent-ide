@@ -608,6 +608,13 @@ export class ReplicaWatcher {
         signal.throwIfAborted();
         const value = observations[0].value;
         const status: Status = value ? statusOf(value) : "exited";
+        if (status === "stopped by user") {
+          after = current;
+          idleSince = undefined;
+          reminded = false;
+          resumed = false;
+          continue;
+        }
         const reminder = current === after && (status === "idle" || status === "error") && !resumed;
         resumed = false;
         if (status === "idle" || status === "error") {
@@ -649,7 +656,7 @@ export class ReplicaWatcher {
         });
         if (value && (value.pid !== identity.pid || value.session !== identity.session)) return;
         if (!(await this.stillOwned(replica.terminal, identity, revision, owner, signal))) return;
-        if (reminder) {
+        if (value && !final) {
           const latest = await this.service.inspect(source);
           signal.throwIfAborted();
           if (latest.pid !== identity.pid || latest.session !== identity.session) return;

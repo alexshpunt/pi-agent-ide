@@ -184,7 +184,7 @@ add(
 add(
   "herdr-wait",
   ["herdr.wait-agents"],
-  "Read herdr: to list agents. In direct mode discover wait_for_agents through tool_search; in Codemode call it through tools. Wait for the listed fixture-agent using its returned terminal address, and report its fixture reply and the pending command. Do not modify files.",
+  "Read herdr: to list agents. In direct mode discover wait_for_agents through tool_search; in Codemode call it through tools. Wait for the listed fixture-agent using its returned terminal address, and report its fixture reply, status and pending command. Do not modify files.",
   [
     { tool: "read", args: { path: "herdr:" }, contains: "fixture/t7" },
     { tool: "tool_search", discovers: ["wait_for_agents"] },
@@ -199,7 +199,7 @@ add(
     setup: "herdr",
     files: {},
     expected: {},
-    answer: "fixture-build",
+    answer: "stopped by user",
     forbiddenTools: ["bash", "write", "replace", "insert", "delete", "copy", "move"],
   },
 );

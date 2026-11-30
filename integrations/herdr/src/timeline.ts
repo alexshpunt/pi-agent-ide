@@ -30,6 +30,7 @@ export interface Inspection {
   inspection: {
     busy: boolean;
     failed: boolean;
+    aborted?: boolean;
     pending?: PendingItem[];
     pendingOmitted?: number;
     pendingQuestion?: string;
@@ -38,7 +39,7 @@ export interface Inspection {
     events: Event[];
   };
 }
-export type Status = "working" | "waiting" | "idle" | "error" | "exited";
+export type Status = "working" | "waiting" | "idle" | "error" | "exited" | "stopped by user";
 export function agentStatusOf(value: {
   status?: string;
   state?: string;
@@ -53,6 +54,7 @@ export function statusOf(value: Inspection): Status {
   if (value.exited || value.status === "exited" || value.state !== "live") return "exited";
   if (value.inspection.pendingQuestion) return "waiting";
   if (value.inspection.busy) return "working";
+  if (value.inspection.aborted) return "stopped by user";
   if (value.inspection.failed) return "error";
   return "idle";
 }

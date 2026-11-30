@@ -15,6 +15,7 @@ type Fake = {
   busy?: boolean;
   pendingQuestion?: string;
   failed?: boolean;
+  aborted?: boolean;
   reply: string;
   at?: string;
   listed: boolean;
@@ -63,6 +64,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
               inspection: {
                 busy: replica.busy ?? replica.status === "working",
                 failed: replica.failed ?? false,
+                aborted: replica.aborted ?? false,
                 pending: replica.pending,
                 pendingQuestion: replica.pendingQuestion,
                 omitted: { calls: 0, reasoning: 0 },
@@ -243,6 +245,34 @@ describe("replica watcher", () => {
     expect(await h.watcher.recoveryItems("owner")).toEqual([]);
     h.watcher.stopAll();
   });
+  it("keeps a user-aborted helper silent until it works and stops again", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "partial",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica, "owner", async () => 3000, 30);
+    h.watcher.follow({ terminal: "t9", name: "helper", restored: true }, "/repo");
+    try {
+      await settle();
+      replica.status = "idle";
+      replica.aborted = true;
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(h.sent).toHaveLength(0);
+      replica.status = "working";
+      replica.aborted = false;
+      await settle();
+      answer(replica, "finished");
+      replica.status = "idle";
+      await until(() => h.sent.length > 0);
+      expect(h.sent[0].details.status).toBe("idle");
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
   it("reminds once per idle stretch and again after the helper works", async () => {
     const replica: Fake = {
       terminal: "t9",

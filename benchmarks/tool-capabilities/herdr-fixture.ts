@@ -57,6 +57,7 @@ export default async function fixture(pi: ExtensionAPI) {
             inspection: {
               busy: false,
               failed: false,
+              aborted: terminal === "fixture/t7",
               pending: [
                 {
                   kind: "shell",
