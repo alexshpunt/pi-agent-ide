@@ -28,6 +28,8 @@ A timeline also lists pending work reported by the child's extensions, including
 
 The `herdr-read-budget` IDE setting defaults to 3000 characters and accepts integers from 500 to 20000. Use `views: ["budget:1000"]` to override it for one agent read. Idle timelines drop calls and reasoning before shortening the reply. Working timelines shorten the older reply first. Shortened text retains both ends and reports the cut count. The status, question and error fields remain present; an oversized question or error also keeps both ends.
 
+Followed replicas, sub-agents and tamed helpers send one reminder when they remain idle after their stop notice. The `herdr-idle-reminder-seconds` IDE setting defaults to 300; set it to 0 to disable reminders. A helper that resumes work can generate another reminder after its next stop. A helper waiting for a user's answer does not generate an idle reminder.
+
 ## History
 
 Search `herdr:<terminal>` or `herdr:<terminal>/history` with a literal substring. Search covers the active session branch, including complete tool results, and returns newest matches first. Regex, whole-word and multiline modes are unsupported. The search is a bounded snapshot and does not claim complete coverage.
