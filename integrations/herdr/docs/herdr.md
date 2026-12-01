@@ -18,7 +18,9 @@ Read `herdr:` to list Pi agents. Use a terminal address from that list, such as 
 
 The timeline starts at the last assistant reply and includes subsequent reasoning and calls. Calls marked `(running)` or `(failed)` describe their current state. Tool results appear in history only. An unchanged reply is replaced with a short notice on a repeated read. Reloading Pi clears this per-session cursor.
 
-Statuses are `exited`, `waiting` for the user's answer, `working`, `error`, and `idle`, in that priority. A waiting read includes the question and options. A recorded error remains visible with its timeline.
+An agent that is `asleep` has no running Pi process but retains its session. `waking` means Herdr is starting Pi again. Both statuses show the last known status and when the agent fell asleep, if Herdr recorded them. If wake failed, the timeline shows the reason. Neither status is `exited`.
+
+Other statuses are `exited`, `waiting` for the user's answer, `working`, `error`, and `idle`, in that priority. A waiting read includes the question and options. A recorded error remains visible with its timeline.
 
 Agent lists and list searches use the same status words. Herdr's `blocked` maps to `waiting` and `done` maps to `idle`. An open dialog can keep a timeline waiting while the agent works in the background; an untitled dialog asks you to answer in Pi. Codemode calls omit their scripts from the compact timeline; read history for their full arguments.
 
@@ -42,7 +44,7 @@ Read `herdr:<terminal>/history` for the last 20 items. One numbered line is one 
 
 Read the agent directly in this Pi session before writing a plain text message to `herdr:<terminal>`. Your own helpers and your current owner need no prior read. The extension checks the identity it read without exposing a PID or session. If the agent changed, read it again before sending. A waiting agent and an agent still starting refuse messages.
 
-Messages use steering: they arrive after the recipient's current tool calls and before its next model request. An idle recipient starts immediately. Check a failed send's effect; never retry an unknown delivery automatically.
+Messages use steering: they arrive after the recipient's current tool calls and before its next model request. An idle recipient starts immediately. Herdr wakes an asleep recipient before delivering the message. `HERDR_WAKE_FAILED` includes the App's reason and confirms that the message was not sent. Read the terminal again before retrying: its state may have changed even though no message was sent. `HERDR_OUTCOME_UNKNOWN` does not confirm delivery or refusal; inspect the effect before retrying. It includes the App's reason if the App supplied one.
 
 Every message between agents names its sender inside the text, as `hc send` does: `<hc from="laptop/t7 reviewer">text</hc>`, with the sender's terminal address and name. The extension adds the tag to your writes, to the first task of a replica or sub-agent, and to the stop reports and wait results that arrive as messages. A `<hc from="…">` tag in a message you receive tells you who wrote it and where to answer; do not add one yourself.
 
@@ -60,7 +62,7 @@ A bare terminal ID can also be a machine name. If both exist, the write is refus
 
 ## Waiting
 
-`wait_for_agents` waits until any agents you depend on stop working: each is idle, waiting for the user, in error or exited. Your replicas and sub-agents report each stop automatically. Find it through `tool_search`. Pass one address or a list as `path`. One result covers all listed agents and holds each agent's timeline, as a read does, with the read budget shared between them. It counts as a read for a later write.
+`wait_for_agents` waits until each agent is idle, waiting for the user, in error, exited, or asleep. The wait does not require an asleep agent to wake, and reports its retained status. While an agent is waking, the wait continues until it stops. Your replicas and sub-agents report each stop automatically. Find it through `tool_search`. Pass one address or a list as `path`. One result covers all listed agents and holds each agent's timeline, as a read does, with the read budget shared between them. It counts as a read for a later write.
 
 Calling it right after a write to an idle agent waits for that agent's reply. A stop does not always mean the assignment is finished.
 
@@ -72,7 +74,7 @@ By default the call waits. A new message to you during the wait moves it to the 
 
 There is no worktree, branch or automatic join: the replica's changes appear in your directory as it makes them. Give each replica that changes files its own area, and commit the combined result yourself after checking it.
 
-Each time the replica stops (idle, waiting, in error or exited), its timeline arrives as a message, as a background `wait_for_agents` result does, and wakes you when you are idle. The replica's inherited conversation is not reported, only what it does after the copy. Messages keep arriving after every new stop until you close or release your helper. Following survives a restart in the same Pi session and a teleport to another folder, worktree or machine visible to the same Herdr App. A machine move changes the helper's address; use the address in its next notice. You still own the helper and can write to or close it without reading it first. A temporarily unavailable helper remains followed; an exit is reported once and following continues in case it resumes in the same terminal. A new replica that does not start answering within three minutes is reported as a startup failure.
+Each time the replica stops (idle, waiting, in error or exited), its timeline arrives as a message, as a background `wait_for_agents` result does, and wakes you when you are idle. The replica's inherited conversation is not reported, only what it does after the copy. Messages keep arriving after every new stop until you close or release your helper. Following survives a restart in the same Pi session and a teleport to another folder, worktree or machine visible to the same Herdr App. A machine move changes the helper's address; use the address in its next notice. You still own the helper and can write to or close it without reading it first. Sleep and wake do not release ownership or produce a stop notice; the next real stop is reported as usual. A failed wake produces a separate notice with the reason, and following continues. Checking the same retained failure again does not produce another notice. A temporarily unavailable helper remains followed; an exit is reported once and following continues in case it resumes in the same terminal. A new replica that does not start answering within three minutes is reported as a startup failure.
 
 Write to the replica to answer its question or steer it on its assignment, without reading it first. A write or delete right after the launch can fail with `HERDR_REPLICA_STARTING` while the replica's Pi starts; try again shortly.
 
@@ -98,7 +100,7 @@ The call returns once the sub-agent answered for the first time; a profile's fal
 
 ## Closing
 
-`delete({path: "herdr:<terminal>"})` ends that Pi and closes its tab; the space closes with its last tab. Read the agent in this session first, as for a write, unless it is your replica or sub-agent; a `wait_for_agents` result counts. A refused delete leaves the agent running: `HERDR_READ_FIRST` without a read, `HERDR_STALE_TARGET` after its Pi or session changed (read it again), `HERDR_DELETE_SELF` for your own terminal, `HERDR_DELETE_SPLIT_TAB` for a tab that holds other panes, `HERDR_UNKNOWN_AGENT` when the terminal is gone, and `HERDR_DELETE_UNSUPPORTED` when Herdr App is too old and needs an update and a Pi reload. `HERDR_DELETE_FAILED` has an unknown effect: read `herdr:` before retrying.
+`delete({path: "herdr:<terminal>"})` ends that Pi and closes its tab; the space closes with its last tab. An asleep agent can be deleted without waking it. Read the agent in this session first, as for a write, unless it is your replica or sub-agent; a `wait_for_agents` result counts. A refused delete leaves the agent running: `HERDR_READ_FIRST` without a read, `HERDR_STALE_TARGET` after its Pi or session changed (read it again), `HERDR_DELETE_SELF` for your own terminal, `HERDR_DELETE_SPLIT_TAB` for a tab that holds other panes, `HERDR_UNKNOWN_AGENT` when the terminal is gone, and `HERDR_DELETE_UNSUPPORTED` when Herdr App is too old and needs an update and a Pi reload. `HERDR_DELETE_FAILED` has an unknown effect: read `herdr:` before retrying.
 
 Use each helper for one assignment. After checking its finished result, close a replica or sub-agent you launched with `delete`. Release a helper you claimed with `tame` instead of deleting it. Start or claim a new helper for new work. Keep a helper open and give it new requests only if its assignment explicitly says to stay open and take them, as with a standing project manager.
 
