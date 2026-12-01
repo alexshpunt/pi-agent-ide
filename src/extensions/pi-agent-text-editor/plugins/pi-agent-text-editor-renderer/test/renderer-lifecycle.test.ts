@@ -591,6 +591,8 @@ describe("mutation renderer lifecycle", () => {
         "Effects unknown · delete failed; read the source before retrying · connection lost",
     },
     { effect: "applied", code: "CONNECTION_LOST", expected: "✓ Applied · connection lost" },
+    { kind: "herdr-message", effect: "not-applied", code: "HERDR_WAKE_FAILED" },
+    { kind: "herdr-message", effect: "unknown", code: "HERDR_OUTCOME_UNKNOWN" },
     {
       kind: "text-mutation",
       effect: "not-applied",
@@ -634,7 +636,8 @@ describe("mutation renderer lifecycle", () => {
       const api = Object.assign(Object.create(null) as TextEditorPluginApi, {
         onMutationTool(listener: (registration: unknown) => void): void {
           listener({
-            name: kind === "direct-mutation" ? "undo" : "delete",
+            name:
+              kind === "direct-mutation" ? "undo" : kind === "herdr-message" ? "write" : "delete",
             source: { field: "path" },
           });
         },
@@ -645,75 +648,81 @@ describe("mutation renderer lifecycle", () => {
       registerMutationRenderers(api);
       if (renderer?.renderResult === undefined) throw new Error("Missing delete renderer");
       const args = {
-        path: "ssh://sandbox/file",
+        path: kind === "herdr-message" ? "herdr:t7" : "ssh://sandbox/file",
         ...(kind === "direct-mutation" ? { transaction: "APPLY#000000000000" } : {}),
       };
-      const component = renderer.renderResult(
-        {
-          content: [{ type: "text", text: "private transport diagnostic and stack trace" }],
-          details:
-            kind === "text-mutation" || kind === "uncertain-peer"
-              ? {
-                  effect:
-                    effect === "unknown"
-                      ? "unknown"
-                      : effect === "not-applied"
-                        ? "not-applied"
-                        : "applied",
-                  results: [
-                    new FileMutationResult({
-                      ...(kind === "uncertain-peer"
-                        ? { rollback: { failedSources: [], restoredSources: [] } }
-                        : {}),
-                      ok: false,
-                      path: args.path,
-                      errors: [
-                        {
-                          path: args.path,
-                          code,
-                          reason: "private transport diagnostic and stack trace",
-                        },
-                      ],
-                    }),
-                  ],
-                }
-              : {
-                  results: [],
-                  metadata: {
-                    semanticAction: {
-                      kind: kind ?? "file-operation",
-                      operation: "delete",
-                      ok: false,
-                      effect,
-                      path: args.path,
-                      error: { code, message: "private transport diagnostic and stack trace" },
+      const renderResult = renderer.renderResult;
+      const render = (code: string) =>
+        renderResult(
+          {
+            content: [{ type: "text", text: "private transport diagnostic and stack trace" }],
+            details:
+              kind === "text-mutation" || kind === "uncertain-peer"
+                ? {
+                    effect:
+                      effect === "unknown"
+                        ? "unknown"
+                        : effect === "not-applied"
+                          ? "not-applied"
+                          : "applied",
+                    results: [
+                      new FileMutationResult({
+                        ...(kind === "uncertain-peer"
+                          ? { rollback: { failedSources: [], restoredSources: [] } }
+                          : {}),
+                        ok: false,
+                        path: args.path,
+                        errors: [
+                          {
+                            path: args.path,
+                            code,
+                            reason: "private transport diagnostic and stack trace",
+                          },
+                        ],
+                      }),
+                    ],
+                  }
+                : {
+                    results: [],
+                    metadata: {
+                      semanticAction: {
+                        kind: kind ?? "file-operation",
+                        operation: "delete",
+                        ok: false,
+                        effect,
+                        path: args.path,
+                        error: { code, message: "private transport diagnostic and stack trace" },
+                      },
                     },
                   },
-                },
-        },
-        { expanded: false, isPartial: false },
-        theme,
-        {
-          args,
-          toolCallId: "whole-file-failure",
-          invalidate: vi.fn(),
-          lastComponent: undefined,
-          state: {},
-          cwd: process.cwd(),
-          durationMs: undefined,
-          outputPad: 0,
-          keyText,
-          keyHint,
-          executionStarted: true,
-          argsComplete: true,
-          isPartial: false,
-          expanded: false,
-          showImages: true,
-          isError: true,
-        },
-      );
-      const output = component.render(100).join("\n");
-      expect(output).toContain(expected);
+          },
+          { expanded: false, isPartial: false },
+          theme,
+          {
+            args,
+            toolCallId: "whole-file-failure",
+            invalidate: vi.fn(),
+            lastComponent: undefined,
+            state: {},
+            cwd: process.cwd(),
+            durationMs: undefined,
+            outputPad: 0,
+            keyText,
+            keyHint,
+            executionStarted: true,
+            argsComplete: true,
+            isPartial: false,
+            expanded: false,
+            showImages: true,
+            isError: true,
+          },
+        );
+      const output = render(code).render(100).join("\n");
+      if (expected !== undefined) expect(output).toContain(expected);
+      else {
+        const genericFailure = render("UNRECOGNIZED_FAILURE").render(100).join("\n");
+        expect(output).not.toBe(genericFailure);
+      }
       expect(output).not.toContain("private transport diagnostic");
       expect(output).not.toContain("stack trace");
     },
