@@ -78,6 +78,7 @@ export default async function fixture(pi: ExtensionAPI) {
             items: [{ index: 0, at: "2026-11-17T00:00:00Z", kind: "reply", text: "fixture-reply" }],
           };
         }
+        if (name === "agent.helper-locate") return null;
         if (name === "agent.ownership") {
           const terminal = String(args.terminal);
           const current = owners.get(terminal);

@@ -27,6 +27,9 @@ type Fake = {
   revision?: number;
   requireExpected?: boolean;
   releaseFails?: boolean;
+  route?: { root: string; moved: boolean };
+  retainedExit?: boolean;
+  inspectFailures?: number;
   ownershipReadFailures?: number;
   bridgeUnavailable?: boolean;
   missingListCalls?: number;
@@ -45,6 +48,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
   const sent: { content: string; details: ReplicaMessageDetails; options: unknown }[] = [];
   const entries: { customType: string; data: unknown }[] = [];
   const commands: string[] = [];
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
   const events = {
     emit(_name: string, request: { provide(api: unknown): void }) {
       if (replica.bridgeUnavailable) return;
@@ -52,6 +56,28 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
         version: 1,
         async command(name: string, args: Record<string, unknown>) {
           commands.push(name);
+          calls.push({ name, args });
+          if (name === "agent.helper-locate") {
+            if (
+              !replica.route?.moved ||
+              replica.ownedBy === null ||
+              args.session !== (replica.session ?? "replica-session")
+            )
+              return null;
+            if (args.terminal !== replica.route.root && args.terminal !== replica.terminal)
+              return null;
+            return {
+              terminal: replica.terminal,
+              root: replica.route.root,
+              revision: replica.revision ?? 0,
+            };
+          }
+          if (
+            replica.route &&
+            ["agent.inspect", "agent.ownership", "agent.send", "agent.remove"].includes(name) &&
+            args.terminal !== replica.terminal
+          )
+            throw new Error("fixture: terminal no longer hosts this Pi");
           if (name === "agent.list") {
             if (!replica.listed) {
               replica.missingListCalls = (replica.missingListCalls ?? 0) + 1;
@@ -65,6 +91,12 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
             };
           }
           if (name === "agent.inspect") {
+            if (replica.retainedExit && args.screen === false)
+              return { terminal: args.terminal, state: "finished", exited: true };
+            if ((replica.inspectFailures ?? 0) > 0) {
+              replica.inspectFailures = (replica.inspectFailures ?? 0) - 1;
+              throw new Error("fixture: socket replaced");
+            }
             if (!replica.listed || !replica.answers)
               throw new Error("No Pi answers in this terminal yet");
             return {
@@ -154,7 +186,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
     },
     async () => reminderMs,
   );
-  return { service, watcher, sent, entries, commands, listeners };
+  return { service, watcher, sent, entries, commands, calls, listeners };
 }
 const until = async (check: () => boolean, ms = 3000) => {
   const end = Date.now() + ms;
@@ -620,11 +652,11 @@ describe("replica watcher", () => {
     };
     const h = harness(replica);
     h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
-    await settle();
+    await until(() => h.entries.some((item) => item.customType === "herdr-helper-identity"));
     replica.revision = 2;
     replica.status = "done";
     answer(replica, "old-stop");
-    await settle();
+    await until(() => h.watcher.count === 0);
     expect(h.sent).toHaveLength(0);
     expect(h.watcher.count).toBe(0);
   });
@@ -1280,6 +1312,208 @@ describe("replica watcher", () => {
     expect(h.sent[0].content).toContain("herdr:t9");
     expect(h.sent[0].details).toMatchObject({ status: "exited", final: false });
     h.watcher.stopAll();
+  });
+
+  it("delivers each stop once when a worktree move replaces the Pi socket", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    };
+    let move = true;
+    const h = harness(replica, "owner", async () => {
+      if (move) {
+        move = false;
+        replica.inspectFailures = 1;
+      }
+      return 3000;
+    });
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", since: Date.now(), restored: false }, "/repo");
+      await settle();
+      replica.status = "done";
+      answer(replica, "fixture at the worktree");
+      await until(() => h.sent.length > 0);
+      expect(h.sent[0].details).toMatchObject({ status: "idle", final: false });
+      expect(h.sent[0].content).toContain("fixture at the worktree");
+      await settle();
+      expect(h.sent).toHaveLength(1);
+
+      replica.status = "working";
+      move = true;
+      await settle();
+      replica.status = "done";
+      answer(replica, "fixture back at the original folder");
+      await until(() => h.sent.length === 2);
+      expect(h.sent[1].details).toMatchObject({ status: "idle", final: false });
+      expect(h.sent[1].content).toContain("fixture back at the original folder");
+      await settle();
+      expect(h.sent).toHaveLength(2);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("follows a shared-App handoff and return and preserves its owner's authority", async () => {
+    const replica: Fake = {
+      terminal: "first/t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      route: { root: "first/t9", moved: false },
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow(
+        { terminal: "first/t9", name: "r", since: Date.now(), restored: false },
+        "/repo",
+      );
+      await until(() => h.entries.some((item) => item.customType === "herdr-helper-identity"));
+      replica.terminal = "second/t9"; // Same bare ID, different core.
+      replica.route = { root: "first/t9", moved: true };
+      replica.pid = 48;
+      await h.service.send("herdr:first/t9", "fixture write before the next report");
+      expect(h.calls.find((item) => item.name === "agent.send")?.args).toMatchObject({
+        terminal: "second/t9",
+        pid: 48,
+        session: "replica-session",
+      });
+      expect(await h.watcher.tame("herdr:second/t9", "status", "/repo")).toMatchObject({
+        status: "mine",
+      });
+
+      replica.status = "done";
+      answer(replica, "fixture away");
+      await until(() => h.sent.length > 0);
+      expect(h.sent[0].details.status).toBe("idle");
+      expect(h.sent[0].content).toContain("fixture away");
+      expect(h.sent[0].content).toContain("herdr:second/t9");
+      await settle();
+      expect(h.sent).toHaveLength(1);
+
+      replica.terminal = "first/t42";
+      replica.pid = 91;
+      replica.status = "working";
+      await until(() => h.service.watchedTerminal("first/t9") === "first/t42");
+      await settle();
+      replica.status = "done";
+      await settle();
+      expect(h.sent).toHaveLength(1); // The transferred transcript alone is not a new stop.
+      replica.status = "working";
+      await settle();
+      replica.status = "done";
+      answer(replica, "fixture back");
+      await until(() => h.sent.length === 2);
+      expect(h.sent[1].details.status).toBe("idle");
+      expect(h.sent[1].content).toContain("fixture back");
+      expect(h.sent[1].content).toContain("herdr:first/t42");
+      await settle();
+      expect(h.sent).toHaveLength(2);
+
+      await h.service.remove("herdr:first/t42");
+      h.watcher.closed("first/t42");
+      expect(h.calls.find((item) => item.name === "agent.remove")?.args).toMatchObject({
+        terminal: "first/t42",
+        pid: 91,
+        session: "replica-session",
+      });
+      expect(h.watcher.count).toBe(0);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("restores a migrated watch and releases the current terminal through its original address", async () => {
+    const replica: Fake = {
+      terminal: "remote/t7",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      route: { root: "local/t9", moved: true },
+      revision: 3,
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow(
+        {
+          terminal: "local/t9",
+          name: "r",
+          restored: true,
+          identity: { pid: 97, session: "replica-session" },
+          revision: 3,
+        },
+        "/repo",
+      );
+      await until(() => h.service.watchedTerminal("local/t9") === "remote/t7");
+      expect(await h.watcher.tame("herdr:local/t9", "status", "/repo")).toMatchObject({
+        terminal: "remote/t7",
+        status: "mine",
+      });
+      await h.watcher.tame("herdr:local/t9", "release", "/repo");
+      expect(h.watcher.count).toBe(0);
+      expect(replica.ownedBy).toBeNull();
+      await expect(h.service.send("herdr:remote/t7", "after release")).rejects.toMatchObject({
+        code: "HERDR_READ_FIRST",
+      });
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("does not grant authority over the replacement of a watched Pi", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: true }, "/repo");
+      await until(() => h.entries.length > 0);
+      replica.session = "replacement";
+      replica.pid = 48;
+      await expect(h.service.send("herdr:t9", "fixture refused")).rejects.toMatchObject({
+        code: "HERDR_STALE_TARGET",
+      });
+      await expect(h.service.remove("herdr:t9")).rejects.toMatchObject({
+        code: "HERDR_STALE_TARGET",
+      });
+      expect(h.commands).not.toContain("agent.send");
+      expect(h.commands).not.toContain("agent.remove");
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("reports a genuine exit once even when the App omits the retained terminal from its list", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await until(() => h.entries.some((item) => item.customType === "herdr-helper-identity"));
+      replica.status = "exited";
+      replica.answers = false;
+      replica.retainedExit = true;
+      replica.listed = false;
+      await until(() => h.sent.length > 0);
+      expect(h.sent[0].details.status).toBe("exited");
+      await settle();
+      expect(h.sent).toHaveLength(1);
+    } finally {
+      h.watcher.stopAll();
+    }
   });
 
   it("reports a watch that broke instead of going quiet", async () => {

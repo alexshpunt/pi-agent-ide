@@ -23,6 +23,8 @@ The Unity schema fixtures check built-in declarations and a dynamically discover
 
 The free inventory loads the optional Herdr integration with the IDE and checks the structural schemas of `replicate`, `subagent`, `tame` and the deferred `wait_for_agents`. Seven executable cases use a deterministic bridge to exercise agent messaging, a helper's write to its owner, machine and helper broadcasts, helper ownership, profile selection, replica creation and waiting. The bridge records effects and exercises tracked requests without starting a real agent. The wait case also reports a fixture pending shell command from the inspection snapshot; the revised paid routes remain unverified. It does not check how a parent acts on a helper's stop notice or restore a result after interruption. A separate scripted real-Pi test covers recovered launch, refusal and uncertain-outcome delivery. Direct and Codemode paid routes remain unverified until run; they do not replace a live Herdr App check.
 
+The paid Herdr cases exercise physical addresses and legacy ownership. Watcher tests cover reconnect, ownership and routed shared-App moves; an isolated real-Pi worktree round trip checks stop delivery. The paid bridge does not move an agent between cores and does not establish Teleport coverage.
+
 The Herdr wait fixture also reports a user-aborted stop; its direct and Codemode paid routes remain unverified.
 
 Idle reminders are a watcher notification, not a tool call. The existing executable Herdr cases do not verify a model's response to one; their paid routes remain unverified for this behavior. Focused watcher tests and a live Herdr check cover reminder delivery separately.

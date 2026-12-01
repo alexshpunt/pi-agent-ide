@@ -113,6 +113,10 @@ const SELF_LOOKUP_MS = 3000;
 const SELF_TTL_MS = 60_000;
 /** App refusals that mean the agent's Pi or session differs from the last read. */
 const staleIdentity = /PID or session changed|stale|identity.*changed|No current Pi identity/iu;
+export type HelperRoute = { terminal: string; root: string; revision: number };
+type WatchedHelper = HelperRoute & { session: string };
+type AgentIdentity = { pid: number; session: string };
+
 export class HerdrService {
   readonly cursors = new ReadCursor();
   private readonly sends = new Map<
@@ -120,6 +124,7 @@ export class HerdrService {
     { at: number; pid: number; session: string; replyHash?: string }
   >();
   private readonly replicas = new Map<string, Set<string>>();
+  private readonly watched = new Map<string, Map<string, WatchedHelper>>();
   private readonly replicaPins = new Map<string, Map<string, string>>();
   private self: { terminal: string; sender: string; at: number } | undefined;
   constructor(
@@ -316,6 +321,16 @@ export class HerdrService {
       );
     return value as Inspection;
   }
+  /** Finished Pi terminals may be absent from the agent catalog. Do not query their vanished sockets. */
+  async retainedExit(terminal: string): Promise<boolean> {
+    const reply = await this.command<{
+      terminal?: string;
+      state?: string;
+      exited?: boolean;
+    } | null>("agent.inspect", { terminal, screen: false }, `herdr:${terminal}`);
+    return reply?.terminal === terminal && reply.state === "finished" && reply.exited === true;
+  }
+
   /** Render an inspection as a read: advances the reply cursor and authorizes a later send. */
   render(value: Inspection, budget: number, includeReply = false): string {
     const owner = this.owner();
@@ -351,8 +366,140 @@ export class HerdrService {
     if (!terminals) this.replicas.set(owner, (terminals = new Set()));
     terminals.add(terminal);
   }
+  /** Record an ownership-verified watch under its stable key and current address. */
+  watchHelper(key: string, value: WatchedHelper): void {
+    this.adopt(key);
+    const owner = this.owner();
+    let helpers = this.watched.get(owner);
+    if (!helpers) this.watched.set(owner, (helpers = new Map<string, WatchedHelper>()));
+    const previous = helpers.get(key);
+    if (previous && previous.terminal !== value.terminal) {
+      this.cursors.forget(owner, previous.terminal);
+      this.acknowledge(previous.terminal);
+    }
+    helpers.set(key, value);
+  }
+
+  watchedKey(terminal: string): string | undefined {
+    const helpers = this.watched.get(this.owner());
+    if (helpers?.has(terminal)) return terminal;
+    const matches = [...(helpers ?? [])].filter(([, helper]) =>
+      sameTerminal(helper.terminal, terminal),
+    );
+    return matches.length === 1 ? matches[0][0] : undefined;
+  }
+
+  watchedTerminal(key: string): string {
+    return this.watched.get(this.owner())?.get(key)?.terminal ?? key;
+  }
+
+  /** Only the authenticated holder can resolve a committed ownership handoff. */
+  async locateHelper(terminal: string, session: string): Promise<HelperRoute | null> {
+    const source = `herdr:${terminal}`;
+    let value: unknown;
+    try {
+      value = await this.command("agent.helper-locate", { terminal, session }, source);
+    } catch (error) {
+      if (error instanceof Error && /Unsupported Herdr bridge command/iu.test(error.message))
+        return null;
+      throw error;
+    }
+    if (value === null) return null;
+    if (
+      !value ||
+      typeof value !== "object" ||
+      !("terminal" in value) ||
+      typeof value.terminal !== "string" ||
+      !("root" in value) ||
+      typeof value.root !== "string" ||
+      !("revision" in value) ||
+      typeof value.revision !== "number" ||
+      !Number.isSafeInteger(value.revision) ||
+      value.revision < 0 ||
+      address(`herdr:${value.terminal}`)?.terminal !== value.terminal ||
+      address(`herdr:${value.root}`)?.terminal !== value.root
+    )
+      throw failure("HERDR_INVALID_REPLY", source, "The App returned an invalid helper route.");
+    return { terminal: value.terminal, root: value.root, revision: value.revision };
+  }
+
+  /** Resolve a known watch without treating an unrelated Read as ownership proof. */
+  async resolveWatchedTerminal(terminal: string): Promise<string> {
+    const owner = this.owner();
+    const key = this.watchedKey(terminal) ?? terminal;
+    const helper = this.watched.get(owner)?.get(key);
+    if (!helper) return terminal;
+    const route = await this.locateHelper(helper.root, helper.session);
+    if (
+      owner !== this.owner() ||
+      this.watched.get(owner)?.get(key) !== helper ||
+      (route
+        ? route.root !== helper.root || route.revision !== helper.revision
+        : helper.terminal !== helper.root)
+    )
+      throw failure(
+        "HERDR_STALE_TARGET",
+        `herdr:${terminal}`,
+        "The helper's ownership changed. Check its current address and ownership.",
+      );
+    return route?.terminal ?? helper.terminal;
+  }
+
+  private async mutationIdentity(
+    source: string,
+    terminal: string,
+  ): Promise<{ terminal: string; identity: AgentIdentity | undefined }> {
+    const owner = this.owner();
+    const key = this.watchedKey(terminal) ?? terminal;
+    const helper = this.watched.get(owner)?.get(key);
+    if (!helper) return { terminal, identity: await this.identity(source, terminal) };
+    if (terminal !== key && terminal !== helper.terminal) {
+      const agents = await this.list();
+      const matches = agents.filter((agent) => sameTerminal(agent.terminal, terminal));
+      if (matches.length !== 1 || matches[0].terminal !== helper.terminal)
+        throw failure(
+          "HERDR_AMBIGUOUS_ADDRESS",
+          source,
+          "Use the helper's exact terminal address.",
+        );
+    }
+    const physical = await this.resolveWatchedTerminal(terminal);
+    const value = await this.inspect(`herdr:${physical}`);
+    const changed = () =>
+      failure(
+        "HERDR_STALE_TARGET",
+        source,
+        "The helper's Pi or ownership changed. Check its current address and ownership.",
+      );
+    if (value.session !== helper.session) throw changed();
+    const identity = { pid: value.pid, session: value.session };
+    const current = await this.command<{
+      owner: { session: string } | null;
+      revision: number;
+    } | null>(
+      "agent.ownership",
+      { action: "read", terminal: physical, expected: identity },
+      source,
+    );
+    if (
+      owner !== this.owner() ||
+      this.watched.get(owner)?.get(key) !== helper ||
+      current?.owner?.session !== owner ||
+      current.revision !== helper.revision
+    )
+      throw changed();
+    return { terminal: physical, identity };
+  }
+
   /** End the automatic authority granted to a followed helper. */
   unadopt(terminal: string, owner = this.owner()): void {
+    const helpers = this.watched.get(owner);
+    const helper = helpers?.get(terminal);
+    if (helper) {
+      this.cursors.forget(owner, helper.terminal);
+      this.sends.delete(`${owner}\0${helper.terminal}`);
+      helpers?.delete(terminal);
+    }
     const terminals = this.replicas.get(owner);
     for (const value of terminals ?? [])
       if (sameTerminal(value, terminal)) terminals?.delete(value);
@@ -456,10 +603,9 @@ export class HerdrService {
     const target = address(source);
     if (!target || target.history)
       throw failure("UNSUPPORTED_OPERATION", source, "Write a message to herdr:<terminal>.");
-    const owner = this.owner(),
-      identity =
-        (await this.identity(source, target.terminal)) ??
-        (await this.ownerIdentity(source, target.terminal));
+    const owner = this.owner();
+    const resolved = await this.mutationIdentity(source, target.terminal);
+    const identity = resolved.identity ?? (await this.ownerIdentity(source, resolved.terminal));
     if (!identity)
       throw failure(
         "HERDR_READ_FIRST",
@@ -471,15 +617,15 @@ export class HerdrService {
     try {
       await this.command(
         "agent.send",
-        { terminal: target.terminal, ...identity, message: await this.tagged(message) },
+        { terminal: resolved.terminal, ...identity, message: await this.tagged(message) },
         source,
         null,
         receipts,
       );
-      this.sends.set(`${owner}\0${target.terminal}`, {
+      this.sends.set(`${owner}\0${resolved.terminal}`, {
         at: Date.now(),
         ...identity,
-        replyHash: this.cursors.replyHash(owner, target.terminal),
+        replyHash: this.cursors.replyHash(owner, resolved.terminal),
       });
     } catch (error) {
       if (error instanceof ResourceError) throw error;
@@ -591,7 +737,9 @@ export class HerdrService {
     const selector = source.startsWith("herdr:@machine/")
       ? source.slice("herdr:@machine/".length)
       : source.slice("herdr:".length);
-    const helpers = this.replicas.get(owner) ?? new Set<string>();
+    const helpers = new Set(
+      [...(this.replicas.get(owner) ?? [])].map((key) => this.watchedTerminal(key)),
+    );
     let localName: string | undefined;
     if (selector && selector !== "@helpers") {
       const catalog = await this.machineCatalog(source);
@@ -725,8 +873,8 @@ export class HerdrService {
     const target = address(source);
     if (!target || target.history)
       throw failure("UNSUPPORTED_OPERATION", source, "Delete herdr:<terminal> to close an agent.");
-    const owner = this.owner(),
-      identity = await this.identity(source, target.terminal);
+    const owner = this.owner();
+    const { terminal, identity } = await this.mutationIdentity(source, target.terminal);
     if (!identity)
       throw failure(
         "HERDR_READ_FIRST",
@@ -734,13 +882,7 @@ export class HerdrService {
         `Read ${source} in this session before closing it.`,
       );
     try {
-      await this.command(
-        "agent.remove",
-        { terminal: target.terminal, ...identity },
-        source,
-        null,
-        receipts,
-      );
+      await this.command("agent.remove", { terminal, ...identity }, source, null, receipts);
     } catch (error) {
       if (error instanceof ResourceError) throw error;
       const reason = error instanceof Error ? error.message : String(error);
@@ -771,11 +913,11 @@ export class HerdrService {
       // A failure after the App started ending the terminal may have closed the agent already.
       throw failure("HERDR_DELETE_FAILED", source, reason, "unknown");
     }
-    this.cursors.forget(owner, target.terminal);
-    this.sends.delete(`${owner}\0${target.terminal}`);
-    const replicas = this.replicas.get(owner);
-    for (const replica of replicas ?? [])
-      if (sameTerminal(replica, target.terminal)) replicas?.delete(replica);
+    // The resource handler closes the follow (and persists its logical key).
+    // Only unattached launch pins are cleaned up here.
+    if (!this.watchedKey(target.terminal)) this.unadopt(target.terminal, owner);
+    this.cursors.forget(owner, terminal);
+    this.sends.delete(`${owner}\0${terminal}`);
   }
 }
 export function historyText(items: HistoryItem[]): string {

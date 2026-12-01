@@ -22,6 +22,7 @@ const groups: [string[], string[]][] = [
   [["herdr.broadcast"], ["herdr-broadcast"]],
   // Follow one fixture assignment through claim/release or launch/result check/close.
   // The bridge does not simulate a standing assignment or the timing of idle reminders.
+  // It returns no migrated ownership route; Teleport follows are checked separately.
   [["herdr.helper-broadcast"], ["herdr-helper-broadcast"]],
   [["herdr.profile-subagent"], ["herdr-subagent"]],
   [["herdr.replicate-message"], ["herdr-replica"]],
