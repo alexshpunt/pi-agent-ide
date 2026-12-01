@@ -19,7 +19,7 @@ const MAX_AGENTS = 20;
 /** Smallest share of the read budget one agent gets, so a long list still shows each latest reply. */
 const MIN_AGENT_BUDGET = 500;
 const PAUSE_HINT =
-  "An agent also stops to compact, teleport or reload Pi. If an agent's timeline shows such a pause rather than finished work, call wait_for_agents again for it.";
+  "A stop does not always mean the assignment is finished. Your followed helpers report their next stop automatically.";
 
 export interface WaitTiming {
   pollMs: number;
@@ -156,6 +156,7 @@ export class AgentWaiter {
     after?: string,
     onStatus?: (terminal: string, status: string) => void,
     repeat?: (observations: Observation[], signature: string) => boolean,
+    beforePoll?: (agents: Agent[]) => Promise<void>,
   ): Promise<{ observations: Observation[]; signature: string }> {
     let failures = 0;
     // A reloading Pi looks idle for a moment; only a stopped state seen on two polls in a row ends the wait.
@@ -163,7 +164,7 @@ export class AgentWaiter {
     for (;;) {
       signal.throwIfAborted();
       try {
-        const observations = await this.observe(targets, onStatus);
+        const observations = await this.observe(targets, onStatus, beforePoll);
         failures = 0;
         const current = observations && signature(observations);
         if (
@@ -193,8 +194,11 @@ export class AgentWaiter {
   private async observe(
     targets: Target[],
     onStatus?: (terminal: string, status: string) => void,
+    beforePoll?: (agents: Agent[]) => Promise<void>,
   ): Promise<Observation[] | undefined> {
-    const listed = new Map((await this.service.list()).map((agent) => [agent.terminal, agent]));
+    const agents = await this.service.list();
+    await beforePoll?.(agents);
+    const listed = new Map(agents.map((agent) => [agent.terminal, agent]));
     let working = false;
     for (const target of targets) {
       const agent = listed.get(target.listed);
@@ -235,29 +239,36 @@ export class AgentWaiter {
   }
 
   /** Render stopped observations as one read; `head` replaces the default first line. */
-  async report(
+  async report(observations: Observation[], cwd: string): Promise<string> {
+    return (await this.prepareReport(observations, cwd))();
+  }
+
+  /** Resolve settings now; record the reads only when the caller renders the report. */
+  async prepareReport(
     observations: Observation[],
     cwd: string,
     framing?: { head: string; hint: string; includeReply?: boolean },
-  ): Promise<string> {
+  ): Promise<() => string> {
     const budget = Math.max(
       MIN_AGENT_BUDGET,
       Math.floor((await this.budget(cwd)) / observations.length),
     );
-    const sections = observations.map(
-      ({ target, value, error }) =>
-        `${target.source}\n${
-          value
-            ? this.service.render(value, budget, framing?.includeReply)
-            : `status: exited\nerror: ${oneLine(messageOf(error)).slice(0, 300)}`
-        }`,
-    );
-    const head =
-      framing?.head ??
-      (observations.length === 1
-        ? `${observations[0].target.source} stopped.`
-        : `All ${observations.length} agents stopped.`);
-    return [head, ...sections, framing?.hint ?? PAUSE_HINT].join("\n\n");
+    return () => {
+      const sections = observations.map(
+        ({ target, value, error }) =>
+          `${target.source}\n${
+            value
+              ? this.service.render(value, budget, framing?.includeReply)
+              : `status: exited\nerror: ${oneLine(messageOf(error)).slice(0, 300)}`
+          }`,
+      );
+      const head =
+        framing?.head ??
+        (observations.length === 1
+          ? `${observations[0].target.source} stopped.`
+          : `All ${observations.length} agents stopped.`);
+      return [head, ...sections, framing?.hint ?? PAUSE_HINT].join("\n\n");
+    };
   }
 }
 
