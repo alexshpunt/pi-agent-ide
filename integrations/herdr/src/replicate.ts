@@ -487,6 +487,9 @@ export class ReplicaWatcher {
           current.owner === null ? "free" : current.owner.session === owner ? "mine" : "other",
       };
     if (action === "claim") {
+      // A repeated claim must not replace a verified follow with a new watch at the old address.
+      if (current.owner?.session === owner && this.service.watchedKey(target.terminal))
+        return { terminal, action };
       const claimed = await ownership(this.service, terminal, "claim", identity);
       if (claimed.owner?.session !== owner || owner !== this.owner())
         throw new Error("Session changed; inspect ownership before retrying");

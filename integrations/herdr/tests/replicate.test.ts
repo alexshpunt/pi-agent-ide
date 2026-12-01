@@ -1394,6 +1394,14 @@ describe("replica watcher", () => {
       await settle();
       expect(h.sent).toHaveLength(1);
 
+      expect(await h.watcher.tame("herdr:first/t9", "claim", "/repo")).toMatchObject({
+        terminal: "second/t9",
+        action: "claim",
+      });
+      await settle();
+      expect(h.sent).toHaveLength(1);
+      expect(h.service.watchedTerminal("first/t9")).toBe("second/t9");
+
       replica.terminal = "first/t42";
       replica.pid = 91;
       replica.status = "working";
