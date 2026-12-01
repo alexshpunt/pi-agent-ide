@@ -62,7 +62,7 @@ A bare terminal ID can also be a machine name. If both exist, the write is refus
 
 `wait_for_agents` waits until any agents you depend on stop working: each is idle, waiting for the user, in error or exited. Your replicas and sub-agents report each stop automatically. Find it through `tool_search`. Pass one address or a list as `path`. One result covers all listed agents and holds each agent's timeline, as a read does, with the read budget shared between them. It counts as a read for a later write.
 
-Calling it right after a write to an idle agent waits for that agent's reply. An agent also stops to compact, teleport or reload Pi; call the wait again for it when its timeline shows such a pause.
+Calling it right after a write to an idle agent waits for that agent's reply. A stop does not always mean the assignment is finished.
 
 By default the call waits. A new message to you during the wait moves it to the background. With `background: true` the call returns at once. A background result arrives as a message and wakes you when you are idle. Stopping your turn does not cancel background waits; reloading Pi, switching sessions or moving in the session tree does.
 
@@ -72,7 +72,7 @@ By default the call waits. A new message to you during the wait moves it to the 
 
 There is no worktree, branch or automatic join: the replica's changes appear in your directory as it makes them. Give each replica that changes files its own area, and commit the combined result yourself after checking it.
 
-Each time the replica stops (idle, waiting, in error or exited), its timeline arrives as a message, as a background `wait_for_agents` result does, and wakes you when you are idle. The replica's inherited conversation is not reported, only what it does after the copy. Messages keep arriving after every new stop until you close the replica, including when either Pi restarts in the same session. A temporarily unavailable helper remains followed; an exit is reported once and following continues in case it resumes in the same terminal. A new replica that does not start answering within three minutes is reported as a startup failure.
+Each time the replica stops (idle, waiting, in error or exited), its timeline arrives as a message, as a background `wait_for_agents` result does, and wakes you when you are idle. The replica's inherited conversation is not reported, only what it does after the copy. Messages keep arriving after every new stop until you close or release your helper. Following survives a restart in the same Pi session and a teleport to another folder, worktree or machine visible to the same Herdr App. A machine move changes the helper's address; use the address in its next notice. You still own the helper and can write to or close it without reading it first. A temporarily unavailable helper remains followed; an exit is reported once and following continues in case it resumes in the same terminal. A new replica that does not start answering within three minutes is reported as a startup failure.
 
 Write to the replica to answer its question or steer it on its assignment, without reading it first. A write or delete right after the launch can fail with `HERDR_REPLICA_STARTING` while the replica's Pi starts; try again shortly.
 
