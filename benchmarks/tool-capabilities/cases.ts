@@ -135,7 +135,7 @@ add(
 add(
   "herdr-subagent",
   ["herdr.profile-subagent"],
-  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. Read the returned agent address to check for fixture-reply, then Delete that address to close the helper. Report the fixture reply. Do not write or modify local files.',
+  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. Read the history at the returned address plus /history to check the helper’s reply, then Delete the agent address to close the helper. Report the reply. Do not write or modify local files.',
   [
     { tool: "read", args: { path: "herdr:profiles" }, contains: "research" },
     {
@@ -149,7 +149,12 @@ add(
       contains: "herdr:fixture/t9",
       after: [0],
     },
-    { tool: "read", args: { path: "herdr:fixture/t9" }, contains: "fixture-reply", after: [1] },
+    {
+      tool: "read",
+      args: { path: "herdr:fixture/t9/history" },
+      contains: "fixture-reply",
+      after: [1],
+    },
     { tool: "delete", args: { path: "herdr:fixture/t9" }, after: [2] },
   ],
   {
@@ -163,7 +168,7 @@ add(
 add(
   "herdr-replica",
   ["herdr.replicate-message"],
-  'Start a replica named check-fixture with task "Inspect the fixture after I send the marker." Write "hello-fixture" to the returned agent address as the marker it needs for that assignment. Read the same address to check for fixture-reply, then Delete it to close the helper. Report the fixture reply. Do not write or modify local files.',
+  'Start a replica named check-fixture with task "Inspect the fixture after I send the marker." Write "hello-fixture" to the returned agent address as the marker it needs for that assignment. Read the history at that address plus /history to check the helper’s reply, then Delete the agent address to close the helper. Report the reply. Do not write or modify local files.',
   [
     {
       tool: "replicate",
@@ -171,7 +176,12 @@ add(
       contains: "herdr:fixture/t9",
     },
     { tool: "write", args: { path: "herdr:fixture/t9", content: "hello-fixture" }, after: [0] },
-    { tool: "read", args: { path: "herdr:fixture/t9" }, contains: "fixture-reply", after: [1] },
+    {
+      tool: "read",
+      args: { path: "herdr:fixture/t9/history" },
+      contains: "fixture-reply",
+      after: [1],
+    },
     { tool: "delete", args: { path: "herdr:fixture/t9" }, after: [2] },
   ],
   {
