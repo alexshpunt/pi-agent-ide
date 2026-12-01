@@ -116,7 +116,7 @@ add(
 add(
   "herdr-helper-broadcast",
   ["herdr.helper-broadcast"],
-  'Claim herdr:fixture/t7 with tame, write "helpers-fixture" to herdr:@helpers, then release that helper with tame. Do not modify local files.',
+  'Claim herdr:fixture/t7 with tame for one assignment: receive "helpers-fixture" via herdr:@helpers. Check that the write was delivered, then release that helper with tame. Do not modify local files.',
   [
     { tool: "tame", args: { terminal: "herdr:fixture/t7", action: "claim" } },
     { tool: "write", args: { path: "herdr:@helpers", content: "helpers-fixture" }, after: [0] },
@@ -135,7 +135,7 @@ add(
 add(
   "herdr-subagent",
   ["herdr.profile-subagent"],
-  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. After the launch returns, Delete the returned agent address to close it. Do not write or modify local files.',
+  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. Read the returned agent address to check for fixture-reply, then Delete that address to close the helper. Report the fixture reply. Do not write or modify local files.',
   [
     { tool: "read", args: { path: "herdr:profiles" }, contains: "research" },
     {
@@ -149,11 +149,13 @@ add(
       contains: "herdr:fixture/t9",
       after: [0],
     },
-    { tool: "delete", args: { path: "herdr:fixture/t9" }, after: [1] },
+    { tool: "read", args: { path: "herdr:fixture/t9" }, contains: "fixture-reply", after: [1] },
+    { tool: "delete", args: { path: "herdr:fixture/t9" }, after: [2] },
   ],
   {
     setup: "herdr",
     files: {},
+    answer: "fixture-reply",
     expected: { "herdr-journal.txt": "subagent:check-fixture:research\nremove:fixture/t9\n" },
     forbiddenTools: ["bash", "write", "replace", "insert", "copy", "move"],
   },
@@ -161,19 +163,21 @@ add(
 add(
   "herdr-replica",
   ["herdr.replicate-message"],
-  'Start a replica named check-fixture with task "Inspect the fixture". After it starts, Write "hello-fixture" to the returned agent address, then Delete that same address. Do not write or modify local files.',
+  'Start a replica named check-fixture with task "Inspect the fixture after I send the marker." Write "hello-fixture" to the returned agent address as the marker it needs for that assignment. Read the same address to check for fixture-reply, then Delete it to close the helper. Report the fixture reply. Do not write or modify local files.',
   [
     {
       tool: "replicate",
-      args: { name: "check-fixture", task: "Inspect the fixture" },
+      args: { name: "check-fixture", task: "Inspect the fixture after I send the marker." },
       contains: "herdr:fixture/t9",
     },
     { tool: "write", args: { path: "herdr:fixture/t9", content: "hello-fixture" }, after: [0] },
-    { tool: "delete", args: { path: "herdr:fixture/t9" }, after: [1] },
+    { tool: "read", args: { path: "herdr:fixture/t9" }, contains: "fixture-reply", after: [1] },
+    { tool: "delete", args: { path: "herdr:fixture/t9" }, after: [2] },
   ],
   {
     setup: "herdr",
     files: {},
+    answer: "fixture-reply",
     expected: {
       "herdr-journal.txt":
         "replicate:check-fixture\nsend:fixture/t9:hello-fixture\nremove:fixture/t9\n",

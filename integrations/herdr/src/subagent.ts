@@ -5,6 +5,7 @@ import { Type } from "typebox";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import { failure, type RecoveryReceipt } from "./service.ts";
 import { oneLine } from "./timeline.ts";
+import { launchedHelperGuidance, steerHelperGuidance } from "./helper-guidance.ts";
 import {
   NESTING_LIMIT,
   namePattern,
@@ -51,7 +52,7 @@ export function subagentAssignment(
   askUser = false,
 ): string {
   return [
-    `You are a sub-agent started with subagent as "${name}" by another agent for work it delegated. That agent receives your timeline each time you stop and answers your messages; it closes you when your work is done.`,
+    `You are a sub-agent started with subagent as "${name}" by another agent for work it delegated. That agent receives your timeline each time you stop and answers your messages; it closes you when it checks your finished result, unless your assignment explicitly says to stay open and take new requests.`,
     "",
     "Rules for a sub-agent:",
     "- Complete only the assignment below.",
@@ -67,7 +68,7 @@ export function subagentAssignment(
           "- You work in the same directory tree as the agent that started you, and it changes other files at the same time. Change only the files your assignment covers, and do not commit or change Git state unless your assignment says so.",
         ]
       : []),
-    "- When you finish, stop with a final message: the result, the files you changed, and what is left or failed.",
+    "- When you finish, stop with a final message: the result, the files you changed, and what is left or failed. Stay open and take new requests only if the assignment explicitly says to do so.",
     "",
     "Your assignment:",
     task,
@@ -84,14 +85,16 @@ export function registerSubagent(
     name: "subagent",
     label: "Sub-agent",
     description:
-      "Use subagent to delegate work whose result you need to a fresh agent in its own Herdr space. It starts without your conversation, with the workflow profile you choose. Each time it stops, its timeline arrives here as a message until you close it.",
+      "Use subagent to delegate one assignment whose result you need to a fresh agent in its own Herdr space. It starts without your conversation, with the workflow profile you choose. Each time it stops, its timeline arrives here as a message until you close it.",
     promptSnippet: "Delegate work whose result you need to a fresh agent you follow.",
     promptGuidelines: [
       "Use subagent for work whose result you need, including a whole task with an issue ID, when the worker does not need your context. Use replicate when it does. Use agent only when the user explicitly asks for a separate, independent agent.",
       "Read herdr:profiles before starting a sub-agent, and choose the profile whose description fits the task.",
       "Write the task so that it stands alone: the sub-agent knows nothing of your conversation. Name what to find out or do, where, and the result you expect back.",
-      "Start independent side tracks together and continue your own work. Each time a sub-agent stops, its timeline arrives as a message: answer its question or steer it with write to its herdr: address, and close it with delete once its result is in and checked. When nothing significant happened and the sub-agent keeps working, stay silent: end your turn without a message. Do not poll; after finishing your own work, end your turn.",
-      "If you are a sub-agent, complete only your assignment and follow its rules, then stop with a final message: the result, the files you changed, and what is left or failed.",
+      launchedHelperGuidance,
+      steerHelperGuidance,
+      "Start independent side tracks together and continue your own work. Each time a sub-agent stops, its timeline arrives as a message. When nothing significant happened and the sub-agent keeps working, stay silent: end your turn without a message. Do not poll; after finishing your own work, end your turn.",
+      "If you are a sub-agent, complete only your assignment. Unless it explicitly says to stay open and take new requests, stop when finished with a final message: the result, the files you changed, and what is left or failed.",
     ],
     parameters: Type.Object(
       {
@@ -304,7 +307,7 @@ export function registerSubagent(
         content: [
           {
             type: "text",
-            text: `Sub-agent ${params.name} started in ${source}${model} (profile ${params.profile}), its own Herdr space, working in ${folder}.${waiting}${asks} Each time it stops, its timeline arrives here as a message. Steer it with write to ${source}; close it with delete once its result is in and checked.`,
+            text: `Sub-agent ${params.name} started in ${source}${model} (profile ${params.profile}), its own Herdr space, working in ${folder}.${waiting}${asks} Each time it stops, its timeline arrives here as a message. ${steerHelperGuidance} ${launchedHelperGuidance}`,
           },
         ],
         details,

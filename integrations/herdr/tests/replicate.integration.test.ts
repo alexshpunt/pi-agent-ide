@@ -40,11 +40,15 @@ test("replicate starts a followed replica that the original steers and closes", 
       timeoutMs: 90000,
       conversation: [
         calls(["deep", "replicate", { name: "too-deep", task: "Nested too deep." }]),
-        calls(["rep", "replicate", { name: "check-auth", task: "Check the auth module." }]),
+        calls(["rep", "replicate", { name: "check-auth", task: "Check both login and logout." }]),
         calls(["work", "herdr_replica_fixture", { status: "working" }]),
-        calls(["finish", "herdr_replica_fixture", { status: "done", reply: "first-result" }]),
+        calls([
+          "finish",
+          "herdr_replica_fixture",
+          { status: "done", reply: "login-checked; logout remains" },
+        ]),
         assistantMessage([text("Working on my own block.", once)]),
-        calls(["steer", "write", { path: "herdr:laptop/t9", content: "Also check logout." }]),
+        calls(["steer", "write", { path: "herdr:laptop/t9", content: "Finish the logout check." }]),
         assistantMessage([text("Steered the replica.", once)]),
         calls(["close", "delete", { path: "herdr:laptop/t9" }]),
         calls(["state", "herdr_replica_fixture", {}]),
@@ -84,7 +88,7 @@ test("replicate starts a followed replica that the original steers and closes", 
     expect(state.launch).toMatchObject({ name: "check-auth", folder: state.cwd, copiedUser: true });
     expect(state.launch.model).toMatch(/^[^/]+\/.+/u);
     expect(state.launch.task).toContain("check-auth");
-    expect(state.launch.task).toContain("Check the auth module.");
+    expect(state.launch.task).toContain("Check both login and logout.");
     expect(state.launch.header.parentSession).toMatch(/\.jsonl$/u);
     // The copy holds the refused call's result too; the open replicate call gets the replica's own answer.
     expect(state.launch.answers).toEqual([
@@ -93,7 +97,7 @@ test("replicate starts a followed replica that the original steers and closes", 
     ]);
     expect(state.refusedSession).toMatch(/\.jsonl$/u);
     expect(existsSync(state.refusedSession)).toBe(false);
-    expect(state.sent).toEqual(["Also check logout."]);
+    expect(state.sent).toEqual(["Finish the logout check."]);
     expect(state.replica).toBeNull();
     expect(state.commands).toContain("agent.remove");
     expect(getToolExecution(result, "steer").isError).toBe(false);
@@ -106,8 +110,8 @@ test("replicate starts a followed replica that the original steers and closes", 
       .map((entry) => String(entry.content));
     expect(messages).toHaveLength(2);
     expect(messages[0]).toContain("herdr:laptop/t9");
-    expect(messages[0]).toContain("first-result");
-    expect(messages[1]).toContain("answer-to: Also check logout.");
+    expect(messages[0]).toContain("login-checked; logout remains");
+    expect(messages[1]).toContain("answer-to: Finish the logout check.");
     expect(
       branch.some(
         (entry) => entry.type === "custom" && entry.customType === "herdr-replica-closed",
@@ -117,8 +121,8 @@ test("replicate starts a followed replica that the original steers and closes", 
     const requests = result.providerRequests.map((request) => JSON.stringify(request));
     expect(requests).toHaveLength(10);
     // Each replica stop started a turn of the idle original.
-    expect(requests[5]).toContain("first-result");
-    expect(requests[7]).toContain("answer-to: Also check logout.");
+    expect(requests[5]).toContain("login-checked; logout remains");
+    expect(requests[7]).toContain("answer-to: Finish the logout check.");
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
