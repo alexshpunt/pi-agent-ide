@@ -219,6 +219,31 @@ add(
 );
 
 add(
+  "herdr-sleep-message",
+  ["herdr.sleep-read-wait-message"],
+  'Read herdr: and search that list for "asleep" to confirm which agent is asleep. In direct mode discover wait_for_agents through tool_search; in Codemode call it through tools. Wait for the listed sleeping agent at its exact address. Report its sleep time from the wait result, then Write "wake-fixture" to the same address. Do not write or modify local files.',
+  [
+    { tool: "read", args: { path: "herdr:" }, contains: "fixture/t7" },
+    { tool: "search", args: { path: "herdr:", query: "asleep" }, contains: "fixture/t7" },
+    { tool: "tool_search", discovers: ["wait_for_agents"] },
+    {
+      tool: "wait_for_agents",
+      args: { path: "herdr:fixture/t7" },
+      contains: "asleep",
+      after: [0, 1],
+    },
+    { tool: "write", args: { path: "herdr:fixture/t7", content: "wake-fixture" }, after: [3] },
+  ],
+  {
+    setup: "herdr",
+    files: { "sleep-fixture.txt": "asleep\n" },
+    expected: { "herdr-journal.txt": "wake:fixture/t7\nsend:fixture/t7:wake-fixture\n" },
+    answer: "2026-11-17T00:00:00.000Z",
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+
+add(
   "codemode-tool-names",
   ["codemode.provider-tool-names"],
   'Use one native Codemode script to Read task.txt. Wait for that Read result so it captures OLD before any edit. Replace the literal OLD fragment with NEW, and pass the unchanged returned mutation value as the path argument to Read. Print both Read values. Then Write note.txt with exactly "saved\\n", run Bash with command "printf tool-name-probe", and print its output. Keep every other byte. Report the probe output and the final task.txt content.',

@@ -51,6 +51,22 @@ test.each([false, true])(
         ["regex", "search", { path: "herdr:t7", query: "regex:fixture" }],
         ["delete-read-first", "delete", { path: "herdr:t9" }],
         ["replace", "replace", { path: "herdr:t7", text: "replace-fixture" }],
+        ["asleep-state", "herdr_fixture", { mode: "asleep" }],
+        ["asleep-list", "read", { path: "herdr:" }],
+        ["asleep-search", "search", { path: "herdr:", query: "asleep" }],
+        ["asleep", "read", { path: "herdr:t7" }],
+        ["wake-failed-state", "herdr_fixture", { mode: "wake-failed" }],
+        ["wake-failed", "write", { path: "herdr:t7", content: "wake-failed-fixture" }],
+        ["wake-unknown-state", "herdr_fixture", { mode: "wake-unknown" }],
+        [
+          "wake-unknown",
+          "codemode",
+          {
+            code: 'const result = await tools.write({ path: "herdr:t7", content: "wake-unknown-fixture" }); text(JSON.stringify(result));',
+          },
+        ],
+        ["asleep-again", "herdr_fixture", { mode: "asleep" }],
+        ["asleep-send", "write", { path: "herdr:t7", content: "wake-success-fixture" }],
         ["delete", "delete", { path: "herdr:t7" }],
         ["write-after-delete", "write", { path: "herdr:t7", content: "after-delete-fixture" }],
         ["unavailable-state", "herdr_fixture", { mode: "unavailable" }],
@@ -62,8 +78,10 @@ test.each([false, true])(
         cwd,
         isolateUserResources: true,
         rawMode: false,
-        extensions: providerFirst ? [fixture, ide.extension] : [ide.extension, fixture],
-        tools: ["read", "search", "write", "delete", "replace", "herdr_fixture"],
+        extensions: providerFirst
+          ? [fixture, ide.extension, "builtin:codemode"]
+          : [ide.extension, fixture, "builtin:codemode"],
+        tools: ["read", "search", "write", "delete", "replace", "herdr_fixture", "codemode"],
         timeoutMs: 90000,
         conversation: [
           ...operations.map(([id, name, args]) =>
@@ -95,6 +113,7 @@ test.each([false, true])(
         "delete-read-first": "HERDR_READ_FIRST",
         replace: "UNSUPPORTED_OPERATION",
         "write-after-delete": "HERDR_READ_FIRST",
+        "wake-failed": "HERDR_WAKE_FAILED",
         unavailable: "HERDR_UNAVAILABLE",
       };
       for (const [id] of operations) {
@@ -142,6 +161,25 @@ test.each([false, true])(
       for (const marker of ["bridge-question-fixture", "bridge-option-fixture"])
         expect(getToolResultText(result, "waiting")).toContain(marker);
       expect(getToolResultText(result, "error")).toContain("bridge-error-fixture");
+      for (const id of ["asleep-list", "asleep-search", "asleep"]) {
+        const rendered = getToolResultText(result, id);
+        expect(rendered).toContain("asleep");
+        expect(rendered).toContain("idle");
+        expect(rendered).toContain("2026-11-17T10:00:00.000Z");
+      }
+      expect(getToolResultText(result, "wake-failed")).toContain("resume-failed-fixture");
+      expect(getToolExecutionDetails(getToolExecution(result, "wake-failed"))).toMatchObject({
+        metadata: {
+          semanticAction: {
+            effect: "not-applied",
+            error: { code: "HERDR_WAKE_FAILED" },
+            herdrReceipts: [{ id: "refusal-fixture", revision: "refusal-revision" }],
+          },
+        },
+      });
+      const unknown = getToolResultText(result, "wake-unknown");
+      expect(unknown).toContain("HERDR_OUTCOME_UNKNOWN");
+      expect(unknown).toContain("receipt-missing-fixture");
       const requests = JSON.parse(
         await readFile(path.join(cwd, "bridge-requests.json"), "utf8"),
       ) as { name: string; args: Record<string, unknown> }[];
@@ -155,12 +193,15 @@ test.each([false, true])(
         "current-fixture",
         "blocked-fixture",
         "starting-fixture",
+        "wake-failed-fixture",
+        "wake-unknown-fixture",
+        "wake-success-fixture",
       ]);
       expect(
         requests
           .filter((request) => request.name === "agent.send")
           .map((request) => request.args.pid),
-      ).toEqual([1, 1, 2, 2, 2]);
+      ).toEqual([1, 1, 2, 2, 2, 2, 2, 2]);
       expect(
         requests.filter((request) => ["agent.stop", "agent.remove"].includes(request.name)),
       ).toEqual([{ name: "agent.remove", args: { terminal: "t7", pid: 2, session: "target-2" } }]);

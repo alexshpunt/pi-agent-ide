@@ -19,12 +19,17 @@ export interface PendingItem {
   startedAt: number;
   endedAt?: number;
 }
-export interface Inspection {
+export interface AgentLifecycle {
+  state?: string;
+  status?: string;
+  exited?: boolean;
+  slept_at?: number | null;
+  wake_error?: string | null;
+}
+export interface Inspection extends AgentLifecycle {
   terminal: string;
   name?: string;
   state: string;
-  status?: string;
-  exited?: boolean;
   pid: number;
   session: string;
   inspection: {
@@ -39,19 +44,37 @@ export interface Inspection {
     events: Event[];
   };
 }
-export type Status = "working" | "waiting" | "idle" | "error" | "exited" | "stopped by user";
-export function agentStatusOf(value: {
-  status?: string;
-  state?: string;
-  exited?: boolean;
-}): Status {
-  if (value.exited || value.status === "exited" || value.state !== "live") return "exited";
+type SleepStatus = "asleep" | "waking";
+export type Status =
+  | "working"
+  | "waiting"
+  | "idle"
+  | "error"
+  | "exited"
+  | "stopped by user"
+  | SleepStatus;
+
+export function sleepState(value: AgentLifecycle): SleepStatus | undefined {
+  return value.state === "asleep" || value.state === "waking" ? value.state : undefined;
+}
+
+function terminalStatus(value: AgentLifecycle): SleepStatus | "exited" | undefined {
+  return (
+    sleepState(value) ??
+    (value.exited || value.status === "exited" || value.state !== "live" ? "exited" : undefined)
+  );
+}
+
+export function agentStatusOf(value: AgentLifecycle): Status {
+  const state = terminalStatus(value);
+  if (state) return state;
   if (value.status === "blocked") return "waiting";
   if (value.status === "working" || value.status === "error") return value.status;
   return "idle";
 }
 export function statusOf(value: Inspection): Status {
-  if (value.exited || value.status === "exited" || value.state !== "live") return "exited";
+  const state = terminalStatus(value);
+  if (state) return state;
   if (value.inspection.pendingQuestion) return "waiting";
   if (value.inspection.busy) return "working";
   if (value.inspection.aborted) return "stopped by user";
@@ -61,6 +84,29 @@ export function statusOf(value: Inspection): Status {
 export const clean = (text: string) =>
   stripVTControlCharacters(text).replace(/[\u0000-\u0008\u000B-\u001F\u007F]/gu, "");
 export const oneLine = (text: string) => clean(text).replace(/\s+/gu, " ").trim();
+
+function isoTime(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 8.64e15
+    ? new Date(value).toISOString()
+    : "unknown";
+}
+
+export function sleepDetails(value: AgentLifecycle): string | undefined {
+  if (!sleepState(value)) return undefined;
+  const last =
+    value.status === "done" || value.status === "idle"
+      ? "idle"
+      : value.status === "blocked"
+        ? "waiting"
+        : value.status === "working" || value.status === "error"
+          ? value.status
+          : "unknown";
+  return `last status: ${last} · slept at: ${isoTime(value.slept_at)}`;
+}
+
+export function appReason(value: unknown): string | undefined {
+  return typeof value === "string" ? cut(oneLine(value), 300) || undefined : undefined;
+}
 
 /** Keep both ends and count removed UTF-16 characters, without splitting a surrogate. */
 export function cut(text: string, limit: number): string {
@@ -87,10 +133,7 @@ export function budgetValue(raw: unknown): number {
 function pendingLine(item: PendingItem, now = Date.now()): string {
   const seconds = Math.max(0, Math.floor(((item.endedAt ?? now) - item.startedAt) / 1000));
   const age = seconds >= 60 ? `${Math.floor(seconds / 60)}m` : `${seconds}s`;
-  const started =
-    Number.isFinite(item.startedAt) && Math.abs(item.startedAt) <= 8.64e15
-      ? new Date(item.startedAt).toISOString()
-      : "unknown";
+  const started = isoTime(item.startedAt);
   return `${oneLine(item.kind)}: ${oneLine(item.summary)} · ${oneLine(item.state)} · started ${started} · ${age}${item.wakes === true ? ` · wakes on ${oneLine(item.wakeOn || "its event")}` : item.wakes === null ? " · wake unknown" : " · no wake registered"}`;
 }
 
@@ -129,6 +172,10 @@ export function renderTimeline(value: Inspection, budget: number, unchanged = fa
   const status = statusOf(value);
   let header = `status: ${status} · ${oneLine(value.name || value.terminal)}`;
   const sticky: { prefix: string; text: string }[] = [];
+  const retention = sleepDetails(value);
+  if (retention) sticky.push({ prefix: "", text: retention });
+  const wakeError = status === "asleep" ? appReason(value.wake_error) : undefined;
+  if (wakeError) sticky.push({ prefix: "wake error: ", text: wakeError });
   const pending = pendingBlock(value, Math.floor(budget * 0.4));
   if (pending) sticky.push({ prefix: "pending: ", text: pending });
   if (status === "waiting" && snapshot.pendingQuestion)

@@ -3,10 +3,13 @@ import { ResourceError } from "pi-agent-ide/api/resource";
 import {
   ReadCursor,
   agentStatusOf,
+  appReason,
   clean,
   oneLine,
   renderTimeline,
   replyHashOf,
+  sleepDetails,
+  type AgentLifecycle,
   type Inspection,
 } from "./timeline.ts";
 
@@ -33,15 +36,13 @@ export interface HistoryItem {
   tool?: string;
   text: string;
 }
-export interface Agent {
+export interface Agent extends AgentLifecycle {
   terminal: string;
   name?: string;
-  status?: string;
-  state?: string;
-  exited?: boolean;
 }
 export function agentLine(agent: Agent): string {
-  return `${agent.terminal} · ${oneLine(agent.name || agent.terminal)} · ${agentStatusOf(agent)}`;
+  const sleep = sleepDetails(agent);
+  return `${agent.terminal} · ${oneLine(agent.name || agent.terminal)} · ${agentStatusOf(agent)}${sleep ? ` · ${sleep}` : ""}`;
 }
 export function failure(
   code: string,
@@ -226,11 +227,31 @@ export class HerdrService {
             reason: typeof reason === "string" ? reason : undefined,
           });
         }
+        const reason = appReason("message" in error ? error.message : undefined);
+        const detail = reason ? ` App: ${reason}` : "";
+        if (
+          name === "agent.send" &&
+          error.code === "HERDR_WAKE_FAILED" &&
+          error.effect === "message-not-sent"
+        ) {
+          if (
+            "requestId" in error &&
+            typeof error.requestId === "string" &&
+            "revision" in error &&
+            typeof error.revision === "string"
+          )
+            receipts?.push({ id: error.requestId, revision: error.revision });
+          throw failure(
+            "HERDR_WAKE_FAILED",
+            source,
+            `The message was not sent. Check the target before retrying.${detail}`,
+          );
+        }
         if (error.code === "HERDR_OUTCOME_UNKNOWN" && error.effect === "unknown")
           throw failure(
             "HERDR_OUTCOME_UNKNOWN",
             source,
-            "The request's outcome is unknown. Inspect its effects before retrying a mutation.",
+            `The request's outcome is unknown. Inspect its effects before retrying a mutation.${detail}`,
             "unknown",
           );
       }

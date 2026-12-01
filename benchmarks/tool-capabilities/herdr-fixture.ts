@@ -7,11 +7,17 @@ export default async function fixture(pi: ExtensionAPI) {
   let cwd = "";
   let launched = false;
   let ownerSession = "";
+  let asleep = false;
+  const sleeping = { state: "asleep", status: "done", slept_at: 1794873600000 };
   const owners = new Map<string, string>();
   let revision = 0;
-  pi.on("session_start", (_event, context) => {
+  pi.on("session_start", async (_event, context) => {
     cwd = context.cwd;
     ownerSession = context.sessionManager.getSessionId();
+    asleep = await readFile(path.join(cwd, "sleep-fixture.txt"), "utf8").then(
+      (value) => value === "asleep\n",
+      () => false,
+    );
   });
   const record = (text: string) => appendFile(path.join(cwd, "herdr-journal.txt"), `${text}\n`);
   pi.events.on("herdr:bridge", (request: unknown) => {
@@ -38,7 +44,13 @@ export default async function fixture(pi: ExtensionAPI) {
           return {
             agents: [
               { terminal: "fixture/t0", name: "fixture-sender", state: "live", status: "done" },
-              { terminal: "fixture/t7", name: "fixture-agent", state: "live", status: "done" },
+              {
+                terminal: "fixture/t7",
+                name: "fixture-agent",
+                state: "live",
+                status: "done",
+                ...(asleep ? sleeping : {}),
+              },
               ...(launched
                 ? [{ terminal: "fixture/t9", name: "fixture-child", state: "live", status: "done" }]
                 : []),
@@ -48,6 +60,20 @@ export default async function fixture(pi: ExtensionAPI) {
           const terminal = String(args.terminal);
           if (terminal !== "fixture/t7" && !(terminal === "fixture/t9" && launched))
             throw Error("No such terminal");
+          if (terminal === "fixture/t7" && asleep)
+            return {
+              terminal,
+              name: "fixture-agent",
+              ...sleeping,
+              pid: 1,
+              session: "fixture-session",
+              inspection: {
+                busy: false,
+                failed: false,
+                omitted: { calls: 0, reasoning: 0 },
+                events: [],
+              },
+            };
           return {
             terminal,
             name: "fixture-agent",
@@ -131,8 +157,13 @@ export default async function fixture(pi: ExtensionAPI) {
             args.session !== "fixture-session"
           )
             throw Error("PID or session changed");
-          if (name === "agent.send") await record(`send:${terminal}:${String(args.message)}`);
-          else {
+          if (name === "agent.send") {
+            if (terminal === "fixture/t7" && asleep) {
+              await record(`wake:${terminal}`);
+              asleep = false;
+            }
+            await record(`send:${terminal}:${String(args.message)}`);
+          } else {
             await record(`remove:${terminal}`);
             if (terminal === "fixture/t9") launched = false;
           }

@@ -12,7 +12,15 @@ import {
   type Agent,
   type HerdrService,
 } from "./service.ts";
-import { agentStatusOf, oneLine, replyHashOf, statusOf, type Inspection } from "./timeline.ts";
+import {
+  agentStatusOf,
+  oneLine,
+  replyHashOf,
+  sleepState,
+  statusOf,
+  type Inspection,
+  type Status,
+} from "./timeline.ts";
 
 export const WAIT_MESSAGE = "herdr-agents-wait";
 const MAX_AGENTS = 20;
@@ -58,6 +66,9 @@ export const signature = (observations: Observation[]) =>
             value.inspection.lastError ?? "",
             value.inspection.pending ?? null,
             value.inspection.pendingOmitted ?? null,
+            ...(sleepState(value)
+              ? [value.status ?? null, value.slept_at ?? null, value.wake_error ?? null]
+              : []),
           ]
         : [target.terminal, "gone"],
     ),
@@ -153,10 +164,19 @@ export class AgentWaiter {
   async settle(
     targets: Target[],
     signal: AbortSignal,
-    after?: string,
-    onStatus?: (terminal: string, status: string) => void,
-    repeat?: (observations: Observation[], signature: string) => boolean,
-    beforePoll?: (agents: Agent[]) => Promise<void>,
+    {
+      after,
+      onStatus,
+      repeat,
+      beforePoll,
+      accept,
+    }: {
+      after?: string;
+      onStatus?: (terminal: string, status: Status) => void;
+      repeat?: (observations: Observation[], signature: string) => boolean;
+      beforePoll?: (agents: Agent[]) => Promise<void>;
+      accept?: (observations: Observation[]) => boolean;
+    } = {},
   ): Promise<{ observations: Observation[]; signature: string }> {
     let failures = 0;
     // A reloading Pi looks idle for a moment; only a stopped state seen on two polls in a row ends the wait.
@@ -166,7 +186,8 @@ export class AgentWaiter {
       try {
         const observations = await this.observe(targets, onStatus, beforePoll);
         failures = 0;
-        const current = observations && signature(observations);
+        const current =
+          observations && (!accept || accept(observations)) ? signature(observations) : undefined;
         if (
           observations &&
           current &&
@@ -193,22 +214,21 @@ export class AgentWaiter {
   /** Returns observations once every target has stopped, or undefined while any still works. */
   private async observe(
     targets: Target[],
-    onStatus?: (terminal: string, status: string) => void,
+    onStatus?: (terminal: string, status: Status) => void,
     beforePoll?: (agents: Agent[]) => Promise<void>,
   ): Promise<Observation[] | undefined> {
     const agents = await this.service.list();
     await beforePoll?.(agents);
     const listed = new Map(agents.map((agent) => [agent.terminal, agent]));
-    let working = false;
+    let unsettled = false;
     for (const target of targets) {
       const agent = listed.get(target.listed);
-      onStatus?.(target.terminal, agent ? agentStatusOf(agent) : "exited");
-      if (agent && agentStatusOf(agent) === "working") {
-        this.service.acknowledge(target.terminal);
-        working = true;
-      }
+      const status = agent ? agentStatusOf(agent) : "exited";
+      onStatus?.(target.terminal, status);
+      if (status === "working") this.service.acknowledge(target.terminal);
+      if (status === "working" || status === "waking") unsettled = true;
     }
-    if (working) return undefined;
+    if (unsettled) return undefined;
     const observations = await Promise.all(
       targets.map(async (target): Promise<Observation> => {
         const agent = listed.get(target.listed);
@@ -225,10 +245,8 @@ export class AgentWaiter {
       if (!value) continue;
       const status = statusOf(value);
       onStatus?.(target.terminal, status);
-      if (status === "working") {
-        this.service.acknowledge(target.terminal);
-        return undefined;
-      }
+      if (status === "working") this.service.acknowledge(target.terminal);
+      if (status === "working" || status === "waking") return undefined;
       if (
         (status === "idle" || status === "error" || status === "stopped by user") &&
         this.service.sendPending(value, this.timing.sendGraceMs)

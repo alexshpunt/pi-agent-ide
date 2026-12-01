@@ -1,7 +1,16 @@
 import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { agentStatusOf, clean, cut, oneLine } from "./timeline.ts";
+import {
+  agentStatusOf,
+  appReason,
+  clean,
+  cut,
+  oneLine,
+  sleepDetails,
+  sleepState,
+  type AgentLifecycle,
+} from "./timeline.ts";
 
 const DELIVERY = "herdr-recovery";
 const WAKE = "herdr-recovery-wake";
@@ -46,6 +55,13 @@ const isItem = (value: unknown): value is RecoveryItem => {
   );
 };
 
+const lifecycleOf = (value: Record<string, unknown> | undefined): AgentLifecycle => ({
+  state: typeof value?.state === "string" ? value.state : undefined,
+  status: typeof value?.status === "string" ? value.status : undefined,
+  exited: value?.exited === true,
+  slept_at: typeof value?.slept_at === "number" ? value.slept_at : undefined,
+});
+
 const addressOf = (value: unknown): string | undefined => {
   const terminal = record(value)?.terminal;
   return typeof terminal === "string" && /^(?:[^\s/:#]+\/)?t[a-zA-Z0-9]+$/u.test(terminal)
@@ -88,11 +104,19 @@ function describeOutcome(item: RecoveryItem): string {
     readOnly
       ? "An interrupted Herdr read has no confirmed result. Repeat the read."
       : `The interrupted ${actionName[item.operation] ?? "Herdr action"} may have taken effect. ${target ? `Read ${target}` : "Read herdr:"} before retrying.`;
-  if (item.state === "unknown") return uncertain(related);
-  if (item.state === "error" && record(item.error)?.effect !== "not-applied")
-    return uncertain(related);
+  const error = record(item.error);
+  const reasonText = appReason(error?.message);
+  const appDetail = reasonText ? ` App: ${reasonText}` : "";
+  if (item.state === "unknown") return uncertain(related) + appDetail;
   if (item.state === "error") {
-    const reason = record(item.error)?.reason;
+    if (
+      item.operation === "agent.send" &&
+      error?.code === "HERDR_WAKE_FAILED" &&
+      error.effect === "message-not-sent"
+    )
+      return `The interrupted message was not sent because the target could not wake. ${related ? `Read ${related}` : "Read herdr:"} before retrying.${appDetail}`;
+    if (error?.effect !== "not-applied") return uncertain(related) + appDetail;
+    const reason = error.reason;
     const guidance =
       reason === "queue"
         ? "Wait for other Herdr requests to finish, then retry."
@@ -114,15 +138,10 @@ function describeOutcome(item: RecoveryItem): string {
         address = addressOf(entry);
       if (!agent || !address) return undefined;
       const name = typeof agent.name === "string" ? oneLine(agent.name) : "Agent";
-      const status =
-        typeof agent.state === "string"
-          ? agentStatusOf({
-              state: agent.state,
-              status: typeof agent.status === "string" ? agent.status : undefined,
-              exited: agent.exited === true,
-            })
-          : undefined;
-      return `${name || "Agent"} at ${address}${status ? ` is ${status}` : ""}.`;
+      const lifecycle = lifecycleOf(agent);
+      const status = lifecycle.state ? agentStatusOf(lifecycle) : undefined;
+      const sleep = sleepDetails(lifecycle);
+      return `${name || "Agent"} at ${address}${status ? ` is ${status}` : ""}${sleep ? ` (${sleep})` : ""}.`;
     });
     if (agents.some((agent: unknown) => !agent))
       return "The recovered agent list was incomplete. Read herdr: again.";
@@ -132,8 +151,10 @@ function describeOutcome(item: RecoveryItem): string {
   if (item.operation === "agent.inspect" && source && inspection) {
     if (typeof inspection.busy !== "boolean")
       return `The recovered inspection was incomplete. Read ${source} again.`;
+    const lifecycle = lifecycleOf(result);
     const status =
-      result?.exited === true || result?.state === "exited" || result?.status === "exited"
+      sleepState(lifecycle) ??
+      (result?.exited === true || result?.state === "exited" || result?.status === "exited"
         ? "exited"
         : inspection.pendingQuestion
           ? "waiting for an answer"
@@ -141,7 +162,9 @@ function describeOutcome(item: RecoveryItem): string {
             ? "working"
             : inspection.failed
               ? "in error"
-              : "idle";
+              : "idle");
+    const sleep = sleepDetails(lifecycle);
+    const wakeError = status === "asleep" ? appReason(result?.wake_error) : undefined;
     const question = proseExcerpt(inspection.pendingQuestion, 300);
     const events = Array.isArray(inspection.events) ? inspection.events : [];
     const reply = events
@@ -149,7 +172,8 @@ function describeOutcome(item: RecoveryItem): string {
       .findLast((event) => event?.kind === "reply" && typeof event.text === "string");
     const latest = proseExcerpt(reply?.text, 500);
     return [
-      `The agent at ${source} is ${status}.`,
+      `The agent at ${source} is ${status}${sleep ? ` (${sleep})` : ""}.`,
+      wakeError && `Wake error: ${wakeError}`,
       question?.text && `Question: ${question.text}`,
       question?.incomplete && `Read ${source} for the full question.`,
       latest?.text && `Latest reply: ${latest.text}`,
@@ -238,38 +262,43 @@ export function registerRecovery(
     );
     return next;
   };
-  const saved = (ctx: ExtensionContext): { recovery: Set<string>; tool: Set<string> } => {
+  const saved = (ctx: ExtensionContext) => {
     const recovery = new Set<string>();
     const tool = new Set<string>();
+    const wakeFailures = new Set<string>();
     for (const entry of ctx.sessionManager.getBranch()) {
       let values: unknown[];
       let target: Set<string>;
       if (entry.type === "custom_message" && entry.customType === DELIVERY) {
         values = [record(entry.details)?.items];
         target = recovery;
-      } else if (
-        entry.type === "message" &&
-        entry.message.role === "toolResult" &&
-        !entry.message.isError
-      ) {
+      } else if (entry.type === "message" && entry.message.role === "toolResult") {
         const details = record(entry.message.details);
         const name = entry.message.toolName;
+        const action = record(record(details?.metadata)?.semanticAction);
         values = [];
+        target = tool;
+        if (
+          name === "write" &&
+          isHerdr(action, true) &&
+          action?.ok === false &&
+          record(action.error)?.code === "HERDR_WAKE_FAILED"
+        ) {
+          values.push(action.herdrReceipts);
+          target = wakeFailures;
+        } else if (entry.message.isError) continue;
         if ((name === "read" || name === "search") && isHerdr(details, true))
           values.push(details?.herdrReceipts);
         if ((name === "replicate" || name === "subagent") && isHerdr(details, false))
           values.push(details?.herdrReceipts);
-        if (name === "write" || name === "delete") {
-          const action = record(record(details?.metadata)?.semanticAction);
-          if (isHerdr(action, true)) values.push(action?.herdrReceipts);
-        }
+        if (target === tool && (name === "write" || name === "delete") && isHerdr(action, true))
+          values.push(action?.herdrReceipts);
         if (name === "read" && Array.isArray(details?.resources)) {
           for (const resource of details.resources as unknown[]) {
             const resourceDetails = record(record(resource)?.details);
             if (isHerdr(resourceDetails, true)) values.push(resourceDetails?.herdrReceipts);
           }
         }
-        target = tool;
       } else continue;
       for (const items of values) {
         if (!Array.isArray(items)) continue;
@@ -280,7 +309,7 @@ export function registerRecovery(
         }
       }
     }
-    return { recovery, tool };
+    return { recovery, tool, wakeFailures };
   };
   const collect = (ctx: ExtensionContext, epoch: number, reserve = false) =>
     run(async () => {
@@ -297,10 +326,19 @@ export function registerRecovery(
       const seen =
         sessionFile && (options.sessionFileExists ?? existsSync)(sessionFile)
           ? saved(ctx)
-          : { recovery: new Set<string>(), tool: new Set<string>() };
+          : {
+              recovery: new Set<string>(),
+              tool: new Set<string>(),
+              wakeFailures: new Set<string>(),
+            };
       const items = (list as unknown[]).filter(isItem).filter((item) => item.session === session);
       const wasDelivered = (item: RecoveryItem) =>
-        seen.recovery.has(key(item)) || (item.state === "result" && seen.tool.has(key(item)));
+        seen.recovery.has(key(item)) ||
+        (item.state === "result" && seen.tool.has(key(item))) ||
+        (item.operation === "agent.send" &&
+          item.state === "error" &&
+          record(item.error)?.code === "HERDR_WAKE_FAILED" &&
+          seen.wakeFailures.has(key(item)));
       if (seen.recovery.size) pi.events.emit("herdr:recovery-persisted", { ctx });
       const delivered = items.filter(wasDelivered).map(({ id, revision }) => ({ id, revision }));
       let ackFailed = false;

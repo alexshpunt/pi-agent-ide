@@ -93,6 +93,61 @@ const item = (state: Item["state"], revision: string): Item => ({
   ...(state === "result" ? { result: { fixture: "result-fixture" } } : {}),
 });
 describe("Herdr recovery delivery", () => {
+  it("reports a recovered wake refusal and acknowledges it after a direct Write saved the same receipt", async () => {
+    const h = harness();
+    const wake = {
+      ...item("error", "wake-revision"),
+      operation: "agent.send",
+      error: {
+        code: "HERDR_WAKE_FAILED",
+        effect: "message-not-sent",
+        message: "refused-wake-fixture",
+      },
+    };
+    h.setItems([wake]);
+    await h.invoke("session_start");
+    const result = await h.invoke("turn_end", { entries: [] });
+    expect(result?.entries[0].content).toContain("refused-wake-fixture");
+    expect(result?.entries[0].content).not.toContain("may have taken effect");
+
+    h.entries.push({
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolName: "write",
+        isError: true,
+        details: {
+          metadata: {
+            semanticAction: {
+              source: "herdr:t7",
+              ok: false,
+              effect: "not-applied",
+              error: { code: "HERDR_WAKE_FAILED" },
+              herdrReceipts: [{ id: wake.id, revision: wake.revision }],
+            },
+          },
+        },
+      },
+    });
+    h.setItems([
+      wake,
+      {
+        ...wake,
+        revision: "unknown-revision",
+        state: "unknown",
+        error: {
+          code: "HERDR_OUTCOME_UNKNOWN",
+          effect: "unknown",
+          message: "receipt-uncertain-fixture",
+        },
+      },
+    ]);
+    const next = await h.invoke("turn_end", { entries: [] });
+    expect(h.ack).toHaveBeenLastCalledWith({ items: [{ id: wake.id, revision: wake.revision }] });
+    expect(next?.entries[0].content).toContain("receipt-uncertain-fixture");
+    expect(next?.entries[0].content).not.toContain("refused-wake-fixture");
+    await h.invoke("session_shutdown");
+  });
   it("reports a recovered agent list without internal metadata or JSON", async () => {
     const h = harness();
     h.setItems([

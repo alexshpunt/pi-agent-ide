@@ -37,6 +37,16 @@ const inspection = (extra: Partial<Inspection> = {}): Inspection => ({
 });
 
 describe("agent timeline", () => {
+  it.each(["asleep", "waking"])("shows %s independently of the retained Pi status", (state) => {
+    const slept_at = Date.parse("2026-11-17T10:00:00Z");
+    const value = inspection({ state, status: "done", slept_at });
+    expect(agentStatusOf(value)).toBe(state);
+    expect(statusOf(value)).toBe(state);
+    const text = renderTimeline(value, 500);
+    expect(text).toContain(`status: ${state}`);
+    expect(text).toContain("idle");
+    expect(text).toContain(new Date(slept_at).toISOString());
+  });
   it("renders registered wake sources within the budget and distinguishes an older snapshot", () => {
     const value = inspection();
     value.inspection.pending = [

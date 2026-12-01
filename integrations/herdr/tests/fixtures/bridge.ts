@@ -10,17 +10,23 @@ export default async function fixture(pi: ExtensionAPI) {
   pi.on('session_start', (_event, context) => { cwd = context.cwd; generation = 1; available = true; mode = 'idle'; requests.length = 0; });
   pi.events.on('herdr:bridge', (request: unknown) => {
     if (!available) return;
+    const sleeping = ['asleep', 'wake-failed', 'wake-unknown'].includes(mode);
+    const sleep = { state: 'asleep', status: 'done', slept_at: Date.parse('2026-11-17T10:00:00Z') };
     const bridge = { version: 1,
       async command(name: string, args: Record<string, unknown>) {
         requests.push({ name, args });
         await writeFile(path.join(cwd, 'bridge-requests.json'), JSON.stringify(requests));
         if (name === 'machine.list') return { local: { name: 'fixture', id: 'local' }, machines: [] };
         if (name === 'agent.list') return { agents: [
-          ...['working', 'blocked', 'error', 'done', 'idle'].map((status, index) => ({ terminal: `t${index + 7}`, name: 'bridge-fixture-agent', state: 'live', status })),
+          ...['working', 'blocked', 'error', 'done', 'idle'].map((status, index) => ({ terminal: `t${index + 7}`, name: 'bridge-fixture-agent', state: 'live', status, ...(index === 0 && sleeping ? sleep : {}) })),
           { terminal: 't12', name: 'bridge-fixture-agent', state: 'live', status: 'exited' },
           { terminal: 't13', name: 'bridge-fixture-agent', state: 'ended', status: 'done' },
           { terminal: 't14', name: 'bridge-fixture-agent', state: 'live', status: 'working', exited: true },
         ] };
+        if (name === 'agent.inspect' && args.terminal === 't7' && sleeping) return {
+          terminal: args.terminal, name: 'bridge-fixture-agent', ...sleep, pid: generation, session: `target-${generation}`,
+          inspection: { busy: false, failed: false, omitted: { calls: 0, reasoning: 0 }, events: [] },
+        };
         if (name === 'agent.inspect') return { terminal: args.terminal, name: 'bridge-fixture-agent', state: 'live', pid: generation, session: `target-${generation}`,
           inspection: { busy: mode === 'working', failed: mode === 'error',
             ...(mode === 'waiting' ? { pendingQuestion: 'bridge-question-fixture\nbridge-option-fixture' } : {}),
@@ -40,6 +46,15 @@ export default async function fixture(pi: ExtensionAPI) {
           if (args.pid !== generation || args.session !== `target-${generation}`) throw Error('The agent PID or session changed.');
           if (mode === 'waiting') throw Error('The agent is waiting for the user.');
           if (mode === 'starting') throw Error('The agent is still starting.');
+          if (mode === 'wake-failed' || mode === 'wake-unknown') {
+            const failed = mode === 'wake-failed';
+            throw Object.assign(new Error(failed ? 'resume-failed-fixture' : 'receipt-missing-fixture'), {
+              code: failed ? 'HERDR_WAKE_FAILED' : 'HERDR_OUTCOME_UNKNOWN',
+              effect: failed ? 'message-not-sent' : 'unknown',
+              requestId: 'refusal-fixture',
+              revision: 'refusal-revision',
+            });
+          }
           return { outcome: 'submitted' };
         }
         if (name === 'agent.remove') {
