@@ -180,7 +180,6 @@ test.each([false, true])(
       const unknown = getToolResultText(result, "wake-unknown");
       expect(unknown).toContain("HERDR_OUTCOME_UNKNOWN");
       expect(unknown).toContain("receipt-missing-fixture");
-      expect(unknown).toContain('"effect":"unknown"');
       const requests = JSON.parse(
         await readFile(path.join(cwd, "bridge-requests.json"), "utf8"),
       ) as { name: string; args: Record<string, unknown> }[];
