@@ -6,7 +6,7 @@ Use resources to read, search, message and close Herdr agents. Three tools start
 - `subagent`: a fresh agent for work you need back when it does not need your conversation, including a whole issue. You own it.
 - `agent` (deferred, in the `Herdr` namespace): a separate, independent agent for the user. Start one only when the user explicitly asks for it. The user owns it.
 
-You follow your replicas and sub-agents, answer them and close them. Close other agents only when the user asks.
+You follow your replicas and sub-agents and can claim a free agent with `tame`. See [Closing](#closing) for what to do when a helper finishes.
 
 ## Profiles
 
@@ -29,6 +29,8 @@ A timeline also lists pending work reported by the child's extensions, including
 The `herdr-read-budget` IDE setting defaults to 3000 characters and accepts integers from 500 to 20000. Use `views: ["budget:1000"]` to override it for one agent read. Idle timelines drop calls and reasoning before shortening the reply. Working timelines shorten the older reply first. Shortened text retains both ends and reports the cut count. The status, question and error fields remain present; an oversized question or error also keeps both ends.
 
 Followed replicas, sub-agents and tamed helpers send one reminder when they remain idle after their stop notice. The `herdr-idle-reminder-seconds` IDE setting defaults to 300; set it to 0 to disable reminders. A helper that resumes work can generate another reminder after its next stop. A helper waiting for a user's answer does not generate an idle reminder.
+
+Read the timeline in a stop notice or reminder. Answer questions the helper sends you or steer it back to unfinished parts of its assignment. Let it wait only for a concrete reason, such as a pending check for that assignment. If it has finished, check the result and follow [Closing](#closing).
 
 ## History
 
@@ -72,7 +74,7 @@ There is no worktree, branch or automatic join: the replica's changes appear in 
 
 Each time the replica stops (idle, waiting, in error or exited), its timeline arrives as a message, as a background `wait_for_agents` result does, and wakes you when you are idle. The replica's inherited conversation is not reported, only what it does after the copy. Messages keep arriving after every new stop until you close the replica, including when either Pi restarts in the same session. A temporarily unavailable helper remains followed; an exit is reported once and following continues in case it resumes in the same terminal. A new replica that does not start answering within three minutes is reported as a startup failure.
 
-Write to the replica to answer its question or steer it, without reading it first. A write or delete right after the launch can fail with `HERDR_REPLICA_STARTING` while the replica's Pi starts; try again shortly. Close the replica with `delete` once its work is done and checked; you get no further messages about it. A stop notice also says that when nothing significant happened and the agent keeps working, you stay silent and end your turn without a message.
+Write to the replica to answer its question or steer it on its assignment, without reading it first. A write or delete right after the launch can fail with `HERDR_REPLICA_STARTING` while the replica's Pi starts; try again shortly.
 
 A replica can replicate and start sub-agents too; they report to it, not to you. A copy does not follow the replicas of the session it was copied from. Nesting stops three levels below the agent the user started: an agent at depth 3, such as a sub-agent of a sub-agent of a sub-agent, gets `HERDR_NESTING_LIMIT` and does the work itself. The number of agents running at the same time is not limited.
 
@@ -80,7 +82,7 @@ A replica can replicate and start sub-agents too; they report to it, not to you.
 
 ## Tame and release
 
-`tame({terminal})` claims a free agent as your helper and follows its stops. `tame({terminal, action: "release"})` stops following and releases your helper so another agent can claim it. An agent already owned by another session must be released by that owner first. Ownership survives session reloads. A helper started before Herdr App fork-0.1.18-97 may appear free after a reload; claim it once with `tame({terminal})` to resume following it. If a claim or release has an unknown outcome, use `tame({terminal, action: "status"})` to inspect ownership before retrying.
+`tame({terminal})` claims a free agent as your helper for one assignment and follows its stops. After checking its finished result, use `tame({terminal, action: "release"})` to stop following and free it for another agent to claim. An agent already owned by another session must be released by that owner first. Ownership survives session reloads. A helper started before Herdr App fork-0.1.18-97 may appear free after a reload; claim it once with `tame({terminal})` to resume following it. If a claim or release has an unknown outcome, use `tame({terminal, action: "status"})` to inspect ownership before retrying.
 
 ## Sub-agents
 
@@ -90,13 +92,17 @@ Supply a stable `requestId`, such as an issue ID, to recover an interrupted laun
 
 With `askUser: true` the first message lets the sub-agent ask the user with `ask_user` for a decision only the user can make, such as accepting a task or choosing between real options; its other questions still come to you. Use it for a sub-agent that works for the user directly, such as a project manager that gets a task accepted. While it waits for the user's answer, you get a stop notice with status `waiting` and the question; writes to it are refused until the user answers, and you hear again when it stops after the answer.
 
-The call returns once the sub-agent answered for the first time; a profile's fallback model starts it when the primary fails at startup. You follow it as a replica: every new stop arrives as a message, you write to it without a read and close it with `delete`, also after you reload Pi.
+The call returns once the sub-agent answered for the first time; a profile's fallback model starts it when the primary fails at startup. You follow it as a replica: each stop arrives as a message, and you can write to it about its assignment without a prior read. Following survives a Pi reload.
 
 `subagent` fails without starting anything with `HERDR_UNKNOWN_PROFILE` (read `herdr:profiles`), `HERDR_NESTING_LIMIT`, `HERDR_SUBAGENT_UNSUPPORTED` when Herdr App is too old, `HERDR_INVALID_FOLDER` and `HERDR_SUBAGENT_REFUSED`. `HERDR_SUBAGENT_NOT_STARTED` means its tab opened but its model failed or it exited: read it for the error and close it with `delete`. `HERDR_SUBAGENT_FAILED` and `HERDR_OUTCOME_UNKNOWN` can mean the launch effect is unknown: follow the inspection and recovery steps above before starting another agent.
 
 ## Closing
 
-`delete({path: "herdr:<terminal>"})` ends that Pi and closes its tab; the space closes with its last tab. Read the agent in this session first, as for a write, unless it is your replica or sub-agent; a `wait_for_agents` result counts. A refused delete leaves the agent running: `HERDR_READ_FIRST` without a read, `HERDR_STALE_TARGET` after its Pi or session changed (read it again), `HERDR_DELETE_SELF` for your own terminal, `HERDR_DELETE_SPLIT_TAB` for a tab that holds other panes, `HERDR_UNKNOWN_AGENT` when the terminal is gone, and `HERDR_DELETE_UNSUPPORTED` when Herdr App is too old and needs an update and a Pi reload. `HERDR_DELETE_FAILED` has an unknown effect: read `herdr:` before retrying. Close agents you started for yourself, such as temporary test agents, once you no longer need them, and agents the user asks you to close. Agents started for the user's tasks stay open until the user decides.
+`delete({path: "herdr:<terminal>"})` ends that Pi and closes its tab; the space closes with its last tab. Read the agent in this session first, as for a write, unless it is your replica or sub-agent; a `wait_for_agents` result counts. A refused delete leaves the agent running: `HERDR_READ_FIRST` without a read, `HERDR_STALE_TARGET` after its Pi or session changed (read it again), `HERDR_DELETE_SELF` for your own terminal, `HERDR_DELETE_SPLIT_TAB` for a tab that holds other panes, `HERDR_UNKNOWN_AGENT` when the terminal is gone, and `HERDR_DELETE_UNSUPPORTED` when Herdr App is too old and needs an update and a Pi reload. `HERDR_DELETE_FAILED` has an unknown effect: read `herdr:` before retrying.
+
+Use each helper for one assignment. After checking its finished result, close a replica or sub-agent you launched with `delete`. Release a helper you claimed with `tame` instead of deleting it. Start or claim a new helper for new work. Keep a helper open and give it new requests only if its assignment explicitly says to stay open and take them, as with a standing project manager.
+
+Agents started with `agent` belong to the user and stay open until the user decides to close them.
 
 `HERDR_NOT_SUBMITTED` means the App request had no effect. The queue may be full: wait for other Herdr calls to finish, then retry. With an older App, this error can also mean recovery is unavailable; update the App if waiting does not help. `HERDR_RECOVERY_UNSUPPORTED` means the App needs an update for durable recovery. `HERDR_RECOVERY_STORAGE` means the recovery journal or receipt could not be recorded: check saved outcomes, storage permissions and available space before retrying. `HERDR_OUTCOME_UNKNOWN` means the App may have performed the request. Inspect its effects before retrying a mutation; a read-only request is safe to retry.
 
