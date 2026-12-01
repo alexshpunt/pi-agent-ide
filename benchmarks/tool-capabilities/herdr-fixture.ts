@@ -73,6 +73,11 @@ export default async function fixture(pi: ExtensionAPI) {
             },
           };
         }
+        if (name === "agent.history" && args.terminal === "fixture/t9" && launched) {
+          return {
+            items: [{ index: 0, at: "2026-11-17T00:00:00Z", kind: "reply", text: "fixture-reply" }],
+          };
+        }
         if (name === "agent.ownership") {
           const terminal = String(args.terminal);
           const current = owners.get(terminal);

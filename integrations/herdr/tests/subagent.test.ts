@@ -29,7 +29,7 @@ function harness(replies: Partial<Record<string, (args: Record<string, unknown>)
       });
     },
   };
-  const service = new HerdrService({ events } as never, () => "owner");
+  const service = new HerdrService({ events }, () => "owner");
   const waiter = new AgentWaiter(service, async () => 3000, {
     pollMs: 1,
     sendGraceMs: 5000,
@@ -72,7 +72,8 @@ function harness(replies: Partial<Record<string, (args: Record<string, unknown>)
 const live = (terminal: string, status = "working") => ({
   agents: [{ terminal, name: "research", state: "live", status }],
 });
-const timeline = (terminal: string, reply: string) => ({
+// A read does not change a reply's timestamp; the watcher compares consecutive snapshots.
+const timeline = (terminal: string, reply: string, at = "2026-11-19T00:00:00Z") => ({
   terminal,
   name: "research",
   state: "live",
@@ -82,7 +83,7 @@ const timeline = (terminal: string, reply: string) => ({
     busy: false,
     failed: false,
     omitted: { calls: 0, reasoning: 0 },
-    events: [{ kind: "reply", at: new Date(Date.now() + 5).toISOString(), text: reply }],
+    events: [{ kind: "reply", at, text: reply }],
   },
 });
 const until = async (check: () => boolean, ms = 3000) => {
@@ -135,6 +136,7 @@ describe("workflow profiles", () => {
 describe("subagent", () => {
   it("starts a fresh agent with the chosen profile next to the caller and follows it until it stops", async () => {
     let reply = "thinking";
+    let at = new Date().toISOString();
     const h = harness({
       "agent.subagent": () => ({
         outcome: "started",
@@ -143,13 +145,13 @@ describe("subagent", () => {
         space: "laptop/sp1",
         model: "p/b",
       }),
-      "agent.list": () => live("laptop/t5", reply === "found it" ? "done" : "working"),
-      "agent.inspect": () => timeline("laptop/t5", reply),
+      "agent.list": () => live("laptop/t5", reply === "thinking" ? "working" : "done"),
+      "agent.inspect": () => timeline("laptop/t5", reply, at),
       "agent.send": () => ({ outcome: "submitted" }),
     });
     const result = await h.run({
       name: "research-tooltips",
-      task: "Find how GPUI shows tooltips.",
+      task: "Find how GPUI shows tooltips and popovers.",
       profile: "research",
     });
     expect(result.content[0].text).toContain("herdr:laptop/t5");
@@ -162,8 +164,7 @@ describe("subagent", () => {
       model: "p/b",
       folder: "/repo",
     });
-    const [name, args] = h.calls.find(([name]) => name === "agent.subagent")!;
-    expect(name).toBe("agent.subagent");
+    const args = h.calls.find(([name]) => name === "agent.subagent")?.[1];
     // A retried call reuses its launch receipt: the key is the session and the tool call.
     expect(args).toMatchObject({
       requestId: "subagent-session-1-call-1",
@@ -171,24 +172,22 @@ describe("subagent", () => {
       folder: "/repo",
       profile: "research",
     });
-    expect(String(args.task)).toContain("research-tooltips");
-    expect(String(args.task)).toContain("Find how GPUI shows tooltips.");
+    expect(args?.task).toContain("research-tooltips");
+    expect(args?.task).toContain("Find how GPUI shows tooltips and popovers.");
     expect(h.watcher.count).toBe(1);
     await until(() => h.calls.some(([name]) => name === "agent.inspect"));
-    reply = "found it";
+    reply = "tooltips-found; popovers remain";
+    at = new Date(Date.now() + 1).toISOString();
     await until(() => h.sent.length === 1);
     expect(h.sent[0].content).toContain("herdr:laptop/t5");
-    expect(h.sent[0].content).toContain("found it");
+    expect(h.sent[0].content).toContain("tooltips-found; popovers remain");
     expect(h.sent[0].details).toMatchObject({ kind: "subagent", status: "idle", final: false });
     // The caller steers its sub-agent without reading it first.
     h.service.cursors.forget("owner", "laptop/t5");
-    await h.service.send("herdr:laptop/t5", "Also check popovers.");
-    expect(h.calls.find(([name]) => name === "agent.send")?.[1]).toMatchObject({
-      terminal: "laptop/t5",
-      message: expect.stringContaining("Also check popovers."),
-      pid: 7,
-      session: "sub",
-    });
+    await h.service.send("herdr:laptop/t5", "Finish the popover check.");
+    const send = h.calls.find(([name]) => name === "agent.send")?.[1];
+    expect(send).toMatchObject({ terminal: "laptop/t5", pid: 7, session: "sub" });
+    expect(send?.message).toContain("Finish the popover check.");
     h.watcher.stopAll();
   });
 
@@ -207,7 +206,7 @@ describe("subagent", () => {
       thinking: "low",
       fallbackModel: null,
     });
-    expect(h.calls.find(([name]) => name === "agent.subagent")![1]).toMatchObject({
+    expect(h.calls.find(([name]) => name === "agent.subagent")?.[1]).toMatchObject({
       machine: "remote",
       model: "p/model",
       thinking: "low",
@@ -223,7 +222,7 @@ describe("subagent", () => {
       "agent.inspect": () => timeline("t5", "x"),
     });
     await h.run({ name: "worker", task: "Do the task", profile: "feature", requestId: "LPT-123" });
-    expect(h.calls.find(([name]) => name === "agent.subagent")![1].requestId).toBe("LPT-123");
+    expect(h.calls.find(([name]) => name === "agent.subagent")?.[1].requestId).toBe("LPT-123");
     h.watcher.stopAll();
   });
 
@@ -240,15 +239,13 @@ describe("subagent", () => {
     const quiet = harness(replies());
     const plain = await quiet.run({ name: "plain", task: "x", profile: "feature" });
     quiet.watcher.stopAll();
-    expect(String(quiet.calls.find(([name]) => name === "agent.subagent")![1].task)).not.toContain(
+    expect(quiet.calls.find(([name]) => name === "agent.subagent")?.[1].task).not.toContain(
       "ask_user",
     );
     expect(plain.details.askUser).toBeUndefined();
     const h = harness(replies());
     const asking = await h.run({ name: "manager", task: "x", profile: "feature", askUser: true });
-    expect(String(h.calls.find(([name]) => name === "agent.subagent")![1].task)).toContain(
-      "ask_user",
-    );
+    expect(h.calls.find(([name]) => name === "agent.subagent")?.[1].task).toContain("ask_user");
     expect(asking.details).toMatchObject({ name: "manager", askUser: true });
     question = "Accept LPT-1 as written?";
     await until(() => h.sent.length === 1);
@@ -291,7 +288,7 @@ describe("subagent", () => {
       "agent.inspect": () => timeline("t5", "x"),
     });
     await h.run({ name: "side", task: "Look around.", profile: "feature", folder: "/elsewhere" });
-    expect(h.calls.find(([name]) => name === "agent.subagent")![1]).toMatchObject({
+    expect(h.calls.find(([name]) => name === "agent.subagent")?.[1]).toMatchObject({
       folder: "/elsewhere",
     });
     // A folder inside the caller's, or one that holds it, shares the caller's working tree.

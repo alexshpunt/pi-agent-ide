@@ -44,7 +44,7 @@ void test("Herdr wait route needs a listed agent and its reply", () => {
   assert.ok(!validateRoute(task, events([wait, list], "codemode"), "codemode").passed);
 });
 for (const mode of ["direct", "codemode"]) {
-  void test(`Herdr launch routes require launch and close (${mode})`, () => {
+  void test(`Herdr launch routes require checking the reply before closing (${mode})`, () => {
     for (const kind of ["subagent", "replica"] as const) {
       const task = capabilityCases.find((item) => item.id === `herdr-${kind}`);
       assert.ok(task);
@@ -62,7 +62,10 @@ for (const mode of ["direct", "codemode"]) {
             }
           : {
               tool: "replicate",
-              args: { name: "check-fixture", task: "Inspect the fixture" },
+              args: {
+                name: "check-fixture",
+                task: "Inspect the fixture after I send the marker.",
+              },
               text: "herdr:fixture/t9",
             };
       const prefix =
@@ -73,10 +76,18 @@ for (const mode of ["direct", "codemode"]) {
         kind === "replica"
           ? [{ tool: "write", args: { path: "herdr:fixture/t9", content: "hello-fixture" } }]
           : [];
+      const beforeCheck = [...prefix, launch, ...send];
+      const check = {
+        tool: "read",
+        args: { path: "herdr:fixture/t9/history" },
+        text: "fixture-reply",
+      };
       const close = { tool: "delete", args: { path: "herdr:fixture/t9" } };
-      const calls = [...prefix, launch, ...send, close];
-      assert.ok(validateRoute(task, events(calls, mode), mode).passed);
-      assert.ok(!validateRoute(task, events(calls.slice(0, -1), mode), mode).passed);
+      const passes = (calls: Parameters<typeof events>[0]) =>
+        validateRoute(task, events(calls, mode), mode).passed;
+      assert.ok(passes([...beforeCheck, check, close]));
+      assert.ok(!passes([...beforeCheck, close, check]));
+      assert.ok(!passes([...beforeCheck, check]));
     }
   });
   void test(`Herdr helper broadcast requires claim, delivery and release (${mode})`, () => {

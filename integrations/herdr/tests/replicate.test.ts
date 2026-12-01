@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  HELPER_TAMED,
   REPLICA_CLOSED,
   REPLICA_MESSAGE,
   ReplicaWatcher,
@@ -413,24 +414,35 @@ describe("replica watcher", () => {
     }
   });
 
-  it("claims a free agent, follows it, and persists a release", async () => {
+  it("claims a free agent, receives its result, and releases it without removing it", async () => {
     const replica: Fake = {
       terminal: "t9",
       status: "working",
-      reply: "x",
+      reply: "",
       listed: true,
       answers: true,
       ownedBy: null,
     };
     const h = harness(replica);
-    await h.watcher.tame("herdr:t9", "claim", "/repo");
-    expect(replica.ownedBy).toBe("owner");
-    expect(h.watcher.count).toBe(1);
-    expect(h.entries.some((e) => e.customType === "herdr-helper-tamed")).toBe(true);
-    await h.watcher.tame("herdr:t9", "release", "/repo");
-    expect(replica.ownedBy).toBeNull();
-    expect(h.watcher.count).toBe(0);
-    expect(h.entries.some((e) => e.customType === REPLICA_CLOSED)).toBe(true);
+    try {
+      await h.watcher.tame("herdr:t9", "claim", "/repo");
+      expect(replica.ownedBy).toBe("owner");
+      expect(h.watcher.count).toBe(1);
+      expect(h.entries.some((e) => e.customType === HELPER_TAMED)).toBe(true);
+      await settle();
+      replica.status = "done";
+      answer(replica, "checked-fixture-result");
+      await until(() => h.sent.length > 0);
+      expect(h.sent[0].details).toMatchObject({ terminal: "t9", status: "idle", final: false });
+      expect(h.sent[0].content).toContain("checked-fixture-result");
+      await h.watcher.tame("herdr:t9", "release", "/repo");
+      expect(replica.ownedBy).toBeNull();
+      expect(h.watcher.count).toBe(0);
+      expect(h.entries.some((e) => e.customType === REPLICA_CLOSED)).toBe(true);
+      expect(h.commands).not.toContain("agent.remove");
+    } finally {
+      h.watcher.stopAll();
+    }
   });
 
   it("keeps following an owned helper when release fails", async () => {

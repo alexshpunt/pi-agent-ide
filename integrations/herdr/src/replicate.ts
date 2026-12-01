@@ -4,6 +4,13 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { publishPending } from "./pending.ts";
+import {
+  claimedHelperGuidance,
+  exitedHelperGuidance,
+  launchedHelperGuidance,
+  steerHelperGuidance,
+  stoppedHelperGuidance,
+} from "./helper-guidance.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import {
   address,
@@ -127,7 +134,7 @@ export function replicaAssignment(name: string, task: string): string {
     "- You work in the original's directory, and the original and other replicas may change other parts of it at the same time. Change only the files your assignment covers. Do not fix, revert or reformat changes outside them. When a check fails because of code outside your assignment, report it instead of fixing it.",
     "- Do not commit or change Git state: no commit, stash, checkout, restore or reset. The original commits the combined result; this overrides any instruction to commit.",
     "- Do not ask the user. When you need a decision, end your turn with the question; the original answers with a message.",
-    "- When you finish, stop with a final message: what you did, the files you changed, and what is left or failed.",
+    "- When you finish, stop with a final message: what you did, the files you changed, and what is left or failed. Stay open and take new requests only if the assignment explicitly says to do so.",
     "",
     "Your assignment:",
     task,
@@ -690,12 +697,10 @@ export class ReplicaWatcher {
             ? `${pendingVerdict(value)} · Idle reminder: ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}) for ${Math.floor((Date.now() - (idleSince ?? Date.now())) / 1000)} seconds.`
             : `${pendingVerdict(value)} · ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
         const hint = final
-          ? "Inspect the delivered timeline and check its result. Close its tab with delete after checking it."
+          ? exitedHelperGuidance
           : status === "waiting"
             ? "It waits for the user's answer to a question in its tab, and writes to it are refused until the user answers. Check that the question is one only the user can answer; then end your turn without a message. You hear again when it stops after the answer."
-            : reminder
-              ? "Decide whether the stop is justified and it should wait, whether it has work to do now and should be sent back, or whether no further work is planned and it should be closed."
-              : "Inspect the delivered timeline and determine why it stopped. If its work is finished, check the result and close it with delete. If it needs input, answer its question or steer it with write. When nothing significant happened and it keeps working, stay silent: end your turn without a message.";
+            : stoppedHelperGuidance;
         const report = await this.waiter.report(observations, cwd, {
           head,
           hint,
@@ -924,6 +929,7 @@ export function registerReplicate(
     description:
       "Use tame to follow a free Herdr agent as your helper, or to release a helper you own.",
     promptSnippet: "Take or release ownership of a Herdr helper.",
+    promptGuidelines: [claimedHelperGuidance],
     parameters: Type.Object(
       {
         terminal: Type.String({
@@ -947,7 +953,7 @@ export function registerReplicate(
             type: "text",
             text:
               result.action === "claim"
-                ? `Following herdr:${result.terminal} as your helper.`
+                ? `Following herdr:${result.terminal} as your helper. ${claimedHelperGuidance}`
                 : result.action === "release"
                   ? `Released herdr:${result.terminal}.`
                   : `herdr:${result.terminal} ownership: ${result.status}.`,
@@ -961,7 +967,7 @@ export function registerReplicate(
     name: "replicate",
     label: "Replicate",
     description:
-      "Use replicate to run a substantial, self-contained block of your task in parallel with a copy of yourself in its own Herdr space while you work on a different block. Each time the copy stops, its timeline arrives here as a message until you close it.",
+      "Use replicate to assign one substantial, self-contained block of your task to a copy of yourself in its own Herdr space while you work on a different block. Each time the copy stops, its timeline arrives here as a message until you close it.",
     promptSnippet:
       "Run a self-contained block of your task in parallel with a copy of yourself while you work on a different block.",
     promptGuidelines: [
@@ -970,9 +976,11 @@ export function registerReplicate(
       "Replicate a substantial, self-contained block: one you would otherwise do as a separate step and that needs no result from another block. Do small changes yourself.",
       "Replicas work in your directory at the same time. Give each replica that changes files its own area, such as a module or a set of files, and name it in the task. Read-only work, such as a review of your changes, needs no separate area.",
       "Before calling replicate, know what the replica must do, what result you expect back, and which different block you will work on yourself. If your next action after launching a replica would be to wait for it, do the work yourself instead.",
-      "Each time a replica stops, its timeline arrives as a message. Answer its question or steer it with write to its herdr: address, and close it with delete once its work is done and checked. When nothing significant happened and the replica keeps working, stay silent: end your turn without a message. Do not poll; after finishing your own block, end your turn.",
+      launchedHelperGuidance,
+      steerHelperGuidance,
+      "Each time a replica stops, its timeline arrives as a message. When nothing significant happened and the replica keeps working, stay silent: end your turn without a message. Do not poll; after finishing your own block, end your turn.",
       "Do not commit while replicas run. After they finish, check the combined result and commit it yourself.",
-      "If you are a replica, complete only your assignment and follow its rules, then stop with a final message: what you did, the files you changed, and what is left or failed.",
+      "If you are a replica, complete only your assignment. Unless it explicitly says to stay open and take new requests, stop when finished with a final message: what you did, the files you changed, and what is left or failed.",
     ],
     parameters: Type.Object(
       {
@@ -1103,7 +1111,7 @@ export function registerReplicate(
         content: [
           {
             type: "text",
-            text: `Replica ${params.name} started in ${source}, its own Herdr space, working in ${ctx.cwd}. Each time it stops, its timeline arrives here as a message. Steer it with write to ${source}; close it with delete once its work is done and checked.`,
+            text: `Replica ${params.name} started in ${source}, its own Herdr space, working in ${ctx.cwd}. Each time it stops, its timeline arrives here as a message. ${steerHelperGuidance} ${launchedHelperGuidance}`,
           },
         ],
         details,

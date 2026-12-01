@@ -46,14 +46,22 @@ test("subagent starts a followed fresh agent with a workflow profile that the ca
           "subagent",
           {
             name: "research-tooltips",
-            task: "Find how GPUI shows tooltips.",
+            task: "Find how GPUI shows tooltips and popovers.",
             profile: "research",
             askUser: true,
           },
         ]),
-        calls(["finish", "herdr_subagent_fixture", { status: "done", reply: "tooltips-found" }]),
+        calls([
+          "finish",
+          "herdr_subagent_fixture",
+          { status: "done", reply: "tooltips-found; popovers remain" },
+        ]),
         assistantMessage([text("Back to my own task.", once)]),
-        calls(["steer", "write", { path: "herdr:laptop/t7", content: "Also check popovers." }]),
+        calls([
+          "steer",
+          "write",
+          { path: "herdr:laptop/t7", content: "Finish the popover check." },
+        ]),
         assistantMessage([text("Steered the sub-agent.", once)]),
         calls(["add", "herdr_subagent_fixture", { profile: "review" }]),
         calls(["profiles2", "read", { path: "herdr:profiles" }]),
@@ -61,7 +69,7 @@ test("subagent starts a followed fresh agent with a workflow profile that the ca
         calls(["state", "herdr_subagent_fixture", {}]),
         assistantMessage([text("Sub-agent closed.", once)]),
       ],
-    }).run("Research GPUI tooltips on the side.");
+    }).run("Research GPUI tooltips and popovers on the side.");
     await ide.record(result.artifacts.directory);
 
     for (const value of ["research", "Research", "fixture/fast", "low", "Research and searches"])
@@ -94,10 +102,10 @@ test("subagent starts a followed fresh agent with a workflow profile that the ca
     });
     expect(state.launch.requestId).toMatch(/^subagent-.+-sub$/u);
     expect(state.launch.task).toContain("research-tooltips");
-    expect(state.launch.task).toContain("Find how GPUI shows tooltips.");
+    expect(state.launch.task).toContain("Find how GPUI shows tooltips and popovers.");
     // askUser lets the sub-agent use ask_user itself.
     expect(state.launch.task).toContain("ask_user");
-    expect(state.sent).toEqual(["Also check popovers."]);
+    expect(state.sent).toEqual(["Finish the popover check."]);
     expect(state.agent).toBeNull();
     expect(getToolExecution(result, "steer").isError).toBe(false);
     expect(getToolExecution(result, "close").isError).toBe(false);
@@ -109,8 +117,8 @@ test("subagent starts a followed fresh agent with a workflow profile that the ca
       .map((entry) => String(entry.content));
     expect(messages).toHaveLength(2);
     expect(messages[0]).toContain("herdr:laptop/t7");
-    expect(messages[0]).toContain("tooltips-found");
-    expect(messages[1]).toContain("answer-to: Also check popovers.");
+    expect(messages[0]).toContain("tooltips-found; popovers remain");
+    expect(messages[1]).toContain("answer-to: Finish the popover check.");
     expect(
       branch.some(
         (entry) => entry.type === "custom" && entry.customType === "herdr-replica-closed",
