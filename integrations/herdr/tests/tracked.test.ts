@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HerdrService } from "#herdr/service.ts";
 
-function harness() {
+function harness(sendError?: Error) {
   const tracked: { name: string; args: Record<string, unknown>; toolCallId: string | null }[] = [];
   const ordinary: string[] = [];
   const inspection = {
@@ -31,6 +31,7 @@ function harness() {
           options: { toolCallId: string | null },
         ) {
           tracked.push({ name, args, toolCallId: options.toolCallId });
+          if (name === "agent.send" && sendError) throw sendError;
           return { id: "request-fixture", revision: "revision-fixture", result: response(name) };
         },
       });
@@ -40,6 +41,17 @@ function harness() {
 }
 
 describe("tracked Herdr calls", () => {
+  it.each([
+    ["HERDR_WAKE_FAILED", "message-not-sent", "not-applied"],
+    ["HERDR_OUTCOME_UNKNOWN", "unknown", "unknown"],
+  ])("exposes the App reason and delivery certainty of %s", async (code, effect, expected) => {
+    const appReason = "fixture-resume-executable-not-found";
+    const h = harness(Object.assign(new Error(appReason), { code, effect }));
+    await h.service.read("herdr:m/t7", 3000);
+    const send = h.service.send("herdr:m/t7", "message fixture");
+    await expect(send).rejects.toMatchObject({ code, effect: expected });
+    await expect(send).rejects.toThrow(appReason);
+  });
   it("tracks user-facing reads and mutations without tracking background inspection", async () => {
     const h = harness();
     await h.service.list();

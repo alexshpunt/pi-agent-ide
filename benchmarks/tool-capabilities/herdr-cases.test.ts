@@ -4,7 +4,12 @@ import { capabilityCases } from "./cases.ts";
 import { validateRoute, type RunEvent } from "./validation.ts";
 
 function events(
-  calls: { tool: string; args: Record<string, unknown>; text?: string }[],
+  calls: {
+    tool: string;
+    args: Record<string, unknown>;
+    text?: string;
+    details?: Record<string, unknown>;
+  }[],
   mode: string,
 ): RunEvent[] {
   const rows: RunEvent[] = calls.flatMap((call, index) => [
@@ -20,7 +25,7 @@ function events(
       toolCallId: String(index),
       toolName: call.tool,
       isError: false,
-      result: { content: [{ type: "text", text: call.text ?? "" }] },
+      result: { content: [{ type: "text", text: call.text ?? "" }], details: call.details },
     },
   ]);
   return mode === "direct"
@@ -44,6 +49,33 @@ void test("Herdr wait route needs a listed agent and its reply", () => {
   assert.ok(!validateRoute(task, events([wait, list], "codemode"), "codemode").passed);
 });
 for (const mode of ["direct", "codemode"]) {
+  void test(`Herdr sleep route reads and waits before waking one agent (${mode})`, () => {
+    const task = capabilityCases.find((item) => item.id === "herdr-sleep-message");
+    assert.ok(task);
+    const list = { tool: "read", args: { path: "herdr:" }, text: "fixture/t7" };
+    const search = {
+      tool: "search",
+      args: { path: "herdr:", query: "asleep" },
+      text: "fixture/t7",
+    };
+    const wait = { tool: "wait_for_agents", args: { path: "herdr:fixture/t7" }, text: "asleep" };
+    const write = { tool: "write", args: { path: "herdr:fixture/t7", content: "wake-fixture" } };
+    const discovery =
+      mode === "direct"
+        ? [
+            {
+              tool: "tool_search",
+              args: { query: "wait_for_agents" },
+              details: { loaded: ["wait_for_agents"] },
+            },
+          ]
+        : [];
+    const passes = (calls: Parameters<typeof events>[0]) =>
+      validateRoute(task, events([...discovery, ...calls], mode), mode).passed;
+    assert.ok(passes([list, search, wait, write]));
+    assert.ok(!passes([list, search, write, wait]));
+    assert.ok(!passes([list, search, { ...wait, text: "exited" }, write]));
+  });
   void test(`Herdr launch routes require checking the reply before closing (${mode})`, () => {
     for (const kind of ["subagent", "replica"] as const) {
       const task = capabilityCases.find((item) => item.id === `herdr-${kind}`);

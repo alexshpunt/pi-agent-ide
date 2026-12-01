@@ -13,6 +13,9 @@ import { AgentWaiter } from "#herdr/wait.ts";
 type Fake = {
   terminal: string;
   status: string;
+  state?: string;
+  slept_at?: number;
+  wake_error?: string | null;
   busy?: boolean;
   pendingQuestion?: string;
   failed?: boolean;
@@ -86,7 +89,14 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
             }
             return {
               agents: replica.listed
-                ? [{ terminal: replica.terminal, name: "r", state: "live", status: replica.status }]
+                ? [
+                    {
+                      terminal: replica.terminal,
+                      name: "r",
+                      state: replica.state ?? "live",
+                      status: replica.status,
+                    },
+                  ]
                 : [],
             };
           }
@@ -102,7 +112,10 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
             return {
               terminal: args.terminal,
               name: "r",
-              state: "live",
+              state: replica.state ?? "live",
+              status: replica.status,
+              slept_at: replica.slept_at,
+              wake_error: replica.wake_error,
               pid: replica.pid ?? 7,
               session: replica.session ?? "replica-session",
               inspection: {
@@ -198,6 +211,78 @@ const until = async (check: () => boolean, ms = 3000) => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 describe("replica watcher", () => {
+  it("follows a helper through sleep and wake, and reports its next real stop", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "before",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow(
+      { terminal: replica.terminal, name: "sleep-fixture", restored: true },
+      "/repo",
+    );
+    try {
+      await until(() => h.sent.length === 1);
+      expect(h.sent[0].details.status).toBe("idle");
+      const slept_at = Date.now();
+      Object.assign(replica, { state: "asleep", slept_at });
+      await settle();
+      expect(h.sent).toHaveLength(1);
+      replica.state = "waking";
+      await settle();
+      expect(h.sent).toHaveLength(1);
+      Object.assign(replica, { state: "live", pid: 8 });
+      await settle();
+      expect(h.sent).toHaveLength(1); // PID replacement alone is not a stop.
+      answer(replica, "after-wake-reply");
+      await until(() => h.sent.length === 2);
+      expect(h.sent[1].details.status).toBe("idle");
+      expect(h.sent[1].content).toContain("after-wake-reply");
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("reports a failed wake once without abandoning the helper", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "before",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow(
+      { terminal: replica.terminal, name: "wake-error-fixture", restored: true },
+      "/repo",
+    );
+    try {
+      await until(() => h.sent.length === 1);
+      Object.assign(replica, {
+        state: "asleep",
+        slept_at: Date.now(),
+        wake_error: "fixture-wake-error",
+      });
+      await until(() => h.sent.length === 2);
+      expect(h.sent[1].details.status).toBe("asleep");
+      expect(h.sent[1].content).toContain("fixture-wake-error");
+      await settle();
+      expect(h.sent).toHaveLength(2);
+      replica.wake_error = null;
+      replica.state = "waking";
+      await settle();
+      expect(h.sent).toHaveLength(2);
+      replica.state = "asleep";
+      replica.wake_error = "fixture-wake-error";
+      await until(() => h.sent.length === 3);
+      expect(h.sent[2].content).toContain("fixture-wake-error");
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
   it("recovers the current owner's live helpers with their status and pending verdict", async () => {
     const replica: Fake = {
       terminal: "t9",

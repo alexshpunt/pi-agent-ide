@@ -53,6 +53,7 @@ function harness(
               terminal: args.terminal,
               name: "fixture",
               state: agent.state ?? "live",
+              status: agent.status,
               pid: 1,
               session: "s1",
               inspection: {
@@ -85,6 +86,19 @@ const run = async (waiter: AgentWaiter, sources: string[]) =>
   waiter.run(await waiter.resolve(sources), new AbortController().signal, "/fixture");
 
 describe("wait_for_agents waiter", () => {
+  it("settles on asleep, but not while waking", async () => {
+    const agent: Fake = { terminal: "t7", state: "waking", status: "done" };
+    const h = harness([agent], {
+      onList: (poll) => {
+        if (poll === 5) agent.state = "asleep";
+      },
+    });
+    const text = await run(h.waiter(), ["herdr:t7"]);
+    expect(h.polls()).toBe(6);
+    expect(text).toContain("status: asleep");
+    expect(text).toContain("idle");
+    expect(h.service.cursors.identity("owner", "t7")).toEqual({ pid: 1, session: "s1" });
+  });
   it("detects a changed question or error in a stopped agent", async () => {
     const agents: Fake[] = [{ terminal: "t7", status: "blocked", question: "first-question" }];
     const h = harness(agents);

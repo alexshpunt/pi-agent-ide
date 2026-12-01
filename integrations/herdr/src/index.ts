@@ -19,7 +19,7 @@ import {
   TEXT_EDITOR_PROTOCOL,
   TEXT_EDITOR_API_VERSION,
 } from "pi-agent-ide/api/text-editor";
-import { type ResourceResolver } from "pi-agent-ide/api/resource";
+import { ResourceError, type ResourceResolver } from "pi-agent-ide/api/resource";
 import { connectAgentDocumentation } from "pi-agent-ide/api/documentation";
 import { registerAgentIdeSettings, readAgentIdeSetting } from "pi-agent-ide/api/settings";
 import {
@@ -447,7 +447,28 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 script: { source, outcomes },
               };
             }
-            await service.send(source, input.content, receipts);
+            try {
+              await service.send(source, input.content, receipts);
+            } catch (error) {
+              if (
+                !(error instanceof ResourceError) ||
+                (error.code !== "HERDR_WAKE_FAILED" && error.code !== "HERDR_OUTCOME_UNKNOWN")
+              )
+                throw error;
+              // This message is prepared by the Herdr provider. Generic mutation errors expose
+              // only the ResourceError code/source, not any provider exception message.
+              return {
+                source,
+                summary: error.message,
+                data: {
+                  kind: "herdr-message",
+                  ok: false,
+                  effect: error.effect,
+                  error: { code: error.code, message: error.message },
+                  herdrReceipts: receipts,
+                },
+              };
+            }
             return {
               source,
               summary: `Message sent to ${source}.`,

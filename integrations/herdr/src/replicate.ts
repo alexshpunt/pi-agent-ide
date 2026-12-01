@@ -26,6 +26,7 @@ import {
   agentStatusOf,
   oneLine,
   pendingVerdict,
+  sleepDetails,
   statusOf,
   type Inspection,
   type Status,
@@ -37,6 +38,7 @@ export const REPLICA_CLOSED = "herdr-replica-closed";
 export const HELPER_TAMED = "herdr-helper-tamed";
 export const HELPER_IDENTITY = "herdr-helper-identity";
 const HELPER_ACTIVE = "herdr-helper-active";
+const HELPER_WAKE_RESET = "herdr-helper-wake-reset";
 export const namePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 /** Herdr's refusal of a replica or sub-agent of an agent that is already nested as deep as allowed. */
 export const NESTING_LIMIT = /nesting stops at depth/u;
@@ -64,6 +66,7 @@ export interface ReplicaMessageDetails {
   currentTerminal?: string;
   signature?: string;
   status: Status | "failed";
+  wakeFailure?: string;
   final: boolean;
   idleSince?: number;
   reminded?: boolean;
@@ -75,6 +78,7 @@ export interface Replica {
   kind?: HelperKind;
   since?: number;
   after?: string;
+  wakeFailure?: string;
   idleSince?: number;
   reminded?: boolean;
   restored: boolean;
@@ -95,6 +99,16 @@ function begun(value: Inspection, since: number): boolean {
     statusOf(value) !== "idle" ||
     value.inspection.events.some((event) => Date.parse(event.at) > since)
   );
+}
+
+/** The App exposes snapshots, not wake attempt IDs. A failure is new if its episode or reason
+ * changes, or if we observed an intervening wake or error-free state. */
+function wakeFailureOf(value: Inspection | undefined): string | undefined {
+  return value?.state === "asleep" &&
+    typeof value.wake_error === "string" &&
+    value.wake_error.trim()
+    ? JSON.stringify([value.slept_at ?? null, value.wake_error])
+    : undefined;
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -253,7 +267,7 @@ export class ReplicaWatcher {
               follow.controller.signal.aborted
             )
               return undefined;
-            return `${titleOf(follow.kind)} ${oneLine(follow.name)} · herdr:${physical} · ${statusOf(value)} · ${pendingVerdict(value)}`;
+            return `${titleOf(follow.kind)} ${oneLine(follow.name)} · herdr:${physical} · ${statusOf(value)} · ${sleepDetails(value) ?? pendingVerdict(value)}`;
           };
           return await Promise.race([
             inspect(),
@@ -362,6 +376,8 @@ export class ReplicaWatcher {
         if (details.final && details.status !== "exited") {
           replicas.delete(details.terminal);
           finished.add(details.terminal);
+        } else if (replica && typeof details.wakeFailure === "string") {
+          replica.wakeFailure = details.wakeFailure;
         } else if (replica) {
           replica.after = typeof details.signature === "string" ? details.signature : undefined;
           replica.idleSince = typeof details.idleSince === "number" ? details.idleSince : undefined;
@@ -380,16 +396,22 @@ export class ReplicaWatcher {
             restored: true,
           });
         }
-      } else if (entry?.type === "custom" && entry.customType === HELPER_ACTIVE) {
+      } else if (
+        entry?.type === "custom" &&
+        (entry.customType === HELPER_ACTIVE || entry.customType === HELPER_WAKE_RESET)
+      ) {
         const data = record(entry.data);
         if (data?.owner === owner && typeof data.terminal === "string") {
           const replica = [...replicas.values()].find((item) =>
             sameTerminal(item.terminal, data.terminal as string),
           );
           if (replica) {
-            replica.idleSince = undefined;
-            replica.reminded = false;
-            replica.after = undefined;
+            replica.wakeFailure = undefined;
+            if (entry.customType === HELPER_ACTIVE) {
+              replica.idleSince = undefined;
+              replica.reminded = false;
+              replica.after = undefined;
+            }
           }
         }
       } else if (entry?.type === "custom" && entry.customType === HELPER_IDENTITY) {
@@ -646,14 +668,20 @@ export class ReplicaWatcher {
     let after = replica.after;
     let idleSince = replica.idleSince;
     let reminded = replica.reminded ?? false;
+    let wakeFailure = replica.wakeFailure;
+    const resetWakeFailure = () => {
+      if (!wakeFailure || signal.aborted || owner !== this.owner()) return;
+      wakeFailure = undefined;
+      this.pi.appendEntry(HELPER_WAKE_RESET, { terminal: replica.terminal, owner });
+    };
     try {
       for (;;) {
         const reminderDelay = await this.reminderMs(cwd);
-        const { observations, signature: current } = await this.waiter.settle(
-          [target],
-          signal,
+        const { observations, signature: current } = await this.waiter.settle([target], signal, {
           after,
-          (terminal, status) => {
+          onStatus: (terminal, status) => {
+            if (status === "asleep" || status === "waking") idleSince = undefined;
+            if (status === "waking" || status === "working") resetWakeFailure();
             if (status === "working") {
               if (!activity.resumed) {
                 activity.resumed = true;
@@ -670,12 +698,17 @@ export class ReplicaWatcher {
             const follow = this.follows.get(terminal);
             if (follow) {
               if (follow.status !== status) {
-                follow.wakes = status === "working" ? true : status === "exited" ? false : null;
+                follow.wakes =
+                  status === "working"
+                    ? true
+                    : status === "exited" || status === "asleep"
+                      ? false
+                      : null;
                 follow.status = status;
               }
             }
           },
-          (observations) => {
+          repeat: (observations) => {
             const value = observations[0].value;
             if (!value || (statusOf(value) !== "idle" && statusOf(value) !== "error")) return false;
             idleSince ??= Date.now();
@@ -684,7 +717,7 @@ export class ReplicaWatcher {
               (!reminded && reminderDelay > 0 && Date.now() - idleSince >= reminderDelay)
             );
           },
-          async (agents) => {
+          beforePoll: async (agents) => {
             if (
               !agents.some(
                 (agent) => agent.terminal === target.listed && agentStatusOf(agent) !== "exited",
@@ -692,7 +725,12 @@ export class ReplicaWatcher {
             )
               await relocated();
           },
-        );
+          accept: ([{ value }]) => {
+            const failure = wakeFailureOf(value);
+            if (value && statusOf(value) !== "exited" && !failure) resetWakeFailure();
+            return value?.state !== "asleep" || (!!failure && failure !== wakeFailure);
+          },
+        });
         signal.throwIfAborted();
         const value = observations[0].value;
         if (!value) {
@@ -719,6 +757,7 @@ export class ReplicaWatcher {
           }
         }
         const status: Status = value ? statusOf(value) : "exited";
+        const failedWake = wakeFailureOf(value);
         if (status === "stopped by user") {
           after = current;
           idleSince = undefined;
@@ -731,16 +770,20 @@ export class ReplicaWatcher {
         if (status === "idle" || status === "error") idleSince ??= Date.now();
         const final = status === "exited";
         const source = target.source;
-        const head = final
-          ? `${titleOf(replica.kind)} ${replica.name} in ${source} exited.`
-          : reminder
-            ? `${pendingVerdict(value)} · Idle reminder: ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}) for ${Math.floor((Date.now() - (idleSince ?? Date.now())) / 1000)} seconds.`
-            : `${pendingVerdict(value)} · ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
-        const hint = final
-          ? exitedHelperGuidance
-          : status === "waiting"
-            ? "It waits for the user's answer to a question in its tab, and writes to it are refused until the user answers. Check that the question is one only the user can answer; then end your turn without a message. You hear again when it stops after the answer."
-            : stoppedHelperGuidance;
+        const head = failedWake
+          ? `${titleOf(replica.kind)} ${replica.name} in ${source} could not wake.`
+          : final
+            ? `${titleOf(replica.kind)} ${replica.name} in ${source} exited.`
+            : reminder
+              ? `${pendingVerdict(value)} · Idle reminder: ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}) for ${Math.floor((Date.now() - (idleSince ?? Date.now())) / 1000)} seconds.`
+              : `${pendingVerdict(value)} · ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
+        const hint = failedWake
+          ? `The helper is still asleep and followed. Read ${source} before retrying.`
+          : final
+            ? exitedHelperGuidance
+            : status === "waiting"
+              ? "It waits for the user's answer to a question in its tab, and writes to it are refused until the user answers. Check that the question is one only the user can answer; then end your turn without a message. You hear again when it stops after the answer."
+              : stoppedHelperGuidance;
         const renderReport = await this.waiter.prepareReport(observations, cwd, {
           head,
           hint,
@@ -794,14 +837,25 @@ export class ReplicaWatcher {
         if (follow) {
           follow.status = status;
           const pending = value?.inspection.pending;
-          follow.wakes =
-            !pending || value.inspection.pendingOmitted
+          follow.wakes = failedWake
+            ? false
+            : !pending || value.inspection.pendingOmitted
               ? null
               : pending.some((item) => item.wakes === true)
                 ? true
                 : pending.some((item) => item.wakes === null)
                   ? null
                   : false;
+        }
+        if (failedWake) {
+          this.deliver(replica, owner, signal, renderReport(), {
+            ...(target.listed === replica.terminal ? {} : { currentTerminal: target.listed }),
+            status,
+            final: false,
+            wakeFailure: failedWake,
+          });
+          wakeFailure = failedWake;
+          continue;
         }
         const wasResumed = activity.resumed;
         activity.resumed = false;
@@ -846,7 +900,17 @@ export class ReplicaWatcher {
         // oxlint-disable-next-line typescript/no-unnecessary-condition
         if (!signal.aborted && owner === this.owner())
           this.follow(
-            { ...replica, restored: true, root, identity, revision, after, idleSince, reminded },
+            {
+              ...replica,
+              restored: true,
+              root,
+              identity,
+              revision,
+              after,
+              wakeFailure,
+              idleSince,
+              reminded,
+            },
             cwd,
           );
         return;
@@ -1026,7 +1090,7 @@ export function registerReplicate(
       : theme.fg(
           "toolTitle",
           theme.bold(
-            `${kind} ${details?.final ? "exited" : details?.reminded ? "idle reminder" : "stopped"}`,
+            `${kind} ${details?.wakeFailure ? "wake failed" : details?.final ? "exited" : details?.reminded ? "idle reminder" : "stopped"}`,
           ),
         );
     const who = details
