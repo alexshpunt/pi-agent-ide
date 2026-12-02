@@ -217,12 +217,16 @@ export class HerdrService {
               source,
               "Check recovery storage and saved outcomes before retrying.",
             );
+          const appMessage = appReason("message" in error ? error.message : undefined);
+          const appDetail = appMessage ? ` App: ${appMessage}` : "";
           const detail =
-            reason === "queue"
-              ? "The App request queue is full. Wait before retrying."
-              : reason === "busy"
-                ? "Concurrent writes kept the App request from being submitted. Wait before retrying."
-                : "The App request was not submitted. Check the recovery guide before retrying.";
+            reason === "deadline"
+              ? `The App request was not submitted (deadline). Wait for the App to respond, then retry.${appDetail}`
+              : reason === "size"
+                ? `The App request was not submitted (size limit). Shorten the request input before retrying.${appDetail}`
+                : reason === "busy" || reason === "queue"
+                  ? "The App request was not submitted. Wait for other Herdr requests to finish, then retry."
+                  : "The App request was not submitted. Check the recovery guide before retrying.";
           throw Object.assign(failure("HERDR_NOT_SUBMITTED", source, detail), {
             reason: typeof reason === "string" ? reason : undefined,
           });

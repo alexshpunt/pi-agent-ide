@@ -15,10 +15,9 @@ export default async function fixture(pi: ExtensionAPI) {
     (request as { provide(api: unknown): void }).provide({ version: 1,
       async command(name: string, args: Record<string, unknown>) {
         commands.push(name);
-        if (name === 'agent.replicate' && args.name === 'too-deep') {
-          // Herdr refuses a replica of a Pi that is already nested as deep as allowed.
+        if (name === 'agent.replicate' && args.name === 'refused-replica') {
           refusedSession = String(args.session);
-          throw Error('agent.replicate refused: this agent is a replica or sub-agent at nesting depth 3, and nesting stops at depth 3. Do this work yourself.');
+          throw Error('agent.replicate refused: invalid fixture input');
         }
         if (name === 'agent.replicate') {
           const rows = (await readFile(String(args.session), 'utf8')).trim().split('\n').map(line => JSON.parse(line));

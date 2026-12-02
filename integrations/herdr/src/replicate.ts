@@ -40,8 +40,6 @@ export const HELPER_IDENTITY = "herdr-helper-identity";
 const HELPER_ACTIVE = "herdr-helper-active";
 const HELPER_WAKE_RESET = "herdr-helper-wake-reset";
 export const namePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-/** Herdr's refusal of a replica or sub-agent of an agent that is already nested as deep as allowed. */
-export const NESTING_LIMIT = /nesting stops at depth/u;
 /** How long a new replica may take to start answering before the original hears that it did not start. */
 const STARTUP_MS = 180_000;
 
@@ -1252,8 +1250,6 @@ export function registerReplicate(
             "herdr:",
             "Update Herdr App, then reload Pi to replicate.",
           );
-        if (refused && NESTING_LIMIT.test(reason))
-          throw failure("HERDR_NESTING_LIMIT", "herdr:", reason);
         if (refused) throw failure("HERDR_REPLICATE_REFUSED", "herdr:", reason);
         // The App may have opened the tab before the reply was lost.
         throw failure(

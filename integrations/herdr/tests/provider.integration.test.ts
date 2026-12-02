@@ -67,6 +67,20 @@ test.each([false, true])(
         ],
         ["asleep-again", "herdr_fixture", { mode: "asleep" }],
         ["asleep-send", "write", { path: "herdr:t7", content: "wake-success-fixture" }],
+        ...(["deadline", "size"] as const).flatMap(
+          (reason): [string, string, Record<string, unknown>][] => [
+            [`delete-${reason}-state`, "herdr_fixture", { mode: reason }],
+            [`delete-${reason}-native`, "delete", { path: "herdr:t7" }],
+            [
+              `delete-${reason}-codemode`,
+              "codemode",
+              {
+                code: 'text(JSON.stringify(await tools.delete({ path: "herdr:t7" })));',
+              },
+            ],
+          ],
+        ),
+        ["allow-delete", "herdr_fixture", { mode: "idle" }],
         ["delete", "delete", { path: "herdr:t7" }],
         ["write-after-delete", "write", { path: "herdr:t7", content: "after-delete-fixture" }],
         ["unavailable-state", "herdr_fixture", { mode: "unavailable" }],
@@ -111,6 +125,8 @@ test.each([false, true])(
         starting: "HERDR_SEND_REFUSED",
         regex: "HERDR_LITERAL_ONLY",
         "delete-read-first": "HERDR_READ_FIRST",
+        "delete-deadline-native": "HERDR_NOT_SUBMITTED",
+        "delete-size-native": "HERDR_NOT_SUBMITTED",
         replace: "UNSUPPORTED_OPERATION",
         "write-after-delete": "HERDR_READ_FIRST",
         "wake-failed": "HERDR_WAKE_FAILED",
@@ -180,6 +196,30 @@ test.each([false, true])(
       const unknown = getToolResultText(result, "wake-unknown");
       expect(unknown).toContain("HERDR_OUTCOME_UNKNOWN");
       expect(unknown).toContain("receipt-missing-fixture");
+      for (const [reason, nextAction] of [
+        ["deadline", /wait.*retry/iu],
+        ["size", /shorten.*retry/iu],
+      ] as const) {
+        const nativeId = `delete-${reason}-native`;
+        expect(getToolExecutionDetails(getToolExecution(result, nativeId))).toMatchObject({
+          metadata: {
+            semanticAction: {
+              kind: "herdr-delete",
+              ok: false,
+              effect: "not-applied",
+              error: { code: "HERDR_NOT_SUBMITTED", reason },
+              herdrReceipts: [],
+            },
+          },
+        });
+        for (const id of [nativeId, `delete-${reason}-codemode`]) {
+          const message = getToolResultText(result, id);
+          expect(message).toContain("HERDR_NOT_SUBMITTED");
+          expect(message).toContain(`bridge-refusal-${reason}`);
+          expect(message).toMatch(nextAction);
+          expect(message).not.toContain("\u001b");
+        }
+      }
       const requests = JSON.parse(
         await readFile(path.join(cwd, "bridge-requests.json"), "utf8"),
       ) as { name: string; args: Record<string, unknown> }[];
@@ -204,7 +244,12 @@ test.each([false, true])(
       ).toEqual([1, 1, 2, 2, 2, 2, 2, 2]);
       expect(
         requests.filter((request) => ["agent.stop", "agent.remove"].includes(request.name)),
-      ).toEqual([{ name: "agent.remove", args: { terminal: "t7", pid: 2, session: "target-2" } }]);
+      ).toEqual(
+        Array.from({ length: 5 }, () => ({
+          name: "agent.remove",
+          args: { terminal: "t7", pid: 2, session: "target-2" },
+        })),
+      );
       expect(getToolResultText(result, "delete")).toContain("herdr:t7");
       expect(
         requests.find(

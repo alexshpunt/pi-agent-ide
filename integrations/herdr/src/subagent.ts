@@ -6,12 +6,7 @@ import { ResourceError } from "pi-agent-ide/api/resource";
 import { failure, type RecoveryReceipt } from "./service.ts";
 import { oneLine } from "./timeline.ts";
 import { launchedHelperGuidance, steerHelperGuidance } from "./helper-guidance.ts";
-import {
-  NESTING_LIMIT,
-  namePattern,
-  type ReplicaDetails,
-  type ReplicaWatcher,
-} from "./replicate.ts";
+import { namePattern, type ReplicaDetails, type ReplicaWatcher } from "./replicate.ts";
 
 export interface SubagentDetails extends ReplicaDetails {
   kind: "subagent";
@@ -234,7 +229,6 @@ export function registerSubagent(
             "herdr:",
             "Update Herdr App, then reload Pi to start sub-agents.",
           );
-        if (NESTING_LIMIT.test(reason)) throw failure("HERDR_NESTING_LIMIT", "herdr:", reason);
         if (/Unknown workflow profile/u.test(reason))
           throw failure(
             "HERDR_UNKNOWN_PROFILE",
