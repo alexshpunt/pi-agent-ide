@@ -84,7 +84,14 @@ export const signature = (observations: Observation[]) =>
             value.inspection.pending ?? null,
             value.inspection.pendingOmitted ?? null,
             ...(sleepState(value)
-              ? [value.status ?? null, value.slept_at ?? null, value.wake_error ?? null]
+              ? [
+                  value.status ?? null,
+                  value.slept_at ?? null,
+                  value.wake_error ?? null,
+                  ...(typeof value.wake_attempt_id === "string" && value.wake_attempt_id
+                    ? [value.wake_attempt_id]
+                    : []),
+                ]
               : []),
           ]
         : [target.terminal, "gone"];

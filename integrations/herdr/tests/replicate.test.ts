@@ -17,6 +17,7 @@ type Fake = {
   state?: string;
   slept_at?: number;
   wake_error?: string | null;
+  wake_attempt_id?: string;
   busy?: boolean;
   pendingQuestion?: string;
   failed?: boolean;
@@ -126,6 +127,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
               ...(replica.exit && { exit: replica.exit, exited: true }),
               slept_at: replica.slept_at,
               wake_error: replica.wake_error,
+              wake_attempt_id: replica.wake_attempt_id,
               pid: replica.pid ?? 7,
               session: replica.session ?? "replica-session",
               inspection: {
@@ -293,6 +295,84 @@ describe("replica watcher", () => {
       h.watcher.stopAll();
     }
   });
+  it.each([false, true])(
+    "distinguishes retained wake failures with no intervening state only when attempt IDs exist (%s)",
+    async (withId) => {
+      const replica: Fake = {
+        terminal: "t9",
+        state: "asleep",
+        status: "done",
+        slept_at: 123,
+        wake_error: "same spawn failure",
+        wake_attempt_id: withId ? "attempt-a" : undefined,
+        reply: "before",
+        listed: true,
+        answers: true,
+        ownedBy: "owner",
+      };
+      const h = harness(replica);
+      const branch: unknown[] = [
+        {
+          type: "custom",
+          customType: HELPER_TAMED,
+          data: { terminal: "t9", name: "wake-fixture", owner: "owner" },
+        },
+      ];
+      const ctx = {
+        cwd: "/repo",
+        ui: { setStatus() {} },
+        sessionManager: { getBranch: () => branch },
+      };
+      const reconnect = async () => {
+        replica.bridgeUnavailable = true;
+        await settle();
+        replica.bridgeUnavailable = false;
+        await settle();
+      };
+      const reload = () => {
+        h.watcher.stopAll();
+        h.watcher.restore(ctx as never);
+      };
+      const persistNotice = (index: number) => {
+        expect(h.sent[index].details).toMatchObject({ status: "asleep", final: false });
+        expect(h.sent[index].content).toContain("same spawn failure");
+        branch.push({
+          type: "custom_message",
+          customType: REPLICA_MESSAGE,
+          details: h.sent[index].details,
+        });
+      };
+
+      h.watcher.restore(ctx as never);
+      try {
+        await until(() => h.sent.length === 1);
+        persistNotice(0);
+        reload();
+        await reconnect();
+        expect(h.sent).toHaveLength(1);
+
+        // No "waking" or error-free snapshot reached this follower.
+        replica.wake_attempt_id = withId ? "attempt-b" : undefined;
+        if (withId) {
+          await until(() => h.sent.length === 2);
+          persistNotice(1);
+        }
+        reload();
+        await reconnect();
+        expect(h.sent).toHaveLength(withId ? 2 : 1);
+        if (withId) {
+          replica.ownedBy = "other";
+          replica.revision = 1;
+          replica.wake_attempt_id = "attempt-c";
+          await until(() => h.watcher.count === 0);
+          expect(h.sent).toHaveLength(2);
+        }
+      } finally {
+        h.watcher.stopAll();
+      }
+    },
+  );
+
   it("recovers the current owner's live helpers with their status and pending verdict", async () => {
     const replica: Fake = {
       terminal: "t9",
