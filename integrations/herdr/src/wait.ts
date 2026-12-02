@@ -14,10 +14,12 @@ import {
 } from "./service.ts";
 import {
   agentStatusOf,
+  exitReason,
   oneLine,
   replyHashOf,
   sleepState,
   statusOf,
+  type AgentExit,
   type Inspection,
   type Status,
 } from "./timeline.ts";
@@ -41,7 +43,7 @@ export interface Target {
   terminal: string;
   listed: string;
 }
-export type Observation = { target: Target; value?: Inspection; error?: unknown };
+export type Observation = { target: Target; value?: Inspection; error?: unknown; exit?: AgentExit };
 export interface WaitDetails {
   requestId: string;
   agents: string[];
@@ -53,7 +55,7 @@ const whenStopped = (sources: string[]) =>
   sources.length === 1 ? "the agent stops" : "all of them stop";
 export const signature = (observations: Observation[]) =>
   JSON.stringify(
-    observations.map(({ target, value }) =>
+    observations.map(({ target, value, exit }) =>
       value
         ? [
             target.terminal,
@@ -63,14 +65,14 @@ export const signature = (observations: Observation[]) =>
             replyHashOf(value) ?? "",
             value.inspection.events.length,
             value.inspection.pendingQuestion ?? "",
-            value.inspection.lastError ?? "",
+            value.exit ?? value.inspection.lastError ?? "",
             value.inspection.pending ?? null,
             value.inspection.pendingOmitted ?? null,
             ...(sleepState(value)
               ? [value.status ?? null, value.slept_at ?? null, value.wake_error ?? null]
               : []),
           ]
-        : [target.terminal, "gone"],
+        : [target.terminal, "gone", ...(exit ? [exit] : [])],
     ),
   );
 export const sleep = (ms: number, signal: AbortSignal) =>
@@ -134,10 +136,16 @@ export class AgentWaiter {
       return { source, terminal: target.terminal };
     });
     const agents = await this.service.list();
-    return parsed.map((target) => ({
-      ...target,
-      listed: locate(target.source, target.terminal, agents),
-    }));
+    return Promise.all(
+      parsed.map(async (target) => {
+        if (
+          !agents.some((agent) => sameTerminal(agent.terminal, target.terminal)) &&
+          (await this.service.retainedExit(target.terminal).catch(() => undefined))?.exit
+        )
+          return { ...target, listed: target.terminal };
+        return { ...target, listed: locate(target.source, target.terminal, agents) };
+      }),
+    );
   }
 
   /** Wait until every target stops; cwd selects the read-budget setting for the result. */
@@ -237,7 +245,10 @@ export class AgentWaiter {
         } catch (error) {
           // A live listed agent must answer; a vanished or exited one is reported as exited.
           if (agent && agentStatusOf(agent) !== "exited") throw error;
-          return { target, error };
+          const exit =
+            agent?.exit ??
+            (await this.service.retainedExit(target.listed).catch(() => undefined))?.exit;
+          return { target, error, ...(exit && { exit }) };
         }
       }),
     );
@@ -273,11 +284,11 @@ export class AgentWaiter {
     );
     return () => {
       const sections = observations.map(
-        ({ target, value, error }) =>
+        ({ target, value, error, exit }) =>
           `${target.source}\n${
             value
               ? this.service.render(value, budget, framing?.includeReply)
-              : `status: exited\nerror: ${oneLine(messageOf(error)).slice(0, 300)}`
+              : `status: exited\n${exit ? `reason: ${exitReason(exit)}` : `error: ${oneLine(messageOf(error)).slice(0, 300)}`}`
           }`,
       );
       const head =

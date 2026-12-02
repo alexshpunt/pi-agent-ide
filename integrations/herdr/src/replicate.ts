@@ -6,6 +6,7 @@ import { Type } from "typebox";
 import { publishPending } from "./pending.ts";
 import {
   claimedHelperGuidance,
+  closedHelperGuidance,
   exitedHelperGuidance,
   launchedHelperGuidance,
   steerHelperGuidance,
@@ -24,10 +25,12 @@ import {
 import { writeReplicaSession, type ForkEntry, type ForkMessage } from "./fork.ts";
 import {
   agentStatusOf,
+  exitReason,
   oneLine,
   pendingVerdict,
   sleepDetails,
   statusOf,
+  type AgentExit,
   type Inspection,
   type Status,
 } from "./timeline.ts";
@@ -64,6 +67,7 @@ export interface ReplicaMessageDetails {
   currentTerminal?: string;
   signature?: string;
   status: Status | "failed";
+  exit?: AgentExit;
   wakeFailure?: string;
   final: boolean;
   idleSince?: number;
@@ -730,8 +734,10 @@ export class ReplicaWatcher {
           },
         });
         signal.throwIfAborted();
-        const value = observations[0].value;
-        if (!value) {
+        const { value, exit: retained } = observations[0];
+        const exit = value?.exit ?? retained;
+        const reason = exitReason(exit);
+        if (!value && !exit) {
           let exited: boolean;
           try {
             if (await relocated()) continue;
@@ -740,7 +746,7 @@ export class ReplicaWatcher {
             );
             exited = listedNow
               ? agentStatusOf(listedNow) === "exited"
-              : await this.service.retainedExit(target.listed);
+              : !!(await this.service.retainedExit(target.listed));
           } catch {
             exited = false;
           }
@@ -771,14 +777,16 @@ export class ReplicaWatcher {
         const head = failedWake
           ? `${titleOf(replica.kind)} ${replica.name} in ${source} could not wake.`
           : final
-            ? `${titleOf(replica.kind)} ${replica.name} in ${source} exited.`
+            ? `${titleOf(replica.kind)} ${replica.name} in ${source} ${reason ? `· ${reason}` : "exited"}.`
             : reminder
               ? `${pendingVerdict(value)} · Idle reminder: ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}) for ${Math.floor((Date.now() - (idleSince ?? Date.now())) / 1000)} seconds.`
               : `${pendingVerdict(value)} · ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
         const hint = failedWake
           ? `The helper is still asleep and followed. Read ${source} before retrying.`
           : final
-            ? exitedHelperGuidance
+            ? exit?.kind === "user" || exit?.kind === "agent"
+              ? closedHelperGuidance
+              : exitedHelperGuidance
             : status === "waiting"
               ? "It waits for the user's answer to a question in its tab, and writes to it are refused until the user answers. Check that the question is one only the user can answer; then end your turn without a message. You hear again when it stops after the answer."
               : stoppedHelperGuidance;
@@ -871,7 +879,8 @@ export class ReplicaWatcher {
           ...(target.listed === replica.terminal ? {} : { currentTerminal: target.listed }),
           signature: current,
           status,
-          final: false,
+          ...(exit !== undefined && { exit }),
+          final: final && exit !== undefined,
           idleSince,
           reminded,
         });
@@ -955,14 +964,24 @@ export class ReplicaWatcher {
     )
       return false;
     const source = `herdr:${terminal}`;
-    const stopped = JSON.stringify([[replica.terminal, "gone"]]);
+    const exit = (await this.service.retainedExit(terminal).catch(() => undefined))?.exit;
+    const reason = exitReason(exit);
+    const stopped = JSON.stringify([[replica.terminal, "gone", ...(exit ? [exit] : [])]]);
     if (replica.after !== stopped) {
       this.deliver(
         replica,
         owner,
         signal,
-        `${titleOf(replica.kind)} ${replica.name} in ${source} exited before it could be inspected. Read its tab in Herdr for the error.`,
-        { status: "exited", final: false, signature: stopped, currentTerminal: terminal },
+        reason
+          ? `${titleOf(replica.kind)} ${replica.name} in ${source} · ${reason}.`
+          : `${titleOf(replica.kind)} ${replica.name} in ${source} exited before it could be inspected. Read its tab in Herdr for the error.`,
+        {
+          status: "exited",
+          ...(exit !== undefined && { exit }),
+          final: !!exit,
+          signature: stopped,
+          currentTerminal: terminal,
+        },
       );
       replica.after = stopped;
     }
@@ -1037,7 +1056,7 @@ export class ReplicaWatcher {
       if (!reportedExit) {
         const exited = agent
           ? agentStatusOf(agent) === "exited"
-          : await service.retainedExit(terminal).catch(() => false);
+          : !!(await service.retainedExit(terminal).catch(() => undefined));
         if (exited) {
           if (!(await this.earlyExit(replica, terminal, signal, owner))) return undefined;
           reportedExit = true;
@@ -1091,8 +1110,9 @@ export function registerReplicate(
             `${kind} ${details?.wakeFailure ? "wake failed" : details?.final ? "exited" : details?.reminded ? "idle reminder" : "stopped"}`,
           ),
         );
+    const reason = exitReason(details?.exit);
     const who = details
-      ? `${oneLine(details.name)} · herdr:${oneLine(details.currentTerminal ?? details.terminal)}${details.final || failed ? "" : ` · ${details.status}`}`
+      ? `${oneLine(details.name)} · herdr:${oneLine(details.currentTerminal ?? details.terminal)}${reason ? ` · ${reason}` : details.final || failed ? "" : ` · ${details.status}`}`
       : "";
     return new Text(
       options.expanded ? `${title} · ${who}\n${text}` : `${title} · ${theme.fg("muted", who)}`,

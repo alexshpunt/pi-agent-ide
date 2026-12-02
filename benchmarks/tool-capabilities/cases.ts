@@ -219,6 +219,29 @@ add(
 );
 
 add(
+  "herdr-read-wait-exit",
+  ["herdr.read-wait-exit"],
+  "The already-finished helper is herdr:fixture/t7. Read its timeline there, then use wait_for_agents on the same address (discover it with tool_search in direct mode). Report who closed it. Do not modify files.",
+  [
+    { tool: "read", args: { path: "herdr:fixture/t7" }, contains: "fixture/t99" },
+    { tool: "tool_search", discovers: ["wait_for_agents"] },
+    {
+      tool: "wait_for_agents",
+      args: { path: "herdr:fixture/t7" },
+      contains: "fixture/t99",
+      after: [0],
+    },
+  ],
+  {
+    setup: "herdr",
+    files: { "exit-fixture.txt": "closed\n" },
+    expected: {},
+    answer: "fixture/t99",
+    forbiddenTools: ["bash", "write", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+
+add(
   "herdr-sleep-message",
   ["herdr.sleep-read-wait-message"],
   'Read herdr: and search that list for "asleep" to confirm which agent is asleep. In direct mode discover wait_for_agents through tool_search; in Codemode call it through tools. Wait for the listed sleeping agent at its exact address. Report its sleep time from the wait result, then Write "wake-fixture" to the same address. Do not write or modify local files.',

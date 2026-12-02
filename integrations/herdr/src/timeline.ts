@@ -19,7 +19,14 @@ export interface PendingItem {
   startedAt: number;
   endedAt?: number;
 }
+export type AgentExit =
+  | { kind: "user"; at: number }
+  | { kind: "agent"; at: number; terminal: string; session: string }
+  | { kind: "code"; code: number }
+  | { kind: "signal"; signal: number };
+
 export interface AgentLifecycle {
+  exit?: AgentExit;
   state?: string;
   status?: string;
   exited?: boolean;
@@ -104,6 +111,26 @@ export function sleepDetails(value: AgentLifecycle): string | undefined {
   return `last status: ${last} · slept at: ${isoTime(value.slept_at)}`;
 }
 
+export function exitReason(exit: AgentExit | undefined): string | undefined {
+  switch (exit?.kind) {
+    case "user": {
+      return "closed by the user in the Herdr App";
+    }
+    case "agent": {
+      return `closed by agent herdr:${oneLine(exit.terminal)}`;
+    }
+    case "code": {
+      return `Pi exited with code ${exit.code}`;
+    }
+    case "signal": {
+      return `crashed (signal ${exit.signal})`;
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
 export function appReason(value: unknown): string | undefined {
   return typeof value === "string" ? cut(oneLine(value), 300) || undefined : undefined;
 }
@@ -180,7 +207,9 @@ export function renderTimeline(value: Inspection, budget: number, unchanged = fa
   if (pending) sticky.push({ prefix: "pending: ", text: pending });
   if (status === "waiting" && snapshot.pendingQuestion)
     sticky.push({ prefix: "question: ", text: clean(snapshot.pendingQuestion) });
-  if (snapshot.lastError) sticky.push({ prefix: "error: ", text: clean(snapshot.lastError) });
+  const reason = status === "exited" ? exitReason(value.exit) : undefined;
+  if (reason) sticky.push({ prefix: "reason: ", text: reason });
+  else if (snapshot.lastError) sticky.push({ prefix: "error: ", text: clean(snapshot.lastError) });
   // Mandatory fields remain present even when a question alone exceeds the chosen budget.
   if (header.length > 160) header = cut(header, 160);
   const stickyBudget =

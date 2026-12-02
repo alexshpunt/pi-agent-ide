@@ -13,4 +13,7 @@ const finishHelper =
 
 export const stoppedHelperGuidance = `Inspect the delivered timeline. ${steerHelperGuidance} Let it wait only for a concrete reason, such as a pending check for this assignment. If it has finished, check the result, then close it with delete if you launched it or release it with tame (action: release) if you claimed it. Use a new helper for new work. ${standingAssignment}`;
 
+export const closedHelperGuidance =
+  "The helper was closed deliberately. Do not restart it automatically.";
+
 export const exitedHelperGuidance = `Inspect the delivered timeline and check any result. ${finishHelper}`;

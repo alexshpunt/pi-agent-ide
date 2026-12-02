@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HerdrService } from "#herdr/service.ts";
 import { AgentWaiter, signature } from "#herdr/wait.ts";
+import type { AgentExit } from "#herdr/timeline.ts";
 
 type Fake = {
   terminal: string;
@@ -10,6 +11,7 @@ type Fake = {
   reply?: string;
   question?: string;
   vanished?: boolean;
+  exit?: AgentExit;
 };
 
 /** A Herdr bridge whose agents change state as polls advance. */
@@ -48,12 +50,13 @@ function harness(
             };
           if (name === "agent.inspect") {
             const agent = agents.find((item) => item.terminal.endsWith(String(args.terminal)));
-            if (!agent || agent.vanished) throw new Error("No such terminal");
+            if (!agent || (agent.vanished && !agent.exit)) throw new Error("No such terminal");
             return {
               terminal: args.terminal,
               name: "fixture",
               state: agent.state ?? "live",
               status: agent.status,
+              ...(agent.exit && { exit: agent.exit, exited: true }),
               pid: 1,
               session: "s1",
               inspection: {
@@ -86,6 +89,22 @@ const run = async (waiter: AgentWaiter, sources: string[]) =>
   waiter.run(await waiter.resolve(sources), new AbortController().signal, "/fixture");
 
 describe("wait_for_agents waiter", () => {
+  it("reads a finished helper by its retained address even after it leaves the catalog", async () => {
+    const terminal = "fixture/t7";
+    const source = `herdr:${terminal}`;
+    const exit = {
+      kind: "agent",
+      at: 1234,
+      session: "closer-session",
+      terminal: "fixture/t99",
+    } as const;
+    const h = harness([{ terminal, state: "finished", status: "exited", vanished: true, exit }]);
+    const read = await h.service.read(source, 3000);
+    const waited = await run(h.waiter(), [source]);
+    expect(read).toContain(exit.terminal);
+    expect(waited).toContain(read);
+    expect(h.service.cursors.identity("owner", terminal)).toBeUndefined();
+  });
   it("settles on asleep, but not while waking", async () => {
     const agent: Fake = { terminal: "t7", state: "waking", status: "done" };
     const h = harness([agent], {
