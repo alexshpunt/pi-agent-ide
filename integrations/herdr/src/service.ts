@@ -350,12 +350,12 @@ export class HerdrService {
     return value as Inspection;
   }
   /** Finished Pi terminals may be absent from the catalog. Do not query their vanished sockets. */
-  async retainedExit(terminal: string): Promise<AgentLifecycle | undefined> {
-    const reply = await this.command<(AgentLifecycle & { terminal?: string }) | null>(
-      "agent.inspect",
-      { terminal, screen: false },
-      `herdr:${terminal}`,
-    );
+  async retainedExit(
+    terminal: string,
+  ): Promise<(AgentLifecycle & { pid?: number; session?: string }) | undefined> {
+    const reply = await this.command<
+      (AgentLifecycle & { terminal?: string; pid?: number; session?: string }) | null
+    >("agent.inspect", { terminal, screen: false }, `herdr:${terminal}`);
     return reply?.terminal === terminal &&
       reply.exited === true &&
       (reply.state === "finished" || reply.exit)

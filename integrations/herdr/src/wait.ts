@@ -43,7 +43,13 @@ export interface Target {
   terminal: string;
   listed: string;
 }
-export type Observation = { target: Target; value?: Inspection; error?: unknown; exit?: AgentExit };
+export type Observation = {
+  target: Target;
+  value?: Inspection;
+  error?: unknown;
+  exit?: AgentExit;
+  identity?: { pid?: number; session?: string };
+};
 export interface WaitDetails {
   requestId: string;
   agents: string[];
@@ -55,8 +61,17 @@ const whenStopped = (sources: string[]) =>
   sources.length === 1 ? "the agent stops" : "all of them stop";
 export const signature = (observations: Observation[]) =>
   JSON.stringify(
-    observations.map(({ target, value, exit }) =>
-      value
+    observations.map(({ target, value, exit, identity }) => {
+      const confirmed = value?.exit ?? exit;
+      if (confirmed)
+        return [
+          target.terminal,
+          "exited",
+          value?.pid ?? identity?.pid ?? null,
+          value?.session ?? identity?.session ?? null,
+          confirmed,
+        ];
+      return value
         ? [
             target.terminal,
             statusOf(value),
@@ -65,15 +80,15 @@ export const signature = (observations: Observation[]) =>
             replyHashOf(value) ?? "",
             value.inspection.events.length,
             value.inspection.pendingQuestion ?? "",
-            value.exit ?? value.inspection.lastError ?? "",
+            value.inspection.lastError ?? "",
             value.inspection.pending ?? null,
             value.inspection.pendingOmitted ?? null,
             ...(sleepState(value)
               ? [value.status ?? null, value.slept_at ?? null, value.wake_error ?? null]
               : []),
           ]
-        : [target.terminal, "gone", ...(exit ? [exit] : [])],
-    ),
+        : [target.terminal, "gone"];
+    }),
   );
 export const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -245,10 +260,9 @@ export class AgentWaiter {
         } catch (error) {
           // A live listed agent must answer; a vanished or exited one is reported as exited.
           if (agent && agentStatusOf(agent) !== "exited") throw error;
-          const exit =
-            agent?.exit ??
-            (await this.service.retainedExit(target.listed).catch(() => undefined))?.exit;
-          return { target, error, ...(exit && { exit }) };
+          const retained = await this.service.retainedExit(target.listed).catch(() => undefined);
+          const exit = retained?.exit ?? agent?.exit;
+          return { target, error, ...(exit && { exit }), ...(retained && { identity: retained }) };
         }
       }),
     );

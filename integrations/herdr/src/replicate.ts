@@ -26,6 +26,7 @@ import { writeReplicaSession, type ForkEntry, type ForkMessage } from "./fork.ts
 import {
   agentStatusOf,
   exitReason,
+  intentionallyClosed,
   oneLine,
   pendingVerdict,
   sleepDetails,
@@ -375,7 +376,11 @@ export class ReplicaWatcher {
         typeof details.terminal === "string"
       ) {
         const replica = replicas.get(details.terminal);
-        if (details.final && details.status !== "exited") {
+        const exit = record(details.exit);
+        if (
+          details.final &&
+          (details.status !== "exited" || exit?.kind === "user" || exit?.kind === "agent")
+        ) {
           replicas.delete(details.terminal);
           finished.add(details.terminal);
         } else if (replica && typeof details.wakeFailure === "string") {
@@ -784,7 +789,7 @@ export class ReplicaWatcher {
         const hint = failedWake
           ? `The helper is still asleep and followed. Read ${source} before retrying.`
           : final
-            ? exit?.kind === "user" || exit?.kind === "agent"
+            ? intentionallyClosed(exit)
               ? closedHelperGuidance
               : exitedHelperGuidance
             : status === "waiting"
@@ -884,6 +889,7 @@ export class ReplicaWatcher {
           idleSince,
           reminded,
         });
+        if (intentionallyClosed(exit)) return;
         // A Pi can be restarted in the same kept terminal. Keep watching until
         // the owner closes it, even after reporting an exit.
         after = current;
@@ -964,16 +970,23 @@ export class ReplicaWatcher {
     )
       return false;
     const source = `herdr:${terminal}`;
-    const exit = (await this.service.retainedExit(terminal).catch(() => undefined))?.exit;
+    const retained = await this.service.retainedExit(terminal).catch(() => undefined);
+    const exit = retained?.exit;
     const reason = exitReason(exit);
-    const stopped = JSON.stringify([[replica.terminal, "gone", ...(exit ? [exit] : [])]]);
+    const stopped = signature([
+      {
+        target: { source, terminal: replica.terminal, listed: terminal },
+        ...(exit !== undefined && { exit }),
+        ...(retained !== undefined && { identity: retained }),
+      },
+    ]);
     if (replica.after !== stopped) {
       this.deliver(
         replica,
         owner,
         signal,
         reason
-          ? `${titleOf(replica.kind)} ${replica.name} in ${source} · ${reason}.`
+          ? `${titleOf(replica.kind)} ${replica.name} in ${source} · ${reason}.\n\n${intentionallyClosed(exit) ? closedHelperGuidance : exitedHelperGuidance}`
           : `${titleOf(replica.kind)} ${replica.name} in ${source} exited before it could be inspected. Read its tab in Herdr for the error.`,
         {
           status: "exited",
@@ -985,7 +998,7 @@ export class ReplicaWatcher {
       );
       replica.after = stopped;
     }
-    return true;
+    return !intentionallyClosed(exit);
   }
 
   /** Wait until the helper answers and its ownership is verified. */

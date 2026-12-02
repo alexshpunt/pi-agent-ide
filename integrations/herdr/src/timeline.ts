@@ -111,6 +111,10 @@ export function sleepDetails(value: AgentLifecycle): string | undefined {
   return `last status: ${last} · slept at: ${isoTime(value.slept_at)}`;
 }
 
+export function intentionallyClosed(exit: AgentExit | undefined): boolean {
+  return exit?.kind === "user" || exit?.kind === "agent";
+}
+
 export function exitReason(exit: AgentExit | undefined): string | undefined {
   switch (exit?.kind) {
     case "user": {

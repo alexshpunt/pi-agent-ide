@@ -9,6 +9,7 @@ import {
 } from "#herdr/replicate.ts";
 import { HerdrService } from "#herdr/service.ts";
 import { AgentWaiter } from "#herdr/wait.ts";
+import type { AgentExit } from "#herdr/timeline.ts";
 
 type Fake = {
   terminal: string;
@@ -32,6 +33,7 @@ type Fake = {
   releaseFails?: boolean;
   route?: { root: string; moved: boolean };
   retainedExit?: boolean;
+  exit?: AgentExit;
   inspectFailures?: number;
   ownershipReadFailures?: number;
   bridgeUnavailable?: boolean;
@@ -102,7 +104,14 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
           }
           if (name === "agent.inspect") {
             if (replica.retainedExit && args.screen === false)
-              return { terminal: args.terminal, state: "finished", exited: true };
+              return {
+                terminal: args.terminal,
+                state: replica.state ?? "finished",
+                exited: true,
+                exit: replica.exit,
+                pid: replica.pid ?? 7,
+                session: replica.session ?? "replica-session",
+              };
             if ((replica.inspectFailures ?? 0) > 0) {
               replica.inspectFailures = (replica.inspectFailures ?? 0) - 1;
               throw new Error("fixture: socket replaced");
@@ -114,6 +123,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
               name: "r",
               state: replica.state ?? "live",
               status: replica.status,
+              ...(replica.exit && { exit: replica.exit, exited: true }),
               slept_at: replica.slept_at,
               wake_error: replica.wake_error,
               pid: replica.pid ?? 7,
@@ -1310,6 +1320,41 @@ describe("replica watcher", () => {
     expect(h.sent).toHaveLength(0);
     expect(h.watcher.count).toBe(0);
     h.watcher.stopAll();
+  });
+
+  it("delivers an intentional close once and does not restore its watch", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "fixture",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await until(() => h.entries.some((entry) => entry.customType === "herdr-helper-identity"));
+    replica.status = "exited";
+    replica.state = "finished";
+    replica.retainedExit = true;
+    replica.exit = { kind: "user", at: 1234 };
+    await until(() => h.sent.length === 1 && h.watcher.count === 0);
+    expect(h.sent[0].details).toMatchObject({ status: "exited", final: true, exit: replica.exit });
+    const fresh = harness(replica);
+    const branch = [
+      {
+        type: "custom",
+        customType: HELPER_TAMED,
+        data: { terminal: "t9", name: "r", owner: "owner" },
+      },
+      { type: "custom_message", customType: REPLICA_MESSAGE, details: h.sent[0].details },
+    ];
+    fresh.watcher.restore({
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch },
+    } as never);
+    expect(fresh.watcher.count).toBe(0);
+    expect(fresh.sent).toHaveLength(0);
   });
 
   it("reports an early exit after transient ownership read failures", async () => {
