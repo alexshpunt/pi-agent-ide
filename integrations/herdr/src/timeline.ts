@@ -32,6 +32,7 @@ export interface AgentLifecycle {
   exited?: boolean;
   slept_at?: number | null;
   wake_error?: string | null;
+  wake_attempt_id?: string | null;
 }
 export interface Inspection extends AgentLifecycle {
   terminal: string;

@@ -104,14 +104,15 @@ function begun(value: Inspection, since: number): boolean {
   );
 }
 
-/** The App exposes snapshots, not wake attempt IDs. A failure is new if its episode or reason
- * changes, or if we observed an intervening wake or error-free state. */
+const WAKE_ATTEMPT_PREFIX = "wake-attempt:";
+
 function wakeFailureOf(value: Inspection | undefined): string | undefined {
-  return value?.state === "asleep" &&
-    typeof value.wake_error === "string" &&
-    value.wake_error.trim()
-    ? JSON.stringify([value.slept_at ?? null, value.wake_error])
-    : undefined;
+  if (value?.state !== "asleep" || typeof value.wake_error !== "string" || !value.wake_error.trim())
+    return undefined;
+  if (typeof value.wake_attempt_id === "string" && value.wake_attempt_id)
+    return WAKE_ATTEMPT_PREFIX + value.wake_attempt_id;
+  // Older App/Core versions identify a failure only by sleep episode and reason.
+  return JSON.stringify([value.slept_at ?? null, value.wake_error]);
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -413,7 +414,8 @@ export class ReplicaWatcher {
             sameTerminal(item.terminal, data.terminal as string),
           );
           if (replica) {
-            replica.wakeFailure = undefined;
+            if (!replica.wakeFailure?.startsWith(WAKE_ATTEMPT_PREFIX))
+              replica.wakeFailure = undefined;
             if (entry.customType === HELPER_ACTIVE) {
               replica.idleSince = undefined;
               replica.reminded = false;
@@ -677,7 +679,13 @@ export class ReplicaWatcher {
     let reminded = replica.reminded ?? false;
     let wakeFailure = replica.wakeFailure;
     const resetWakeFailure = () => {
-      if (!wakeFailure || signal.aborted || owner !== this.owner()) return;
+      if (
+        !wakeFailure ||
+        wakeFailure.startsWith(WAKE_ATTEMPT_PREFIX) ||
+        signal.aborted ||
+        owner !== this.owner()
+      )
+        return;
       wakeFailure = undefined;
       this.pi.appendEntry(HELPER_WAKE_RESET, { terminal: replica.terminal, owner });
     };
