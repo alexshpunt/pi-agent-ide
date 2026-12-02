@@ -39,7 +39,11 @@ test("replicate starts a followed replica that the original steers and closes", 
       tools: ["read", "write", "delete", "replicate", "herdr_replica_fixture"],
       timeoutMs: 90000,
       conversation: [
-        calls(["deep", "replicate", { name: "too-deep", task: "Nested too deep." }]),
+        calls([
+          "refused",
+          "replicate",
+          { name: "refused-replica", task: "Exercise launch refusal." },
+        ]),
         calls(["rep", "replicate", { name: "check-auth", task: "Check both login and logout." }]),
         calls(["work", "herdr_replica_fixture", { status: "working" }]),
         calls([
@@ -57,9 +61,9 @@ test("replicate starts a followed replica that the original steers and closes", 
     }).run("Coordinate a replica for the auth check.");
     await ide.record(result.artifacts.directory);
 
-    // Past the nesting depth nothing starts, and the prepared session copy is gone.
-    expect(getToolExecution(result, "deep").isError).toBe(true);
-    expect(getToolResultText(result, "deep")).toContain("HERDR_NESTING_LIMIT");
+    // A refused launch starts nothing and removes the prepared session copy.
+    expect(getToolExecution(result, "refused").isError).toBe(true);
+    expect(getToolResultText(result, "refused")).toContain("HERDR_REPLICATE_REFUSED");
     expect(getToolExecution(result, "rep").isError).toBe(false);
     expect(getToolResultText(result, "rep")).toContain("herdr:laptop/t9");
     expect(getToolExecutionDetails(getToolExecution(result, "rep"))).toMatchObject({
@@ -92,7 +96,7 @@ test("replicate starts a followed replica that the original steers and closes", 
     expect(state.launch.header.parentSession).toMatch(/\.jsonl$/u);
     // The copy holds the refused call's result too; the open replicate call gets the replica's own answer.
     expect(state.launch.answers).toEqual([
-      expect.stringContaining("HERDR_NESTING_LIMIT"),
+      expect.stringContaining("HERDR_REPLICATE_REFUSED"),
       expect.stringContaining("check-auth"),
     ]);
     expect(state.refusedSession).toMatch(/\.jsonl$/u);

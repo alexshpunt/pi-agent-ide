@@ -307,11 +307,6 @@ describe("subagent", () => {
     const refusal = (message: string) => harness({ "agent.subagent": () => new Error(message) });
     await expect(
       refusal(
-        "agent.subagent refused: this agent is a replica or sub-agent at nesting depth 3, and nesting stops at depth 3. Do this work yourself.",
-      ).run({ name: "side", task: "x", profile: "feature" }),
-    ).rejects.toThrow(/^HERDR_NESTING_LIMIT/u);
-    await expect(
-      refusal(
         "agent.subagent refused: Unknown workflow profile research. Current profiles: feature, bug. Read herdr:profiles for what each is for.",
       ).run({ name: "side", task: "x", profile: "research" }),
     ).rejects.toThrow(/^HERDR_UNKNOWN_PROFILE/u);

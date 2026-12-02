@@ -491,7 +491,42 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 "Delete herdr:<terminal> with path alone.",
               );
             const receipts: RecoveryReceipt[] = [];
-            await service.remove(source, receipts);
+            try {
+              await service.remove(source, receipts);
+            } catch (error) {
+              if (
+                !(error instanceof ResourceError) ||
+                ![
+                  "HERDR_NOT_SUBMITTED",
+                  "HERDR_OUTCOME_UNKNOWN",
+                  "HERDR_RECOVERY_UNSUPPORTED",
+                  "HERDR_RECOVERY_STORAGE",
+                ].includes(error.code)
+              )
+                throw error;
+              // Only forward failures whose messages the provider prepared for display.
+              const reason =
+                error.code === "HERDR_NOT_SUBMITTED" &&
+                "reason" in error &&
+                (error.reason === "deadline" || error.reason === "size")
+                  ? error.reason
+                  : undefined;
+              return {
+                source,
+                summary: error.message,
+                data: {
+                  kind: "herdr-delete",
+                  ok: false,
+                  effect: error.effect,
+                  error: {
+                    code: error.code,
+                    message: error.message,
+                    ...(reason !== undefined && { reason }),
+                  },
+                  herdrReceipts: receipts,
+                },
+              };
+            }
             const target = address(source);
             if (target) replicas.closed(target.terminal);
             return {

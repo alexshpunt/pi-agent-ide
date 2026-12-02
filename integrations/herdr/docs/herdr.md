@@ -78,9 +78,9 @@ Each time the replica stops (idle, waiting, in error or exited), its timeline ar
 
 Write to the replica to answer its question or steer it on its assignment, without reading it first. A write or delete right after the launch can fail with `HERDR_REPLICA_STARTING` while the replica's Pi starts; try again shortly.
 
-A replica can replicate and start sub-agents too; they report to it, not to you. A copy does not follow the replicas of the session it was copied from. Nesting stops three levels below the agent the user started: an agent at depth 3, such as a sub-agent of a sub-agent of a sub-agent, gets `HERDR_NESTING_LIMIT` and does the work itself. The number of agents running at the same time is not limited.
+Replicas and sub-agents can launch their own replicas and sub-agents at any depth. Helpers report to the agent that launched them. A copy does not follow the replicas of the session it was copied from.
 
-`replicate` fails without starting anything with `HERDR_UNAVAILABLE` outside a Herdr terminal, `HERDR_REPLICATE_UNSUPPORTED` when Herdr App is too old (update it and reload Pi), `HERDR_NESTING_LIMIT` past the nesting depth, `HERDR_REPLICATE_REFUSED` for launch input Herdr rejects, `HERDR_REPLICATE_UNSAVED` in a session that is not saved, and `HERDR_REPLICATE_NO_MODEL` without a selected model. `HERDR_REPLICATE_FAILED` and `HERDR_INVALID_REPLY` have an unknown effect: read `herdr:` before replicating again, because the replica may be running.
+`replicate` fails without starting anything with `HERDR_UNAVAILABLE` outside a Herdr terminal, `HERDR_REPLICATE_UNSUPPORTED` when Herdr App is too old (update it and reload Pi), `HERDR_REPLICATE_REFUSED` for launch input Herdr rejects, `HERDR_REPLICATE_UNSAVED` in a session that is not saved, and `HERDR_REPLICATE_NO_MODEL` without a selected model. `HERDR_REPLICATE_FAILED` and `HERDR_INVALID_REPLY` have an unknown effect: read `herdr:` before replicating again, because the replica may be running.
 
 ## Tame and release
 
@@ -96,7 +96,7 @@ With `askUser: true` the first message lets the sub-agent ask the user with `ask
 
 The call returns once the sub-agent answered for the first time; a profile's fallback model starts it when the primary fails at startup. You follow it as a replica: each stop arrives as a message, and you can write to it about its assignment without a prior read. Following survives a Pi reload.
 
-`subagent` fails without starting anything with `HERDR_UNKNOWN_PROFILE` (read `herdr:profiles`), `HERDR_NESTING_LIMIT`, `HERDR_SUBAGENT_UNSUPPORTED` when Herdr App is too old, `HERDR_INVALID_FOLDER` and `HERDR_SUBAGENT_REFUSED`. `HERDR_SUBAGENT_NOT_STARTED` means its tab opened but its model failed or it exited: read it for the error and close it with `delete`. `HERDR_SUBAGENT_FAILED` and `HERDR_OUTCOME_UNKNOWN` can mean the launch effect is unknown: follow the inspection and recovery steps above before starting another agent.
+`subagent` fails without starting anything with `HERDR_UNKNOWN_PROFILE` (read `herdr:profiles`), `HERDR_SUBAGENT_UNSUPPORTED` when Herdr App is too old, `HERDR_INVALID_FOLDER` and `HERDR_SUBAGENT_REFUSED`. `HERDR_SUBAGENT_NOT_STARTED` means its tab opened but its model failed or it exited: read it for the error and close it with `delete`. `HERDR_SUBAGENT_FAILED` and `HERDR_OUTCOME_UNKNOWN` can mean the launch effect is unknown: follow the inspection and recovery steps above before starting another agent.
 
 ## Closing
 
@@ -106,6 +106,6 @@ Use each helper for one assignment. After checking its finished result, close a 
 
 Agents started with `agent` belong to the user and stay open until the user decides to close them.
 
-`HERDR_NOT_SUBMITTED` means the App request had no effect. The queue may be full: wait for other Herdr calls to finish, then retry. With an older App, this error can also mean recovery is unavailable; update the App if waiting does not help. `HERDR_RECOVERY_UNSUPPORTED` means the App needs an update for durable recovery. `HERDR_RECOVERY_STORAGE` means the recovery journal or receipt could not be recorded: check saved outcomes, storage permissions and available space before retrying. `HERDR_OUTCOME_UNKNOWN` means the App may have performed the request. Inspect its effects before retrying a mutation; a read-only request is safe to retry.
+`HERDR_NOT_SUBMITTED` means the App request had no effect. Delete reports the App's reason and next step. For a missed deadline, wait for the App to respond, then retry. For a size limit, shorten the request input before retrying. `HERDR_RECOVERY_UNSUPPORTED` means the App needs an update for durable recovery. `HERDR_RECOVERY_STORAGE` means the recovery journal or receipt could not be recorded: check saved outcomes, storage permissions and available space before retrying. `HERDR_OUTCOME_UNKNOWN` means the App may have performed the request. Inspect its effects before retrying a mutation; a read-only request is safe to retry.
 
 If Herdr is unavailable, run Pi in a Herdr terminal with a current App and reload Pi. Data comes from the target Pi's authenticated socket. There is no terminal-screen fallback.

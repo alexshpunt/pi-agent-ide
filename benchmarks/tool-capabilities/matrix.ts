@@ -23,6 +23,8 @@ const groups: [string[], string[]][] = [
   // Follow one fixture assignment through claim/release or launch/result check/close.
   // The bridge does not simulate a standing assignment or the timing of idle reminders.
   // It returns no migrated ownership route; Teleport follows are checked separately.
+  // The launch/close cases require a successful close. provider.integration.test.ts
+  // checks deadline and size refusals in both native and Codemode deletes.
   [["herdr.helper-broadcast"], ["herdr-helper-broadcast"]],
   [["herdr.profile-subagent"], ["herdr-subagent"]],
   [["herdr.replicate-message"], ["herdr-replica"]],

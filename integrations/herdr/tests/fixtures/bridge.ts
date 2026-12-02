@@ -59,6 +59,11 @@ export default async function fixture(pi: ExtensionAPI) {
         }
         if (name === 'agent.remove') {
           if (args.pid !== generation || args.session !== `target-${generation}`) throw Error('The agent PID or session changed.');
+          if (mode === 'deadline' || mode === 'size') {
+            throw Object.assign(new Error(`\u001b[31mbridge-refusal-${mode}\u001b[0m`), {
+              code: 'HERDR_NOT_SUBMITTED', effect: 'not-applied', reason: mode,
+            });
+          }
           return { terminal: args.terminal, outcome: 'removed' };
         }
         throw Error('Fixture command outside bridge allowlist');

@@ -104,7 +104,7 @@ describe("tracked Herdr calls", () => {
       effect: "not-applied",
     });
   });
-  it.each(["queue", "busy", undefined])(
+  it.each(["deadline", "size", "queue", "busy", undefined])(
     "preserves the bridge refusal reason %s",
     async (reason) => {
       const events = {
