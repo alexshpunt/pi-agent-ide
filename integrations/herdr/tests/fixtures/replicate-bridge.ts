@@ -28,6 +28,7 @@ export default async function fixture(pi: ExtensionAPI) {
           return { terminal: 'laptop/t9', tab: 'laptop/tb9', space: 'laptop/sp1' };
         }
         if (name === 'agent.ownership') return { owner: { terminal: 'workstation/t1', session: ownerSession }, revision: 0 };
+        if (name === 'agent.helper-locate') return null;
         if (name === 'agent.list') return { agents: replica ? [{ terminal: 'laptop/t9', name: 'check-auth', state: 'live', status: replica.status }] : [] };
         if (name === 'agent.inspect') {
           if (!replica || args.terminal !== 'laptop/t9') throw Error('No such terminal');
