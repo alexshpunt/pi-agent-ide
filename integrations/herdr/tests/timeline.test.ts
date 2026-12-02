@@ -37,6 +37,18 @@ const inspection = (extra: Partial<Inspection> = {}): Inspection => ({
 });
 
 describe("agent timeline", () => {
+  it.each([
+    [{ kind: "code", code: 36 }, "36"],
+    [{ kind: "signal", signal: 9 }, "9"],
+    [{ kind: "agent", terminal: "fixture/t8", session: "closer-session", at: 1234 }, "fixture/t8"],
+  ] as const)("uses the exit observation instead of the dying Pi's error: %s", (exit, detail) => {
+    const value = inspection({ state: "finished", exit });
+    value.inspection.lastError = "stale-error-fixture";
+    expect(renderTimeline(value, 500)).toContain(detail);
+    expect(renderTimeline(value, 500)).not.toContain("stale-error-fixture");
+    delete value.exit;
+    expect(renderTimeline(value, 500)).toContain("stale-error-fixture");
+  });
   it.each(["asleep", "waking"])("shows %s independently of the retained Pi status", (state) => {
     const slept_at = Date.parse("2026-11-17T10:00:00Z");
     const value = inspection({ state, status: "done", slept_at });

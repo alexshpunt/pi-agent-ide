@@ -8,6 +8,7 @@ export default async function fixture(pi: ExtensionAPI) {
   let launched = false;
   let ownerSession = "";
   let asleep = false;
+  let closed = false;
   const sleeping = { state: "asleep", status: "done", slept_at: 1794873600000 };
   const owners = new Map<string, string>();
   let revision = 0;
@@ -16,6 +17,10 @@ export default async function fixture(pi: ExtensionAPI) {
     ownerSession = context.sessionManager.getSessionId();
     asleep = await readFile(path.join(cwd, "sleep-fixture.txt"), "utf8").then(
       (value) => value === "asleep\n",
+      () => false,
+    );
+    closed = await readFile(path.join(cwd, "exit-fixture.txt"), "utf8").then(
+      (value) => value === "closed\n",
       () => false,
     );
   });
@@ -44,13 +49,17 @@ export default async function fixture(pi: ExtensionAPI) {
           return {
             agents: [
               { terminal: "fixture/t0", name: "fixture-sender", state: "live", status: "done" },
-              {
-                terminal: "fixture/t7",
-                name: "fixture-agent",
-                state: "live",
-                status: "done",
-                ...(asleep ? sleeping : {}),
-              },
+              ...(closed
+                ? []
+                : [
+                    {
+                      terminal: "fixture/t7",
+                      name: "fixture-agent",
+                      state: "live",
+                      status: "done",
+                      ...(asleep ? sleeping : {}),
+                    },
+                  ]),
               ...(launched
                 ? [{ terminal: "fixture/t9", name: "fixture-child", state: "live", status: "done" }]
                 : []),
@@ -60,6 +69,28 @@ export default async function fixture(pi: ExtensionAPI) {
           const terminal = String(args.terminal);
           if (terminal !== "fixture/t7" && !(terminal === "fixture/t9" && launched))
             throw Error("No such terminal");
+          if (terminal === "fixture/t7" && closed)
+            return {
+              terminal,
+              name: "fixture-agent",
+              state: "finished",
+              exited: true,
+              pid: 1,
+              session: "fixture-session",
+              exit: {
+                kind: "agent",
+                terminal: "fixture/t99",
+                session: "closer-session",
+                at: 1794873600000,
+              },
+              inspection: {
+                busy: false,
+                failed: true,
+                lastError: "stale-tool-error-fixture",
+                omitted: { calls: 0, reasoning: 0 },
+                events: [],
+              },
+            };
           if (terminal === "fixture/t7" && asleep)
             return {
               terminal,

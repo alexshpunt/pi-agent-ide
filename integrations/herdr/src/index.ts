@@ -31,7 +31,7 @@ import {
   historyText,
   type RecoveryReceipt,
 } from "./service.ts";
-import { budgetValue, oneLine } from "./timeline.ts";
+import { budgetValue, exitReason, oneLine, type AgentExit } from "./timeline.ts";
 import { AgentWaiter, registerWaitForAgents } from "./wait.ts";
 import { registerReplicate } from "./replicate.ts";
 import { registerSubagent } from "./subagent.ts";
@@ -491,8 +491,9 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 "Delete herdr:<terminal> with path alone.",
               );
             const receipts: RecoveryReceipt[] = [];
+            let exit: AgentExit | undefined;
             try {
-              await service.remove(source, receipts);
+              exit = await service.remove(source, receipts);
             } catch (error) {
               if (
                 !(error instanceof ResourceError) ||
@@ -529,12 +530,14 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
             }
             const target = address(source);
             if (target) replicas.closed(target.terminal);
+            const reason = exitReason(exit);
             return {
               source,
-              summary: `Closed ${source} and its tab.`,
+              summary: reason ? `${source} · ${reason}.` : `Closed ${source} and its tab.`,
               data: {
                 kind: "herdr-agent",
                 deleted: true,
+                ...(exit !== undefined && { exit }),
                 effect: "applied",
                 herdrReceipts: receipts,
               },

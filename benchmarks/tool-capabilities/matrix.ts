@@ -29,6 +29,7 @@ const groups: [string[], string[]][] = [
   [["herdr.profile-subagent"], ["herdr-subagent"]],
   [["herdr.replicate-message"], ["herdr-replica"]],
   [["herdr.wait-agents"], ["herdr-wait"]],
+  [["herdr.read-wait-exit"], ["herdr-read-wait-exit"]],
   [["herdr.sleep-read-wait-message"], ["herdr-sleep-message"]],
   [["codemode.provider-tool-names"], ["codemode-tool-names"]],
   [

@@ -5,10 +5,12 @@ import {
   agentStatusOf,
   appReason,
   clean,
+  exitReason,
   oneLine,
   renderTimeline,
   replyHashOf,
   sleepDetails,
+  type AgentExit,
   type AgentLifecycle,
   type Inspection,
 } from "./timeline.ts";
@@ -41,8 +43,9 @@ export interface Agent extends AgentLifecycle {
   name?: string;
 }
 export function agentLine(agent: Agent): string {
-  const sleep = sleepDetails(agent);
-  return `${agent.terminal} · ${oneLine(agent.name || agent.terminal)} · ${agentStatusOf(agent)}${sleep ? ` · ${sleep}` : ""}`;
+  const status = agentStatusOf(agent);
+  const reason = status === "exited" ? exitReason(agent.exit) : sleepDetails(agent);
+  return `${agent.terminal} · ${oneLine(agent.name || agent.terminal)} · ${status}${reason ? ` · ${reason}` : ""}`;
 }
 export function failure(
   code: string,
@@ -346,14 +349,18 @@ export class HerdrService {
       );
     return value as Inspection;
   }
-  /** Finished Pi terminals may be absent from the agent catalog. Do not query their vanished sockets. */
-  async retainedExit(terminal: string): Promise<boolean> {
-    const reply = await this.command<{
-      terminal?: string;
-      state?: string;
-      exited?: boolean;
-    } | null>("agent.inspect", { terminal, screen: false }, `herdr:${terminal}`);
-    return reply?.terminal === terminal && reply.state === "finished" && reply.exited === true;
+  /** Finished Pi terminals may be absent from the catalog. Do not query their vanished sockets. */
+  async retainedExit(
+    terminal: string,
+  ): Promise<(AgentLifecycle & { pid?: number; session?: string }) | undefined> {
+    const reply = await this.command<
+      (AgentLifecycle & { terminal?: string; pid?: number; session?: string }) | null
+    >("agent.inspect", { terminal, screen: false }, `herdr:${terminal}`);
+    return reply?.terminal === terminal &&
+      reply.exited === true &&
+      (reply.state === "finished" || reply.exit)
+      ? reply
+      : undefined;
   }
 
   /** Render an inspection as a read: advances the reply cursor and authorizes a later send. */
@@ -365,7 +372,7 @@ export class HerdrService {
       !includeReply && this.cursors.unchanged(owner, value),
     );
     // Never let a completed read from a replaced owner authorize the new session.
-    if (owner === this.owner()) this.cursors.record(owner, value);
+    if (owner === this.owner() && !value.exit) this.cursors.record(owner, value);
     return rendered;
   }
   /** True while a message this session sent may not have reached the idle agent yet. */
@@ -894,7 +901,7 @@ export class HerdrService {
     return results;
   }
   /** End the agent read in this session and close its dedicated tab through Herdr's agent.remove. */
-  async remove(source: string, receipts?: RecoveryReceipt[]): Promise<void> {
+  async remove(source: string, receipts?: RecoveryReceipt[]): Promise<AgentExit | undefined> {
     const target = address(source);
     if (!target || target.history)
       throw failure("UNSUPPORTED_OPERATION", source, "Delete herdr:<terminal> to close an agent.");
@@ -906,8 +913,15 @@ export class HerdrService {
         source,
         `Read ${source} in this session before closing it.`,
       );
+    let result: { exit?: AgentExit } | null | undefined;
     try {
-      await this.command("agent.remove", { terminal, ...identity }, source, null, receipts);
+      result = await this.command(
+        "agent.remove",
+        { terminal, ...identity },
+        source,
+        null,
+        receipts,
+      );
     } catch (error) {
       if (error instanceof ResourceError) throw error;
       const reason = error instanceof Error ? error.message : String(error);
@@ -943,6 +957,7 @@ export class HerdrService {
     if (!this.watchedKey(target.terminal)) this.unadopt(target.terminal, owner);
     this.cursors.forget(owner, terminal);
     this.sends.delete(`${owner}\0${terminal}`);
+    return result?.exit;
   }
 }
 export function historyText(items: HistoryItem[]): string {
