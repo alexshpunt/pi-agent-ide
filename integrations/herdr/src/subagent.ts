@@ -88,7 +88,7 @@ export function registerSubagent(
       "Write the task so that it stands alone: the sub-agent knows nothing of your conversation. Name what to find out or do, where, and the result you expect back.",
       launchedHelperGuidance,
       steerHelperGuidance,
-      "Start independent side tracks together and continue your own work. Each time a sub-agent stops, its timeline arrives as a message. When nothing significant happened and the sub-agent keeps working, stay silent: end your turn without a message. Do not poll; after finishing your own work, end your turn.",
+      "Start independent side tracks together and continue your own work. Each time a sub-agent stops, its timeline arrives as a message; a stop that needs nothing from you, such as a wait for its own background work or for the user's answer, arrives without waking you. When nothing significant happened and the sub-agent keeps working, stay silent: end your turn without a message. Do not poll; after finishing your own work, end your turn.",
       "If you are a sub-agent, complete only your assignment. Unless it explicitly says to stay open and take new requests, stop when finished with a final message: the result, the files you changed, and what is left or failed.",
     ],
     parameters: Type.Object(
