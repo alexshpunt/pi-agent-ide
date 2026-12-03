@@ -6,13 +6,10 @@ import { Type } from "typebox";
 import { publishPending } from "./pending.ts";
 import {
   claimedHelperGuidance,
-  closedHelperGuidance,
-  exitedHelperGuidance,
   launchedHelperGuidance,
-  quietHelperGuidance,
   steerHelperGuidance,
-  stoppedHelperGuidance,
 } from "./helper-guidance.ts";
+import { idleReminder, stopHead, stopHint, titleOf, type StopFrame } from "./stop-notice.ts";
 import { errorKey, stopWake } from "./stop-wake.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import {
@@ -101,7 +98,6 @@ const LAUNCH_TOOLS = new Map<unknown, HelperKind>([
   ["replicate", "replica"],
   ["subagent", "subagent"],
 ]);
-const titleOf = (kind: HelperKind | undefined) => (kind === "subagent" ? "Sub-agent" : "Replica");
 
 /** True once the replica has done anything since it was copied; before that it shows the original's inherited timeline. */
 function begun(value: Inspection, since: number): boolean {
@@ -278,7 +274,7 @@ export class ReplicaWatcher {
               follow.controller.signal.aborted
             )
               return undefined;
-            return `${titleOf(follow.kind)} ${oneLine(follow.name)} · herdr:${physical} · ${statusOf(value)} · ${sleepDetails(value) ?? pendingVerdict(value)}`;
+            return `${titleOf(follow.kind)} ${oneLine(follow.name)} · herdr:${physical} · ${statusOf(value)} · ${sleepDetails(value) ?? pendingVerdict(value, true)}`;
           };
           return await Promise.race([
             inspect(),
@@ -798,13 +794,6 @@ export class ReplicaWatcher {
         if (status === "idle" || status === "error") idleSince ??= Date.now();
         const final = status === "exited";
         const source = target.source;
-        const head = failedWake
-          ? `${titleOf(replica.kind)} ${replica.name} in ${source} could not wake.`
-          : final
-            ? `${titleOf(replica.kind)} ${replica.name} in ${source} ${reason ? `· ${reason}` : "exited"}.`
-            : reminder
-              ? `${pendingVerdict(value)} · Idle reminder: ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}) for ${Math.floor((Date.now() - (idleSince ?? Date.now())) / 1000)} seconds.`
-              : `${pendingVerdict(value)} · ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
         const { wake } = stopWake({
           status,
           final,
@@ -812,22 +801,31 @@ export class ReplicaWatcher {
           value,
           reportedError,
         });
-        const hint = failedWake
-          ? `The helper is still asleep and followed. Read ${source} before retrying.`
-          : final
-            ? intentionallyClosed(exit)
-              ? closedHelperGuidance
-              : exitedHelperGuidance
-            : status === "waiting"
-              ? "It waits for the user's answer to a question in its tab, and writes to it are refused until the user answers. Check that the question is one only the user can answer; then end your turn without a message. You hear again when it stops after the answer."
-              : wake
-                ? stoppedHelperGuidance
-                : quietHelperGuidance;
-        const renderReport = await this.waiter.prepareReport(observations, cwd, {
-          head,
-          hint,
-          includeReply: reminder,
+        const frame: StopFrame = {
+          kind: replica.kind,
+          source,
+          status,
+          value,
+          final,
+          ...(reason && { reason }),
+          closed: intentionallyClosed(exit),
+          failedWake: !!failedWake,
+          wake,
+        };
+        const report = await this.waiter.prepareReport(observations, cwd, {
+          head: stopHead(frame),
+          hint: stopHint(frame),
         });
+        const renderReport = reminder
+          ? () =>
+              idleReminder(
+                replica.kind,
+                source,
+                status,
+                Date.now() - (idleSince ?? Date.now()),
+                value,
+              )
+          : report;
         if (value && value.session !== identity.session) return;
         if (value && value.pid !== identity.pid) {
           const next = { pid: value.pid, session: value.session };
@@ -1019,14 +1017,24 @@ export class ReplicaWatcher {
         ...(retained !== undefined && { identity: retained }),
       },
     ]);
+    const exited: StopFrame = {
+      kind: replica.kind,
+      source,
+      status: "exited",
+      value: undefined,
+      final: true,
+      ...(reason && { reason }),
+      closed: intentionallyClosed(exit),
+      wake: true,
+    };
     if (replica.after !== stopped) {
       this.deliver(
         replica,
         owner,
         signal,
         reason
-          ? `${titleOf(replica.kind)} ${replica.name} in ${source} · ${reason}.\n\n${intentionallyClosed(exit) ? closedHelperGuidance : exitedHelperGuidance}`
-          : `${titleOf(replica.kind)} ${replica.name} in ${source} exited before it could be inspected. Read its tab in Herdr for the error.`,
+          ? [stopHead(exited), stopHint(exited)].join("\n\n")
+          : `${titleOf(replica.kind)} in ${source} exited before it could be inspected. Read its tab in Herdr for the error.`,
         {
           status: "exited",
           ...(exit !== undefined && { exit }),

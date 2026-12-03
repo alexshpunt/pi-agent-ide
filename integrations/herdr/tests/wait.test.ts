@@ -165,6 +165,21 @@ describe("wait_for_agents waiter", () => {
     expect(h.polls()).toBe(4);
   });
 
+  it("names one agent once and each of several agents in its own section", async () => {
+    const one = await run(harness([{ terminal: "t7", status: "done" }]).waiter(), ["herdr:t7"]);
+    expect(one.split("\n").filter((line) => line.includes("herdr:t7"))).toHaveLength(1);
+    const two = await run(
+      harness([
+        { terminal: "t7", status: "done" },
+        { terminal: "t8", status: "done" },
+      ]).waiter(),
+      ["herdr:t7", "herdr:t8"],
+    );
+    const lines = two.split("\n");
+    expect(lines).toContain("herdr:t7");
+    expect(lines).toContain("herdr:t8");
+  });
+
   it("waits for the reply to a message sent to an idle agent", async () => {
     const agents: Fake[] = [{ terminal: "t7", status: "done", reply: "old-reply" }];
     const h = harness(agents, {

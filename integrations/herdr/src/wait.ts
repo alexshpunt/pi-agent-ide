@@ -297,18 +297,20 @@ export class AgentWaiter {
   async prepareReport(
     observations: Observation[],
     cwd: string,
-    framing?: { head: string; hint: string; includeReply?: boolean },
+    framing?: { head: string; hint: string },
   ): Promise<() => string> {
     const budget = Math.max(
       MIN_AGENT_BUDGET,
       Math.floor((await this.budget(cwd)) / observations.length),
     );
     return () => {
+      // One agent's report names it in the head and the message tag, so its section needs no address line.
+      const addressed = observations.length > 1;
       const sections = observations.map(
         ({ target, value, error, exit }) =>
-          `${target.source}\n${
+          `${addressed ? `${target.source}\n` : ""}${
             value
-              ? this.service.render(value, budget, framing?.includeReply)
+              ? this.service.render(value, budget)
               : `status: exited\n${exit ? `reason: ${exitReason(exit)}` : `error: ${oneLine(messageOf(error)).slice(0, 300)}`}`
           }`,
       );

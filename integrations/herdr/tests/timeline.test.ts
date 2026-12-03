@@ -61,6 +61,7 @@ describe("agent timeline", () => {
   });
   it("renders registered wake sources within the budget and distinguishes an older snapshot", () => {
     const value = inspection();
+    const startedAt = Date.now() - 31 * 60_000 - 5_000;
     value.inspection.pending = [
       {
         kind: "shell",
@@ -68,15 +69,18 @@ describe("agent timeline", () => {
         state: "running",
         wakes: true,
         wakeOn: "fixture-event",
-        startedAt: Date.parse("2026-01-01T00:00:00Z"),
+        startedAt,
       },
     ];
     const text = renderTimeline(value, 500);
     expect(text.length).toBeLessThanOrEqual(500);
     expect(text).toContain("cargo fixture");
     expect(text).toContain("fixture-event");
-    expect(text).toContain("2026-01-01");
-    expect(pendingVerdict(value)).toContain("cargo fixture");
+    expect(text).toMatch(/ · 31m · /u);
+    expect(text).not.toContain(new Date(startedAt).toISOString().slice(0, 10));
+    expect(pendingVerdict(value)).toMatch(/1 wake source/u);
+    expect(pendingVerdict(value)).not.toContain("cargo fixture");
+    expect(pendingVerdict(value, true)).toContain("cargo fixture");
     value.inspection.pending[0].wakes = null;
     const unknown = pendingVerdict(value);
     value.inspection.pending = [];
@@ -84,6 +88,71 @@ describe("agent timeline", () => {
     expect(unknown).not.toBe(empty);
     delete value.inspection.pending;
     expect(pendingVerdict(value)).not.toBe(empty);
+  });
+  it("leaves out the pending field when nothing is pending", () => {
+    const value = inspection();
+    value.inspection.pending = [];
+    expect(
+      renderTimeline(value, 3000)
+        .split("\n")
+        .some((line) => line.startsWith("pending:")),
+    ).toBe(false);
+  });
+  it("gives a question verdict without repeating the question the timeline shows", () => {
+    const value = inspection();
+    value.inspection.pending = [];
+    value.inspection.pendingQuestion = "question-fixture";
+    expect(pendingVerdict(value)).not.toContain("question-fixture");
+    expect(pendingVerdict(value, true)).toContain("question-fixture");
+    expect(renderTimeline(value, 3000)).toContain("question-fixture");
+  });
+
+  describe("recorded error", () => {
+    const errorLine = (text: string) => text.split("\n").find((line) => line.startsWith("error: "));
+    const idle = (events: Inspection["inspection"]["events"], calls = 0) => {
+      const value = inspection();
+      value.inspection.events = events;
+      value.inspection.omitted.calls = calls;
+      value.inspection.lastError = "error-fixture";
+      return value;
+    };
+    const replied = { kind: "reply", at: "2026-11-16T01:00:00Z", text: "reply-fixture" } as const;
+    const failedCall = {
+      kind: "call",
+      at: "2026-11-16T01:01:00Z",
+      tool: "fixture-tool",
+      summary: "fixture-path",
+      state: "failed",
+    } as const;
+
+    it("is left out of an idle stop once the reader has it and the reply came after it", () => {
+      const text = renderTimeline(idle([replied]), 3000, { error: true });
+      expect(errorLine(text)).toBeUndefined();
+      expect(text).toContain("reply-fixture");
+    });
+    it("is shown once when it is new to the reader, even after a reply", () => {
+      expect(errorLine(renderTimeline(idle([replied]), 3000))).toContain("error-fixture");
+    });
+    it.each([
+      ["a failed call follows the reply", idle([replied, failedCall])],
+      ["Herdr omitted calls after the reply", idle([replied], 2)],
+      ["there is no reply", idle([])],
+    ])("is shown again on an idle stop when %s", (_case, value) => {
+      expect(errorLine(renderTimeline(value, 3000, { error: true }))).toContain("error-fixture");
+    });
+    it("is shown again on an error stop even after a reply", () => {
+      const value = idle([replied]);
+      value.inspection.failed = true;
+      expect(errorLine(renderTimeline(value, 3000, { error: true }))).toContain("error-fixture");
+    });
+    it("is cut to about 300 characters, keeping both ends", () => {
+      const value = idle([]);
+      value.inspection.lastError = "error-head " + "e".repeat(5000) + " error-tail";
+      const line = errorLine(renderTimeline(value, 20000)) ?? "";
+      expect(line.length).toBeLessThanOrEqual("error: ".length + 300);
+      expect(line).toContain("error-head");
+      expect(line).toContain("error-tail");
+    });
   });
   it("shows an aborted stop in a read and clears it while working", () => {
     const value = inspection();
@@ -211,5 +280,17 @@ describe("agent timeline", () => {
       text: "changed-fixture",
     };
     expect(cursor.unchanged("owner-A", value)).toBe(false);
+  });
+  it("knows an error only from the same owner's earlier read of the same session", () => {
+    const cursor = new ReadCursor();
+    const value = inspection();
+    value.inspection.lastError = "error-fixture";
+    expect(cursor.seen("owner-A", value).error).toBe(false);
+    cursor.record("owner-A", value);
+    expect(cursor.seen("owner-A", value).error).toBe(true);
+    expect(cursor.seen("owner-B", value).error).toBe(false);
+    expect(cursor.seen("owner-A", { ...value, session: "target-B" }).error).toBe(false);
+    value.inspection.lastError = "other-error-fixture";
+    expect(cursor.seen("owner-A", value).error).toBe(false);
   });
 });
