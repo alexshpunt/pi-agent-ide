@@ -812,10 +812,7 @@ export class ReplicaWatcher {
           failedWake: !!failedWake,
           wake,
         };
-        const report = await this.waiter.prepareReport(observations, cwd, {
-          head: stopHead(frame),
-          hint: stopHint(frame),
-        });
+        // A reminder follows a notice that already delivered this timeline, so it renders none.
         const renderReport = reminder
           ? () =>
               idleReminder(
@@ -825,7 +822,10 @@ export class ReplicaWatcher {
                 Date.now() - (idleSince ?? Date.now()),
                 value,
               )
-          : report;
+          : await this.waiter.prepareReport(observations, cwd, {
+              head: stopHead(frame),
+              hint: stopHint(frame),
+            });
         if (value && value.session !== identity.session) return;
         if (value && value.pid !== identity.pid) {
           const next = { pid: value.pid, session: value.session };
