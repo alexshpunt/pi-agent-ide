@@ -59,5 +59,5 @@ export function idleReminder(
   idleMs: number,
   value: Inspection | undefined,
 ): string {
-  return `Idle reminder: ${titleOf(kind)} in ${source} ${status} for ${age(idleMs)} · ${pendingVerdict(value, true)}`;
+  return `Idle reminder: ${titleOf(kind)} in ${source} stopped (${status}) for ${age(idleMs)} · ${pendingVerdict(value, true)}`;
 }
