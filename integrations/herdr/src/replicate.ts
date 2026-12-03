@@ -9,9 +9,11 @@ import {
   closedHelperGuidance,
   exitedHelperGuidance,
   launchedHelperGuidance,
+  quietHelperGuidance,
   steerHelperGuidance,
   stoppedHelperGuidance,
 } from "./helper-guidance.ts";
+import { errorKey, stopWake } from "./stop-wake.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import {
   address,
@@ -73,6 +75,10 @@ export interface ReplicaMessageDetails {
   final: boolean;
   idleSince?: number;
   reminded?: boolean;
+  /** Delivered without starting a turn of the owner, because the stop needs nothing from it now. */
+  quiet?: boolean;
+  /** Key of the helper's recorded error at this stop, so a later stop can tell whether it is new. */
+  error?: string;
 }
 /** `since` is when the agent was started; `after` is the signature of the last state the caller was told about. */
 export interface Replica {
@@ -84,6 +90,7 @@ export interface Replica {
   wakeFailure?: string;
   idleSince?: number;
   reminded?: boolean;
+  reportedError?: string;
   restored: boolean;
   root?: string;
   identity?: Identity;
@@ -390,6 +397,7 @@ export class ReplicaWatcher {
           replica.after = typeof details.signature === "string" ? details.signature : undefined;
           replica.idleSince = typeof details.idleSince === "number" ? details.idleSince : undefined;
           replica.reminded = details.reminded === true;
+          replica.reportedError = typeof details.error === "string" ? details.error : undefined;
         }
       } else if (entry?.type === "custom" && entry.customType === HELPER_TAMED) {
         const data = record(entry.data);
@@ -567,6 +575,7 @@ export class ReplicaWatcher {
     signal: AbortSignal,
     text: string,
     details: Omit<ReplicaMessageDetails, "terminal" | "name" | "owner">,
+    wake = true,
   ): void {
     // A closed replica or a replaced session must not hear about this replica any more.
     if (signal.aborted || owner !== this.owner()) return;
@@ -584,7 +593,8 @@ export class ReplicaWatcher {
           ...details,
         },
       },
-      { triggerTurn: true, deliverAs: "steer" },
+      // A quiet stop joins the context without starting a turn or steering a running one.
+      wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false },
     );
   }
 
@@ -677,6 +687,7 @@ export class ReplicaWatcher {
     let after = replica.after;
     let idleSince = replica.idleSince;
     let reminded = replica.reminded ?? false;
+    let reportedError = replica.reportedError;
     let wakeFailure = replica.wakeFailure;
     const resetWakeFailure = () => {
       if (
@@ -794,6 +805,13 @@ export class ReplicaWatcher {
             : reminder
               ? `${pendingVerdict(value)} · Idle reminder: ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}) for ${Math.floor((Date.now() - (idleSince ?? Date.now())) / 1000)} seconds.`
               : `${pendingVerdict(value)} · ${titleOf(replica.kind)} ${replica.name} in ${source} stopped (${status}).`;
+        const { wake } = stopWake({
+          status,
+          final,
+          wakeFailure: !!failedWake,
+          value,
+          reportedError,
+        });
         const hint = failedWake
           ? `The helper is still asleep and followed. Read ${source} before retrying.`
           : final
@@ -802,7 +820,9 @@ export class ReplicaWatcher {
               : exitedHelperGuidance
             : status === "waiting"
               ? "It waits for the user's answer to a question in its tab, and writes to it are refused until the user answers. Check that the question is one only the user can answer; then end your turn without a message. You hear again when it stops after the answer."
-              : stoppedHelperGuidance;
+              : wake
+                ? stoppedHelperGuidance
+                : quietHelperGuidance;
         const renderReport = await this.waiter.prepareReport(observations, cwd, {
           head,
           hint,
@@ -888,15 +908,25 @@ export class ReplicaWatcher {
         }
         activity.moved = false;
         if (reminder) reminded = true;
-        this.deliver(replica, owner, signal, renderReport(), {
-          ...(target.listed === replica.terminal ? {} : { currentTerminal: target.listed }),
-          signature: current,
-          status,
-          ...(exit !== undefined && { exit }),
-          final: final && exit !== undefined,
-          idleSince,
-          reminded,
-        });
+        reportedError = errorKey(value);
+        this.deliver(
+          replica,
+          owner,
+          signal,
+          renderReport(),
+          {
+            ...(target.listed === replica.terminal ? {} : { currentTerminal: target.listed }),
+            signature: current,
+            status,
+            ...(exit !== undefined && { exit }),
+            final: final && exit !== undefined,
+            idleSince,
+            reminded,
+            ...(wake ? {} : { quiet: true }),
+            ...(reportedError && { error: reportedError }),
+          },
+          wake,
+        );
         if (intentionallyClosed(exit)) return;
         // A Pi can be restarted in the same kept terminal. Keep watching until
         // the owner closes it, even after reporting an exit.
@@ -931,6 +961,7 @@ export class ReplicaWatcher {
               wakeFailure,
               idleSince,
               reminded,
+              reportedError,
             },
             cwd,
           );
@@ -1133,7 +1164,7 @@ export function registerReplicate(
         );
     const reason = exitReason(details?.exit);
     const who = details
-      ? `${oneLine(details.name)} · herdr:${oneLine(details.currentTerminal ?? details.terminal)}${reason ? ` · ${reason}` : details.final || failed ? "" : ` · ${details.status}`}`
+      ? `${oneLine(details.name)} · herdr:${oneLine(details.currentTerminal ?? details.terminal)}${reason ? ` · ${reason}` : details.final || failed ? "" : ` · ${details.status}`}${details.quiet ? " · quiet" : ""}`
       : "";
     return new Text(
       options.expanded ? `${title} · ${who}\n${text}` : `${title} · ${theme.fg("muted", who)}`,
@@ -1196,7 +1227,7 @@ export function registerReplicate(
       "Before calling replicate, know what the replica must do, what result you expect back, and which different block you will work on yourself. If your next action after launching a replica would be to wait for it, do the work yourself instead.",
       launchedHelperGuidance,
       steerHelperGuidance,
-      "Each time a replica stops, its timeline arrives as a message. When nothing significant happened and the replica keeps working, stay silent: end your turn without a message. Do not poll; after finishing your own block, end your turn.",
+      "Each time a replica stops, its timeline arrives as a message; a stop that needs nothing from you, such as a wait for its own background work or for the user's answer, arrives without waking you. When nothing significant happened and the replica keeps working, stay silent: end your turn without a message. Do not poll; after finishing your own block, end your turn.",
       "Do not commit while replicas run. After they finish, check the combined result and commit it yourself.",
       "If you are a replica, complete only your assignment. Unless it explicitly says to stay open and take new requests, stop when finished with a final message: what you did, the files you changed, and what is left or failed.",
     ],

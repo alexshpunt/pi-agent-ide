@@ -20,6 +20,7 @@ type Fake = {
   wake_attempt_id?: string;
   busy?: boolean;
   pendingQuestion?: string;
+  lastError?: string;
   failed?: boolean;
   aborted?: boolean;
   reply: string;
@@ -136,6 +137,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
                 aborted: replica.aborted ?? false,
                 pending: replica.pending,
                 pendingQuestion: replica.pendingQuestion,
+                lastError: replica.lastError,
                 omitted: { calls: 0, reasoning: 0 },
                 events: [{ kind: "reply", at: replica.at ?? inherited, text: replica.reply }],
               },
@@ -571,6 +573,125 @@ describe("replica watcher", () => {
       h.watcher.stopAll();
     }
   });
+
+  it("delivers a stop with a pending wake source quietly and wakes the owner on the next stop that needs it", async () => {
+    const shell = {
+      kind: "shell",
+      summary: "shell:ci-watch",
+      state: "running",
+      wakes: true,
+      startedAt: Date.now(),
+    };
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "result",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await settle();
+      Object.assign(replica, { status: "done", pending: [shell] });
+      answer(replica, "waiting-for-ci");
+      await until(() => h.sent.length === 1);
+      expect(h.sent[0].options).toEqual({ triggerTurn: false });
+      expect(h.sent[0].details).toMatchObject({ status: "idle", quiet: true });
+      expect(h.sent[0].content).toContain("waiting-for-ci");
+
+      Object.assign(replica, { pending: [{ ...shell, state: "finished", wakes: false }] });
+      answer(replica, "final-result");
+      await until(() => h.sent.length === 2);
+      expect(h.sent[1].options).toEqual({ triggerTurn: true, deliverAs: "steer" });
+      expect(h.sent[1].details.quiet).toBeUndefined();
+      expect(h.sent[1].content).toContain("final-result");
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("wakes the owner once for a new error and keeps the same error quiet later", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "result",
+      listed: true,
+      answers: true,
+      pending: [
+        { kind: "shell", summary: "shell:ci", state: "running", wakes: true, startedAt: 1 },
+      ],
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await settle();
+      Object.assign(replica, { status: "done", lastError: "edit-failed-fixture" });
+      answer(replica, "recovered; CI runs");
+      await until(() => h.sent.length === 1);
+      expect(h.sent[0].options).toEqual({ triggerTurn: true, deliverAs: "steer" });
+      expect(h.sent[0].details.error).toEqual(expect.any(String));
+
+      answer(replica, "still waiting for CI");
+      await until(() => h.sent.length === 2);
+      expect(h.sent[1].options).toEqual({ triggerTurn: false });
+      expect(h.sent[1].details).toMatchObject({ quiet: true, error: h.sent[0].details.error });
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it.each([
+    { restored: true, quiet: true },
+    { restored: false, quiet: false },
+  ])(
+    "after a reload, keeps a known error quiet only when its notice recorded the error (recorded: $restored)",
+    async ({ restored, quiet }) => {
+      const replica: Fake = {
+        terminal: "t9",
+        status: "done",
+        reply: "still waiting",
+        at: new Date().toISOString(),
+        listed: true,
+        answers: true,
+        ownedBy: "owner",
+        lastError: "edit-failed-fixture",
+        pending: [
+          { kind: "shell", summary: "shell:ci", state: "running", wakes: true, startedAt: 1 },
+        ],
+      };
+      const h = harness(replica);
+      const first = harness({ ...replica });
+      first.watcher.follow({ terminal: "t9", name: "r", restored: true }, "/repo");
+      await until(() => first.sent.length === 1);
+      first.watcher.stopAll();
+      const branch: unknown[] = [
+        {
+          type: "custom",
+          customType: HELPER_TAMED,
+          data: { terminal: "t9", name: "r", owner: "owner" },
+        },
+        {
+          type: "custom_message",
+          customType: REPLICA_MESSAGE,
+          details: { ...first.sent[0].details, signature: undefined },
+        },
+      ];
+      if (!restored) delete (branch[1] as { details: { error?: string } }).details.error;
+      const ctx = {
+        cwd: "/repo",
+        ui: { setStatus() {} },
+        sessionManager: { getBranch: () => branch },
+      };
+      h.watcher.restore(ctx as never);
+      try {
+        await until(() => h.sent.length === 1);
+        expect(h.sent[0].details.quiet ?? false).toBe(quiet);
+      } finally {
+        h.watcher.stopAll();
+      }
+    },
+  );
 
   it("does not remind when the helper waits for the user", async () => {
     const replica: Fake = {
