@@ -31,6 +31,8 @@ The `herdr-sleep-message` fixture checks the route from listing and searching fo
 
 Idle reminders are a watcher notification, not a tool call. The existing executable Herdr cases do not verify a model's response to one; their paid routes remain unverified for this behavior. Focused watcher tests and a live Herdr check cover reminder delivery separately.
 
+Whether a stop notice wakes the parent or arrives quietly is also a watcher decision, not a tool call. Decision unit tests, watcher tests and the scripted real-Pi test `integrations/herdr/tests/quiet-stop.integration.test.ts` cover quiet delivery and its order with later waking notices. No executable case or paid route verifies how a model acts on a quiet notice at its next turn.
+
 The matrix has no `task://` provider cases. The Linear project-binding opt-in is checked with focused provider tests and real-Pi reads and comment writes; the paid direct and Codemode routes for that binding remain unverified.
 
 The free inventory loads optional Web Search with the IDE and checks the three tool schemas. The web and image cases use a deterministic Serper transport and a fixture credential, then reuse the returned `websearch:` resource with IDE Read and Search. A scripted real-Pi fixture checks the direct transport and resource routes. Direct and Codemode paid routes remain unverified until run; these cases do not contact Serper or verify background delivery.

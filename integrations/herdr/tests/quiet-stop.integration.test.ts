@@ -109,8 +109,8 @@ test("a quiet stop does not wake the idle original and its next stop does", asyn
   );
 }, 90000);
 
-// Contract: a quiet stop that arrives during a running turn does not steer it, and it still reaches the
-// next model request ahead of a later stop that steers the same turn.
+// Contract: a quiet stop that arrives during a running turn reaches the next model request ahead of a
+// later stop that steers the same turn. The delivery options themselves are asserted in replicate.test.ts.
 test("a quiet stop during a running turn keeps its order before a later waking stop", async () => {
   const result = await run("herdr-quiet-busy", [
     launch,

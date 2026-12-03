@@ -645,7 +645,7 @@ describe("replica watcher", () => {
     { restored: true, quiet: true },
     { restored: false, quiet: false },
   ])(
-    "restores the error already reported after a reload ($restored)",
+    "after a reload, keeps a known error quiet only when its notice recorded the error (recorded: $restored)",
     async ({ restored, quiet }) => {
       const replica: Fake = {
         terminal: "t9",
