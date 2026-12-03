@@ -87,25 +87,19 @@ test("a quiet stop does not wake the idle original and its next stop does", asyn
     { stop: "final", quiet: false },
   ]);
   const trace = result.traceEvents as readonly TraceEvent[];
-  const arrived = (reply: string) =>
-    trace.find(
-      (event) =>
-        event.type === "message_end" &&
-        event.event?.message?.customType === "herdr-replica" &&
-        JSON.stringify(event.event.message.content).includes(reply),
-    )?.sequence ?? Number.NaN;
-  const quiet = arrived("waiting-for-ci");
-  const final = arrived("final-result");
-  const requests = trace.filter((event) => event.type === "provider_request");
-  // The original was idle when the quiet notice arrived, and no request ran until the final stop.
-  expect(requests.filter((event) => event.sequence < quiet)).toHaveLength(3);
-  expect(requests.filter((event) => event.sequence > quiet && event.sequence < final)).toHaveLength(
-    0,
+  // Both notices arrived after the original settled: its first run ended before either stop.
+  const firstSnapshot = trace.find((event) => event.type === "session_snapshot") as
+    | { branch?: Entry[] }
+    | undefined;
+  expect(firstSnapshot?.branch?.some((entry) => entry.customType === "herdr-replica")).toBe(false);
+  // Only one more run started, and the final stop started it: the quiet stop added no turn.
+  const starts = trace.filter((event) => event.type === "agent_start");
+  expect(starts).toHaveLength(2);
+  const trigger = trace.find(
+    (event) => event.type === "message_end" && event.sequence > starts[1].sequence,
   );
-  const settled = trace.filter((event) => event.type === "agent_settled");
-  expect(
-    settled.some((event) => event.sequence > requests[2].sequence && event.sequence < quiet),
-  ).toBe(true);
+  expect(trigger?.event?.message?.customType).toBe("herdr-replica");
+  expect(JSON.stringify(trigger?.event?.message?.content)).toContain("final-result");
 
   const prompts = result.providerRequests.map((request) => JSON.stringify(request));
   expect(prompts).toHaveLength(4);
