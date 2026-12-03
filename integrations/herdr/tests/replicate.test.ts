@@ -223,6 +223,14 @@ const until = async (check: () => boolean, ms = 3000) => {
   }
 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+/** A reminder names the helper and how long it has waited, without the timeline its notice delivered. */
+const expectOneLineReminder = (content: string, deliveredReply: string) => {
+  const body = /^<hc from="[^"]*">([\s\S]*)<\/hc>$/u.exec(content)?.[1] ?? "";
+  expect(body).not.toContain("\n");
+  expect(body).toContain("herdr:t9");
+  expect(body).toMatch(/\d+s|\d+m/u);
+  expect(body).not.toContain(deliveredReply);
+};
 
 describe("replica watcher", () => {
   it("follows a helper through sleep and wake, and reports its next real stop", async () => {
@@ -510,7 +518,7 @@ describe("replica watcher", () => {
       await until(() => h.sent.length === 2);
       expect(h.sent[0].details.reminded).toBe(false);
       expect(h.sent[1].details.reminded).toBe(true);
-      expect(h.sent[1].content).toContain("first-result");
+      expectOneLineReminder(h.sent[1].content, "first-result");
       await settle();
       expect(h.sent).toHaveLength(2);
       replica.status = "working";
@@ -563,7 +571,7 @@ describe("replica watcher", () => {
       h.watcher.restore(ctx as never);
       await until(() => h.sent.length === 2);
       expect(h.sent[1].details.reminded).toBe(true);
-      expect(h.sent[1].content).toContain("restored-result");
+      expectOneLineReminder(h.sent[1].content, "restored-result");
       saveLast();
       h.watcher.stopAll();
       h.watcher.restore(ctx as never);
@@ -611,6 +619,39 @@ describe("replica watcher", () => {
     }
   });
 
+  it("states a stop notice's address and pending work once", async () => {
+    const startedAt = Date.now() - 31 * 60_000;
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "result",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await settle();
+      Object.assign(replica, {
+        status: "done",
+        pending: [
+          { kind: "shell", summary: "shell:ci-watch", state: "running", wakes: true, startedAt },
+        ],
+      });
+      answer(replica, "waiting-for-ci");
+      await until(() => h.sent.length === 1);
+      const body = /^<hc from="t9 r">([\s\S]*)<\/hc>$/u.exec(h.sent[0].content)?.[1] ?? "";
+      const lines = body.split("\n");
+      expect(lines[0]).toContain("herdr:t9");
+      expect(lines[0]).not.toContain("shell:ci-watch");
+      expect(lines.filter((line) => line.includes("shell:ci-watch"))).toHaveLength(1);
+      expect(lines.slice(1)).not.toContain("herdr:t9");
+      expect(body).not.toContain(new Date(startedAt).toISOString().slice(0, 10));
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
   it("wakes the owner once for a new error and keeps the same error quiet later", async () => {
     const replica: Fake = {
       terminal: "t9",
@@ -631,11 +672,14 @@ describe("replica watcher", () => {
       await until(() => h.sent.length === 1);
       expect(h.sent[0].options).toEqual({ triggerTurn: true, deliverAs: "steer" });
       expect(h.sent[0].details.error).toEqual(expect.any(String));
+      expect(h.sent[0].content).toContain("edit-failed-fixture");
 
       answer(replica, "still waiting for CI");
       await until(() => h.sent.length === 2);
       expect(h.sent[1].options).toEqual({ triggerTurn: false });
       expect(h.sent[1].details).toMatchObject({ quiet: true, error: h.sent[0].details.error });
+      // The parent already has the error, and the helper replied after it.
+      expect(h.sent[1].content).not.toContain("edit-failed-fixture");
     } finally {
       h.watcher.stopAll();
     }

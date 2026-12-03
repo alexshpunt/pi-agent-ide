@@ -162,21 +162,30 @@ export function budgetValue(raw: unknown): number {
   return value;
 }
 
-function pendingLine(item: PendingItem, now = Date.now()): string {
-  const seconds = Math.max(0, Math.floor(((item.endedAt ?? now) - item.startedAt) / 1000));
-  const age = seconds >= 60 ? `${Math.floor(seconds / 60)}m` : `${seconds}s`;
-  const started = isoTime(item.startedAt);
-  return `${oneLine(item.kind)}: ${oneLine(item.summary)} · ${oneLine(item.state)} · started ${started} · ${age}${item.wakes === true ? ` · wakes on ${oneLine(item.wakeOn || "its event")}` : item.wakes === null ? " · wake unknown" : " · no wake registered"}`;
+/** Elapsed time in whole minutes, or in seconds under a minute. */
+export function age(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return seconds >= 60 ? `${Math.floor(seconds / 60)}m` : `${seconds}s`;
 }
 
-export function pendingVerdict(value: Inspection | undefined): string {
+// The age alone tells how long the item has run; its start time would repeat it.
+function pendingLine(item: PendingItem, now = Date.now()): string {
+  return `${oneLine(item.kind)}: ${oneLine(item.summary)} · ${oneLine(item.state)} · ${age((item.endedAt ?? now) - item.startedAt)}${item.wakes === true ? ` · wakes on ${oneLine(item.wakeOn || "its event")}` : item.wakes === null ? " · wake unknown" : " · no wake registered"}`;
+}
+
+/**
+ * Say whether pending work will wake the agent. A stop notice shows the pending list and the question
+ * below, so its verdict gives only the count; `detail` adds the first wake source or the question
+ * where nothing else shows them, such as a recovery list or an idle reminder.
+ */
+export function pendingVerdict(value: Inspection | undefined, detail = false): string {
   const pending = value?.inspection.pending;
   if (!pending) return "pending work: unknown (snapshot unavailable)";
   if (value.inspection.pendingQuestion && !pending.some((item) => item.kind === "question"))
-    return `waiting: question · ${cut(oneLine(value.inspection.pendingQuestion), 180)}`;
+    return `waiting: question${detail ? ` · ${cut(oneLine(value.inspection.pendingQuestion), 180)}` : ""}`;
   const waking = pending.filter((item) => item.wakes);
   if (waking.length)
-    return `waiting: ${waking.length} wake source${waking.length === 1 ? "" : "s"} · ${cut(pendingLine(waking[0]), 240)}`;
+    return `waiting: ${waking.length} wake source${waking.length === 1 ? "" : "s"}${detail ? ` · ${cut(pendingLine(waking[0]), 240)}` : ""}`;
   if (value.inspection.pendingOmitted) return "pending work: wake sources may be omitted";
   if (pending.some((item) => item.wakes === null)) return "pending work: wake status unknown";
   return "nothing pending will wake it";
@@ -196,12 +205,42 @@ function pendingBlock(value: Inspection, budget: number): string | undefined {
     lines.push(line);
   }
   if (omitted) lines.push(`… ${omitted} pending items omitted`);
-  return lines.length ? lines.join("\n") : "none";
+  return lines.length ? lines.join("\n") : undefined;
 }
 
-export function renderTimeline(value: Inspection, budget: number, unchanged = false): string {
+/** Longest error a timeline shows; the cut keeps both ends, where the cause and the failing step usually are. */
+const ERROR_LIMIT = 300;
+
+/**
+ * True when an idle agent replied after its recorded error, so the reply already accounts for it.
+ * The timeline runs back to the latest reply, so a failed call after that reply, or calls Herdr
+ * omitted there, may hold the error.
+ */
+function answered(value: Inspection, status: Status): boolean {
+  const { events, omitted } = value.inspection;
+  return (
+    status === "idle" &&
+    events.some((event) => event.kind === "reply") &&
+    !events.some((event) => event.kind === "call" && event.state === "failed") &&
+    omitted.calls === 0
+  );
+}
+
+/** What the reader already got in an earlier read of the same agent: its latest reply, its recorded error. */
+export interface Seen {
+  reply?: boolean;
+  error?: boolean;
+}
+
+/**
+ * Render an inspection within `budget` characters. A reply the reader already has is named, not repeated;
+ * an error the reader already has is left out once the agent replied after it, because it no longer
+ * describes the agent's state. A new error is shown once, so a stop that wakes the reader for it shows it.
+ */
+export function renderTimeline(value: Inspection, budget: number, seen: Seen = {}): string {
   const snapshot = value.inspection;
   const status = statusOf(value);
+  const unchanged = seen.reply ?? false;
   let header = `status: ${status} · ${oneLine(value.name || value.terminal)}`;
   const sticky: { prefix: string; text: string }[] = [];
   const retention = sleepDetails(value);
@@ -214,7 +253,8 @@ export function renderTimeline(value: Inspection, budget: number, unchanged = fa
     sticky.push({ prefix: "question: ", text: clean(snapshot.pendingQuestion) });
   const reason = status === "exited" ? exitReason(value.exit) : undefined;
   if (reason) sticky.push({ prefix: "reason: ", text: reason });
-  else if (snapshot.lastError) sticky.push({ prefix: "error: ", text: clean(snapshot.lastError) });
+  else if (snapshot.lastError && !(seen.error && answered(value, status)))
+    sticky.push({ prefix: "error: ", text: cut(oneLine(snapshot.lastError), ERROR_LIMIT) });
   // Mandatory fields remain present even when a question alone exceeds the chosen budget.
   if (header.length > 160) header = cut(header, 160);
   const stickyBudget =
@@ -295,7 +335,13 @@ export function renderTimeline(value: Inspection, budget: number, unchanged = fa
   return format();
 }
 
-type Cursor = { pid: number; session: string; replyAt?: string; replyHash?: string };
+type Cursor = {
+  pid: number;
+  session: string;
+  replyAt?: string;
+  replyHash?: string;
+  errorHash?: string;
+};
 /** Identify the latest reply, so a changed reply is detected without trusting the target's clock. */
 export function replyHashOf(value: Inspection): string | undefined {
   const reply = value.inspection.events.find((event) => event.kind === "reply");
@@ -305,6 +351,7 @@ export function replyHashOf(value: Inspection): string | undefined {
 }
 function cursorOf(value: Inspection): Cursor {
   const reply = value.inspection.events.find((event) => event.kind === "reply");
+  const error = value.inspection.lastError;
   return {
     pid: value.pid,
     session: value.session,
@@ -314,21 +361,33 @@ function cursorOf(value: Inspection): Cursor {
           replyHash: replyHashOf(value),
         }
       : {}),
+    ...(error ? { errorHash: createHash("sha256").update(error).digest("hex") } : {}),
   };
 }
 export class ReadCursor {
   private owners = new Map<string, Map<string, Cursor>>();
+  /** Compare with the last read this owner recorded of the same Pi session. */
+  private previous(owner: string, value: Inspection): Cursor | undefined {
+    const previous = this.owners.get(owner)?.get(value.terminal);
+    return previous?.pid === value.pid && previous.session === value.session ? previous : undefined;
+  }
   unchanged(owner: string, value: Inspection): boolean {
-    const previous = this.owners.get(owner)?.get(value.terminal),
+    const previous = this.previous(owner, value),
       next = cursorOf(value);
     return (
       !!previous &&
       !!next.replyHash &&
-      previous.pid === next.pid &&
-      previous.session === next.session &&
       previous.replyAt === next.replyAt &&
       previous.replyHash === next.replyHash
     );
+  }
+  /** What the owner's last read of this agent already showed, for `renderTimeline`. */
+  seen(owner: string, value: Inspection): Seen {
+    const next = cursorOf(value);
+    return {
+      reply: this.unchanged(owner, value),
+      error: !!next.errorHash && this.previous(owner, value)?.errorHash === next.errorHash,
+    };
   }
   record(owner: string, value: Inspection): void {
     let terminals = this.owners.get(owner);

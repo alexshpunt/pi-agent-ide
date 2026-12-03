@@ -20,19 +20,19 @@ The timeline starts at the last assistant reply and includes subsequent reasonin
 
 An agent that is `asleep` has no running Pi process but retains its session. `waking` means Herdr is starting Pi again. Both statuses show the last known status and when the agent fell asleep, if Herdr recorded them. If wake failed, the timeline shows the reason. Neither status is `exited`.
 
-Other statuses are `exited`, `waiting` for the user's answer, `working`, `error`, and `idle`, in that priority. A waiting read includes the question and options. A recorded error remains visible with its timeline.
+Other statuses are `exited`, `waiting` for the user's answer, `working`, `error`, and `idle`, in that priority. A waiting read includes the question and options. A recorded error is shown with its timeline, cut to about 300 characters with both ends kept. Once you have read an error and the idle agent has replied after it, later reads and stop notices leave it out; a new or unanswered error is shown again.
 
 Agent lists and list searches use the same status words. Herdr's `blocked` maps to `waiting` and `done` maps to `idle`. An open dialog can keep a timeline waiting while the agent works in the background; an untitled dialog asks you to answer in Pi. Codemode calls omit their scripts from the compact timeline; read history for their full arguments.
 
-A timeline also lists pending work reported by the child's extensions, including background shells, followed helpers, questions, waits and web searches. Each item includes its current state and whether it can wake the child; a stop notice leads with that verdict. An older child without a snapshot reports an unknown verdict, not an empty one. If items were omitted, the list says so. A registered wake source can depend on an event such as an answer or a helper stopping; it is not a guarantee that the event will occur.
+A timeline also lists pending work reported by the child's extensions, including background shells, followed helpers, questions, waits and web searches. Each item includes its current state, its age and whether it can wake the child; a stop notice leads with that verdict and the number of wake sources. A timeline with nothing pending has no pending field. An older child without a snapshot reports an unknown verdict, not an empty one. If items were omitted, the list says so. A registered wake source can depend on an event such as an answer or a helper stopping; it is not a guarantee that the event will occur.
 
 ## Budget
 
 The `herdr-read-budget` IDE setting defaults to 3000 characters and accepts integers from 500 to 20000. Use `views: ["budget:1000"]` to override it for one agent read. Idle timelines drop calls and reasoning before shortening the reply. Working timelines shorten the older reply first. Shortened text retains both ends and reports the cut count. The status, question and error fields remain present; an oversized question or error also keeps both ends.
 
-Followed replicas, sub-agents and tamed helpers send one reminder when they remain idle after their stop notice. The `herdr-idle-reminder-seconds` IDE setting defaults to 300; set it to 0 to disable reminders. A helper that resumes work can generate another reminder after its next stop. A helper waiting for a user's answer does not generate an idle reminder.
+Followed replicas, sub-agents and tamed helpers send one reminder when they remain idle after their stop notice. The `herdr-idle-reminder-seconds` IDE setting defaults to 300; set it to 0 to disable reminders. A helper that resumes work can generate another reminder after its next stop. A helper waiting for a user's answer does not generate an idle reminder. A reminder is one line: the helper's address, how long it has been stopped and what it waits for. Its timeline is the one in the stop notice before it.
 
-Read the timeline in a stop notice or reminder. Answer questions the helper sends you or steer it back to unfinished parts of its assignment. Let it wait only for a concrete reason, such as a pending check for that assignment. If it has finished, check the result and follow [Closing](#closing).
+Read the timeline in a stop notice. A notice from one helper names it in its message tag and first line only. Answer questions the helper sends you or steer it back to unfinished parts of its assignment. Let it wait only for a concrete reason, such as a pending check for that assignment. If it has finished, check the result and follow [Closing](#closing).
 
 ## Stop notices
 
