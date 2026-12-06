@@ -1,4 +1,5 @@
-import { setTimeout, clearTimeout } from "node:timers";
+import { createHash, randomUUID } from "node:crypto";
+import { setImmediate, setTimeout, clearTimeout } from "node:timers";
 import { rm } from "node:fs/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
@@ -36,7 +37,19 @@ import {
 } from "./timeline.ts";
 import { signature, sleep, type AgentWaiter, type Target } from "./wait.ts";
 
-export const REPLICA_MESSAGE = "herdr-replica";
+import {
+  record,
+  registerOwnershipEvents,
+  STOP_MESSAGE,
+  TRANSFER_ENTRY,
+  TRANSFER_MESSAGE,
+  watchChangeOf,
+  type OwnershipEpoch,
+  type OwnershipReport,
+  type TransferEvent,
+  type WatchChange,
+} from "./ownership-events.ts";
+export const REPLICA_MESSAGE = STOP_MESSAGE;
 export const REPLICA_CLOSED = "herdr-replica-closed";
 export const HELPER_TAMED = "herdr-helper-tamed";
 export const HELPER_IDENTITY = "herdr-helper-identity";
@@ -76,6 +89,7 @@ export interface ReplicaMessageDetails {
   quiet?: boolean;
   /** Key of the helper's recorded error at this stop, so a later stop can tell whether it is new. */
   error?: string;
+  reason?: "startup-timeout";
 }
 /** `since` is when the agent was started; `after` is the signature of the last state the caller was told about. */
 export interface Replica {
@@ -84,13 +98,16 @@ export interface Replica {
   kind?: HelperKind;
   since?: number;
   after?: string;
+  transferBaseline?: string;
   wakeFailure?: string;
   idleSince?: number;
   reminded?: boolean;
   reportedError?: string;
   restored: boolean;
   root?: string;
-  identity?: Identity;
+  active?: string;
+  ownerTerminal?: string;
+  identity?: { pid?: number; session: string };
   revision?: number;
 }
 /** The tools whose results start a followed agent. */
@@ -141,10 +158,109 @@ function sameStopAfterRestart(previous: string | undefined, current: string): bo
   }
 }
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+/** A stop follows the helper across watch keys; its payload still identifies the same observation. */
+function stopDigest(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const observations: unknown = JSON.parse(value);
+    if (!Array.isArray(observations) || observations.length !== 1) return undefined;
+    const stop: unknown = observations[0];
+    if (!Array.isArray(stop) || stop.length < 2) return undefined;
+    const [, status, , ...facts] = stop as unknown[];
+    // The address and PID are not facts about that stop and may change at reattachment.
+    return createHash("sha256")
+      .update(JSON.stringify([status, ...facts]))
+      .digest("hex");
+  } catch {
+    return undefined;
+  }
+}
+
+function sameEpochTarget(a: OwnershipEpoch["target"], b: OwnershipEpoch["target"]): boolean {
+  return a.root === b.root && a.session === b.session;
+}
+
+function transferredReplica(event: WatchChange & { kind: "gain" }): Replica {
+  const { target } = event;
+  return {
+    terminal: target.terminal,
+    active: target.terminal,
+    root: target.root,
+    identity: {
+      session: target.session,
+      ...(typeof target.pid === "number" && { pid: target.pid }),
+    },
+    revision: event.revision,
+    ownerTerminal: event.recipient.terminal,
+    name: target.name,
+    kind: "subagent",
+    restored: true,
+    transferBaseline: target.baseline,
+  };
+}
+
+function replicaEpoch(replica: Replica): OwnershipEpoch | undefined {
+  if (!replica.identity || replica.revision === undefined) return undefined;
+  return {
+    target: {
+      terminal: replica.active ?? replica.terminal,
+      root: replica.root ?? replica.terminal,
+      ...replica.identity,
+    },
+    revision: replica.revision,
+  };
+}
+
+function listedIdentity(agent: Agent): Identity | undefined {
+  const { pid, session } = agent;
+  if (
+    typeof pid === "number" &&
+    Number.isSafeInteger(pid) &&
+    pid > 0 &&
+    typeof session === "string" &&
+    session
+  )
+    return { pid, session };
+}
+
+function legacyKey(keys: Iterable<string>, terminal: string): string | undefined {
+  const matching = [...keys].filter((key) => sameTerminal(key, terminal));
+  return matching.length === 1 ? matching[0] : undefined;
+}
+
+function savedReplica(
+  replicas: Map<string, Replica>,
+  terminal: string,
+  exact = false,
+): Replica | undefined {
+  const match = replicas.get(terminal);
+  if (match || exact) return match;
+  const legacy = [...replicas.values()].filter(
+    (item) => !item.ownerTerminal && sameTerminal(item.terminal, terminal),
+  );
+  return legacy.length === 1 ? legacy[0] : undefined;
+}
+
+function savedEpochMatches(replica: Replica, data: Record<string, unknown> | undefined): boolean {
+  const known = replicaEpoch(replica);
+  const target = record(data?.target);
+  return (
+    !!known &&
+    !!target &&
+    known.revision === data?.revision &&
+    known.target.root === target.root &&
+    known.target.session === target.session
+  );
+}
+
+function beforeTransfer(
+  epoch: OwnershipEpoch | undefined,
+  key: string,
+  event: WatchChange,
+): boolean {
+  return epoch
+    ? sameEpochTarget(epoch.target, event.target) && epoch.revision < event.revision
+    : !event.superseded && key === event.target.terminal;
 }
 
 /** Tell the replica who it is and how it works before its assignment. */
@@ -171,7 +287,7 @@ async function ownership(
   service: AgentWaiter["service"],
   terminal: string,
   action: "read" | "claim" | "release",
-  expected: Identity | undefined,
+  expected: Replica["identity"],
   revision?: number,
 ): Promise<Ownership> {
   const value: unknown = await service.command(
@@ -210,6 +326,9 @@ export class ReplicaWatcher {
       startedAt: number;
       status: string;
       wakes: boolean | null;
+      epoch?: OwnershipEpoch;
+      baseline?: string;
+      transferred: boolean;
     }
   >();
   private readonly followed = new Set<string>();
@@ -319,6 +438,73 @@ export class ReplicaWatcher {
     this.context?.ui.setStatus("herdr-replicas", text || undefined);
   }
 
+  /** Install a committed watch before accepting its notice, without making an App call. */
+  applyTransfer(event: WatchChange): boolean {
+    const ctx = this.context;
+    if (!ctx || event.recipient.session !== this.owner()) return false;
+    const changes = [...this.transferChanges(event.recipient.session)].filter((change) =>
+      sameEpochTarget(change.target, event.target),
+    );
+    if (changes.some((change) => change.revision > event.revision)) return event.kind === "loss";
+    if (changes.some((change) => change.id === event.id)) return true;
+
+    this.pi.appendEntry(TRANSFER_ENTRY, event);
+    for (const [key, follow] of this.follows) {
+      if (beforeTransfer(follow.epoch, key, event)) this.stopFollow(key, follow);
+    }
+    if (event.kind === "gain") this.follow(transferredReplica(event), ctx.cwd, true);
+    else this.updateStatus();
+    return true;
+  }
+
+  private *transferChanges(owner: string): Iterable<WatchChange> {
+    for (const entry of this.context?.sessionManager.getEntries() ?? []) {
+      if (entry.type !== "custom" || entry.customType !== TRANSFER_ENTRY) continue;
+      const change = watchChangeOf(entry.data);
+      if (change?.recipient.session === owner) yield change;
+    }
+  }
+
+  /** A delayed tool reply can outlive both a subsequent gain and its watch. */
+  private transferSupersedes(owner: string, operation: OwnershipEpoch): boolean {
+    for (const change of this.transferChanges(owner)) {
+      if (
+        change.revision >= operation.revision &&
+        change.target.session === operation.target.session &&
+        (change.target.root === operation.target.root ||
+          change.target.terminal === operation.target.terminal)
+      )
+        return true;
+    }
+    return false;
+  }
+
+  transferBaseline(epoch: OwnershipEpoch): string | undefined {
+    return [...this.follows.values()].find(
+      (follow) => follow.epoch && this.matchesEpoch(follow.epoch, epoch),
+    )?.baseline;
+  }
+
+  recordAdmittedStop(epoch: Pick<OwnershipReport, "target" | "revision">, signature: string): void {
+    if (epoch.target.session === null) return;
+    const exact = {
+      revision: epoch.revision,
+      target: { ...epoch.target, session: epoch.target.session },
+    };
+    const observed = stopDigest(signature);
+    for (const follow of this.follows.values()) {
+      if (follow.epoch && this.matchesEpoch(follow.epoch, exact)) follow.baseline = observed;
+    }
+  }
+
+  private matchesEpoch(a: OwnershipEpoch, b: OwnershipEpoch): boolean {
+    return (
+      a.revision === b.revision &&
+      a.target.terminal === b.target.terminal &&
+      sameEpochTarget(a.target, b.target)
+    );
+  }
+
   /** Session start: forget other sessions' replicas and follow this session's open ones again. */
   restore(ctx: ExtensionContext): void {
     this.stopAll();
@@ -332,11 +518,33 @@ export class ReplicaWatcher {
     const owner = this.owner();
     const replicas = new Map<string, Replica>();
     const finished = new Set<string>();
-    for (const source of ctx.sessionManager.getBranch()) {
+    const branch = new Set(ctx.sessionManager.getBranch().map((entry) => entry.id));
+    for (const source of ctx.sessionManager.getEntries()) {
+      // App ownership is session-wide, even when Pi navigates to another branch.
+      if (source.type === "custom" && source.customType === TRANSFER_ENTRY) {
+        const change = watchChangeOf(source.data);
+        if (!change || change.recipient.session !== owner) continue;
+        for (const [key, replica] of replicas) {
+          if (beforeTransfer(replicaEpoch(replica), key, change)) replicas.delete(key);
+        }
+        if (change.kind === "gain") {
+          const existing = replicas.get(change.target.terminal);
+          if (
+            !existing ||
+            !existing.identity ||
+            existing.identity.session !== change.target.session ||
+            beforeTransfer(replicaEpoch(existing), existing.terminal, change)
+          )
+            replicas.set(change.target.terminal, transferredReplica(change));
+        }
+        continue;
+      }
+      const onBranch = branch.has(source.id);
       const entry = record(source);
       const message = record(entry?.message);
       const details = record(entry?.details ?? message?.details);
       if (
+        onBranch &&
         entry?.type === "message" &&
         message?.role === "toolResult" &&
         LAUNCH_TOOLS.has(message.toolName) &&
@@ -352,6 +560,7 @@ export class ReplicaWatcher {
           ...(typeof details.since === "number" ? { since: details.since } : {}),
         });
       else if (
+        onBranch &&
         entry?.type === "custom_message" &&
         entry.customType === "herdr-recovery" &&
         Array.isArray(details?.helpers)
@@ -381,6 +590,16 @@ export class ReplicaWatcher {
       ) {
         const replica = replicas.get(details.terminal);
         const exit = record(details.exit);
+        const epoch = record(details.ownershipEpoch);
+        // The transfer follows the whole Pi session. Its matching report must
+        // remain a checkpoint even when the displayed branch omits the message.
+        if (!onBranch && !(replica?.ownerTerminal && epoch)) continue;
+        if (epoch && replica) {
+          const unpublished =
+            !replica.identity && epoch.revision === 0 && record(epoch.target)?.session === null;
+          if (!unpublished && !savedEpochMatches(replica, epoch)) continue;
+        }
+        if (!epoch && replica?.ownerTerminal) continue;
         if (
           details.final &&
           (details.status !== "exited" || exit?.kind === "user" || exit?.kind === "agent")
@@ -391,22 +610,40 @@ export class ReplicaWatcher {
           replica.wakeFailure = details.wakeFailure;
         } else if (replica) {
           replica.after = typeof details.signature === "string" ? details.signature : undefined;
+          replica.transferBaseline = undefined;
           replica.idleSince = typeof details.idleSince === "number" ? details.idleSince : undefined;
           replica.reminded = details.reminded === true;
           replica.reportedError = typeof details.error === "string" ? details.error : undefined;
         }
-      } else if (entry?.type === "custom" && entry.customType === HELPER_TAMED) {
+      } else if (onBranch && entry?.type === "custom" && entry.customType === HELPER_TAMED) {
         const data = record(entry.data);
         if (data?.owner === owner && typeof data.terminal === "string") {
-          for (const key of finished) if (sameTerminal(key, data.terminal)) finished.delete(key);
-          for (const key of replicas.keys())
-            if (sameTerminal(key, data.terminal)) replicas.delete(key);
-          replicas.set(data.terminal, {
+          const previous = savedReplica(replicas, data.terminal);
+          if (previous?.ownerTerminal) continue;
+          if (previous) replicas.delete(previous.terminal);
+          const closed = finished.has(data.terminal)
+            ? data.terminal
+            : legacyKey(finished, data.terminal);
+          if (closed) finished.delete(closed);
+          const claim = record(data.claim);
+          const replica: Replica = {
             terminal: data.terminal,
             name: typeof data.name === "string" ? data.name : data.terminal,
             kind: "subagent",
             restored: true,
-          });
+          };
+          if (
+            typeof claim?.pid === "number" &&
+            typeof claim.session === "string" &&
+            typeof claim.revision === "number" &&
+            typeof claim.terminal === "string"
+          ) {
+            replica.identity = { pid: claim.pid, session: claim.session };
+            replica.revision = claim.revision;
+            replica.active = claim.terminal;
+            if (typeof claim.root === "string") replica.root = claim.root;
+          }
+          replicas.set(replica.terminal, replica);
         }
       } else if (
         entry?.type === "custom" &&
@@ -414,15 +651,18 @@ export class ReplicaWatcher {
       ) {
         const data = record(entry.data);
         if (data?.owner === owner && typeof data.terminal === "string") {
-          const replica = [...replicas.values()].find((item) =>
-            sameTerminal(item.terminal, data.terminal as string),
-          );
-          if (replica) {
+          const epoch = record(data.ownershipEpoch);
+          const replica = savedReplica(replicas, data.terminal, !!epoch);
+          if (
+            replica &&
+            (epoch ? savedEpochMatches(replica, epoch) : onBranch && !replica.ownerTerminal)
+          ) {
             if (!replica.wakeFailure?.startsWith(WAKE_ATTEMPT_PREFIX))
               replica.wakeFailure = undefined;
             if (entry.customType === HELPER_ACTIVE) {
               replica.idleSince = undefined;
               replica.reminded = false;
+              replica.transferBaseline = undefined;
               replica.after = undefined;
             }
           }
@@ -436,21 +676,31 @@ export class ReplicaWatcher {
           typeof data.session === "string" &&
           typeof data.revision === "number"
         ) {
-          const replica = [...replicas.values()].find((item) =>
-            sameTerminal(item.terminal, data.terminal as string),
-          );
-          if (replica) {
-            replica.identity = { pid: data.pid, session: data.session };
-            replica.revision = data.revision;
-            if (typeof data.root === "string") replica.root = data.root;
-          }
+          const replica = savedReplica(replicas, data.terminal, data.exact === true);
+          if (!replica || (!onBranch && !replica.ownerTerminal)) continue;
+          if (
+            replica.ownerTerminal &&
+            (replica.identity?.session !== data.session ||
+              replica.revision !== data.revision ||
+              replica.root !== (data.root ?? data.terminal))
+          )
+            continue;
+          replica.identity = { pid: data.pid, session: data.session };
+          replica.revision = data.revision;
+          if (typeof data.root === "string") replica.root = data.root;
+          if (typeof data.active === "string") replica.active = data.active;
+          else if (data.exact === true) replica.active = data.terminal;
         }
       } else if (entry?.type === "custom" && entry.customType === REPLICA_CLOSED) {
         const data = record(entry.data);
         if (data?.owner === owner && typeof data.terminal === "string") {
-          for (const key of replicas.keys())
-            if (sameTerminal(key, data.terminal)) replicas.delete(key);
-          finished.add(data.terminal);
+          const epoch = record(data.ownershipEpoch);
+          const replica = savedReplica(replicas, data.terminal, !!epoch);
+          if (epoch) {
+            if (!replica || !savedEpochMatches(replica, epoch)) continue;
+          } else if (!onBranch || replica?.ownerTerminal) continue;
+          if (replica) replicas.delete(replica.terminal);
+          finished.add(replica?.terminal ?? data.terminal);
         }
       }
     }
@@ -459,19 +709,23 @@ export class ReplicaWatcher {
   }
 
   /** Follow a replica until it is closed, ownership changes or the session changes. */
-  follow(replica: Replica, cwd: string): void {
+  follow(replica: Replica, cwd: string, admitted = false): void {
     this.followed.add(replica.terminal);
     for (const [terminal, existing] of this.follows) {
-      if (sameTerminal(terminal, replica.terminal)) {
-        existing.controller.abort();
-        this.follows.delete(terminal);
-        this.service.unadopt(terminal, existing.owner);
-      }
+      const match =
+        replica.ownerTerminal || existing.transferred
+          ? terminal === replica.terminal
+          : sameTerminal(terminal, replica.terminal);
+      if (match) this.stopFollow(terminal, existing);
     }
     const controller = new AbortController();
     const owner = this.owner();
+    const epoch = replicaEpoch(replica);
     this.follows.set(replica.terminal, {
       controller,
+      epoch,
+      baseline: stopDigest(replica.after) ?? replica.transferBaseline,
+      transferred: replica.ownerTerminal !== undefined,
       kind: replica.kind ?? "replica",
       owner,
       name: replica.name,
@@ -479,19 +733,45 @@ export class ReplicaWatcher {
       status: "following",
       wakes: null,
     });
-    this.updateStatus();
-    // Never disclose a timeline without verifying ownership.
-    void this.run(replica, controller.signal, cwd, owner)
-      .catch(() => {
-        // Never disclose a helper's timeline when ownership cannot be verified.
-      })
-      .finally(() => {
-        if (this.follows.get(replica.terminal)?.controller === controller) {
-          this.follows.delete(replica.terminal);
-          this.service.unadopt(replica.terminal, owner);
-          this.updateStatus();
-        }
+    if (admitted && epoch) {
+      const { terminal, root, session } = epoch.target;
+      this.service.watchHelper(replica.terminal, {
+        terminal,
+        root,
+        session,
+        revision: epoch.revision,
       });
+    }
+    this.updateStatus();
+    // A gain arrives while the App holds the fence. Register it now; read App state next tick.
+    const start = () => {
+      if (controller.signal.aborted) return;
+      void this.run(replica, controller.signal, cwd, owner)
+        .catch(() => {
+          // Never disclose a helper's timeline when ownership cannot be verified.
+        })
+        .finally(() => {
+          if (this.follows.get(replica.terminal)?.controller === controller) {
+            this.follows.delete(replica.terminal);
+            this.service.unadopt(replica.terminal, owner, true);
+            this.updateStatus();
+          }
+        });
+    };
+    if (admitted) setImmediate(start);
+    else start();
+  }
+
+  private stopFollow(key: string, follow: { controller: AbortController; owner: string }): void {
+    follow.controller.abort();
+    this.follows.delete(key);
+    this.service.unadopt(key, follow.owner, true);
+  }
+
+  private followKey(terminal: string): string | undefined {
+    return this.follows.has(terminal)
+      ? terminal
+      : (this.service.watchedKey(terminal) ?? legacyKey(this.follows.keys(), terminal));
   }
 
   async tame(
@@ -509,6 +789,9 @@ export class ReplicaWatcher {
     if (process.env.HC_TERMINAL_ID && sameTerminal(target.terminal, process.env.HC_TERMINAL_ID))
       throw new Error("Cannot tame the calling agent");
     const owner = this.owner();
+    const key = this.followKey(target.terminal) ?? target.terminal;
+    const original = this.follows.get(key);
+    const originalEpoch = original?.epoch;
     const terminal = await this.service.resolveWatchedTerminal(target.terminal);
     const value = await this.service.inspect(`herdr:${terminal}`);
     const identity = { pid: value.pid, session: value.session };
@@ -521,29 +804,89 @@ export class ReplicaWatcher {
         status:
           current.owner === null ? "free" : current.owner.session === owner ? "mine" : "other",
       };
+    const hasReplacement = () =>
+      [key, this.followKey(target.terminal), this.followKey(terminal)].some((candidate) => {
+        const follow = candidate === undefined ? undefined : this.follows.get(candidate);
+        return follow !== undefined && follow !== original;
+      });
+    const epoch = originalEpoch ?? original?.epoch;
+    const sameSession = epoch?.target.session === identity.session;
+    if (
+      this.follows.get(key) !== original ||
+      hasReplacement() ||
+      (epoch &&
+        (!sameSession || epoch.revision !== current.revision) &&
+        !(action === "claim" && current.owner === null))
+    )
+      throw failure(
+        "HERDR_STALE_TARGET",
+        `herdr:${target.terminal}`,
+        "The helper's Pi or ownership changed. Check its current address and ownership.",
+      );
+    const root = sameSession ? epoch.target.root : undefined;
+    const operation = { terminal, root: root ?? terminal, ...identity };
+
     if (action === "claim") {
-      // A repeated claim must not replace a verified follow with a new watch at the old address.
-      if (current.owner?.session === owner && this.service.watchedKey(target.terminal))
-        return { terminal, action };
+      // A repeated claim must not replace an already verified follow.
+      if (current.owner?.session === owner && epoch) return { terminal, action };
       const claimed = await ownership(this.service, terminal, "claim", identity);
       if (claimed.owner?.session !== owner || owner !== this.owner())
         throw new Error("Session changed; inspect ownership before retrying");
+      if (
+        hasReplacement() ||
+        this.transferSupersedes(owner, { target: operation, revision: claimed.revision })
+      )
+        return { terminal, action };
       const name = value.name || target.terminal;
-      this.pi.appendEntry(HELPER_TAMED, { terminal: target.terminal, name, owner });
-      this.follow({ terminal: target.terminal, name, kind: "subagent", restored: false }, cwd);
+      this.pi.appendEntry(HELPER_TAMED, {
+        terminal: key,
+        name,
+        owner,
+        claim: { terminal, root, ...identity, revision: claimed.revision },
+      });
+      this.follow(
+        {
+          terminal: key,
+          name,
+          kind: "subagent",
+          restored: false,
+          root,
+          active: terminal,
+          identity,
+          revision: claimed.revision,
+        },
+        cwd,
+      );
     } else {
       if (current.owner?.session !== owner)
         throw new Error("Only the owner can release this agent");
-      await ownership(this.service, terminal, "release", identity, current.revision);
-      if (owner === this.owner()) this.closed(target.terminal);
+      const released = await ownership(
+        this.service,
+        terminal,
+        "release",
+        identity,
+        current.revision,
+      );
+      if (
+        owner === this.owner() &&
+        !hasReplacement() &&
+        !this.transferSupersedes(owner, { target: operation, revision: released.revision })
+      ) {
+        // Close only the watch this CAS released, never whichever watch is live now.
+        if (original && this.follows.get(key) === original) this.stopFollow(key, original);
+        this.pi.appendEntry(REPLICA_CLOSED, {
+          terminal: key,
+          owner,
+          ...(original?.transferred && { ownershipEpoch: epoch }),
+        });
+        this.updateStatus();
+      }
     }
     return { terminal, action };
   }
   /** The original closed the replica, by its full or bare address: stop following it and keep that across reloads. */
   closed(address: string): void {
-    const terminal =
-      this.service.watchedKey(address) ??
-      [...this.follows.keys()].find((key) => sameTerminal(key, address));
+    const terminal = this.followKey(address);
     if (terminal === undefined) {
       this.pi.appendEntry(REPLICA_CLOSED, { terminal: address, owner: this.owner() });
       return;
@@ -551,47 +894,100 @@ export class ReplicaWatcher {
     const follow = this.follows.get(terminal);
     follow?.controller.abort();
     this.follows.delete(terminal);
-    this.service.unadopt(terminal, follow?.owner);
-    this.pi.appendEntry(REPLICA_CLOSED, { terminal, owner: this.owner() });
+    this.service.unadopt(terminal, follow?.owner, follow?.transferred);
+    this.pi.appendEntry(REPLICA_CLOSED, {
+      terminal,
+      owner: this.owner(),
+      ...(follow?.transferred && { ownershipEpoch: follow.epoch }),
+    });
     this.updateStatus();
   }
 
   stopAll(): void {
-    for (const [terminal, { controller, owner }] of this.follows) {
-      controller.abort();
-      this.service.unadopt(terminal, owner);
-    }
-    this.follows.clear();
+    for (const [terminal, follow] of this.follows) this.stopFollow(terminal, follow);
     this.updateStatus();
   }
 
-  private deliver(
+  private async deliver(
     replica: Replica,
     owner: string,
     signal: AbortSignal,
+    epoch: Pick<OwnershipReport, "target" | "revision">,
     text: string,
     details: Omit<ReplicaMessageDetails, "terminal" | "name" | "owner">,
     wake = true,
-  ): void {
-    // A closed replica or a replaced session must not hear about this replica any more.
-    if (signal.aborted || owner !== this.owner()) return;
-    this.pi.sendMessage<ReplicaMessageDetails>(
-      {
-        customType: REPLICA_MESSAGE,
-        // Tagged as the replica's own message, as `hc send` would deliver it.
-        content: hcTag(senderOf(details.currentTerminal ?? replica.terminal, replica.name), text),
-        display: true,
-        details: {
-          terminal: replica.terminal,
-          name: replica.name,
-          owner,
-          kind: replica.kind ?? "replica",
-          ...details,
-        },
-      },
-      // A quiet stop joins the context without starting a turn or steering a running one.
-      wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false },
+    attempt?: { id: string; fenced: boolean },
+  ): Promise<boolean> {
+    const content = hcTag(
+      senderOf(details.currentTerminal ?? replica.terminal, replica.name),
+      text,
     );
+    const data: ReplicaMessageDetails = {
+      terminal: replica.terminal,
+      name: replica.name,
+      owner,
+      kind: replica.kind ?? "replica",
+      ...details,
+    };
+    const request: OwnershipReport = {
+      id: attempt?.id ?? randomUUID(),
+      ...epoch,
+      report: { customType: REPLICA_MESSAGE, content, details: { ...data }, wake },
+    };
+    let attemptedFence = attempt?.fenced ?? false;
+    while (this.isActiveOwner(owner, signal)) {
+      try {
+        const { state } = await this.service.ownershipReport(request);
+        if (state === "refused") {
+          if (attempt) attempt.fenced = true;
+          return false;
+        }
+        // A waking report can be discarded when Pi cancels its steer queue.
+        // Confirm persistence through the same App fence and with the same ID.
+        if (state === "persisted" || (state === "queued" && !wake)) return true;
+        if (state === "unsupported") {
+          if (replica.ownerTerminal || attemptedFence || !this.isActiveOwner(owner, signal))
+            return false;
+          // A positively identified old App cannot commit an ownership transfer.
+          this.pi.sendMessage<ReplicaMessageDetails>(
+            { customType: REPLICA_MESSAGE, content, display: true, details: data },
+            wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false },
+          );
+          if (details.signature !== undefined) this.recordAdmittedStop(epoch, details.signature);
+          return true;
+        }
+        attemptedFence = true;
+      } catch (error) {
+        // Retry the same ID: a request that failed to return may already have reached Pi.
+        if (!(error instanceof ResourceError && error.code === "HERDR_UNAVAILABLE"))
+          attemptedFence = true;
+      }
+      if (attempt) {
+        attempt.fenced = attemptedFence;
+        return false;
+      }
+      await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
+    }
+    return false;
+  }
+
+  private isActiveOwner(owner: string, signal: AbortSignal): boolean {
+    return !signal.aborted && this.owner() === owner;
+  }
+
+  private persistIdentity(replica: Replica, owner: string, epoch: OwnershipEpoch): void {
+    const key = replica.terminal;
+    const { terminal, root, pid, session } = epoch.target;
+    this.pi.appendEntry(HELPER_IDENTITY, {
+      terminal: key,
+      owner,
+      pid,
+      session,
+      ...(key === root ? {} : { root }),
+      ...(key === terminal ? {} : { active: terminal }),
+      ...(replica.ownerTerminal && { exact: true }),
+      revision: epoch.revision,
+    });
   }
 
   private async stillOwned(
@@ -601,6 +997,7 @@ export class ReplicaWatcher {
     owner: string,
     signal: AbortSignal,
     relocated: () => Promise<boolean>,
+    ownerTerminal: string | undefined,
   ): Promise<boolean | "changed"> {
     while (!signal.aborted && owner === this.owner()) {
       try {
@@ -610,6 +1007,7 @@ export class ReplicaWatcher {
         return (
           owner === this.owner() &&
           current.owner?.session === owner &&
+          (!ownerTerminal || current.owner.terminal === ownerTerminal) &&
           current.revision === revision
         );
       } catch {
@@ -638,22 +1036,22 @@ export class ReplicaWatcher {
     let { root, identity } = started;
     if (signal.aborted || owner !== this.owner()) return;
     const target: Target = { source: `herdr:${listed}`, terminal: replica.terminal, listed };
-    const persistIdentity = () => {
-      this.pi.appendEntry(HELPER_IDENTITY, {
-        terminal: replica.terminal,
-        owner,
-        ...identity,
-        ...(root === replica.terminal ? {} : { root }),
-        revision,
-      });
-    };
-    const watchAddress = () =>
+    const persistIdentity = () => this.persistIdentity(replica, owner, epoch());
+    const epoch = (): OwnershipEpoch => ({
+      target: { terminal: target.listed, root, ...identity },
+      revision,
+    });
+    const watchAddress = () => {
+      const current = epoch();
+      const follow = this.follows.get(replica.terminal);
+      if (follow?.controller.signal === signal) follow.epoch = current;
       this.service.watchHelper(replica.terminal, {
         terminal: target.listed,
         root,
         session: identity.session,
         revision,
       });
+    };
     persistIdentity();
     watchAddress();
     const activity = { resumed: false, moved: false };
@@ -681,10 +1079,16 @@ export class ReplicaWatcher {
       }
     };
     let after = replica.after;
+    let transferBaseline = replica.transferBaseline;
     let idleSince = replica.idleSince;
     let reminded = replica.reminded ?? false;
     let reportedError = replica.reportedError;
     let wakeFailure = replica.wakeFailure;
+    const activityRecord = () => ({
+      terminal: replica.terminal,
+      owner,
+      ...(replica.ownerTerminal && { ownershipEpoch: epoch() }),
+    });
     const resetWakeFailure = () => {
       if (
         !wakeFailure ||
@@ -694,7 +1098,7 @@ export class ReplicaWatcher {
       )
         return;
       wakeFailure = undefined;
-      this.pi.appendEntry(HELPER_WAKE_RESET, { terminal: replica.terminal, owner });
+      this.pi.appendEntry(HELPER_WAKE_RESET, activityRecord());
     };
     try {
       for (;;) {
@@ -702,17 +1106,17 @@ export class ReplicaWatcher {
         const { observations, signature: current } = await this.waiter.settle([target], signal, {
           after,
           onStatus: (terminal, status) => {
+            if (signal.aborted || owner !== this.owner()) return;
             if (status === "asleep" || status === "waking") idleSince = undefined;
             if (status === "waking" || status === "working") resetWakeFailure();
             if (status === "working") {
+              transferBaseline = undefined;
               if (!activity.resumed) {
+                const follow = this.follows.get(replica.terminal);
+                if (follow?.controller.signal === signal) follow.baseline = undefined;
                 activity.resumed = true;
-                if (
-                  (after !== undefined || idleSince !== undefined) &&
-                  !signal.aborted &&
-                  owner === this.owner()
-                )
-                  this.pi.appendEntry(HELPER_ACTIVE, { terminal: replica.terminal, owner });
+                if (after !== undefined || idleSince !== undefined)
+                  this.pi.appendEntry(HELPER_ACTIVE, activityRecord());
               }
               idleSince = undefined;
               reminded = false;
@@ -754,6 +1158,11 @@ export class ReplicaWatcher {
           },
         });
         signal.throwIfAborted();
+        if (transferBaseline !== undefined && stopDigest(current) === transferBaseline) {
+          after = current;
+          transferBaseline = undefined;
+          continue;
+        }
         const { value, exit: retained } = observations[0];
         const exit = value?.exit ?? retained;
         const reason = exitReason(exit);
@@ -772,7 +1181,7 @@ export class ReplicaWatcher {
           }
           if (!exited) {
             const follow = this.follows.get(replica.terminal);
-            if (follow) {
+            if (follow?.controller.signal === signal) {
               follow.status = "following";
               follow.wakes = null;
             }
@@ -836,10 +1245,12 @@ export class ReplicaWatcher {
             owner,
             signal,
             relocated,
+            replica.ownerTerminal,
           );
           if (verified === "changed") continue;
           if (!verified) return;
           identity = next;
+          watchAddress();
           persistIdentity();
         }
         const verified = await this.stillOwned(
@@ -849,6 +1260,7 @@ export class ReplicaWatcher {
           owner,
           signal,
           relocated,
+          replica.ownerTerminal,
         );
         if (verified === "changed") continue;
         if (!verified) return;
@@ -885,13 +1297,17 @@ export class ReplicaWatcher {
                   : false;
         }
         if (failedWake) {
-          this.deliver(replica, owner, signal, renderReport(), {
+          const accepted = await this.deliver(replica, owner, signal, epoch(), renderReport(), {
             ...(target.listed === replica.terminal ? {} : { currentTerminal: target.listed }),
             status,
             final: false,
             wakeFailure: failedWake,
+            signature: current,
           });
-          wakeFailure = failedWake;
+          if (accepted) {
+            wakeFailure = failedWake;
+            transferBaseline = undefined;
+          }
           continue;
         }
         const wasResumed = activity.resumed;
@@ -904,13 +1320,12 @@ export class ReplicaWatcher {
           after = current;
           continue;
         }
-        activity.moved = false;
-        if (reminder) reminded = true;
-        reportedError = errorKey(value);
-        this.deliver(
+        const nextReportedError = errorKey(value);
+        const accepted = await this.deliver(
           replica,
           owner,
           signal,
+          epoch(),
           renderReport(),
           {
             ...(target.listed === replica.terminal ? {} : { currentTerminal: target.listed }),
@@ -919,12 +1334,20 @@ export class ReplicaWatcher {
             ...(exit !== undefined && { exit }),
             final: final && exit !== undefined,
             idleSince,
-            reminded,
+            reminded: reminded || reminder,
             ...(wake ? {} : { quiet: true }),
-            ...(reportedError && { error: reportedError }),
+            ...(nextReportedError && { error: nextReportedError }),
           },
           wake,
         );
+        if (!accepted) {
+          activity.resumed = wasResumed;
+          continue;
+        }
+        activity.moved = false;
+        transferBaseline = undefined;
+        if (reminder) reminded = true;
+        reportedError = nextReportedError;
         if (intentionallyClosed(exit)) return;
         // A Pi can be restarted in the same kept terminal. Keep watching until
         // the owner closes it, even after reporting an exit.
@@ -938,6 +1361,7 @@ export class ReplicaWatcher {
         owner,
         signal,
         relocated,
+        replica.ownerTerminal,
       );
       if (
         verified === "changed" ||
@@ -953,9 +1377,11 @@ export class ReplicaWatcher {
               ...replica,
               restored: true,
               root,
+              active: target.listed,
               identity,
               revision,
               after,
+              transferBaseline,
               wakeFailure,
               idleSince,
               reminded,
@@ -966,10 +1392,11 @@ export class ReplicaWatcher {
         return;
       }
       if (!verified) return;
-      this.deliver(
+      await this.deliver(
         replica,
         owner,
         signal,
+        epoch(),
         `Following ${titleOf(replica.kind).toLowerCase()} ${replica.name} in ${target.source} failed: ${messageOf(error)}\nRead it, and call wait_for_agents for it when you need its next result.`,
         { status: "failed", final: true },
       );
@@ -981,17 +1408,29 @@ export class ReplicaWatcher {
     terminal: string,
     signal: AbortSignal,
     owner: string,
-  ): Promise<boolean> {
-    let current: Awaited<ReturnType<typeof ownership>> | undefined;
+    root: string,
+  ): Promise<"reported" | "retry" | "stop"> {
+    const retained = await this.service.retainedExit(terminal).catch(() => undefined);
+    if (replica.identity && retained?.session && retained.session !== replica.identity.session)
+      return "stop";
+    const identity = retained?.session
+      ? { session: retained.session, ...(retained.pid !== undefined && { pid: retained.pid }) }
+      : replica.identity;
+    let current: Ownership | undefined;
     while (!signal.aborted && owner === this.owner()) {
       try {
-        current = await ownership(this.service, terminal, "read", replica.identity);
+        current = await ownership(
+          this.service,
+          terminal,
+          "read",
+          identity?.pid ? identity : undefined,
+        );
         break;
       } catch {
         try {
           const latest = await this.service.inspect(`herdr:${terminal}`);
-          if (replica.identity && latest.session !== replica.identity.session) return false;
-          if (!replica.identity || latest.pid !== replica.identity.pid) return true;
+          if (identity && latest.session !== identity.session) return "stop";
+          return "retry";
         } catch {
           /* Wait for ownership or a restarted Pi. */
         }
@@ -1001,13 +1440,23 @@ export class ReplicaWatcher {
     if (
       !current ||
       current.owner?.session !== owner ||
+      (replica.ownerTerminal && current.owner.terminal !== replica.ownerTerminal) ||
       (replica.revision !== undefined && current.revision !== replica.revision) ||
       signal.aborted ||
       owner !== this.owner()
     )
-      return false;
+      return "stop";
+    const epoch = {
+      target: { terminal, root, ...(identity ?? { session: null }) },
+      revision: current.revision,
+    };
+    const follow = this.follows.get(replica.terminal);
+    if (follow?.controller.signal === signal && identity) {
+      const known = { target: { terminal, root, ...identity }, revision: current.revision };
+      follow.epoch = known;
+      if (identity.pid) this.persistIdentity(replica, owner, known);
+    }
     const source = `herdr:${terminal}`;
-    const retained = await this.service.retainedExit(terminal).catch(() => undefined);
     const exit = retained?.exit;
     const reason = exitReason(exit);
     const stopped = signature([
@@ -1027,11 +1476,15 @@ export class ReplicaWatcher {
       closed: intentionallyClosed(exit),
       wake: true,
     };
-    if (replica.after !== stopped) {
-      this.deliver(
+    if (
+      replica.after !== stopped &&
+      (replica.transferBaseline === undefined || stopDigest(stopped) !== replica.transferBaseline)
+    ) {
+      const accepted = await this.deliver(
         replica,
         owner,
         signal,
+        epoch,
         reason
           ? [stopHead(exited), stopHint(exited)].join("\n\n")
           : `${titleOf(replica.kind)} in ${source} exited before it could be inspected. Read its tab in Herdr for the error.`,
@@ -1043,9 +1496,11 @@ export class ReplicaWatcher {
           currentTerminal: terminal,
         },
       );
-      replica.after = stopped;
+      if (!accepted) return "retry";
+      replica.transferBaseline = undefined;
     }
-    return !intentionallyClosed(exit);
+    replica.after = stopped;
+    return intentionallyClosed(exit) ? "stop" : "reported";
   }
 
   /** Wait until the helper answers and its ownership is verified. */
@@ -1059,46 +1514,67 @@ export class ReplicaWatcher {
     // A restored helper may not appear until its machine and Pi reconnect.
     const deadline = Date.now() + this.limits.startupMs;
     let reportedExit = false;
+    let startupWarned = false;
+    let warningAttempt: { id: string; fenced: boolean } | undefined;
+    const warn = (epoch: Pick<OwnershipReport, "target" | "revision">) =>
+      this.deliver(
+        replica,
+        owner,
+        signal,
+        epoch,
+        `Could not verify startup of ${titleOf(replica.kind).toLowerCase()} ${replica.name} in ${source}. Inspect it in Herdr before taking further action.`,
+        { status: "failed", final: false, reason: "startup-timeout" },
+        true,
+        (warningAttempt ??= { id: randomUUID(), fenced: false }),
+      );
     for (;;) {
+      const warningDue =
+        !replica.restored && !reportedExit && !startupWarned && Date.now() >= deadline;
       let agent: Agent | undefined;
-      let terminal = replica.terminal;
+      let terminal = replica.active ?? replica.terminal;
+      let root = replica.root ?? terminal;
       try {
         const agents = await service.list();
         const route = replica.identity
           ? await service.locateHelper(replica.root ?? replica.terminal, replica.identity.session)
           : null;
         if (route && replica.revision !== undefined && route.revision !== replica.revision) return;
-        const matching = agents.filter((item) =>
-          route ? item.terminal === route.terminal : sameTerminal(item.terminal, replica.terminal),
-        );
-        agent = matching.length === 1 ? matching[0] : undefined;
+        const exact = route?.terminal ?? terminal;
+        agent = agents.find((item) => item.terminal === exact);
+        if (
+          !agent &&
+          !route &&
+          !replica.ownerTerminal &&
+          !replica.identity &&
+          (replica.restored || replica.since === undefined)
+        ) {
+          const matching = agents.filter((item) => sameTerminal(item.terminal, replica.terminal));
+          if (matching.length === 1) agent = matching[0];
+        }
         terminal = agent?.terminal ?? route?.terminal ?? terminal;
+        root = route?.root ?? replica.root ?? terminal;
         if (agent && agentStatusOf(agent) !== "exited") {
           const physical = `herdr:${agent.terminal}`;
-          const value = await service.inspect(physical);
-          // The inherited timeline is not a stop; anything the replica did after the copy is, even if it already finished.
-          if (
-            replica.after === undefined &&
-            replica.since !== undefined &&
-            !begun(value, replica.since)
-          )
-            replica.after = signature([
-              {
-                target: { source: physical, terminal: replica.terminal, listed: agent.terminal },
-                value,
-              },
-            ]);
-          const identity = { pid: value.pid, session: value.session };
+          const value = await service.inspect(physical).catch((error: unknown) => {
+            if (!warningDue) throw error;
+            return undefined;
+          });
+          // A timeline socket can be unavailable after a Pi has identified itself.
+          // The App listing supplies that identity, but the report still needs a fresh edge.
+          const identity = value
+            ? { pid: value.pid, session: value.session }
+            : listedIdentity(agent);
+          if (!identity) throw new Error("The App has not verified the helper's Pi identity");
           const current = await ownership(service, agent.terminal, "read", identity);
           if (
             current.owner?.session !== owner ||
+            (replica.ownerTerminal && current.owner.terminal !== replica.ownerTerminal) ||
             (replica.revision !== undefined && current.revision !== replica.revision) ||
             (replica.identity !== undefined && identity.session !== replica.identity.session) ||
             signal.aborted ||
             owner !== this.owner()
           )
             return undefined;
-          let root = route?.root ?? replica.root ?? agent.terminal;
           if (!route && !replica.root) {
             // A tamed helper may already have migrated before this watch started.
             const known = await service
@@ -1107,7 +1583,36 @@ export class ReplicaWatcher {
             if (known?.terminal === agent.terminal && known.revision === current.revision)
               root = known.root;
           }
-          return { listed: agent.terminal, root, identity, revision: current.revision };
+          if (value) {
+            // The inherited timeline is not a stop; anything the replica did after the copy is.
+            if (
+              replica.after === undefined &&
+              replica.since !== undefined &&
+              !begun(value, replica.since)
+            )
+              replica.after = signature([
+                {
+                  target: { source: physical, terminal: replica.terminal, listed: agent.terminal },
+                  value,
+                },
+              ]);
+            return { listed: agent.terminal, root, identity, revision: current.revision };
+          }
+
+          const epoch = {
+            target: { terminal: agent.terminal, root, ...identity },
+            revision: current.revision,
+          };
+          if (!replica.identity) {
+            replica.identity = identity;
+            replica.revision = current.revision;
+            replica.active = agent.terminal;
+            replica.root = root;
+            this.persistIdentity(replica, owner, epoch);
+          }
+          const follow = this.follows.get(replica.terminal);
+          if (follow?.controller.signal === signal) follow.epoch = epoch;
+          startupWarned = await warn(epoch);
         }
       } catch (error) {
         if (signal.aborted) return undefined;
@@ -1118,23 +1623,29 @@ export class ReplicaWatcher {
           ? agentStatusOf(agent) === "exited"
           : !!(await service.retainedExit(terminal).catch(() => undefined));
         if (exited) {
-          if (!(await this.earlyExit(replica, terminal, signal, owner))) return undefined;
-          reportedExit = true;
+          const exit = await this.earlyExit(replica, terminal, signal, owner, root);
+          if (exit === "stop") return undefined;
+          reportedExit = exit === "reported";
+        } else if (
+          warningDue &&
+          !agent &&
+          replica.since !== undefined &&
+          !replica.identity &&
+          !replica.root
+        ) {
+          // A new helper may not have published a Pi session. Only the App can
+          // admit this hint, against the exact launch owner and absent edge.
+          startupWarned = await warn({
+            target: { terminal, root: terminal, session: null, pid: null },
+            revision: 0,
+          });
         }
       }
-      // A restored or exited helper can reconnect in the same session.
-      if (!replica.restored && !reportedExit && Date.now() >= deadline) break;
+      // Reinspect between attempts so a newly published identity or exit wins
+      // over a stale startup hint.
       await sleep(this.waiter.timing.pollMs, signal).catch(() => {});
-      if (signal.aborted) return undefined;
+      if (!this.isActiveOwner(owner, signal)) return undefined;
     }
-    this.deliver(
-      replica,
-      owner,
-      signal,
-      `Could not verify startup of ${titleOf(replica.kind).toLowerCase()} ${replica.name} in ${source}. Inspect it in Herdr before taking further action.`,
-      { status: "failed", final: true },
-    );
-    return undefined;
   }
 }
 
@@ -1150,6 +1661,29 @@ export function registerReplicate(
   pi.on("session_start", (_event, ctx) => watcher.restore(ctx));
   pi.on("session_tree", (_event, ctx) => watcher.restore(ctx));
   pi.on("session_shutdown", () => watcher.dispose());
+  registerOwnershipEvents(pi, {
+    change: (event) => watcher.applyTransfer(event),
+    baseline: (epoch) => watcher.transferBaseline(epoch),
+    observed: (epoch, signature) => watcher.recordAdmittedStop(epoch, signature),
+  });
+  pi.registerMessageRenderer<TransferEvent>(TRANSFER_MESSAGE, (message, options, theme) => {
+    const details = message.details;
+    const title = theme.fg("toolTitle", theme.bold("Herdr ownership"));
+    const text = typeof message.content === "string" ? message.content : "";
+    const action = details?.superseded
+      ? "earlier transfer"
+      : details?.kind === "gain"
+        ? "helper gained"
+        : details?.kind === "loss"
+          ? "helper lost"
+          : "owner changed";
+    const address = details?.target.terminal ?? "";
+    return new Text(
+      options.expanded ? `${title}\n${text}` : `${title} · ${action} · herdr:${oneLine(address)}`,
+      1,
+      0,
+    );
+  });
   pi.events.on("herdr:recovery-persisted", (event: unknown) => {
     const ctx = record(event)?.ctx as ExtensionContext | undefined;
     if (ctx) watcher.reconcile(ctx);
