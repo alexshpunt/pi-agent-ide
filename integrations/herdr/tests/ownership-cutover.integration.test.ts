@@ -18,6 +18,13 @@ const call = (phase: string, id = phase) =>
     stopReason: "toolUse",
   });
 
+function gainsIn(branch: unknown) {
+  return ((branch ?? []) as { type: string; details?: { ownershipEventId?: string } }[]).filter(
+    (entry) =>
+      entry.type === "custom_message" && entry.details?.ownershipEventId === "gain-receipt",
+  );
+}
+
 // A real Pi must not acknowledge an enqueued message as saved or dispatch a replay twice.
 test("deduplicates admitted messages while queued and after persistence", async () => {
   const ide = await currentIde();
@@ -134,16 +141,57 @@ test("recovers a dropped gain after TUI cancellation without duplicating the wak
     expect(settled).toMatchObject({ event: { aborted: true } });
     expect(result.traceEvents.filter((event) => event.type === "agent_start")).toHaveLength(2);
     const snapshot = result.traceEvents.findLast((event) => event.type === "session_snapshot");
-    const branch = (snapshot?.branch ?? []) as {
-      type: string;
-      details?: { ownershipEventId?: string };
-    }[];
-    expect(
-      branch.filter(
-        (entry) =>
-          entry.type === "custom_message" && entry.details?.ownershipEventId === "gain-receipt",
-      ),
-    ).toHaveLength(1);
+    expect(gainsIn(snapshot?.branch)).toHaveLength(1);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test("recovers a dropped gain after TUI dequeue without aborting the current run", async () => {
+  const ide = await currentIde();
+  const tmp = path.join(path.dirname(import.meta.dirname), ".tmp");
+  await mkdir(tmp, { recursive: true });
+  const cwd = await mkdtemp(path.join(tmp, "herdr-owner-dequeue-"));
+  try {
+    const result = await new PiIntegrationTest({
+      testName: "herdr-ownership-after-dequeue",
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      isolateUserResources: true,
+      extensions: [
+        ide.extension,
+        path.join(import.meta.dirname, "fixtures/ownership-cutover-bridge.ts"),
+      ],
+      tools: ["ownership_fixture"],
+      timeoutMs: 30_000,
+      conversation: [
+        call("dequeue"),
+        assistantMessage([text("First run finished.", once)]),
+        call("retry"),
+        call("recheck"),
+        assistantMessage([text("Probe finished.", once)]),
+      ],
+    }).run("Exercise dequeue and redelivery.");
+    await ide.record(result.artifacts.directory);
+    expect(getToolExecutionDetails(getToolExecution(result, "dequeue"))).toMatchObject({
+      first: { state: "queued" },
+      repeat: { state: "queued" },
+      editor: "Queued editor draft.",
+      hasPendingMessages: false,
+    });
+    const firstSettle = result.traceEvents.find((event) => event.type === "agent_settled");
+    expect(firstSettle).toMatchObject({ event: { aborted: false } });
+    const snapshots = result.traceEvents.filter((event) => event.type === "session_snapshot");
+    expect(gainsIn(snapshots.at(0)?.branch)).toHaveLength(0);
+    expect(getToolExecutionDetails(getToolExecution(result, "retry"))).toMatchObject({
+      first: { state: "queued" },
+      repeat: { state: "queued" },
+    });
+    expect(getToolExecutionDetails(getToolExecution(result, "recheck"))).toMatchObject({
+      gain: { state: "persisted" },
+    });
+    expect(gainsIn(snapshots.at(-1)?.branch)).toHaveLength(1);
+    expect(result.traceEvents.filter((event) => event.type === "agent_start")).toHaveLength(2);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import herdr from "../../src/index.ts";
@@ -9,6 +10,7 @@ export default async function fixture(pi: ExtensionAPI) {
   let calls = 0;
   let cancelling = false;
   let cancelReceipts: Record<string, unknown> | undefined;
+  let dequeueProbe: "pending" | "sent" | undefined;
   const target = { terminal: "t9", session: "helper-session", pid: 19, root: "t9" };
   const recipient = () => ({ terminal: "t1", session });
   const gain = () => ({
@@ -34,6 +36,7 @@ export default async function fixture(pi: ExtensionAPI) {
     calls = 0;
     cancelling = false;
     cancelReceipts = undefined;
+    dequeueProbe = undefined;
   });
   pi.events.on("herdr:bridge", (event: unknown) => {
     (event as { provide(api: unknown): void }).provide({
@@ -41,7 +44,7 @@ export default async function fixture(pi: ExtensionAPI) {
       async command(name: string) {
         calls++;
         if (name === "agent.list")
-          return { agents: cancelReceipts ? [] : [{ ...gain().target, state: "live" }] };
+          return { agents: cancelReceipts || dequeueProbe ? [] : [{ ...gain().target, state: "live" }] };
         if (name === "agent.helper-locate") return { ...target, revision: 12 };
         if (name === "agent.ownership") return { owner: recipient(), revision: 12 };
         if (name === "agent.inspect")
@@ -68,7 +71,13 @@ export default async function fixture(pi: ExtensionAPI) {
     label: "Ownership fixture",
     description: "Deliver fixture ownership events",
     parameters: Type.Object({
-      phase: Type.Union([Type.Literal("deliver"), Type.Literal("cancel"), Type.Literal("recheck")]),
+      phase: Type.Union([
+        Type.Literal("deliver"),
+        Type.Literal("cancel"),
+        Type.Literal("dequeue"),
+        Type.Literal("retry"),
+        Type.Literal("recheck"),
+      ]),
     }),
     async execute(_id, args, _signal, _update, ctx) {
       let details: Record<string, unknown>;
@@ -101,6 +110,27 @@ export default async function fixture(pi: ExtensionAPI) {
         // The real interactive context uses the same queue clear as Escape.
         ctx.abort();
         details = cancelReceipts;
+      } else if (args.phase === "dequeue") {
+        pi.sendUserMessage("Queued editor draft.", { deliverAs: "steer" });
+        const deadline = Date.now() + 2_000;
+        while (!ctx.hasPendingMessages() && Date.now() < deadline) await sleep(10);
+        if (!ctx.hasPendingMessages()) throw new Error("Editor draft did not enter Pi's queue");
+        dequeueProbe = "pending";
+        const first = receive(gain());
+        const repeat = receive(gain());
+        // Send Pi's default dequeue key through the real interactive input handler.
+        const windowsKeys =
+          process.platform === "win32" ||
+          (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP));
+        process.stdin.emit("data", windowsKeys ? "\x1b[113;3u" : "\x1bp");
+        details = {
+          first,
+          repeat,
+          editor: ctx.ui.getEditorText(),
+          hasPendingMessages: ctx.hasPendingMessages(),
+        };
+      } else if (args.phase === "retry") {
+        details = { first: receive(gain()), repeat: receive(gain()) };
       } else {
         details = {
           cancel: cancelReceipts,
@@ -116,6 +146,11 @@ export default async function fixture(pi: ExtensionAPI) {
   });
   await herdr(pi);
   pi.on("agent_settled", (event) => {
+    if (dequeueProbe === "pending") {
+      dequeueProbe = "sent";
+      // Start a probe independently of the gain so a lost wake fails on its receipt, not a timeout.
+      pi.sendUserMessage("Probe ownership redelivery.");
+    }
     if (!cancelling || !event.aborted || !cancelReceipts) return;
     cancelling = false;
     cancelReceipts.retried = receive(gain());
