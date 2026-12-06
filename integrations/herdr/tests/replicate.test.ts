@@ -7,6 +7,7 @@ import {
   replicaAssignment,
   type ReplicaMessageDetails,
 } from "#herdr/replicate.ts";
+import type { OwnershipReport, Receipt, WatchChange } from "#herdr/ownership-events.ts";
 import { HerdrService } from "#herdr/service.ts";
 import { AgentWaiter } from "#herdr/wait.ts";
 import type { AgentExit } from "#herdr/timeline.ts";
@@ -39,6 +40,7 @@ type Fake = {
   inspectFailures?: number;
   ownershipReadFailures?: number;
   bridgeUnavailable?: boolean;
+  ownershipReport?: (args: OwnershipReport) => Promise<Receipt>;
   missingListCalls?: number;
   failMissingListAt?: number;
   pending?: { kind: string; summary: string; state: string; wakes: boolean; startedAt: number }[];
@@ -61,6 +63,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
       if (replica.bridgeUnavailable) return;
       request.provide({
         version: 1,
+        ...(replica.ownershipReport && { ownershipReport: replica.ownershipReport }),
         async command(name: string, args: Record<string, unknown>) {
           commands.push(name);
           calls.push({ name, args });
@@ -232,6 +235,178 @@ const expectOneLineReminder = (content: string, deliveredReply: string) => {
   expect(body).not.toContain(deliveredReply);
 };
 
+describe("ownership cutover", () => {
+  const change = (kind: "gain" | "loss", revision: number): WatchChange => ({
+    version: 1,
+    kind,
+    id: `${kind}-${revision}`,
+    requestId: `move-${revision}`,
+    recipient: { terminal: "t1", session: "owner" },
+    target: {
+      terminal: "t9",
+      root: "t9",
+      session: "replica-session",
+      pid: 7,
+      name: "fixture",
+      status: "done",
+    },
+    oldOwner: {
+      terminal: kind === "loss" ? "t1" : "t2",
+      session: kind === "loss" ? "owner" : "old-owner",
+    },
+    newOwner: {
+      terminal: kind === "gain" ? "t1" : "t2",
+      session: kind === "gain" ? "owner" : "new-owner",
+    },
+    revision,
+  });
+
+  it("uses the fenced route even if ownership still looked current when the stop was inspected", async () => {
+    const reports: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "stop-during-move",
+      listed: true,
+      answers: true,
+      revision: 3,
+      async ownershipReport(args) {
+        reports.push(args);
+        replica.ownedBy = "replacement";
+        replica.revision = 4;
+        return { state: "refused" };
+      },
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: replica.terminal, name: "fixture", restored: true }, "/repo");
+    try {
+      await until(() => reports.length > 0 && h.watcher.count === 0);
+      expect(reports).toHaveLength(1);
+      expect(reports[0]).toMatchObject({
+        target: { terminal: "t9", root: "t9", session: "replica-session", pid: 7 },
+        revision: 3,
+        report: { details: { status: "idle" }, wake: true },
+      });
+      expect(h.sent).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("keeps an identical report ID across a deferral and an uncertain response", async () => {
+    const reports: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "retained-result",
+      listed: true,
+      answers: true,
+      async ownershipReport(args) {
+        reports.push(args);
+        if (reports.length === 1) return { state: "deferred" };
+        if (reports.length === 2) throw new Error("transport timeout");
+        return { state: "queued" };
+      },
+    };
+    const h = harness(replica);
+    h.watcher.follow({ terminal: replica.terminal, name: "fixture", restored: true }, "/repo");
+    try {
+      await until(() => reports.length >= 3);
+      await settle();
+      expect(reports).toEqual([reports[0], reports[0], reports[0]]);
+      expect(h.sent).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("carries an admitted baseline into the new owner's catch-up", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "already-reported",
+      listed: true,
+      answers: true,
+      revision: 6,
+    };
+    const h = harness(replica);
+    const entries = () => h.entries.map((entry) => ({ ...entry, type: "custom" }));
+    const context = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: entries, getEntries: entries },
+    };
+    try {
+      h.watcher.restore(context as never);
+      h.watcher.follow({ terminal: replica.terminal, name: "fixture", restored: true }, "/repo");
+      await until(() => h.sent.length === 1);
+      const old = change("gain", 6);
+      const baseline = h.watcher.transferBaseline({ target: old.target, revision: 6 });
+      expect(baseline).toMatch(/^[a-f0-9]{64}$/u);
+      const reports: OwnershipReport[] = [];
+      replica.ownershipReport = async (args) => {
+        reports.push(args);
+        return { state: "persisted" };
+      };
+      h.watcher.applyTransfer(change("loss", 7));
+      replica.revision = 8;
+      const next = change("gain", 8);
+      h.watcher.applyTransfer({ ...next, target: { ...next.target, baseline } });
+      await settle();
+      expect(reports).toHaveLength(0);
+      answer(replica, "new-owner-result");
+      await until(() => reports.length > 0);
+      expect(reports[0].report.content).toContain("new-owner-result");
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("registers an exact new epoch synchronously and ignores a late loss across restore", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "after-cutover",
+      listed: true,
+      answers: true,
+      revision: 8,
+    };
+    const reports: OwnershipReport[] = [];
+    replica.ownershipReport = async (args) => {
+      reports.push(args);
+      return { state: "persisted" };
+    };
+    const h = harness(replica);
+    const context = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: {
+        getBranch: () => [], // an App move continues to apply on another session branch
+        getEntries: () => h.entries.map((entry) => ({ ...entry, type: "custom" })),
+      },
+    };
+    try {
+      h.watcher.restore(context as never);
+      const loss = { ...change("loss", 7), superseded: true };
+      expect(h.watcher.applyTransfer(change("gain", 6))).toBe(true);
+      expect(h.watcher.applyTransfer(loss)).toBe(true);
+      expect(h.watcher.count).toBe(0);
+      expect(h.watcher.applyTransfer(change("gain", 8))).toBe(true);
+      expect(h.service.watchedKey("t9")).toBe("t9");
+      expect(h.commands).toHaveLength(0);
+      expect(h.watcher.applyTransfer(loss)).toBe(true);
+      expect(h.watcher.count).toBe(1);
+      h.watcher.restore(context as never);
+      await until(() => reports.length > 0);
+      expect(reports[0].revision).toBe(8);
+      expect(reports[0].report.content).toContain("after-cutover");
+      expect(h.sent).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+});
+
 describe("replica watcher", () => {
   it("follows a helper through sleep and wake, and reports its next real stop", async () => {
     const replica: Fake = {
@@ -331,7 +506,7 @@ describe("replica watcher", () => {
       const ctx = {
         cwd: "/repo",
         ui: { setStatus() {} },
-        sessionManager: { getBranch: () => branch },
+        sessionManager: { getBranch: () => branch, getEntries: () => branch },
       };
       const reconnect = async () => {
         replica.bridgeUnavailable = true;
@@ -555,7 +730,7 @@ describe("replica watcher", () => {
     const ctx = {
       cwd: "/repo",
       ui: { setStatus() {} },
-      sessionManager: { getBranch: () => branch },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
     };
     const saveLast = () =>
       branch.push({
@@ -725,7 +900,7 @@ describe("replica watcher", () => {
       const ctx = {
         cwd: "/repo",
         ui: { setStatus() {} },
-        sessionManager: { getBranch: () => branch },
+        sessionManager: { getBranch: () => branch, getEntries: () => branch },
       };
       h.watcher.restore(ctx as never);
       try {
@@ -917,7 +1092,7 @@ describe("replica watcher", () => {
     const ctx = {
       cwd: "/repo",
       ui: { setStatus() {} },
-      sessionManager: { getBranch: () => branch },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
     };
     h.watcher.restore(ctx as never);
     expect(h.watcher.count).toBe(0);
@@ -1292,7 +1467,7 @@ describe("replica watcher", () => {
     h.watcher.restore({
       cwd: "/repo",
       ui: { setStatus() {} },
-      sessionManager: { getBranch: () => branch },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
     } as never);
     await until(() => h.sent.length === 1);
     expect(h.sent[0].content).toContain("after-exit");
@@ -1324,7 +1499,7 @@ describe("replica watcher", () => {
     h.watcher.restore({
       cwd: "/repo",
       ui: { setStatus() {} },
-      sessionManager: { getBranch: () => branch },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
     } as never);
     await until(() => h.sent.length === 1);
     expect(h.sent[0].content).toContain("new-result");
@@ -1474,7 +1649,7 @@ describe("replica watcher", () => {
     const ctx = {
       cwd: "/repo",
       ui: { setStatus() {} },
-      sessionManager: { getBranch: () => branch },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
     };
     h.watcher.restore(ctx as never);
     expect(h.watcher.count).toBe(1);
@@ -1509,7 +1684,7 @@ describe("replica watcher", () => {
     const ctx = {
       cwd: "/repo",
       ui: { setStatus() {} },
-      sessionManager: { getBranch: () => branch },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
     };
     h.watcher.restore(ctx as never);
     expect(h.watcher.count).toBe(1);
@@ -1559,7 +1734,7 @@ describe("replica watcher", () => {
     h.watcher.restore({
       cwd: "/repo",
       ui: { setStatus() {} },
-      sessionManager: { getBranch: () => branch },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
     } as never);
     await settle();
     expect(h.sent).toHaveLength(0);
@@ -1596,7 +1771,7 @@ describe("replica watcher", () => {
     fresh.watcher.restore({
       cwd: "/repo",
       ui: { setStatus() {} },
-      sessionManager: { getBranch: () => branch },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
     } as never);
     expect(fresh.watcher.count).toBe(0);
     expect(fresh.sent).toHaveLength(0);
@@ -1667,7 +1842,7 @@ describe("replica watcher", () => {
     h.watcher.restore({
       cwd: "/repo",
       ui: { setStatus() {} },
-      sessionManager: { getBranch: () => branch },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
     } as never);
     await until(() => h.sent.length === 1);
     expect(h.sent[0].details).toMatchObject({ status: "exited", final: false });

@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { OwnershipReport, Receipt } from "./ownership-events.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import {
   ReadCursor,
@@ -25,6 +26,7 @@ export interface Bridge {
   version: number;
   origin?(): Promise<{ terminal: string; pid?: number; session?: string }>;
   command(name: string, args: Record<string, unknown>): Promise<unknown>;
+  ownershipReport?(args: OwnershipReport): Promise<Receipt | { state: "unsupported" }>;
   commandTracked?(
     name: string,
     args: Record<string, unknown>,
@@ -181,6 +183,20 @@ export class HerdrService {
   async tagged(text: string): Promise<string> {
     return hcTag(await this.sender(), text);
   }
+  /** A known old bridge may report locally; a failed App request never grants that permission. */
+  async ownershipReport(args: OwnershipReport): Promise<Receipt | { state: "unsupported" }> {
+    const bridge = this.bridge();
+    if (!bridge || bridge.version !== 1)
+      throw failure("HERDR_UNAVAILABLE", `herdr:${args.target.terminal}`, "Herdr is unavailable.");
+    if (!bridge.ownershipReport) return { state: "unsupported" };
+    return await bridge.ownershipReport(args);
+  }
+
+  private bridge(): Bridge | undefined {
+    let bridge: Bridge | undefined;
+    this.pi.events.emit("herdr:bridge", { provide: (value: Bridge) => (bridge = value) });
+    return bridge;
+  }
   async command<T>(
     name: string,
     args: Record<string, unknown>,
@@ -188,12 +204,7 @@ export class HerdrService {
     tracked?: string | null,
     receipts?: RecoveryReceipt[],
   ): Promise<T> {
-    let bridge: Bridge | undefined;
-    this.pi.events.emit("herdr:bridge", {
-      provide: (value: Bridge) => {
-        bridge = value;
-      },
-    });
+    const bridge = this.bridge();
     if (!bridge || bridge.version !== 1)
       throw failure(
         "HERDR_UNAVAILABLE",
@@ -520,7 +531,7 @@ export class HerdrService {
   }
 
   /** End the automatic authority granted to a followed helper. */
-  unadopt(terminal: string, owner = this.owner()): void {
+  unadopt(terminal: string, owner = this.owner(), exact = false): void {
     const helpers = this.watched.get(owner);
     const helper = helpers?.get(terminal);
     if (helper) {
@@ -530,10 +541,10 @@ export class HerdrService {
     }
     const terminals = this.replicas.get(owner);
     for (const value of terminals ?? [])
-      if (sameTerminal(value, terminal)) terminals?.delete(value);
+      if (exact ? value === terminal : sameTerminal(value, terminal)) terminals?.delete(value);
     const pins = this.replicaPins.get(owner);
     for (const [key, value] of pins ?? []) {
-      if (sameTerminal(key, terminal)) {
+      if (exact ? key === terminal : sameTerminal(key, terminal)) {
         this.cursors.forget(owner, value);
         pins?.delete(key);
       }
