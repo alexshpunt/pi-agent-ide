@@ -129,6 +129,8 @@ export default async function fixture(pi: ExtensionAPI) {
           editor: ctx.ui.getEditorText(),
           hasPendingMessages: ctx.hasPendingMessages(),
         };
+        // The shared runner types its shutdown command into an empty editor.
+        ctx.ui.setEditorText("");
       } else if (args.phase === "retry") {
         details = { first: receive(gain()), repeat: receive(gain()) };
       } else {
