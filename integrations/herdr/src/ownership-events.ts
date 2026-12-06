@@ -29,10 +29,10 @@ const transfer = {
     baseline: Type.Optional(Type.String()),
   }),
   oldOwner: Type.Union([recipient, Type.Null()]),
-  newOwner: recipient,
+  newOwner: Type.Union([recipient, Type.Null()]),
   superseded: Type.Optional(Type.Boolean()),
 };
-const gain = Type.Object({ kind: Type.Literal("gain"), ...transfer });
+const gain = Type.Object({ kind: Type.Literal("gain"), ...transfer, newOwner: recipient });
 const loss = Type.Object({ kind: Type.Literal("loss"), ...transfer });
 const moved = Type.Object({ kind: Type.Literal("moved"), ...transfer });
 const baseline = Type.Object({ kind: Type.Literal("baseline"), ...header, target });
@@ -56,7 +56,7 @@ export type OwnershipReport = Pick<Static<typeof report>, "id" | "target" | "rev
 export type OwnershipEpoch = { target: Static<typeof target>; revision: number };
 export type Receipt = { state: "persisted" | "queued" | "deferred" | "refused" };
 export type OwnershipReply = Receipt | { state: "observed"; signature?: string };
-export type OwnershipReceiver = { version: 1; receive(event: unknown): OwnershipReply };
+export type OwnershipReceiver = { version: 1; root: 1; receive(event: unknown): OwnershipReply };
 
 export function watchChangeOf(value: unknown): WatchChange | undefined {
   return Value.Check(watchChange, value) ? value : undefined;
@@ -81,6 +81,13 @@ function transferText(event: TransferEvent): string {
       `Status at transfer: ${oneLine(target.status)}.`,
       target.task ? `Task: ${clean(target.task)}` : "Task not recorded.",
     ].join("\n");
+  if (!newOwner) {
+    if (event.superseded)
+      return `${helper} became independent in an earlier transfer. Ownership has since changed.`;
+    return event.kind === "loss"
+      ? `You no longer follow ${helper}. It is now independent.`
+      : "You are now independent.";
+  }
   const owner = `herdr:${newOwner.terminal}`;
   if (event.superseded)
     return `An earlier transfer assigned ${helper} to ${owner}. Ownership has since changed.`;
@@ -143,6 +150,7 @@ export function registerOwnershipEvents(
   }
   const receiver: OwnershipReceiver = {
     version: 1,
+    root: 1,
     receive(value) {
       const ctx = context;
       if (!ctx || !Value.Check(eventSchema, value)) return { state: "refused" };
