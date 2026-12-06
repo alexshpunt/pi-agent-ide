@@ -114,7 +114,7 @@ export function registerOwnershipEvents(
 ): void {
   let context: ExtensionContext | undefined;
   let blocked = false;
-  const queued = new Set<string>();
+  const queued = new Map<string, "quiet" | "steer" | "start" | "deferred-start">();
   const receiver: OwnershipReceiver = {
     version: 1,
     receive(value) {
@@ -137,10 +137,17 @@ export function registerOwnershipEvents(
         if (known.state === "persisted") queued.delete(id);
         return known;
       }
-      if (queued.has(id)) return { state: "queued" };
+      const pending = queued.get(id);
+      const idle = ctx.isIdle();
+      // A dispatch that started synchronously cannot still be queued after it
+      // returns to idle. The void sendMessage API may have swallowed a start error.
+      if (pending && !(pending === "start" && idle)) return { state: "queued" };
 
       const wake = kind === "report" ? value.report.wake : kind === "gain";
-      if (wake && blocked) return { state: "deferred" };
+      // An active, non-aborted signal puts the steer before any TUI queue clear.
+      // During startup, cancellation or post-run hooks we wait for a new App admission.
+      if (wake && (blocked || (!idle && (!ctx.signal || ctx.signal.aborted))))
+        return { state: "deferred" };
       const notice =
         value.kind === "loss" || value.kind === "moved"
           ? { ...value, target: { ...value.target, task: undefined } }
@@ -156,12 +163,14 @@ export function registerOwnershipEvents(
         ownershipRecipientSession: recipient.session,
         ...(kind === "report" && { ownershipEpoch: { target, revision: value.revision } }),
       };
-      queued.add(id);
+      queued.set(id, wake ? (idle ? "deferred-start" : "steer") : "quiet");
       try {
         pi.sendMessage(
           { customType, content, details, display: true },
           wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false },
         );
+        // A send from an agent_settled hook can still be deferred by Pi.
+        if (wake && idle && !ctx.isIdle()) queued.set(id, "start");
       } catch (error) {
         queued.delete(id);
         throw error;
@@ -181,6 +190,23 @@ export function registerOwnershipEvents(
   pi.events.on("herdr:blocked", (event: unknown) => {
     const active = record(event)?.active;
     if (typeof active === "boolean") blocked = active;
+  });
+  pi.on("before_agent_start", (event) => {
+    if (event.messageType !== "custom") return;
+    const id = record(event.message.details)?.ownershipEventId;
+    if (typeof id === "string" && queued.get(id) === "deferred-start") queued.set(id, "start");
+  });
+  pi.on("agent_settled", (event, ctx) => {
+    const session = ctx.sessionManager.getSessionId();
+    for (const [id, pending] of queued) {
+      // Only TUI abort clears the low-level steer queue. RPC abort can retain it.
+      // Recovery never sends here: the next App retry must recheck the epoch.
+      if (
+        knownMessage(ctx, id, session)?.state === "persisted" ||
+        (event.aborted && ctx.mode === "tui" && pending === "steer")
+      )
+        queued.delete(id);
+    }
   });
   pi.on("session_start", (_event, ctx) => {
     context = ctx;

@@ -43,6 +43,8 @@ export interface HistoryItem {
 export interface Agent extends AgentLifecycle {
   terminal: string;
   name?: string;
+  pid?: number | null;
+  session?: string | null;
 }
 export function agentLine(agent: Agent): string {
   const status = agentStatusOf(agent);

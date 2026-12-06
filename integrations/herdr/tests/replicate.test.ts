@@ -102,6 +102,8 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
                       name: "r",
                       state: replica.state ?? "live",
                       status: replica.status,
+                      pid: replica.pid ?? 7,
+                      session: replica.session ?? "replica-session",
                     },
                   ]
                 : [],
@@ -293,7 +295,38 @@ describe("ownership cutover", () => {
     }
   });
 
-  it("keeps an identical report ID across a deferral and an uncertain response", async () => {
+  it("does not resend an already admitted report to a former owner after cutover", async () => {
+    const reports: OwnershipReport[] = [];
+    const admitted: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "stop-before-cutover",
+      listed: true,
+      answers: true,
+      revision: 3,
+      async ownershipReport(args) {
+        reports.push(args);
+        if (replica.revision !== args.revision) return { state: "refused" };
+        admitted.push(args);
+        replica.revision = 4;
+        replica.ownedBy = "replacement";
+        return { state: "queued" };
+      },
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: replica.terminal, name: "fixture", restored: true }, "/repo");
+      await until(() => reports.length === 2 && h.watcher.count === 0);
+      expect(admitted).toEqual([reports[0]]);
+      expect(reports[1]).toEqual(reports[0]);
+      expect(h.sent).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("keeps an identical waking report ID until its persistence is confirmed", async () => {
     const reports: OwnershipReport[] = [];
     const replica: Fake = {
       terminal: "t9",
@@ -305,15 +338,16 @@ describe("ownership cutover", () => {
         reports.push(args);
         if (reports.length === 1) return { state: "deferred" };
         if (reports.length === 2) throw new Error("transport timeout");
-        return { state: "queued" };
+        if (reports.length === 3) return { state: "queued" };
+        return { state: "persisted" };
       },
     };
     const h = harness(replica);
     h.watcher.follow({ terminal: replica.terminal, name: "fixture", restored: true }, "/repo");
     try {
-      await until(() => reports.length >= 3);
+      await until(() => reports.length >= 4);
       await settle();
-      expect(reports).toEqual([reports[0], reports[0], reports[0]]);
+      expect(reports).toEqual([reports[0], reports[0], reports[0], reports[0]]);
       expect(h.sent).toHaveLength(0);
     } finally {
       h.watcher.dispose();
@@ -357,6 +391,103 @@ describe("ownership cutover", () => {
       answer(replica, "new-owner-result");
       await until(() => reports.length > 0);
       expect(reports[0].report.content).toContain("new-owner-result");
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("keeps exact transfer records separate from a peer with the same bare terminal", async () => {
+    const replica: Fake = {
+      terminal: "peer/t9",
+      status: "done",
+      reply: "peer-result",
+      session: "peer-session",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    const entries = [
+      {
+        id: "old-helper",
+        type: "custom",
+        customType: HELPER_TAMED,
+        data: { terminal: "peer/t9", owner: "owner", name: "peer helper" },
+      },
+      {
+        id: "local-move",
+        type: "custom",
+        customType: "herdr-ownership-transfer",
+        data: change("gain", 6),
+      },
+      {
+        id: "local-identity",
+        type: "custom",
+        customType: "herdr-helper-identity",
+        data: { terminal: "t9", owner: "owner", pid: 7, session: "replica-session", revision: 6 },
+      },
+    ];
+    const context = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => entries, getEntries: () => entries },
+    };
+    try {
+      h.watcher.restore(context as never);
+      await until(() => h.sent.length > 0);
+      expect(h.sent[0].details).toMatchObject({ terminal: "peer/t9" });
+      expect(h.sent[0].content).toContain("peer-result");
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("remembers a transferred helper's admitted stop after navigating to another branch", async () => {
+    const reports: OwnershipReport[] = [];
+    const checkpoints: unknown[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      reply: "already-reported",
+      revision: 6,
+      listed: true,
+      answers: true,
+      async ownershipReport(args) {
+        reports.push(args);
+        checkpoints.push({
+          id: args.id,
+          type: "custom_message",
+          customType: REPLICA_MESSAGE,
+          details: {
+            ...args.report.details,
+            ownershipEpoch: { target: args.target, revision: args.revision },
+          },
+        });
+        return { state: "persisted" };
+      },
+    };
+    const h = harness(replica);
+    const context = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: {
+        getBranch: () => [],
+        getEntries: () => [
+          ...h.entries.map((entry) => ({ ...entry, type: "custom" })),
+          ...checkpoints,
+        ],
+      },
+    };
+    try {
+      h.watcher.restore(context as never);
+      expect(h.watcher.applyTransfer(change("gain", 6))).toBe(true);
+      await until(() => reports.length > 0);
+      await settle();
+      h.watcher.restore(context as never);
+      await settle();
+      expect(reports).toHaveLength(1);
+      answer(replica, "next-result");
+      await until(() => reports.length === 2);
+      expect(reports[1].report.content).toContain("next-result");
     } finally {
       h.watcher.dispose();
     }
@@ -1585,6 +1716,86 @@ describe("replica watcher", () => {
     ]);
   });
 
+  it("fences an inspection timeout with the listed identity and keeps watching for recovery", async () => {
+    const reports: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      revision: 3,
+      pid: 43,
+      session: "delayed-pi",
+      reply: "not-ready-result",
+      listed: true,
+      answers: false,
+      requireExpected: true,
+      async ownershipReport(args) {
+        reports.push(args);
+        return { state: args.target.session === "delayed-pi" ? "persisted" : "deferred" };
+      },
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "delayed-helper", restored: false }, "/repo");
+      await until(() => reports.length > 0);
+      expect(reports[0]).toMatchObject({
+        target: { terminal: "t9", root: "t9", pid: 43, session: "delayed-pi" },
+        revision: 3,
+        report: { details: { status: "failed", final: false } },
+      });
+      expect(reports[0].report.content).not.toContain("not-ready-result");
+      replica.answers = true;
+      replica.status = "done";
+      answer(replica, "recovered-result");
+      await until(() => reports.length === 2);
+      expect(reports[1].report.content).toContain("recovered-result");
+      expect(h.sent).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("refreshes a deferred startup hint once the exact helper publishes a session", async () => {
+    const reports: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      pid: 43,
+      session: "delayed-pi",
+      reply: "not-ready-result",
+      listed: false,
+      answers: false,
+      requireExpected: true,
+      async ownershipReport(args) {
+        reports.push(args);
+        if (args.target.session === null) {
+          replica.listed = true;
+          return { state: "deferred" };
+        }
+        return { state: "persisted" };
+      },
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow(
+        { terminal: "t9", name: "delayed-helper", since: Date.now(), restored: false },
+        "/repo",
+      );
+      await until(() => reports.length > 1);
+      expect(reports[0]).toMatchObject({
+        target: { terminal: "t9", root: "t9", pid: null, session: null },
+        revision: 0,
+        report: { details: { reason: "startup-timeout", final: false }, wake: true },
+      });
+      expect(reports[1]).toMatchObject({
+        id: reports[0].id,
+        target: { terminal: "t9", pid: 43, session: "delayed-pi" },
+      });
+      expect(h.sent).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
   it("reports that startup could not be verified without claiming the agent exited", async () => {
     const h = harness({
       terminal: "t9",
@@ -1596,8 +1807,9 @@ describe("replica watcher", () => {
     });
     h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
     await until(() => h.sent.length === 1, 4000);
-    expect(h.sent[0].details).toMatchObject({ terminal: "t9", status: "failed", final: true });
+    expect(h.sent[0].details).toMatchObject({ terminal: "t9", status: "failed", final: false });
     expect(h.sent[0].content).not.toContain("private-result");
+    h.watcher.dispose();
   });
 
   it("follows this session's open replicas again after a reload, without repeating a reported stop", async () => {

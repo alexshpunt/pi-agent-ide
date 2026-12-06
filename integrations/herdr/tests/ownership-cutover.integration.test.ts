@@ -100,3 +100,51 @@ test("deduplicates admitted messages while queued and after persistence", async 
     await rm(cwd, { recursive: true, force: true });
   }
 }, 90_000);
+
+test("recovers a dropped gain after TUI cancellation without duplicating the wake", async () => {
+  const ide = await currentIde();
+  const tmp = path.join(path.dirname(import.meta.dirname), ".tmp");
+  await mkdir(tmp, { recursive: true });
+  const cwd = await mkdtemp(path.join(tmp, "herdr-owner-cancel-"));
+  try {
+    const result = await new PiIntegrationTest({
+      testName: "herdr-ownership-after-cancel",
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      isolateUserResources: true,
+      extensions: [
+        ide.extension,
+        path.join(import.meta.dirname, "fixtures/ownership-cutover-bridge.ts"),
+      ],
+      tools: ["ownership_fixture"],
+      timeoutMs: 30_000,
+      conversation: [call("cancel"), call("recheck"), assistantMessage([text("Noted.", once)])],
+    }).run("Exercise cancellation and redelivery.");
+    await ide.record(result.artifacts.directory);
+    expect(getToolExecutionDetails(getToolExecution(result, "recheck"))).toMatchObject({
+      cancel: {
+        first: { state: "queued" },
+        repeat: { state: "queued" },
+        retried: { state: "queued" },
+        replayed: { state: "queued" },
+      },
+      gain: { state: "persisted" },
+    });
+    const settled = result.traceEvents.find((event) => event.type === "agent_settled");
+    expect(settled).toMatchObject({ event: { aborted: true } });
+    expect(result.traceEvents.filter((event) => event.type === "agent_start")).toHaveLength(2);
+    const snapshot = result.traceEvents.findLast((event) => event.type === "session_snapshot");
+    const branch = (snapshot?.branch ?? []) as {
+      type: string;
+      details?: { ownershipEventId?: string };
+    }[];
+    expect(
+      branch.filter(
+        (entry) =>
+          entry.type === "custom_message" && entry.details?.ownershipEventId === "gain-receipt",
+      ),
+    ).toHaveLength(1);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 60_000);

@@ -7,6 +7,8 @@ export default async function fixture(pi: ExtensionAPI) {
   let session = "";
   let reported: OwnershipReport | undefined;
   let calls = 0;
+  let cancelling = false;
+  let cancelReceipts: Record<string, unknown> | undefined;
   const target = { terminal: "t9", session: "helper-session", pid: 19, root: "t9" };
   const recipient = () => ({ terminal: "t1", session });
   const gain = () => ({
@@ -30,13 +32,16 @@ export default async function fixture(pi: ExtensionAPI) {
     session = ctx.sessionManager.getSessionId();
     reported = undefined;
     calls = 0;
+    cancelling = false;
+    cancelReceipts = undefined;
   });
   pi.events.on("herdr:bridge", (event: unknown) => {
     (event as { provide(api: unknown): void }).provide({
       version: 1,
       async command(name: string) {
         calls++;
-        if (name === "agent.list") return { agents: [{ ...gain().target, state: "live" }] };
+        if (name === "agent.list")
+          return { agents: cancelReceipts ? [] : [{ ...gain().target, state: "live" }] };
         if (name === "agent.helper-locate") return { ...target, revision: 12 };
         if (name === "agent.ownership") return { owner: recipient(), revision: 12 };
         if (name === "agent.inspect")
@@ -62,11 +67,16 @@ export default async function fixture(pi: ExtensionAPI) {
     name: "ownership_fixture",
     label: "Ownership fixture",
     description: "Deliver fixture ownership events",
-    parameters: Type.Object({ phase: Type.Union([Type.Literal("deliver"), Type.Literal("recheck")]) }),
-    async execute(_id, args) {
+    parameters: Type.Object({
+      phase: Type.Union([Type.Literal("deliver"), Type.Literal("cancel"), Type.Literal("recheck")]),
+    }),
+    async execute(_id, args, _signal, _update, ctx) {
       let details: Record<string, unknown>;
       if (args.phase === "deliver") {
-        const wrongSession = receive({ ...gain(), recipient: { terminal: "t1", session: "former-session" } });
+        const wrongSession = receive({
+          ...gain(),
+          recipient: { terminal: "t1", session: "former-session" },
+        });
         pi.events.emit("herdr:blocked", { active: true });
         const blocked = receive(gain());
         pi.events.emit("herdr:blocked", { active: false });
@@ -74,22 +84,41 @@ export default async function fixture(pi: ExtensionAPI) {
         const repeat = receive(gain());
         const callsUnderFence = calls;
         const quiet = receive({
-          ...gain(), kind: "moved", id: "quiet-receipt", recipient: recipient(),
+          ...gain(),
+          kind: "moved",
+          id: "quiet-receipt",
+          recipient: recipient(),
           target: { ...gain().target, terminal: "t1", session, name: "New operator" },
           newOwner: { terminal: "t2", session: "new-owner" },
         });
         const deadline = Date.now() + 8_000;
-        while (!reported && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+        while (!reported && Date.now() < deadline)
+          await new Promise((resolve) => setTimeout(resolve, 25));
         details = { wrongSession, blocked, queued, repeat, quiet, callsUnderFence, report: reported };
+      } else if (args.phase === "cancel") {
+        cancelling = true;
+        cancelReceipts = { first: receive(gain()), repeat: receive(gain()) };
+        // The real interactive context uses the same queue clear as Escape.
+        ctx.abort();
+        details = cancelReceipts;
       } else {
         details = {
+          cancel: cancelReceipts,
           gain: receive(gain()),
           report: reported && receive({ version: 1, kind: "report", recipient: recipient(), ...reported }),
-          baseline: receive({ version: 1, kind: "baseline", id: "baseline", recipient: recipient(), target, revision: 12 }),
+          baseline: receive({
+            version: 1, kind: "baseline", id: "baseline", recipient: recipient(), target, revision: 12,
+          }),
         };
       }
       return { content: [{ type: "text", text: "fixture delivered" }], details };
     },
   });
   await herdr(pi);
+  pi.on("agent_settled", (event) => {
+    if (!cancelling || !event.aborted || !cancelReceipts) return;
+    cancelling = false;
+    cancelReceipts.retried = receive(gain());
+    cancelReceipts.replayed = receive(gain());
+  });
 }
