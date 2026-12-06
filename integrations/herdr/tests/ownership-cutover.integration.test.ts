@@ -47,6 +47,7 @@ test("deduplicates admitted messages while queued and after persistence", async 
         call("deliver"),
         call("recheck"),
         call("recheck", "confirm"),
+        call("independent"),
         assistantMessage([text("Noted.", once)]),
       ],
     }).run("Exercise the ownership receiver.");
@@ -80,21 +81,50 @@ test("deduplicates admitted messages while queued and after persistence", async 
       baseline: { state: "observed" },
     });
     expect(confirmed.baseline.signature).toMatch(/^[a-f0-9]{64}$/u);
+    expect(getToolExecutionDetails(getToolExecution(result, "independent"))).toMatchObject({
+      loss: { state: "queued" },
+      repeated: { state: "queued" },
+      moved: { state: "queued" },
+      gain: { state: "refused" },
+    });
     const snapshot = result.traceEvents.findLast((event) => event.type === "session_snapshot");
     const branch = (snapshot?.branch ?? []) as {
       type: string;
       customType?: string;
       content?: string;
-      details?: { kind?: string; ownershipEventId?: string; target?: { task?: string } };
+      data?: { kind?: string; newOwner?: unknown; revision?: number };
+      details?: {
+        kind?: string;
+        ownershipEventId?: string;
+        newOwner?: unknown;
+        target?: { task?: string };
+      };
     }[];
     const messages = branch.filter(
       (entry) => entry.type === "custom_message" && entry.details?.ownershipEventId,
     );
     expect(messages.map((entry) => entry.details?.kind).sort()).toEqual([
       "gain",
+      "loss",
+      "moved",
       "moved",
       "subagent",
     ]);
+    const independent = messages.filter((entry) => entry.details?.newOwner === null);
+    expect(independent.map((entry) => entry.details?.ownershipEventId)).toEqual([
+      "independent-loss",
+      "independent-moved",
+    ]);
+    expect(independent.every((entry) => entry.details?.target?.task === undefined)).toBe(true);
+    expect(
+      branch.some(
+        (entry) =>
+          entry.customType === "herdr-ownership-transfer" &&
+          entry.data?.kind === "loss" &&
+          entry.data.newOwner === null &&
+          entry.data.revision === 13,
+      ),
+    ).toBe(true);
     const gain = messages.findIndex((entry) => entry.details?.kind === "gain");
     const stop = messages.findIndex((entry) => entry.customType === "herdr-replica");
     const moved = messages.find((entry) => entry.details?.kind === "moved");

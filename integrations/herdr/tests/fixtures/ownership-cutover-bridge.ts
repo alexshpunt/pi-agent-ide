@@ -76,6 +76,7 @@ export default async function fixture(pi: ExtensionAPI) {
         Type.Literal("cancel"),
         Type.Literal("dequeue"),
         Type.Literal("retry"),
+        Type.Literal("independent"),
         Type.Literal("recheck"),
       ]),
     }),
@@ -104,6 +105,26 @@ export default async function fixture(pi: ExtensionAPI) {
         while (!reported && Date.now() < deadline)
           await new Promise((resolve) => setTimeout(resolve, 25));
         details = { wrongSession, blocked, queued, repeat, quiet, callsUnderFence, report: reported };
+      } else if (args.phase === "independent") {
+        const loss = {
+          ...gain(),
+          kind: "loss",
+          id: "independent-loss",
+          revision: 13,
+          oldOwner: recipient(),
+          newOwner: null,
+        };
+        details = {
+          loss: receive(loss),
+          repeated: receive(loss),
+          moved: receive({
+            ...loss,
+            kind: "moved",
+            id: "independent-moved",
+            target: { ...gain().target, terminal: "t1", root: "t1", session, name: "New operator" },
+          }),
+          gain: receive({ ...loss, kind: "gain", id: "invalid-independent-gain" }),
+        };
       } else if (args.phase === "cancel") {
         cancelling = true;
         cancelReceipts = { first: receive(gain()), repeat: receive(gain()) };
