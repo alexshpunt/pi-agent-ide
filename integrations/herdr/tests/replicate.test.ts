@@ -34,6 +34,7 @@ type Fake = {
   revision?: number;
   requireExpected?: boolean;
   releaseFails?: boolean;
+  holdReply?: (command: string, args: Record<string, unknown>) => Promise<void> | undefined;
   route?: { root: string; moved: boolean };
   retainedExit?: boolean;
   exit?: AgentExit;
@@ -125,7 +126,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
             }
             if (!replica.listed || !replica.answers)
               throw new Error("No Pi answers in this terminal yet");
-            return {
+            const inspected = {
               terminal: args.terminal,
               name: "r",
               state: replica.state ?? "live",
@@ -147,6 +148,8 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
                 events: [{ kind: "reply", at: replica.at ?? inherited, text: replica.reply }],
               },
             };
+            if (replica.holdReply) await replica.holdReply(name, args);
+            return inspected;
           }
           if (name === "agent.ownership") {
             if (args.action === "read" && (replica.ownershipReadFailures ?? 0) > 0) {
@@ -169,7 +172,7 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
               replica.ownedBy = null;
               replica.revision = (replica.revision ?? 0) + 1;
             }
-            return {
+            const result = {
               owner: (replica.ownedBy === undefined ? owner : replica.ownedBy)
                 ? {
                     terminal: "t1",
@@ -178,6 +181,8 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
                 : null,
               revision: replica.revision ?? 0,
             };
+            if (replica.holdReply) await replica.holdReply(name, args);
+            return result;
           }
           if (name === "agent.send") return { outcome: "submitted" };
           if (name === "agent.remove") return { outcome: "removed" };
@@ -228,6 +233,35 @@ const until = async (check: () => boolean, ms = 3000) => {
   }
 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+/** Hold one reply after the bridge has already read or changed the App state. */
+function holdReply(replica: Fake, command: string, action?: string) {
+  let signalHeld = () => {};
+  let resume = () => {};
+  const held = new Promise<void>((resolve) => {
+    signalHeld = resolve;
+  });
+  const resumed = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  replica.holdReply = (name, args) => {
+    if (name !== command || (action !== undefined && args.action !== action)) return;
+    replica.holdReply = undefined;
+    signalHeld();
+    return resumed;
+  };
+  return { held, resume };
+}
+
+function sessionContext(h: ReturnType<typeof harness>) {
+  const entries = () =>
+    h.entries.map((entry, index) => ({ ...entry, id: String(index), type: "custom" }));
+  return {
+    cwd: "/repo",
+    ui: { setStatus() {} },
+    sessionManager: { getBranch: entries, getEntries: entries },
+  } as never;
+}
+
 /** A reminder names the helper and how long it has waited, without the timeline its notice delivered. */
 const expectOneLineReminder = (content: string, deliveredReply: string) => {
   const body = /^<hc from="[^"]*">([\s\S]*)<\/hc>$/u.exec(content)?.[1] ?? "";
@@ -261,6 +295,213 @@ describe("ownership cutover", () => {
       session: kind === "gain" ? "owner" : "new-owner",
     },
     revision,
+  });
+
+  it("keeps a newer gain alive and restorable when a tame release result arrives late", async () => {
+    const reports: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: true,
+      answers: true,
+      revision: 6,
+      async ownershipReport(args) {
+        reports.push(args);
+        return { state: "persisted" };
+      },
+    };
+    const h = harness(replica);
+    const ctx = sessionContext(h);
+    const reply = holdReply(replica, "agent.ownership", "release");
+    try {
+      h.watcher.restore(ctx);
+      expect(h.watcher.applyTransfer(change("gain", 6))).toBe(true);
+      const release = h.watcher.tame("t9", "release", "/repo");
+      await reply.held;
+      expect(replica.ownedBy).toBeNull();
+      expect(replica.revision).toBe(7);
+
+      Object.assign(replica, { ownedBy: "owner", revision: 8 });
+      expect(h.watcher.applyTransfer({ ...change("gain", 8), oldOwner: null })).toBe(true);
+      reply.resume();
+      await release;
+      expect(h.entries.filter((entry) => entry.customType === REPLICA_CLOSED)).toEqual([]);
+      expect(h.watcher.count).toBe(1);
+
+      replica.status = "done";
+      answer(replica, "stop after the late release");
+      await until(() => reports.length > 0);
+      expect(reports[0].revision).toBe(8);
+      expect(reports[0].report.content).toContain("stop after the late release");
+
+      replica.status = "working";
+      h.watcher.restore(ctx);
+      expect(h.watcher.count).toBe(1);
+      await until(() => h.service.watchedKey("t9") === "t9");
+      replica.status = "done";
+      answer(replica, "stop after restoring the gain");
+      await until(() => reports.length > 1);
+      expect(reports[1].revision).toBe(8);
+      expect(reports[1].report.content).toContain("stop after restoring the gain");
+    } finally {
+      reply.resume();
+      h.watcher.dispose();
+    }
+  });
+
+  it("does not replace a newer gain when a tame claim result arrives late", async () => {
+    const reports: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: true,
+      answers: true,
+      ownedBy: null,
+      revision: 5,
+      async ownershipReport(args) {
+        reports.push(args);
+        return { state: "persisted" };
+      },
+    };
+    const h = harness(replica);
+    const reply = holdReply(replica, "agent.ownership", "claim");
+    try {
+      h.watcher.restore(sessionContext(h));
+      const claim = h.watcher.tame("t9", "claim", "/repo");
+      await reply.held;
+      expect(replica.ownedBy).toBe("owner");
+      expect(replica.revision).toBe(6);
+
+      replica.revision = 8;
+      expect(h.watcher.applyTransfer(change("loss", 7))).toBe(true);
+      const gain = change("gain", 8);
+      expect(h.watcher.applyTransfer(gain)).toBe(true);
+      reply.resume();
+      await claim;
+      expect(h.entries.filter((entry) => entry.customType === HELPER_TAMED)).toEqual([]);
+
+      replica.status = "done";
+      answer(replica, "stop after the late claim");
+      await until(() => reports.length > 0);
+      expect(reports[0]).toMatchObject({
+        revision: 8,
+        report: { details: { name: gain.target.name } },
+      });
+      expect(reports[0].report.content).toContain("stop after the late claim");
+    } finally {
+      reply.resume();
+      h.watcher.dispose();
+    }
+  });
+
+  it("does not revive a late tame claim after a newer gain and loss", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: true,
+      answers: true,
+      ownedBy: null,
+      revision: 5,
+    };
+    const h = harness(replica);
+    const ctx = sessionContext(h);
+    const reply = holdReply(replica, "agent.ownership", "claim");
+    try {
+      h.watcher.restore(ctx);
+      const claim = h.watcher.tame("t9", "claim", "/repo");
+      await reply.held;
+      replica.revision = 8;
+      expect(h.watcher.applyTransfer(change("gain", 8))).toBe(true);
+      Object.assign(replica, { ownedBy: "new-owner", revision: 9 });
+      expect(h.watcher.applyTransfer(change("loss", 9))).toBe(true);
+      expect(h.watcher.count).toBe(0);
+      reply.resume();
+      await claim;
+      expect(h.entries.filter((entry) => entry.customType === HELPER_TAMED)).toEqual([]);
+      h.watcher.restore(ctx);
+      expect(h.watcher.count).toBe(0);
+    } finally {
+      reply.resume();
+      h.watcher.dispose();
+    }
+  });
+
+  it("does not attach a tame watch to a newer App epoch before the gain reaches Pi", async () => {
+    const reports: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: true,
+      answers: true,
+      ownedBy: null,
+      revision: 5,
+      async ownershipReport(args) {
+        reports.push(args);
+        return { state: "persisted" };
+      },
+    };
+    const h = harness(replica);
+    const ctx = sessionContext(h);
+    const reply = holdReply(replica, "agent.ownership", "claim");
+    try {
+      h.watcher.restore(ctx);
+      const claim = h.watcher.tame("t9", "claim", "/repo");
+      await reply.held;
+      expect(replica.revision).toBe(6);
+      replica.revision = 8;
+      replica.status = "done";
+      answer(replica, "stop in the newer App epoch");
+      reply.resume();
+      await claim;
+      await until(() => h.watcher.count === 0);
+      expect(reports).toEqual([]);
+
+      h.watcher.restore(ctx);
+      await until(() => h.watcher.count === 0);
+      expect(reports).toEqual([]);
+
+      expect(h.watcher.applyTransfer(change("gain", 8))).toBe(true);
+      await until(() => reports.length > 0);
+      expect(reports[0].revision).toBe(8);
+      expect(reports[0].report.content).toContain("stop in the newer App epoch");
+    } finally {
+      reply.resume();
+      h.watcher.dispose();
+    }
+  });
+
+  it("does not release a newer App gain when tame started inspecting the old watch", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: true,
+      answers: true,
+      revision: 6,
+    };
+    const h = harness(replica);
+    const reply = holdReply(replica, "agent.inspect");
+    try {
+      h.watcher.restore(sessionContext(h));
+      expect(h.watcher.applyTransfer(change("gain", 6))).toBe(true);
+      const release = h.watcher.tame("t9", "release", "/repo");
+      await reply.held;
+      replica.revision = 8;
+      expect(h.watcher.applyTransfer(change("gain", 8))).toBe(true);
+      reply.resume();
+      await expect(release).rejects.toMatchObject({ code: "HERDR_STALE_TARGET" });
+      expect(
+        h.calls.some(({ name, args }) => name === "agent.ownership" && args.action === "release"),
+      ).toBe(false);
+      expect(h.watcher.count).toBe(1);
+    } finally {
+      reply.resume();
+      h.watcher.dispose();
+    }
   });
 
   it("uses the fenced route even if ownership still looked current when the stop was inspected", async () => {
