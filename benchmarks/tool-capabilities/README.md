@@ -25,7 +25,7 @@ The free inventory loads the optional Herdr integration with the IDE and checks 
 
 The paid Herdr cases exercise physical addresses and legacy ownership. Watcher tests cover reconnect, ownership and routed shared-App moves; an isolated real-Pi worktree round trip checks stop delivery. The paid bridge does not move an agent between cores and does not establish Teleport coverage.
 
-A sidebar ownership transfer is an App action, not an agent tool call. Focused watcher tests check fenced report admission and exact ownership epochs; the scripted real-Pi ownership cutover cases check queued and persisted receipts, question deferral, stop catch-up, and redelivery after TUI cancel or dequeue. Existing executable Herdr tool cases do not exercise sidebar transfers or establish live App coverage.
+A sidebar ownership transfer is an App action, not an agent tool call. Focused watcher tests check fenced report admission and exact ownership epochs, including a late tame claim or release after a transfer; the scripted real-Pi ownership cutover cases check queued and persisted receipts, question deferral, stop catch-up, and redelivery after TUI cancel or dequeue. Existing executable Herdr tool cases do not exercise sidebar transfers or establish live App coverage.
 
 The Herdr wait fixture also reports a user-aborted stop. `herdr-read-wait-exit` checks that Read and Wait agree on who closed a helper no longer in the live catalog. Their direct and Codemode paid routes remain unverified.
 
