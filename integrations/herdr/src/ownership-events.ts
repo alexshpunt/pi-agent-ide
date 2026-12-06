@@ -115,6 +115,32 @@ export function registerOwnershipEvents(
   let context: ExtensionContext | undefined;
   let blocked = false;
   const queued = new Map<string, "quiet" | "steer" | "start" | "deferred-start">();
+  let stopWatchingSteers: (() => void) | undefined;
+
+  function watchSteers(): void {
+    // Pi builds a session projection for this hook, so subscribe only while tracking steers.
+    stopWatchingSteers ??= pi.on("agent_before_settle", ({ context }) => {
+      const remaining = new Set(
+        context.pendingMessages.flatMap((message) => {
+          if (message.role !== "custom") return [];
+          if (message.customType !== TRANSFER_MESSAGE && message.customType !== STOP_MESSAGE)
+            return [];
+          const id = record(message.details)?.ownershipEventId;
+          return typeof id === "string" ? [id] : [];
+        }),
+      );
+      // TUI dequeue can silently clear custom steers without aborting the run.
+      // Let the App retry after checking the ownership epoch again.
+      for (const [id, pending] of queued) {
+        if (pending === "steer" && !remaining.has(id)) queued.delete(id);
+      }
+    });
+  }
+
+  function unwatchSteers(): void {
+    stopWatchingSteers?.();
+    stopWatchingSteers = undefined;
+  }
   const receiver: OwnershipReceiver = {
     version: 1,
     receive(value) {
@@ -144,7 +170,6 @@ export function registerOwnershipEvents(
       if (pending && !(pending === "start" && idle)) return { state: "queued" };
 
       const wake = kind === "report" ? value.report.wake : kind === "gain";
-      // An active, non-aborted signal puts the steer before any TUI queue clear.
       // During startup, cancellation or post-run hooks we wait for a new App admission.
       if (wake && (blocked || (!idle && (!ctx.signal || ctx.signal.aborted))))
         return { state: "deferred" };
@@ -165,6 +190,7 @@ export function registerOwnershipEvents(
       };
       queued.set(id, wake ? (idle ? "deferred-start" : "steer") : "quiet");
       try {
+        if (wake && !idle && ctx.mode === "tui") watchSteers();
         pi.sendMessage(
           { customType, content, details, display: true },
           wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false },
@@ -199,7 +225,7 @@ export function registerOwnershipEvents(
   pi.on("agent_settled", (event, ctx) => {
     const session = ctx.sessionManager.getSessionId();
     for (const [id, pending] of queued) {
-      // Only TUI abort clears the low-level steer queue. RPC abort can retain it.
+      // TUI clears steers on abort, but RPC can retain them.
       // Recovery never sends here: the next App retry must recheck the epoch.
       if (
         knownMessage(ctx, id, session)?.state === "persisted" ||
@@ -207,6 +233,7 @@ export function registerOwnershipEvents(
       )
         queued.delete(id);
     }
+    if (![...queued.values()].includes("steer")) unwatchSteers();
   });
   pi.on("session_start", (_event, ctx) => {
     context = ctx;
@@ -216,5 +243,6 @@ export function registerOwnershipEvents(
     context = undefined;
     blocked = false;
     queued.clear();
+    unwatchSteers();
   });
 }
