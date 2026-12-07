@@ -87,6 +87,35 @@ export class TerminalUi {
     );
   }
 
+  /**
+   * Stop a terminal because the user asked for it in a GUI, keeping its output and exit status.
+   *
+   * The TUI's Stop deletes the terminal, which marks its completion as delivered first, so the
+   * agent is never woken for something the user did. A GUI stop keeps the session but behaves the
+   * same way: no completion message and no model turn. Only a UI entry is saved, so the history
+   * can still show how the terminal ended. A terminal that already ended is left as it is.
+   */
+  async stopByUser(session: TerminalSession): Promise<void> {
+    const quiet =
+      session.background && session.status === "running" && !session.completionDelivered;
+    if (quiet) session.completionDelivered = true;
+    try {
+      await this.manager.stop(session.source);
+    } catch (error) {
+      // The stop did not happen: the terminal still ends on its own, and the agent must hear of it.
+      if (quiet && session.status === "running") session.completionDelivered = false;
+      throw error;
+    }
+    if (!quiet || this.#closed) return;
+    this.#pending.delete(session.id);
+    const snapshot = this.#snapshot(session);
+    const owner = this.#visibleOwner(snapshot).parentToolCallId;
+    this.pi.appendEntry("terminal-completion-display", {
+      sessions: [snapshot],
+      ...(owner === undefined ? {} : { parentToolCallId: owner }),
+    });
+  }
+
   dispose(): void {
     this.#closed = true;
     if (this.#deliveryTimer !== undefined) clearTimeout(this.#deliveryTimer);
