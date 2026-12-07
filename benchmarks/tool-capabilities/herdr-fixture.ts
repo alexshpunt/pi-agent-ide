@@ -9,6 +9,7 @@ export default async function fixture(pi: ExtensionAPI) {
   let ownerSession = "";
   let asleep = false;
   let closed = false;
+  let childOpen = false;
   const sleeping = { state: "asleep", status: "done", slept_at: 1794873600000 };
   const owners = new Map<string, string>();
   let revision = 0;
@@ -21,6 +22,10 @@ export default async function fixture(pi: ExtensionAPI) {
     );
     closed = await readFile(path.join(cwd, "exit-fixture.txt"), "utf8").then(
       (value) => value === "closed\n",
+      () => false,
+    );
+    childOpen = await readFile(path.join(cwd, "tree-fixture.txt"), "utf8").then(
+      (value) => value === "tree\n",
       () => false,
     );
   });
@@ -135,6 +140,47 @@ export default async function fixture(pi: ExtensionAPI) {
             items: [{ index: 0, at: "2026-11-17T00:00:00Z", kind: "reply", text: "fixture-reply" }],
           };
         }
+        if (name === "agent.descendants") {
+          const terminal = String(args.terminal);
+          if (
+            terminal !== "fixture/t7" &&
+            !(terminal === "fixture/t9" && launched) &&
+            !(terminal === "fixture/t8" && childOpen)
+          )
+            throw Error("No such terminal");
+          return {
+            target: {
+              terminal,
+              name: terminal === "fixture/t7" ? "fixture-agent" : "fixture-child",
+              state: "live",
+              status: "done",
+              exited: false,
+              pid: 1,
+              session: "fixture-session",
+              owner: null,
+              orphan: false,
+            },
+            // The tree case: a replica the fixture agent owns, until it is closed.
+            descendants:
+              terminal === "fixture/t7" && childOpen
+                ? [
+                    {
+                      terminal: "fixture/t8",
+                      name: "fixture-replica",
+                      parent: "fixture/t7",
+                      depth: 1,
+                      relation: "replica",
+                      state: "live",
+                      status: "done",
+                      exited: false,
+                      orphan: false,
+                      pid: 1,
+                      session: "fixture-session",
+                    },
+                  ]
+                : [],
+          };
+        }
         if (name === "agent.helper-locate") return null;
         if (name === "agent.ownership") {
           const terminal = String(args.terminal);
@@ -183,7 +229,9 @@ export default async function fixture(pi: ExtensionAPI) {
         if (name === "agent.send" || name === "agent.remove") {
           const terminal = String(args.terminal);
           if (
-            (terminal !== "fixture/t7" && !(terminal === "fixture/t9" && launched)) ||
+            (terminal !== "fixture/t7" &&
+              !(terminal === "fixture/t9" && launched) &&
+              !(terminal === "fixture/t8" && childOpen)) ||
             args.pid !== 1 ||
             args.session !== "fixture-session"
           )
@@ -197,6 +245,7 @@ export default async function fixture(pi: ExtensionAPI) {
           } else {
             await record(`remove:${terminal}`);
             if (terminal === "fixture/t9") launched = false;
+            if (terminal === "fixture/t8") childOpen = false;
           }
           return { outcome: name === "agent.send" ? "submitted" : "removed" };
         }

@@ -5,6 +5,7 @@ import {
   stoppedHelperGuidance,
   waitingHelperGuidance,
 } from "./helper-guidance.ts";
+import { nodeLine, type DescendantNode } from "./descendants.ts";
 import type { HelperKind } from "./replicate.ts";
 import { age, pendingVerdict, type Inspection, type Status } from "./timeline.ts";
 
@@ -26,6 +27,18 @@ export interface StopFrame {
   failedWake?: boolean;
   /** The notice starts a turn of the parent. */
   wake: boolean;
+  /** Live agents the exited helper owned: nobody follows them now. */
+  orphans?: DescendantNode[];
+}
+
+/** The live descendants an exited helper left behind, and what its owner can do about them. */
+export function orphanNote(source: string, orphans: DescendantNode[]): string {
+  const terminal = source.slice("herdr:".length);
+  return [
+    `It left ${orphans.length} live ${orphans.length === 1 ? "agent" : "agents"} without an owner:`,
+    ...orphans.map(nodeLine),
+    `Read ${source}/subtree. Delete ${source}/subtree closes them all, deepest first; otherwise tame the ones you need (${terminal} is gone, so nobody else follows them).`,
+  ].join("\n");
 }
 
 export const titleOf = (kind: HelperKind | undefined) =>
@@ -43,7 +56,12 @@ export function stopHead(frame: StopFrame): string {
 export function stopHint(frame: StopFrame): string {
   if (frame.failedWake)
     return `The helper is still asleep and followed. Read ${frame.source} before retrying.`;
-  if (frame.final) return frame.closed ? closedHelperGuidance : exitedHelperGuidance;
+  if (frame.final) {
+    const guidance = frame.closed ? closedHelperGuidance : exitedHelperGuidance;
+    return frame.orphans?.length
+      ? `${guidance}\n${orphanNote(frame.source, frame.orphans)}`
+      : guidance;
+  }
   if (frame.status === "waiting") return waitingHelperGuidance;
   return frame.wake ? stoppedHelperGuidance : quietHelperGuidance;
 }

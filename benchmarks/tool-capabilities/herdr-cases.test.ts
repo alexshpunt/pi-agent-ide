@@ -132,6 +132,22 @@ for (const mode of ["direct", "codemode"]) {
     assert.ok(!validateRoute(task, events([send, claim, release], mode), mode).passed);
     assert.ok(!validateRoute(task, events([claim, send], mode), mode).passed);
   });
+  void test(`Herdr subtree close reads the agent and its subtree before deleting the subtree (${mode})`, () => {
+    const task = capabilityCases.find((item) => item.id === "herdr-subtree-close");
+    assert.ok(task);
+    const read = { tool: "read", args: { path: "herdr:fixture/t7" }, text: "fixture-reply" };
+    const subtree = {
+      tool: "read",
+      args: { path: "herdr:fixture/t7/subtree" },
+      text: "fixture/t8",
+    };
+    const close = { tool: "delete", args: { path: "herdr:fixture/t7/subtree" } };
+    assert.ok(validateRoute(task, events([read, subtree, close], mode), mode).passed);
+    assert.ok(!validateRoute(task, events([read, close, subtree], mode), mode).passed);
+    assert.ok(!validateRoute(task, events([read, subtree], mode), mode).passed);
+    const plain = { tool: "delete", args: { path: "herdr:fixture/t7" } };
+    assert.ok(!validateRoute(task, events([read, subtree, plain], mode), mode).passed);
+  });
   void test(`Herdr owner message route accepts a direct write (${mode})`, () => {
     const task = capabilityCases.find((item) => item.id === "herdr-owner-message");
     assert.ok(task);

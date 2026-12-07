@@ -14,7 +14,7 @@ Read `herdr:profiles` for the user's workflow profiles: each one's id, name, mod
 
 ## Addresses
 
-Read `herdr:` to list Pi agents. Use a terminal address from that list, such as `herdr:workstation/t7`, for its status and latest timeline. Names are display labels and do not select a terminal.
+Read `herdr:` to list Pi agents. Use a terminal address from that list, such as `herdr:workstation/t7`, for its status and latest timeline. Names are display labels and do not select a terminal. Read `herdr:<terminal>/subtree` for everything an agent owns, at any depth: each line gives the terminal, name, status, depth and how it is owned (`subagent`, `replica` or `tamed`). Agents you started with `agent` belong to the user and never appear there. In the `herdr:` list, an agent whose owner is gone (closed, finished or its Pi exited) says `orphan of <terminal>`: nobody follows it now.
 
 The timeline starts at the last assistant reply and includes subsequent reasoning and calls. Calls marked `(running)` or `(failed)` describe their current state. Tool results appear in history only. An unchanged reply is replaced with a short notice on a repeated read. Reloading Pi clears this per-session cursor.
 
@@ -39,6 +39,8 @@ Read the timeline in a stop notice. A notice from one helper names it in its mes
 A stop notice or idle reminder wakes you when the stop needs you: the helper exited or was closed, stopped in error, failed to wake, reports `Status: done` on a line of its latest reply, asks you a question in its latest reply (a sentence that ends with a question mark), shows an error that no earlier notice about it showed, has nothing pending that will wake it, or reports unknown pending work.
 
 A stop that needs nothing from you arrives quietly: the notice joins your context without starting a turn or steering a running one, and you read it at your next turn, in order with the other notices. A stop is quiet when the helper waits for the user's answer to a form, or when it is idle with at least one pending wake source, such as its own background shell or helper, and has no question for you and no new error. A quiet idle notice says so in its last paragraph. If you wait for nothing else, you are not stuck: the helper's later stop that needs you wakes you. `wait_for_agents` ends on quiet stops as on any other.
+
+When a helper exits or is closed while it still owns live agents, its notice lists them as left without an owner. They keep running and nobody follows them: read `herdr:<helper>/subtree`, close them with `delete` on that address, or claim the ones you need with `tame`.
 
 ## History
 
@@ -90,7 +92,7 @@ Replicas and sub-agents can launch their own replicas and sub-agents at any dept
 
 ## Tame and release
 
-`tame({terminal})` claims a free agent as your helper for one assignment and follows its stops. After checking its finished result, use `tame({terminal, action: "release"})` to stop following and free it for another agent to claim. An agent already owned by another session must be released by that owner first. Ownership survives session reloads. A helper started before Herdr App fork-0.1.18-97 may appear free after a reload; claim it once with `tame({terminal})` to resume following it. If a claim or release has an unknown outcome, use `tame({terminal, action: "status"})` to inspect ownership before retrying.
+`tame({terminal})` claims a free agent as your helper for one assignment and follows its stops. After checking its finished result, use `tame({terminal, action: "release"})` to stop following and free it for another agent to claim. An agent already owned by another session must be released by that owner first; an orphan, whose owner is gone, can be claimed directly. Ownership survives session reloads. A helper started before Herdr App fork-0.1.18-97 may appear free after a reload; claim it once with `tame({terminal})` to resume following it. If a claim or release has an unknown outcome, use `tame({terminal, action: "status"})` to inspect ownership before retrying.
 
 ## Sub-agents
 
@@ -106,7 +108,9 @@ The call returns once the sub-agent answered for the first time; a profile's fal
 
 ## Closing
 
-`delete({path: "herdr:<terminal>"})` ends that Pi and closes its tab; the space closes with its last tab. An asleep agent can be deleted without waking it. Read the agent in this session first, as for a write, unless it is your replica or sub-agent; a `wait_for_agents` result counts. A refused delete leaves the agent running: `HERDR_READ_FIRST` without a read, `HERDR_STALE_TARGET` after its Pi or session changed (read it again), `HERDR_DELETE_SELF` for your own terminal, `HERDR_DELETE_SPLIT_TAB` for a tab that holds other panes, `HERDR_UNKNOWN_AGENT` when the terminal is gone, and `HERDR_DELETE_UNSUPPORTED` when Herdr App is too old and needs an update and a Pi reload. `HERDR_DELETE_FAILED` has an unknown effect: read `herdr:` before retrying.
+`delete({path: "herdr:<terminal>"})` ends that Pi and closes its tab; the space closes with its last tab. An asleep agent can be deleted without waking it. Read the agent in this session first, as for a write, unless it is your replica or sub-agent; a `wait_for_agents` result counts. A refused delete leaves the agent running: `HERDR_READ_FIRST` without a read, `HERDR_STALE_TARGET` after its Pi or session changed (read it again), `HERDR_DELETE_SELF` for your own terminal, `HERDR_DELETE_SPLIT_TAB` for a tab that holds other panes, `HERDR_UNKNOWN_AGENT` when the terminal is gone, `HERDR_DELETE_UNSUPPORTED` when Herdr App is too old and needs an update and a Pi reload, and `HERDR_DELETE_HAS_CHILDREN` when the agent still owns live agents (see below). `HERDR_DELETE_FAILED` has an unknown effect: read `herdr:` before retrying.
+
+An agent's children are its responsibility, so `delete` refuses an agent that owns live sub-agents, replicas or tamed helpers, at any depth. `HERDR_DELETE_HAS_CHILDREN` lists each one (terminal, name, status, depth, how it is owned) and closes nothing. Write to the agent so it lets its children finish and closes them itself, then delete it. When it cannot do that, because it hung, its Pi is gone or it is asleep for good, the owner closes everything at once with `delete({path: "herdr:<terminal>/subtree"})`; read the same address first to see what it will close. The cascade works from the App's list of descendants, not from inspecting the agent, so a hung or dead target does not stop it. It closes the deepest agents first, then the target, and reports each closed, released or failed agent. A tamed helper under the subtree is released, not closed, and nothing below it is touched. If any agent fails to close, nothing above it is closed, so no agent is left without its owner. Only the target's owner may use it (anyone, for an orphan whose owner is gone); an agent nobody owns is the user's and needs your read first. It refuses a subtree that contains your own terminal (`HERDR_DELETE_SELF`) and an agent owned by another session (`HERDR_DELETE_NOT_OWNER`).
 
 Use each helper for one assignment. After checking its finished result, close a replica or sub-agent you launched with `delete`. Release a helper you claimed with `tame` instead of deleting it. Start or claim a new helper for new work. Keep a helper open and give it new requests only if its assignment explicitly says to stay open and take them, as with a standing project manager.
 

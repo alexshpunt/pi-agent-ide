@@ -18,6 +18,11 @@ function harness(replies: Partial<Record<string, (args: Record<string, unknown>)
         async command(name: string, args: Record<string, unknown>) {
           calls.push([name, args]);
           if (name === "agent.helper-locate") return null;
+          if (name === "agent.descendants" && !replies[name])
+            return {
+              target: { terminal: args.terminal, state: "live", owner: null },
+              descendants: [],
+            };
           const reply =
             replies[name]?.(args) ??
             (name === "agent.ownership"

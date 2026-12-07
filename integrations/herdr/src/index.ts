@@ -29,13 +29,28 @@ import {
   agentLine,
   failure,
   historyText,
+  subtreeAddress,
+  subtreeSummary,
   type RecoveryReceipt,
+  type SubtreeResult,
 } from "./service.ts";
 import { budgetValue, exitReason, oneLine, type AgentExit } from "./timeline.ts";
 import { AgentWaiter, registerWaitForAgents } from "./wait.ts";
 import { registerReplicate } from "./replicate.ts";
 import { registerSubagent } from "./subagent.ts";
 import { registerRecovery } from "./recovery.ts";
+
+/**
+ * Delete refusals whose text is the instruction: an agent sees only a thrown error's code, so these
+ * come back as a result that carries the message.
+ */
+const DELETE_REFUSALS = [
+  "HERDR_DELETE_HAS_CHILDREN",
+  "HERDR_DELETE_NOT_OWNER",
+  "HERDR_DELETE_SELF",
+  "HERDR_DELETE_UNSUPPORTED",
+  "HERDR_DELETE_FAILED",
+];
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -192,6 +207,14 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
             const source = context.request.path;
             if (!source?.startsWith("herdr:")) return { kind: "continue", context };
             try {
+              if (subtreeAddress(source)) {
+                const receipts: RecoveryReceipt[] = [];
+                const text = await service.read(source, 0, receipts);
+                return {
+                  kind: "return",
+                  result: textResult(source, text, 1, text.split("\n").length, receipts),
+                };
+              }
               const target =
                 source === "herdr:" || source === PROFILES ? undefined : address(source);
               const views = context.request.views ?? [];
@@ -288,7 +311,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
           },
         });
         api.describe({
-          path: "Read herdr: to list independent agents, or herdr:<terminal> for a timeline. Read herdr:<terminal>/history at a Search match line number. Read herdr:profiles for the workflow profiles that select an agent's model.",
+          path: "Read herdr: to list independent agents, or herdr:<terminal> for a timeline. Read herdr:<terminal>/history at a Search match line number. Read herdr:<terminal>/subtree for the agents it owns, at any depth. Read herdr:profiles for the workflow profiles that select an agent's model.",
           views: "Use budget:<chars> on a Herdr timeline to override its character ceiling.",
         });
       },
@@ -491,6 +514,47 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 "Delete herdr:<terminal> with path alone.",
               );
             const receipts: RecoveryReceipt[] = [];
+            if (subtreeAddress(source)) {
+              let outcome: SubtreeResult;
+              try {
+                outcome = await service.removeSubtree(source, receipts);
+              } catch (error) {
+                if (
+                  !(error instanceof ResourceError) ||
+                  !["HERDR_NOT_SUBMITTED", "HERDR_OUTCOME_UNKNOWN", ...DELETE_REFUSALS].includes(
+                    error.code,
+                  )
+                )
+                  throw error;
+                return {
+                  source,
+                  summary: error.message,
+                  data: {
+                    kind: "herdr-delete-subtree",
+                    ok: false,
+                    effect: error.effect,
+                    error: { code: error.code, message: error.message },
+                    herdrReceipts: receipts,
+                  },
+                };
+              }
+              for (const closed of outcome.closed) replicas.closed(closed);
+              const anyEffect = outcome.steps.some(
+                (step) => step.action === "closed" || step.action === "released",
+              );
+              return {
+                source,
+                summary: subtreeSummary(outcome),
+                data: {
+                  kind: "herdr-delete-subtree",
+                  ok: outcome.complete,
+                  effect: outcome.complete ? "applied" : anyEffect ? "unknown" : "not-applied",
+                  steps: outcome.steps,
+                  herdrReceipts: receipts,
+                },
+                script: { source, steps: outcome.steps, complete: outcome.complete },
+              };
+            }
             let exit: AgentExit | undefined;
             try {
               exit = await service.remove(source, receipts);
@@ -502,6 +566,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                   "HERDR_OUTCOME_UNKNOWN",
                   "HERDR_RECOVERY_UNSUPPORTED",
                   "HERDR_RECOVERY_STORAGE",
+                  ...DELETE_REFUSALS,
                 ].includes(error.code)
               )
                 throw error;
@@ -564,7 +629,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
             },
           });
         api.describe(
-          "Write to herdr:<terminal> to send a steering message; delete it to close the agent and its tab. Read the target first in this session. Broadcast with herdr: (all), herdr:<machine>, or herdr:@helpers (your helpers).",
+          "Write to herdr:<terminal> to send a steering message; delete it to close the agent and its tab. Read the target first in this session. Delete is refused while the agent owns live agents (HERDR_DELETE_HAS_CHILDREN lists them): let them finish or close them first, or, for an agent you own that cannot do that, delete herdr:<terminal>/subtree to close it with everything below it, deepest first. Broadcast with herdr: (all), herdr:<machine>, or herdr:@helpers (your helpers).",
         );
       },
     }),

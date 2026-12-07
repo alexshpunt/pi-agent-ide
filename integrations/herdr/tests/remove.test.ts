@@ -24,6 +24,11 @@ function harness(remove: () => unknown) {
                 events: [{ kind: "reply", at: "2026-11-17T00:00:00Z", text: "reply-fixture" }],
               },
             };
+          if (name === "agent.descendants")
+            return {
+              target: { terminal: args.terminal, state: "live", owner: null },
+              descendants: [],
+            };
           if (name === "agent.remove") return remove();
           if (name === "agent.send") return { outcome: "submitted" };
           throw new Error(`unexpected ${name}`);
