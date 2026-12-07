@@ -45,7 +45,9 @@ function notices(result: PiRun) {
         ? "final"
         : content.includes("waiting-for-ci")
           ? "waiting"
-          : "other";
+          : content.includes("still-building")
+            ? "waiting again"
+            : "other";
       return { stop, quiet: entry.details?.quiet === true };
     });
 }
@@ -128,4 +130,34 @@ test("a quiet stop during a running turn keeps its order before a later waking s
   expect(prompts[2].indexOf("reply: waiting-for-ci")).toBeLessThan(
     prompts[2].indexOf("reply: final-result"),
   );
+}, 90000);
+
+// Contract: after several quiet stops, the stop that reports `Status: done` wakes the idle original,
+// even though the helper's own watcher is still registered as a wake source.
+test("a reply that reports done wakes the idle original after repeated quiet stops", async () => {
+  const result = await run("herdr-quiet-done", [
+    launch,
+    call("script", "herdr_quiet_fixture", {
+      steps: [
+        { afterMs: 1500, status: "done", reply: "waiting-for-ci", pending: "shell" },
+        { afterMs: 5000, status: "done", reply: "still-building", pending: "shell" },
+        { afterMs: 9000, status: "done", reply: "Status: done. final-result", pending: "shell" },
+      ],
+    }),
+    assistantMessage([text("Working on my own block.", once)]),
+    assistantMessage([text("Got the final result.", once)]),
+  ]);
+
+  expect(notices(result)).toEqual([
+    { stop: "waiting", quiet: true },
+    { stop: "waiting again", quiet: true },
+    { stop: "final", quiet: false },
+  ]);
+  const trace = result.traceEvents as readonly TraceEvent[];
+  const starts = trace.filter((event) => event.type === "agent_start");
+  expect(starts).toHaveLength(2);
+  const trigger = trace.find(
+    (event) => event.type === "message_end" && event.sequence > starts[1].sequence,
+  );
+  expect(JSON.stringify(trigger?.event?.message?.content)).toContain("final-result");
 }, 90000);

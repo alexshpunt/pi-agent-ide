@@ -118,6 +118,63 @@ describe("stop wake decision", () => {
     expect(stopWake(idle(value))).toEqual({ wake: true, reason: "question" });
   });
 
+  it.each([
+    ["a plain line", "Status: done\nThe fix is merged."],
+    ["bold with a period", "**Status: done.** Two defects block the contract."],
+    ["bold label only", "**Status:** done\nThe fix is merged."],
+    ["a later line", "Result below.\n\nStatus: Done"],
+  ])("wakes the parent for a reply that reports done (%s) despite a wake source", (_n, reply) => {
+    const value = inspection({ pending: [shell(true)] }, reply);
+    expect(stopWake(idle(value))).toEqual({ wake: true, reason: "reported done" });
+  });
+
+  it.each([
+    ["waiting", "Status: waiting\nThe build runs; the watcher wakes me."],
+    ["done only in prose", "The build is done soon, status: running."],
+    ["a done word after the label", "Status: not done yet."],
+  ])("keeps a wake-source stop quiet when the reply says %s", (_n, reply) => {
+    const value = inspection({ pending: [shell(true)] }, reply);
+    expect(stopWake(idle(value))).toEqual({ wake: false, reason: "wake source" });
+  });
+
+  it("keeps a helper that reports done but waits for the user's answer quiet", () => {
+    const value = inspection({ pending: [] }, "Status: done");
+    expect(stopWake({ ...idle(value), status: "waiting" }).wake).toBe(false);
+  });
+
+  it.each([
+    ["a failed shell", { ...shell(false), state: "failed, exit 1", endedAt: 5 }, "nothing pending"],
+    [
+      "a finished shell",
+      { ...shell(false), state: "finished, exit 0", endedAt: 5 },
+      "nothing pending",
+    ],
+    ["an item of unknown wake status", shell(null), "pending unknown"],
+  ] satisfies [string, PendingItem, StopWake["reason"]][])(
+    "wakes the parent when the only pending item is %s",
+    (_name, item, reason) => {
+      expect(stopWake(idle(inspection({ pending: [item] })))).toEqual({ wake: true, reason });
+    },
+  );
+
+  it("decides each stop from its own pending work, not from the earlier waiting stop", () => {
+    const stops: [string, Partial<Inspection["inspection"]>, string, boolean][] = [
+      ["first wait", { pending: [shell(true)] }, "Building.", false],
+      ["second wait", { pending: [shell(true)] }, "Still building.", false],
+      [
+        "watcher failed",
+        { pending: [{ ...shell(false), state: "failed", endedAt: 9 }] },
+        "x",
+        true,
+      ],
+      ["snapshot lost", {}, "Result ready.", true],
+      ["final", { pending: [] }, "Status: done", true],
+    ];
+    expect(stops.map(([, extra, reply]) => stopWake(idle(inspection(extra, reply))).wake)).toEqual(
+      stops.map(([, , , wake]) => wake),
+    );
+  });
+
   it("wakes the parent once for a new error and keeps a reported one quiet", () => {
     const value = inspection({ lastError: "edit failed", pending: [shell(true)] });
     expect(stopWake(idle(value))).toEqual({ wake: true, reason: "new error" });

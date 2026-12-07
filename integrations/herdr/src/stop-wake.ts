@@ -10,6 +10,7 @@ export type StopWakeReason =
   | "wake failure"
   | "error"
   | "question"
+  | "reported done"
   | "new error"
   | "pending unknown"
   | "nothing pending"
@@ -49,6 +50,14 @@ export function asksQuestion(reply: string | undefined): boolean {
   return QUESTION.test(prose);
 }
 
+/** A line that opens with `Status: done`, as the final report of a helper does, with or without emphasis. */
+const REPORTED_DONE = /^\s*(?:[-#>]+\s*)?status\s*:\s*done\b/imu;
+
+/** True when the helper's latest reply reports its assignment done. */
+export function reportsDone(reply: string | undefined): boolean {
+  return !!reply && REPORTED_DONE.test(reply.replace(/[*_`]/gu, ""));
+}
+
 function latestReply(value: Inspection | undefined): string | undefined {
   const reply = value?.inspection.events.findLast((event) => event.kind === "reply");
   return reply?.kind === "reply" ? reply.text : undefined;
@@ -71,6 +80,8 @@ export function stopWake({
   if (status === "error") return { wake: true, reason: "error" };
   // Other statuses are not stops; wake rather than hide one.
   if (status !== "idle") return { wake: true, reason: "pending unknown" };
+  // A helper that reports done is finished whatever it still has pending, such as a forgotten watcher.
+  if (reportsDone(latestReply(value))) return { wake: true, reason: "reported done" };
   if (asksQuestion(latestReply(value))) return { wake: true, reason: "question" };
   const error = errorKey(value);
   if (error && error !== reportedError) return { wake: true, reason: "new error" };
