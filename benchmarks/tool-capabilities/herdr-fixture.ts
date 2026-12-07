@@ -135,6 +135,25 @@ export default async function fixture(pi: ExtensionAPI) {
             items: [{ index: 0, at: "2026-11-17T00:00:00Z", kind: "reply", text: "fixture-reply" }],
           };
         }
+        if (name === "agent.descendants") {
+          const terminal = String(args.terminal);
+          if (terminal !== "fixture/t7" && !(terminal === "fixture/t9" && launched))
+            throw Error("No such terminal");
+          return {
+            target: {
+              terminal,
+              name: terminal === "fixture/t7" ? "fixture-agent" : "fixture-child",
+              state: "live",
+              status: "done",
+              exited: false,
+              pid: 1,
+              session: "fixture-session",
+              owner: null,
+              orphan: false,
+            },
+            descendants: [],
+          };
+        }
         if (name === "agent.helper-locate") return null;
         if (name === "agent.ownership") {
           const terminal = String(args.terminal);
