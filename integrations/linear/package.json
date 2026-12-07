@@ -77,6 +77,10 @@
   "engines": {
     "node": ">=24"
   },
+  "herdrCredentials": {
+    "contract": 1,
+    "adapter": "./src/herdr-credentials.mjs"
+  },
   "pi": {
     "extensions": [
       "./src/index.ts"
