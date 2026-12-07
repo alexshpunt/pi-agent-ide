@@ -253,7 +253,8 @@ const catalogFile = (ctx) =>
  */
 function revisionNow(ctx) {
   const { SettingsError } = ctx;
-  let catalog = { connections: [], defaultConnectionId: null };
+  // The same key order as the parsed one below: the revision is a hash of the serialized text.
+  let catalog = { defaultConnectionId: null, connections: [] };
   try {
     const parsed = JSON.parse(readFileSync(catalogFile(ctx), "utf8"));
     catalog = {
