@@ -1138,6 +1138,40 @@ describe("replica watcher", () => {
     }
   });
 
+  it("publishes the age since the helper's last status change, not since its launch", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "result",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    const items = () => {
+      const found: { state: string; summary: string; startedAt: number }[] = [];
+      h.listeners.get("agent:pending-work")?.({
+        version: 1,
+        add: (item: never) => found.push(item),
+      });
+      return found;
+    };
+    try {
+      const launched = Date.now() - 105 * 60_000;
+      h.watcher.follow({ terminal: "t9", name: "r", since: launched, restored: false }, "/repo");
+      await settle();
+      Object.assign(replica, { status: "done" });
+      answer(replica, "stopped-result");
+      await until(() => h.sent.length === 1);
+      const [item] = items();
+      expect(item.state).toBe("idle");
+      expect(item.summary).toContain("started 105m ago");
+      // The stop just happened, minutes after nothing: the item's age is far below the launch age.
+      expect(Date.now() - item.startedAt).toBeLessThan(60_000);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
   it("delivers a stop with a pending wake source quietly and wakes the owner on the next stop that needs it", async () => {
     const shell = {
       kind: "shell",
