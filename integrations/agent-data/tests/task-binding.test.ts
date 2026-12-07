@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { createEventBus, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import { temporaryFolder } from "#agent-data-tests/support.ts";
 import { AgentDataError } from "#agent-data/errors.ts";
@@ -159,6 +159,7 @@ function fakePi() {
       }
     | undefined;
   const host: unknown = {
+    events: createEventBus(),
     on: (name: string, handler: (event: unknown, context: unknown) => unknown) =>
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     appendEntry: (type: string, data: unknown) => entries.push({ type, data }),
