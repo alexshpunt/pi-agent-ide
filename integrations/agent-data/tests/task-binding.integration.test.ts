@@ -20,7 +20,7 @@ import { currentIde } from "./fixtures/current-ide.ts";
 const root = path.dirname(import.meta.dirname);
 const once = { chunks: { kind: "fixed" as const, size: Number.MAX_SAFE_INTEGER } };
 
-async function project(providers: Record<string, string>) {
+async function project(providers: Record<string, string>, status = "In Progress") {
   await mkdir(path.join(root, ".tmp"), { recursive: true });
   const cwd = await mkdtemp(path.join(root, ".tmp", "task-binding-"));
   const data = await mkdtemp(path.join(os.tmpdir(), "task-binding-data-"));
@@ -39,7 +39,7 @@ async function project(providers: Record<string, string>) {
   const { task } = await stored.tasks.create({
     title: "Bound probe task",
     description: "Probe card description.",
-    status: "In Progress",
+    status,
   });
   await stored.state.writeSection(task.id, "state", "Probe state: step two of three.\n", {
     expectedVersion: 0,
@@ -95,6 +95,101 @@ async function run(name: string, cwd: string, file: string, id: string) {
   await ide.record(result.artifacts.directory);
   return result;
 }
+
+/** Collects the session's pending-work items before and after binding to the task. */
+async function runPending(name: string, cwd: string, file: string, id: string) {
+  const ide = await currentIde();
+  const result = await new PiIntegrationTest({
+    testName: name,
+    artifactsDir: testArtifactsDir(import.meta.filename),
+    cwd,
+    isolateUserResources: true,
+    environment: { PI_AGENT_DATA_CONFIG: file },
+    extensions: [
+      ide.extension,
+      path.join(root, "src/index.ts"),
+      path.join(import.meta.dirname, "fixtures/pending-snapshot.ts"),
+    ],
+    tools: ["bind_task", "pending_snapshot"],
+    timeoutMs: 120_000,
+    conversation: [
+      assistantMessage(
+        [toolCall({ id: "before", name: "pending_snapshot", arguments: {}, ...once })],
+        {
+          stopReason: "toolUse",
+        },
+      ),
+      assistantMessage(
+        [
+          toolCall({
+            id: "bind",
+            name: "bind_task",
+            arguments: { action: "bind", task: id },
+            ...once,
+          }),
+        ],
+        { stopReason: "toolUse" },
+      ),
+      assistantMessage(
+        [toolCall({ id: "after", name: "pending_snapshot", arguments: {}, ...once })],
+        {
+          stopReason: "toolUse",
+        },
+      ),
+      assistantMessage(
+        [toolCall({ id: "clear", name: "bind_task", arguments: { action: "clear" }, ...once })],
+        { stopReason: "toolUse" },
+      ),
+      assistantMessage(
+        [toolCall({ id: "cleared", name: "pending_snapshot", arguments: {}, ...once })],
+        {
+          stopReason: "toolUse",
+        },
+      ),
+      assistantMessage([text("Done.", once)]),
+    ],
+  }).run("Report the pending work around a task binding.");
+  await ide.record(result.artifacts.directory);
+  return result;
+}
+
+const pendingItems = (result: Awaited<ReturnType<typeof runPending>>, call: string): unknown =>
+  JSON.parse(getToolResultText(result, call));
+
+test("a session bound to an open task reports it as pending work until it is cleared", async () => {
+  const kit = await project({ tasks: "local", state: "local", milestones: "local" }, "In Review");
+  try {
+    const result = await runPending("task-binding-pending-open", kit.cwd, kit.file, kit.id);
+    expect(pendingItems(result, "before")).toEqual([]);
+    expect(pendingItems(result, "after")).toEqual([
+      expect.objectContaining({ kind: "task", state: "In Review", wakes: false }),
+    ]);
+    expect(getToolResultText(result, "after")).toContain(kit.id);
+    expect(pendingItems(result, "cleared")).toEqual([]);
+  } finally {
+    await kit.dispose();
+  }
+}, 180_000);
+
+test("a session bound to a task that is already Done reports nothing", async () => {
+  const kit = await project({ tasks: "local", state: "local", milestones: "local" }, "Done");
+  try {
+    const result = await runPending("task-binding-pending-done", kit.cwd, kit.file, kit.id);
+    expect(pendingItems(result, "after")).toEqual([]);
+  } finally {
+    await kit.dispose();
+  }
+}, 180_000);
+
+test("a session bound in a project without a task provider reports nothing", async () => {
+  const kit = await project({ tasks: "default", state: "local", milestones: "local" });
+  try {
+    const result = await runPending("task-binding-pending-no-provider", kit.cwd, kit.file, kit.id);
+    expect(pendingItems(result, "after")).toEqual([]);
+  } finally {
+    await kit.dispose();
+  }
+}, 180_000);
 
 /** The text of each model request's messages. */
 function requestTexts(result: Awaited<ReturnType<typeof run>>): string[] {
