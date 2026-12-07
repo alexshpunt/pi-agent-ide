@@ -51,6 +51,10 @@
     "contract": 1,
     "adapter": "./src/credentials-adapter.ts"
   },
+  "herdrSettings": {
+    "contract": 1,
+    "adapter": "./src/settings-adapter.mjs"
+  },
   "pi": {
     "extensions": [
       "./index.ts"
