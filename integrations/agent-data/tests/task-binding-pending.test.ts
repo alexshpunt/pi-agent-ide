@@ -8,7 +8,7 @@ import { BINDING_ENTRY } from "#agent-data/task-binding/binding.ts";
 import { registerTaskBinding } from "#agent-data/task-binding/extension.ts";
 import {
   BoundTaskPending,
-  isFinalStatus,
+  isClosedStatus,
   STATUS_TTL_MS,
   type PendingTask,
 } from "#agent-data/task-binding/pending.ts";
@@ -34,16 +34,51 @@ function tracker(read: () => Promise<Task | undefined>) {
   return { pending, clock };
 }
 
-describe("isFinalStatus", () => {
-  it("treats Done and Canceled as final and everything else as open", () => {
-    for (const status of ["Done", "done", " Canceled ", "Cancelled"])
-      expect(isFinalStatus(status)).toBe(true);
-    for (const status of ["Backlog", "Todo", "In Progress", "In Review", "Duplicate", ""])
-      expect(isFinalStatus(status)).toBe(false);
+describe("isClosedStatus", () => {
+  it("decides by the status category when the provider gives one", () => {
+    // A team's own names for closed states: the category says they are closed.
+    expect(isClosedStatus("Shipped", "completed")).toBe(true);
+    expect(isClosedStatus("Won't fix", "canceled")).toBe(true);
+    expect(isClosedStatus("Duplicate", "canceled")).toBe(true);
+    // The category wins over a misleading name, and every open category stays open.
+    expect(isClosedStatus("Done", "started")).toBe(false);
+    for (const type of ["backlog", "unstarted", "started"] as const)
+      expect(isClosedStatus("Anything", type)).toBe(false);
+  });
+
+  it("falls back to the names Done, Canceled and Duplicate without a category", () => {
+    for (const status of ["Done", "done", " Canceled ", "Cancelled", "Duplicate", "Completed"])
+      expect(isClosedStatus(status)).toBe(true);
+    for (const status of ["Backlog", "Todo", "In Progress", "In Review", "Shipped", ""])
+      expect(isClosedStatus(status)).toBe(false);
   });
 });
 
 describe("BoundTaskPending", () => {
+  it("drops the item for a custom-named completed state and for Duplicate", async () => {
+    for (const [status, statusType] of [
+      ["Shipped", "completed"],
+      ["Duplicate", "canceled"],
+      ["Won't fix", "canceled"],
+    ] as const) {
+      const current = { ...card("In Progress"), status, statusType };
+      const { pending } = tracker(async () => current);
+      pending.bind("APP-1", "/p", { observed: { kind: "status", status: "In Progress" } });
+      expect(pending.snapshot()).toHaveLength(1);
+      await pending.refresh();
+      expect(pending.snapshot(), status).toEqual([]);
+    }
+  });
+
+  it("keeps a custom-named open state pending", async () => {
+    const { pending } = tracker(async () => ({
+      ...card("Shipping soon"),
+      statusType: "started" as const,
+    }));
+    pending.bind("APP-1", "/p");
+    await pending.refresh();
+    expect(pending.snapshot()).toMatchObject([{ state: "Shipping soon" }]);
+  });
   it("reports one informational task item while the task is open", () => {
     const { pending } = tracker(async () => card("In Progress"));
     pending.bind("APP-1", "/p", { startedAt: 42, observed: { kind: "status", status: "Todo" } });

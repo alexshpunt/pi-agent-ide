@@ -46,6 +46,31 @@ describe("Linear provider failures", () => {
     expect(linear.calls.slice(before)).toEqual(["get_issue"]);
   });
 
+  it("tells the category of a task's status, by the team's workflow", async () => {
+    const { linear, provider } = open();
+    linear.statuses = [
+      { id: "1", name: "Todo", type: "unstarted" },
+      { id: "2", name: "Shipped", type: "completed" },
+      { id: "3", name: "Duplicate", type: "canceled" },
+    ];
+    const { task: shipped } = await provider.create({ title: "A", status: "Shipped" });
+    const { task: duplicate } = await provider.create({ title: "B", status: "duplicate" });
+    const { task: todo } = await provider.create({ title: "C", status: "Todo" });
+    expect((await provider.get(shipped.id)).statusType).toBe("completed");
+    expect((await provider.get(duplicate.id)).statusType).toBe("canceled");
+    expect((await provider.get(todo.id)).statusType).toBe("unstarted");
+    // The workflow is read once and reused.
+    expect(linear.calls.filter((call) => call === "list_issue_statuses")).toHaveLength(1);
+  });
+
+  it("leaves the category out when Linear cannot tell it", async () => {
+    const { provider } = open();
+    const { task } = await provider.create({ title: "No workflow", status: "Done" });
+    const read = await provider.get(task.id);
+    expect(read.status).toBe("Done");
+    expect(read.statusType).toBeUndefined();
+  });
+
   it("creates and lists within the bound project", async () => {
     const linear = new FakeLinear("FAKE");
     const inputs: Array<{ operation: string; input: Readonly<Record<string, unknown>> }> = [];

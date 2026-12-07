@@ -29,6 +29,8 @@ export class FakeLinear implements LinearOperations {
   readonly calls: string[] = [];
   /** The next answer to every call, once, to simulate a failure. */
   failNext: LinearReceipt | undefined;
+  /** The team's workflow as `list_issue_statuses` answers it; unset means the operation fails. */
+  statuses: { id: string; name: string; type: string }[] | undefined;
   private readonly issues = new Map<string, Issue>();
   private readonly comments = new Map<string, Comment[]>();
   private clock = 0;
@@ -78,6 +80,12 @@ export class FakeLinear implements LinearOperations {
       }
       case "list_issues": {
         return this.list(input);
+      }
+      case "list_issue_statuses": {
+        // Without a configured workflow the operation is unavailable, as on a backend that lacks it.
+        return this.statuses
+          ? { effect: "applied", data: { statuses: this.statuses } }
+          : { effect: "not-applied", error: "LINEAR_OPERATION_UNAVAILABLE" };
       }
       case "list_comments": {
         if (!this.issues.has(String(input.issueId))) return this.missing();
