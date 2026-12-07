@@ -44,6 +44,7 @@ export interface Inspection extends AgentLifecycle {
     busy: boolean;
     failed: boolean;
     aborted?: boolean;
+    abortSource?: "shutdown" | "user";
     pending?: PendingItem[];
     pendingOmitted?: number;
     pendingQuestion?: string;
@@ -60,6 +61,8 @@ export type Status =
   | "error"
   | "exited"
   | "stopped by user"
+  | "interrupted"
+  | "interrupted by shutdown"
   | SleepStatus;
 
 export function sleepState(value: AgentLifecycle): SleepStatus | undefined {
@@ -85,7 +88,11 @@ export function statusOf(value: Inspection): Status {
   if (state) return state;
   if (value.inspection.pendingQuestion) return "waiting";
   if (value.inspection.busy) return "working";
-  if (value.inspection.aborted) return "stopped by user";
+  if (value.inspection.aborted) {
+    if (value.inspection.abortSource === "shutdown") return "interrupted by shutdown";
+    if (value.inspection.abortSource === "user") return "stopped by user";
+    return "interrupted";
+  }
   if (value.inspection.failed) return "error";
   return "idle";
 }
@@ -247,6 +254,11 @@ export function renderTimeline(value: Inspection, budget: number, seen: Seen = {
   if (retention) sticky.push({ prefix: "", text: retention });
   const wakeError = status === "asleep" ? appReason(value.wake_error) : undefined;
   if (wakeError) sticky.push({ prefix: "wake error: ", text: wakeError });
+  if (status === "interrupted")
+    sticky.push({
+      prefix: "",
+      text: "The cause is unknown. Check before sending this agent back to work.",
+    });
   const pending = pendingBlock(value, Math.floor(budget * 0.4));
   if (pending) sticky.push({ prefix: "pending: ", text: pending });
   if (status === "waiting" && snapshot.pendingQuestion)

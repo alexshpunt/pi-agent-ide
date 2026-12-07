@@ -9,6 +9,7 @@ export type StopWakeReason =
   | "exited"
   | "wake failure"
   | "error"
+  | "shutdown interruption"
   | "question"
   | "reported done"
   | "new error"
@@ -78,6 +79,7 @@ export function stopWake({
   if (wakeFailure) return { wake: true, reason: "wake failure" };
   if (status === "waiting") return { wake: false, reason: "waits for user" };
   if (status === "error") return { wake: true, reason: "error" };
+  if (status === "interrupted by shutdown") return { wake: true, reason: "shutdown interruption" };
   // Other statuses are not stops; wake rather than hide one.
   if (status !== "idle") return { wake: true, reason: "pending unknown" };
   // A helper that reports done is finished whatever it still has pending, such as a forgotten watcher.

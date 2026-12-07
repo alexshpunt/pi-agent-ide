@@ -44,6 +44,13 @@ const idle = (value: Inspection, extra: Partial<StopFacts> = {}): StopFacts => (
 });
 
 describe("stop wake decision", () => {
+  it("wakes the parent for a shutdown interruption even with another wake source", () => {
+    const value = inspection({ aborted: true, abortSource: "shutdown", pending: [shell(true)] });
+    expect(stopWake({ ...idle(value), status: "interrupted by shutdown" })).toEqual({
+      wake: true,
+      reason: "shutdown interruption",
+    });
+  });
   it.each([
     ["its own background shell", [shell(true)]],
     ["a wake source next to finished work", [shell(false), shell(true)]],

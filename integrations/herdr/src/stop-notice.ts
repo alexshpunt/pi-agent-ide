@@ -63,6 +63,8 @@ export function stopHint(frame: StopFrame): string {
       : guidance;
   }
   if (frame.status === "waiting") return waitingHelperGuidance;
+  if (frame.status === "interrupted by shutdown")
+    return "Herdr continues the interrupted turn on recovery; do not send the task again.";
   return frame.wake ? stoppedHelperGuidance : quietHelperGuidance;
 }
 
