@@ -24,11 +24,37 @@ export interface Receipt {
 
 // ---------------------------------------------------------------- tasks
 
+/**
+ * The workflow categories of Linear as its issues report them. `completed`, `canceled` and
+ * `duplicate` (Linear's own category of the Duplicate state) end a task; the others are open.
+ */
+export const STATUS_TYPES = [
+  "triage",
+  "backlog",
+  "unstarted",
+  "started",
+  "completed",
+  "canceled",
+  "duplicate",
+] as const;
+export type StatusType = (typeof STATUS_TYPES)[number];
+
+/** Whether a status category ends the task. */
+export function isClosedType(type: StatusType): boolean {
+  return type === "completed" || type === "canceled" || type === "duplicate";
+}
+
 export interface Task {
   readonly id: string;
   readonly title: string;
   /** A provider-defined status name, such as `Backlog`, `In Progress` or `Done`. */
   readonly status: string;
+  /**
+   * The category of the status, when the provider knows it: a status is a name that a team
+   * chooses (`Shipped`, `Duplicate`), while its category tells whether the task is closed. Absent
+   * when the provider keeps no categories, as the local one; then only the name is known.
+   */
+  readonly statusType?: StatusType;
   /** Markdown; empty when the task has none. */
   readonly description: string;
   readonly labels: readonly string[];

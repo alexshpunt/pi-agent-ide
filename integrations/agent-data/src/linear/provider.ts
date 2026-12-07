@@ -1,14 +1,16 @@
 import { AgentDataError, type AgentDataEffect } from "#agent-data/errors.ts";
 import { checkOneLine, invalid, normalizeTaskId } from "#agent-data/identifiers.ts";
-import type {
-  NewTask,
-  Receipt,
-  Task,
-  TaskComment,
-  TaskFilter,
-  TaskPage,
-  TaskProvider,
-  TaskUpdate,
+import {
+  STATUS_TYPES,
+  type NewTask,
+  type Receipt,
+  type StatusType,
+  type Task,
+  type TaskComment,
+  type TaskFilter,
+  type TaskPage,
+  type TaskProvider,
+  type TaskUpdate,
 } from "#agent-data/providers.ts";
 
 /** What one backend operation of pi-agent-linear answered; `data` is its parsed JSON. */
@@ -61,6 +63,10 @@ function object(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+function isStatusType(value: string): value is StatusType {
+  return (STATUS_TYPES as readonly string[]).includes(value);
+}
+
 function malformed(): AgentDataError {
   return new AgentDataError(
     "AGENT_DATA_REQUEST_FAILED",
@@ -91,10 +97,15 @@ function toTask(value: unknown): Task {
     : [];
   const version = Date.parse(issue.updatedAt);
   if (Number.isNaN(version)) throw malformed();
+  // Linear's own category of the state, such as `completed`, `canceled` or `duplicate`; a value
+  // this code does not know is left out, so that the caller falls back to the status name.
+  const statusType =
+    typeof issue.statusType === "string" ? issue.statusType.toLowerCase() : undefined;
   return {
     id: normalizeTaskId(issue.id),
     title: issue.title,
     status: issue.status,
+    ...(statusType !== undefined && isStatusType(statusType) ? { statusType } : {}),
     description: typeof issue.description === "string" ? issue.description : "",
     labels,
     ...(typeof issue.assignee === "string" && issue.assignee ? { assignee: issue.assignee } : {}),

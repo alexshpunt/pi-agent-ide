@@ -5,7 +5,11 @@ import { normalizeTaskId } from "#agent-data/identifiers.ts";
 import { issueSource } from "#agent-data/task-state/address.ts";
 import { formatBoundContext } from "#agent-data/task-state/bound-context.ts";
 import { failureCode, type TaskState } from "#agent-data/task-state/service.ts";
-import { BINDING_ENTRY, CONTEXT_MESSAGE, restoreBinding } from "./binding.ts";
+import { BINDING_ENTRY, CONTEXT_MESSAGE, restoreBindingEntry } from "./binding.ts";
+import { BoundTaskPending, type Known, publishBoundTask, statusOf } from "./pending.ts";
+
+/** The longest the end of a run waits for the bound task's status before it settles anyway. */
+const REFRESH_BEFORE_SETTLE_MS = 5000;
 
 /** What `bind_task` tells the agent after a successful bind. */
 function boundText(identifier: string, card: string, note: string): string {
@@ -26,18 +30,48 @@ export function failedContextText(identifier: string, code: string): string {
 export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
   let bound: string | undefined;
   let runActive = false;
+  // While the bound task is open, the session reports it as pending work: Herdr cannot see tasks.
+  const pending = new BoundTaskPending((identifier, cwd) => state.findCard({ cwd }, identifier));
+  let stopPublishing: (() => void) | undefined;
 
   const restore = (_event: unknown, context: ExtensionContext): void => {
-    bound = restoreBinding(context.sessionManager.getBranch());
+    stopPublishing ??= publishBoundTask(pi, pending);
+    const restored = restoreBindingEntry(context.sessionManager.getBranch());
+    bound = restored?.task;
+    pending.bind(
+      bound,
+      context.cwd,
+      restored?.boundAt === undefined ? {} : { startedAt: restored.boundAt },
+    );
     runActive = false;
   };
   pi.on("session_start", restore);
   pi.on("session_tree", restore);
+  pi.on("session_shutdown", () => {
+    stopPublishing?.();
+    stopPublishing = undefined;
+    pending.bind(undefined, "");
+  });
   pi.on("agent_start", () => {
     runActive = true;
   });
   pi.on("agent_end", () => {
     runActive = false;
+  });
+  // The task's status may have changed during the run, so read it before Herdr sees the session
+  // settle. A slow provider must not hold the session back: the snapshot keeps the last status.
+  pi.on("agent_before_settle", async () => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        pending.refresh(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, REFRESH_BEFORE_SETTLE_MS);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   });
 
   pi.registerTool({
@@ -67,6 +101,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
         if (bound) pi.appendEntry(BINDING_ENTRY, { task: null });
         const text = bound ? `Cleared the binding to ${bound}.` : "No task was bound.";
         bound = undefined;
+        pending.bind(undefined, context.cwd);
         return { content: [{ type: "text", text }], details: { task: null } };
       }
       let identifier: string;
@@ -80,12 +115,17 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
       // The card, when the project's config serves one, proves the identifier exists.
       let card = "";
       let note = "";
+      let observed: Known = { kind: "unknown" };
       try {
         const task = await state.findCard({ cwd: context.cwd }, identifier);
-        if (task) card = `: ${task.title} [${task.status}]`;
-        else
+        if (task) {
+          card = `: ${task.title} [${task.status}]`;
+          observed = statusOf(task);
+        } else {
+          observed = { kind: "no-provider" };
           note =
             " The project's task provider serves no card here, so the identifier is unchecked.";
+        }
       } catch (error) {
         if (error instanceof AgentDataError && error.code === "AGENT_DATA_TASK_NOT_FOUND")
           throw new Error(
@@ -96,6 +136,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
       }
       pi.appendEntry(BINDING_ENTRY, { task: identifier });
       bound = identifier;
+      pending.bind(identifier, context.cwd, { observed });
       return {
         content: [{ type: "text", text: boundText(identifier, card, note) }],
         details: { task: identifier },

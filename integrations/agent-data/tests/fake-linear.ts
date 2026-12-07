@@ -29,6 +29,11 @@ export class FakeLinear implements LinearOperations {
   readonly calls: string[] = [];
   /** The next answer to every call, once, to simulate a failure. */
   failNext: LinearReceipt | undefined;
+  /**
+   * The category Linear reports as `statusType` for a status name, as on the real backend, whose
+   * issue cards carry it (`completed`, `canceled`, `duplicate`, ...). Unset leaves it out.
+   */
+  statusTypes: Record<string, string> | undefined;
   private readonly issues = new Map<string, Issue>();
   private readonly comments = new Map<string, Comment[]>();
   private clock = 0;
@@ -48,8 +53,10 @@ export class FakeLinear implements LinearOperations {
   }
 
   private view(issue: Issue): Record<string, unknown> {
+    const statusType = this.statusTypes?.[issue.status];
     return {
       ...issue,
+      ...(statusType === undefined ? {} : { statusType }),
       uuid: `uuid-${issue.id}`,
       url: `https://linear.example/${issue.id}`,
       team: this.team,
