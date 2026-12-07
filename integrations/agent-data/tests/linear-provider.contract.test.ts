@@ -46,26 +46,57 @@ describe("Linear provider failures", () => {
     expect(linear.calls.slice(before)).toEqual(["get_issue"]);
   });
 
-  it("tells the category of a task's status, by the team's workflow", async () => {
+  it("takes the category of a task's status from the issue", async () => {
     const { linear, provider } = open();
-    linear.statuses = [
-      { id: "1", name: "Todo", type: "unstarted" },
-      { id: "2", name: "Shipped", type: "completed" },
-      { id: "3", name: "Duplicate", type: "canceled" },
-    ];
-    const { task: shipped } = await provider.create({ title: "A", status: "Shipped" });
-    const { task: duplicate } = await provider.create({ title: "B", status: "duplicate" });
-    const { task: todo } = await provider.create({ title: "C", status: "Todo" });
-    expect((await provider.get(shipped.id)).statusType).toBe("completed");
-    expect((await provider.get(duplicate.id)).statusType).toBe("canceled");
-    expect((await provider.get(todo.id)).statusType).toBe("unstarted");
-    // The workflow is read once and reused.
-    expect(linear.calls.filter((call) => call === "list_issue_statuses")).toHaveLength(1);
+    linear.statusTypes = { Shipped: "completed", Duplicate: "duplicate", Blocked: "canceled" };
+    const types: Record<string, string | undefined> = {};
+    for (const status of ["Shipped", "Duplicate", "Blocked", "Todo"]) {
+      const { task } = await provider.create({ title: status, status });
+      types[status] = (await provider.get(task.id)).statusType;
+    }
+    expect(types).toEqual({
+      Shipped: "completed",
+      Duplicate: "duplicate",
+      Blocked: "canceled",
+      Todo: undefined,
+    });
   });
 
-  it("leaves the category out when Linear cannot tell it", async () => {
+  it("reads the category the real backend reports for a Duplicate issue", async () => {
+    // The shape of a `get_issue` answer on the real workspace (LPT-1880), trimmed to its fields.
+    const real = {
+      id: "LPT-1880",
+      title: "Memory follows the optional integration packaging pattern",
+      description: "## Problem\n\nMemory needs the optional packaging pattern.",
+      status: "Duplicate",
+      statusType: "duplicate",
+      labels: ["Improvement"],
+      createdAt: "2026-11-25T12:43:22.490Z",
+      updatedAt: "2026-11-28T15:11:27.949Z",
+      url: "https://linear.app/alexshpunt/issue/LPT-1880/x",
+    };
+    const provider = new LinearTaskProvider({
+      team: "LPT",
+      operations: { invoke: () => Promise.resolve({ effect: "applied", data: real }) },
+    });
+    expect(await provider.get("LPT-1880")).toMatchObject({
+      status: "Duplicate",
+      statusType: "duplicate",
+    });
+    // A category this code does not know is left out, so that the name decides.
+    const unknown = new LinearTaskProvider({
+      team: "LPT",
+      operations: {
+        invoke: () =>
+          Promise.resolve({ effect: "applied", data: { ...real, statusType: "future" } }),
+      },
+    });
+    expect((await unknown.get("LPT-1880")).statusType).toBeUndefined();
+  });
+
+  it("leaves the category out when Linear reports none", async () => {
     const { provider } = open();
-    const { task } = await provider.create({ title: "No workflow", status: "Done" });
+    const { task } = await provider.create({ title: "No category", status: "Done" });
     const read = await provider.get(task.id);
     expect(read.status).toBe("Done");
     expect(read.statusType).toBeUndefined();

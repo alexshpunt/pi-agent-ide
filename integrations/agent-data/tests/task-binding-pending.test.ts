@@ -39,10 +39,11 @@ describe("isClosedStatus", () => {
     // A team's own names for closed states: the category says they are closed.
     expect(isClosedStatus("Shipped", "completed")).toBe(true);
     expect(isClosedStatus("Won't fix", "canceled")).toBe(true);
-    expect(isClosedStatus("Duplicate", "canceled")).toBe(true);
+    expect(isClosedStatus("Duplicate", "duplicate")).toBe(true);
+    expect(isClosedStatus("Blocked", "canceled")).toBe(true);
     // The category wins over a misleading name, and every open category stays open.
     expect(isClosedStatus("Done", "started")).toBe(false);
-    for (const type of ["backlog", "unstarted", "started"] as const)
+    for (const type of ["triage", "backlog", "unstarted", "started"] as const)
       expect(isClosedStatus("Anything", type)).toBe(false);
   });
 
@@ -58,7 +59,7 @@ describe("BoundTaskPending", () => {
   it("drops the item for a custom-named completed state and for Duplicate", async () => {
     for (const [status, statusType] of [
       ["Shipped", "completed"],
-      ["Duplicate", "canceled"],
+      ["Duplicate", "duplicate"],
       ["Won't fix", "canceled"],
     ] as const) {
       const current = { ...card("In Progress"), status, statusType };
