@@ -310,6 +310,12 @@ export function refusalText(code: string, data: Record<string, unknown>): string
     case "HERDR_PARK_LAUNCH_FAILED": {
       return "Herdr could not start the restored agent. The bookmark is kept; try again.";
     }
+    case "HERDR_PARK_INVALID": {
+      return `Herdr rejected the arguments${typeof data.detail === "string" ? ` (${oneLine(data.detail)})` : ""}. Nothing changed.`;
+    }
+    case "HERDR_PARK_FAILED": {
+      return `Herdr could not complete the request${typeof data.detail === "string" ? ` (${oneLine(data.detail)})` : ""}. Nothing changed; try again.`;
+    }
     case "HERDR_PARKED": {
       return `herdr:${show(data.terminal)} was parked as ${show(data.bookmark)} (${show(data.name)}) and no longer runs. Restore it with restore({bookmark: "${show(data.bookmark)}"}).`;
     }

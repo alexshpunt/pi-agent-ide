@@ -31,7 +31,17 @@ test("capability bridge supports agent resource and launch routes", async () => 
         path.join(root, "integrations/herdr/src/index.ts"),
         path.join(root, "benchmarks/tool-capabilities/herdr-fixture.ts"),
       ],
-      tools: ["read", "write", "delete", "replicate", "subagent", "tame", "wait_for_agents"],
+      tools: [
+        "read",
+        "write",
+        "delete",
+        "park",
+        "replicate",
+        "restore",
+        "subagent",
+        "tame",
+        "wait_for_agents",
+      ],
       timeoutMs: 90000,
       conversation: [
         call("owner-send", "write", { path: "herdr:fixture/t7", content: "owner-fixture" }),

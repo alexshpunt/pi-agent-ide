@@ -129,6 +129,21 @@ async function coverage(command: string): Promise<Inventory> {
   if (problems.length) throw Error(problems.join("\n"));
   const herdr = await herdrInventory(repository, command);
   const herdrSchemas: Record<string, unknown> = {
+    park: {
+      type: "object",
+      additionalProperties: false,
+      properties: { terminal: { type: "string", minLength: 1 } },
+      required: ["terminal"],
+    },
+    restore: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        bookmark: { type: "string", minLength: 1 },
+        message: { type: "string", minLength: 1 },
+      },
+      required: ["bookmark"],
+    },
     replicate: {
       type: "object",
       additionalProperties: false,
@@ -475,7 +490,7 @@ async function attempt(
           task.setup === "semantic-vera"
           ? ["semantic_search"]
           : task.setup === "herdr"
-            ? ["replicate", "subagent"]
+            ? ["park", "replicate", "restore", "subagent"]
             : task.setup === "web-search"
               ? ["web_search", "image_search", "wait_for_web_searches"]
               : [],

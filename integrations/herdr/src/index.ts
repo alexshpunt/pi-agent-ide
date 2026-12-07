@@ -601,9 +601,15 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                   ok: outcome.complete,
                   effect: outcome.complete ? "applied" : anyEffect ? "unknown" : "not-applied",
                   steps: outcome.steps,
+                  ...(outcome.parkedKept !== undefined && { parkedKept: outcome.parkedKept }),
                   herdrReceipts: receipts,
                 },
-                script: { source, steps: outcome.steps, complete: outcome.complete },
+                script: {
+                  source,
+                  steps: outcome.steps,
+                  complete: outcome.complete,
+                  ...(outcome.parkedKept !== undefined && { parkedKept: outcome.parkedKept }),
+                },
               };
             }
             let exit: AgentExit | undefined;

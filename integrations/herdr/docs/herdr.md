@@ -6,7 +6,7 @@ Use resources to read, search, message and close Herdr agents. Three tools start
 - `subagent`: a fresh agent for work you need back when it does not need your conversation, including a whole issue. You own it.
 - `agent` (deferred, in the `Herdr` namespace): a separate, independent agent for the user. Start one only when the user explicitly asks for it. The user owns it.
 
-You follow your replicas and sub-agents and can claim a free agent with `tame`. See [Closing](#closing) for what to do when a helper finishes.
+You follow your replicas and sub-agents and can claim a free agent with `tame`. See [Closing](#closing) for what to do when a helper finishes, and [Parking](#parking) for a helper you will need again.
 
 ## Profiles
 
@@ -15,6 +15,8 @@ Read `herdr:profiles` for the user's workflow profiles: each one's id, name, mod
 ## Addresses
 
 Read `herdr:` to list Pi agents. Use a terminal address from that list, such as `herdr:workstation/t7`, for its status and latest timeline. Names are display labels and do not select a terminal. Read `herdr:<terminal>/subtree` for everything an agent owns, at any depth: each line gives the terminal, name, status, depth and how it is owned (`subagent`, `replica` or `tamed`). Agents you started with `agent` belong to the user and never appear there. In the `herdr:` list, an agent whose owner is gone (closed, finished or its Pi exited) says `orphan of <terminal>`: nobody follows it now.
+
+After the agents, `herdr:` lists your parked helpers under `Parked:`, one line each: bookmark id, name, how it is owned, how long ago it was parked, its model, its folder and the first words of its task. The section is absent when nothing is parked, and when the App cannot list bookmarks. See [Parking](#parking). Read `herdr:parked/<id>` for one bookmark in full.
 
 The timeline starts at the last assistant reply and includes subsequent reasoning and calls. Calls marked `(running)` or `(failed)` describe their current state. Tool results appear in history only. An unchanged reply is replaced with a short notice on a repeated read. Reloading Pi clears this per-session cursor.
 
@@ -108,13 +110,33 @@ The call returns once the sub-agent answered for the first time; a profile's fal
 
 `subagent` fails without starting anything with `HERDR_UNKNOWN_PROFILE` (read `herdr:profiles`), `HERDR_SUBAGENT_UNSUPPORTED` when Herdr App is too old, `HERDR_INVALID_FOLDER` and `HERDR_SUBAGENT_REFUSED`. `HERDR_SUBAGENT_NOT_STARTED` means its tab opened but its model failed or it exited: read it for the error and close it with `delete`. `HERDR_SUBAGENT_FAILED` and `HERDR_OUTCOME_UNKNOWN` can mean the launch effect is unknown: follow the inspection and recovery steps above before starting another agent.
 
+## Parking
+
+A helper that is idle and may be needed again, such as a standing project manager between requests, costs a Pi process and keeps sending idle reminders. `park({terminal})` closes it for real, like `delete`, and keeps a bookmark of it in Herdr App: its name, how it is owned, its first task, its Pi session file, folder, machine, model and thinking level, and the command that reopens it. Nothing of it stays in the sidebar, and no stop notice or idle reminder arrives for it. The result names the bookmark (`pk-…`) and its name. Bookmarks survive a Pi reload, compaction and restart, because the App keeps them under your Pi session. Parking a terminal that is already parked changes nothing and names the same bookmark.
+
+`restore({bookmark, message?})` starts a new Pi on the bookmarked session file, with the same name, model, thinking level, folder and role, in a new space. `bookmark` is the id or the name from the `Parked:` section of `herdr:`. The optional `message` is the first request for the restored helper; Herdr tags it with you as sender, so do not add a tag. Without it the helper comes up idle. The result is a launch result with a new terminal address, and you follow the restored helper like a fresh one: its startup is watched, each stop arrives as a notice, and it survives a reload. A restored helper is the same agent as before, with its conversation intact; the old terminal address is gone. A read of the old address says it is parked and names the bookmark.
+
+Only the recorded owner can park a helper of its own, a replica or sub-agent that is idle. `park` refuses without closing anything, with a code and the blocking items as data:
+
+- `HERDR_PARK_NOT_OWNER`: you are not the recorded owner, or your read of the owner is stale. `HERDR_PARK_NOT_HELPER`: the agent is tamed or was started by the user.
+- `HERDR_PARK_STALE`: its Pi or session changed since your read; read it again. `HERDR_PARK_SPLIT_TAB`: its tab holds other panes.
+- `HERDR_PARK_DESCENDANTS`: it owns agents that have not finished; the data lists them. Park or close them first, or delete its `/subtree`.
+- `HERDR_PARK_WORKING`: it is not idle. The reason is `turn`, `hold`, `busy`, `question`, `pending` or `unreadable`, and the data lists the pending work: background shells, followed helpers, waits, questions and an open task bound with `bind_task`. Wait for it, or end that work.
+- `HERDR_PARK_NOT_REOPENABLE`: Herdr cannot reopen it on its own session; `delete` it instead. `HERDR_PARK_FULL`: you hold 32 bookmarks; the data lists them, and `delete` on `herdr:parked/<id>` forgets one. `HERDR_PARK_CONFLICT`: the bookmark list changed under the App; try again.
+
+`restore` refuses without starting anything with `HERDR_PARK_UNKNOWN` (no such bookmark of yours), `HERDR_PARK_BUSY` (another restore of it is running), `HERDR_PARK_SESSION_OPEN` (a running agent already holds the session; the data names it), `HERDR_PARK_UNAVAILABLE` (its machine is disconnected, or its folder or session file is gone; the bookmark stays), `HERDR_PARK_RESTORED_BY_USER` and `HERDR_PARK_LAUNCH_FAILED` (the bookmark stays and you can try again). When the user restored a bookmark in the App, it shows `restored by the user as herdr:<terminal>` and the agent is the user's: claim it with `tame`.
+
+`delete({path: "herdr:parked/<id>"})` forgets a bookmark for good. The session file stays on disk, but nothing points at it. A bookmark of an owner that is gone stays, and the user can restore or forget it in the App.
+
+`HERDR_PARK_FAILED`, `HERDR_OUTCOME_UNKNOWN` and `HERDR_INVALID_REPLY` have an unknown effect: read `herdr:` before anything else. A Parked line for the helper means the park went through, and a running agent means it did not. Repeating `park` is safe, and repeating `restore` reuses the bookmark's request key and starts no duplicate. `HERDR_PARK_UNSUPPORTED` means Herdr App is too old: update it and reload Pi; nothing happened. A park or restore cut by a message that arrived at the same moment delays the work: the restored helper continues an interrupted turn.
+
 ## Closing
 
 `delete({path: "herdr:<terminal>"})` ends that Pi and closes its tab; the space closes with its last tab. An asleep agent can be deleted without waking it. Read the agent in this session first, as for a write, unless it is your replica or sub-agent; a `wait_for_agents` result counts. A refused delete leaves the agent running: `HERDR_READ_FIRST` without a read, `HERDR_STALE_TARGET` after its Pi or session changed (read it again), `HERDR_DELETE_SELF` for your own terminal, `HERDR_DELETE_SPLIT_TAB` for a tab that holds other panes, `HERDR_UNKNOWN_AGENT` when the terminal is gone, `HERDR_DELETE_UNSUPPORTED` when Herdr App is too old and needs an update and a Pi reload, and `HERDR_DELETE_HAS_CHILDREN` when the agent still owns live agents (see below). `HERDR_DELETE_FAILED` has an unknown effect: read `herdr:` before retrying.
 
 An agent's children are its responsibility, so `delete` refuses an agent that owns live sub-agents, replicas or tamed helpers, at any depth. `HERDR_DELETE_HAS_CHILDREN` lists each one (terminal, name, status, depth, how it is owned) and closes nothing. Write to the agent so it lets its children finish and closes them itself, then delete it. When it cannot do that, because it hung, its Pi is gone or it is asleep for good, the owner closes everything at once with `delete({path: "herdr:<terminal>/subtree"})`; read the same address first to see what it will close. The cascade works from the App's list of descendants, not from inspecting the agent, so a hung or dead target does not stop it. It closes the deepest agents first, then the target, and reports each closed, released or failed agent. A tamed helper under the subtree is released, not closed, and nothing below it is touched. If any agent fails to close, nothing above it is closed, so no agent is left without its owner. Only the target's owner may use it (anyone, for an orphan whose owner is gone); an agent nobody owns is the user's and needs your read first. It refuses a subtree that contains your own terminal (`HERDR_DELETE_SELF`) and an agent owned by another session (`HERDR_DELETE_NOT_OWNER`).
 
-Use each helper for one assignment. After checking its finished result, close a replica or sub-agent you launched with `delete`. Release a helper you claimed with `tame` instead of deleting it. Start or claim a new helper for new work. Keep a helper open and give it new requests only if its assignment explicitly says to stay open and take them, as with a standing project manager.
+Use each helper for one assignment. After checking its finished result, close a replica or sub-agent you launched with `delete`, which ends it and leaves no way back. Release a helper you claimed with `tame` instead of deleting it. Start or claim a new helper for new work. Keep a helper open and give it new requests only if its assignment explicitly says to stay open and take them, as with a standing project manager; while such a helper has nothing open, [park](#parking) it between requests and restore it for the next one instead of leaving it running.
 
 Agents started with `agent` belong to the user and stay open until the user decides to close them.
 

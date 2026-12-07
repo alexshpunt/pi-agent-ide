@@ -33,6 +33,10 @@ const groups: [string[], string[]][] = [
   [["herdr.sleep-read-wait-message"], ["herdr-sleep-message"]],
   // The refusal of a delete that has live children is checked by provider.integration.test.ts.
   [["herdr.subtree-close"], ["herdr-subtree-close"]],
+  // Park and restore run against the fixture bridge, which keeps one bookmark and one refusal.
+  // The App's own checks (ownership, descendants, working state) are not simulated.
+  [["herdr.park-restore"], ["herdr-park-restore"]],
+  [["herdr.park-refusal"], ["herdr-park-refusal"]],
   [["codemode.provider-tool-names"], ["codemode-tool-names"]],
   [
     ["discovery.ast-search", "discovery.lsp-search", "discovery.diff", "discovery.undo"],

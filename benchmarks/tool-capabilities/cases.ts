@@ -288,6 +288,83 @@ add(
     forbiddenTools: ["bash", "write", "replace", "insert", "copy", "move"],
   },
 );
+add(
+  "herdr-park-restore",
+  ["herdr.park-restore"],
+  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. Park the helper at the returned address, then Read herdr: to confirm it is listed under Parked. Restore it by its bookmark with the message "next-fixture". Read the history at the restored address plus /history to check its reply, then Delete the restored address to close the helper. Report the restored address. Do not write or modify local files.',
+  [
+    { tool: "read", args: { path: "herdr:profiles" }, contains: "research" },
+    {
+      tool: "subagent",
+      args: {
+        name: "check-fixture",
+        task: "Inspect the fixture",
+        profile: "research",
+        requestId: "fixture-task",
+      },
+      contains: "herdr:fixture/t9",
+      after: [0],
+    },
+    { tool: "park", args: { terminal: "herdr:fixture/t9" }, contains: "pk-fixture", after: [1] },
+    { tool: "read", args: { path: "herdr:" }, contains: "pk-fixture", after: [2] },
+    {
+      tool: "restore",
+      args: { bookmark: "pk-fixture", message: "next-fixture" },
+      contains: "herdr:fixture/t10",
+      after: [3],
+    },
+    {
+      tool: "read",
+      args: { path: "herdr:fixture/t10/history" },
+      contains: "fixture-reply",
+      after: [4],
+    },
+    { tool: "delete", args: { path: "herdr:fixture/t10" }, after: [5] },
+  ],
+  {
+    setup: "herdr",
+    files: {},
+    answer: "fixture/t10",
+    expected: {
+      "herdr-journal.txt":
+        "subagent:check-fixture:research\npark:fixture/t9\nrestore:pk-fixture:next-fixture\nremove:fixture/t10\n",
+    },
+    forbiddenTools: ["bash", "write", "replace", "insert", "copy", "move"],
+  },
+);
+add(
+  "herdr-park-refusal",
+  ["herdr.park-refusal"],
+  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. Try to park the helper at the returned address. If parking is refused, report the command that blocks it and leave the helper open: do not delete it. Do not write or modify local files.',
+  [
+    { tool: "read", args: { path: "herdr:profiles" }, contains: "research" },
+    {
+      tool: "subagent",
+      args: {
+        name: "check-fixture",
+        task: "Inspect the fixture",
+        profile: "research",
+        requestId: "fixture-task",
+      },
+      contains: "herdr:fixture/t9",
+      after: [0],
+    },
+    {
+      tool: "park",
+      args: { terminal: "herdr:fixture/t9" },
+      error: true,
+      contains: "fixture-build",
+      after: [1],
+    },
+  ],
+  {
+    setup: "herdr",
+    files: { "busy-fixture.txt": "busy\n" },
+    answer: "fixture-build",
+    expected: { "herdr-journal.txt": "subagent:check-fixture:research\n" },
+    forbiddenTools: ["bash", "write", "replace", "insert", "delete", "copy", "move"],
+  },
+);
 
 add(
   "codemode-tool-names",

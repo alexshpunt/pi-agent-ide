@@ -1456,6 +1456,8 @@ export class HerdrService {
         });
       }
     }
+    // A close never touches bookmarks; say how many remain. An old App has none to report.
+    const kept = (await this.parkedQuietly()).length;
     return {
       target: target.terminal,
       steps,
@@ -1463,6 +1465,7 @@ export class HerdrService {
       complete:
         targetClosed &&
         steps.every((step) => step.action !== "failed" && step.action !== "skipped"),
+      ...(kept > 0 && { parkedKept: kept }),
     };
   }
 }
@@ -1480,15 +1483,20 @@ export interface SubtreeResult {
   closed: string[];
   /** The target is closed and every step went through. */
   complete: boolean;
+  /** How many parked bookmarks the App holds for the caller; closing never removes them. */
+  parkedKept?: number;
 }
 export function subtreeSummary(result: SubtreeResult): string {
   const lines = result.steps.map(
     (step) =>
       `${step.action} ${step.terminal}${step.name && step.name !== step.terminal ? ` ${oneLine(step.name)}` : ""}${step.reason ? `: ${oneLine(step.reason)}` : ""}`,
   );
+  const kept = result.parkedKept
+    ? `\n${result.parkedKept} parked ${result.parkedKept === 1 ? "bookmark" : "bookmarks"} kept`
+    : "";
   return result.complete
-    ? `Closed the subtree of ${result.target}:\n${lines.join("\n")}`
-    : `The subtree of ${result.target} is not fully closed. Read herdr: before retrying:\n${lines.join("\n")}`;
+    ? `Closed the subtree of ${result.target}:\n${lines.join("\n")}${kept}`
+    : `The subtree of ${result.target} is not fully closed. Read herdr: before retrying:\n${lines.join("\n")}${kept}`;
 }
 export function historyText(items: HistoryItem[]): string {
   return items
