@@ -96,13 +96,7 @@
       "default": "off",
       "group": "ui",
       "reload": "live",
-      "control": {
-        "type": "enum",
-        "choices": [
-          { "value": "off", "label": "Off" },
-          { "value": "on", "label": "On" }
-        ]
-      }
+      "control": { "type": "toggle", "on": "on", "off": "off" }
     },
     {
       "id": "ui.diffs",
@@ -192,6 +186,42 @@
       "group": "features",
       "reload": "reload",
       "control": { "type": "number", "min": 0.1, "unit": "min" }
+    },
+    {
+      "id": "lsp.rust-analyzer.max-instances",
+      "name": "rust-analyzer instances per machine",
+      "description": "Most rust-analyzer servers that run at once across all Pi sessions on this machine. Starting another stops the least recently used idle one; if all are busy, the request waits briefly. Use a whole number; 0 means no limit.",
+      "default": "2",
+      "group": "features",
+      "reload": "reload",
+      "control": { "type": "string" }
+    },
+    {
+      "id": "lsp.rust-analyzer.idle-timeout",
+      "name": "rust-analyzer idle timeout",
+      "description": "Minutes without requests, in total, before rust-analyzer stops. It replaces the language server idle timeout for rust-analyzer. Use a positive number.",
+      "default": "5",
+      "group": "features",
+      "reload": "reload",
+      "control": { "type": "string" }
+    },
+    {
+      "id": "lsp.low-memory-threshold",
+      "name": "Language server low-memory threshold",
+      "description": "Gigabytes of available system memory below which idle language servers stop, least recently used first. Use a number; 0 turns it off.",
+      "default": "3",
+      "group": "features",
+      "reload": "reload",
+      "control": { "type": "string" }
+    },
+    {
+      "id": "lsp.restart-above-memory",
+      "name": "Language server restart memory",
+      "description": "Gigabytes of memory above which a language server, with its child processes, is stopped and started again by the next request. Use a number; 0 turns it off.",
+      "default": "8",
+      "group": "features",
+      "reload": "reload",
+      "control": { "type": "string" }
     }
   ],
   "modules": [

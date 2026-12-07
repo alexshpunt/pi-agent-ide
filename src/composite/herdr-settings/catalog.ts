@@ -27,6 +27,8 @@ export interface HerdrCatalog {
     readonly reload: "live" | "reload";
     readonly control:
       | { readonly type: "enum"; readonly choices: readonly { value: string; label: string }[] }
+      /** A two-state choice stored as the words `on` and `off`: a toggle, not a segmented control. */
+      | { readonly type: "toggle"; readonly on: string; readonly off: string }
       | { readonly type: "number"; readonly min: number; readonly unit: string }
       | { readonly type: "string" };
   }[];
@@ -52,11 +54,15 @@ const NUMBER_PREFERENCES: Readonly<Record<string, { min: number; unit: string }>
 };
 
 function control(preference: AgentIdePreference): HerdrCatalog["preferences"][number]["control"] {
-  if (preference.kind === "choice")
+  if (preference.kind === "choice") {
+    const values = preference.values.map(({ value }) => value).sort();
+    if (values.length === 2 && values[0] === "off" && values[1] === "on")
+      return { type: "toggle", on: "on", off: "off" };
     return {
       type: "enum",
       choices: preference.values.map(({ value, label }) => ({ value, label })),
     };
+  }
   const number = NUMBER_PREFERENCES[preference.id];
   return number ? { type: "number", ...number } : { type: "string" };
 }
