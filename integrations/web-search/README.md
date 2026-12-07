@@ -137,6 +137,10 @@ Supported standard environment names are:
 
 The retained legacy credential form is `PI_AGENT_IDE_SEARCH_<ID>_API_KEY`, where `<ID>` is the provider entry `id`, or the provider name when no ID is set. Non-alphanumeric characters become underscores and the name is uppercased. This legacy name is checked before the provider's standard environment name.
 
+#### Herdr Settings
+
+Herdr Settings (Account → Extension keys) can add, replace and remove the Serper key and the Catbox user hash through `src/credentials-adapter.ts`, declared as `herdrCredentials` in `package.json`. It writes only the key in the global `websearch.json`, keeps every other field and never writes a project file. It shows which source is in effect by running this package's own config loader, so the answer follows the precedence above. Neither key can be checked without a side effect (a Serper request can use credits; every Catbox request type changes something), so a saved key shows as unverified. The adapter runs in the settings service under Node's type stripping: the package must not sit under `node_modules`.
+
 ## Doctor command
 
 Run `/pi-web-search-doctor` in Pi to check the search configuration for the active working directory. The command does not search, probe native-model capability, change configuration, or register another agent tool. It reports:
