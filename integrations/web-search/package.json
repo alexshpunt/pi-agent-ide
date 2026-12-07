@@ -47,6 +47,10 @@
   "engines": {
     "node": ">=24"
   },
+  "herdrSettings": {
+    "contract": 1,
+    "adapter": "./src/settings-adapter.mjs"
+  },
   "pi": {
     "extensions": [
       "./index.ts"
