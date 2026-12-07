@@ -260,6 +260,8 @@ These options can start Cargo compilation during workspace loading, not just aft
 
 Use the global tool configuration directory for a machine-wide opt-in instead. Restart Pi or use `/reload` after changing either file. Remove the overrides to restore the safe defaults. See [rust-analyzer configuration](https://rust-analyzer.github.io/book/configuration.html) for its individual check options.
 
+Memory: on a large workspace (herdr-app, about 5.4 GiB per server) no further rust-analyzer option gave a large saving with identical answers, so the built-in entry adds none. `lru.capacity` and `numThreads` did not change memory. `cachePriming.enable: false` saves about 0.5 GiB per server with the same answers, but the first `lsp_search` result comes about 10 seconds later; add it to a custom entry only when memory matters more than that delay. `cargo.noDeps: true` cuts a server to under 1 GiB but makes rust-analyzer report false type errors and lose cross-crate references, so do not use it for diagnostics. The language server memory limits below bound the total instead.
+
 ### Language server memory limits
 
 Language servers can hold gigabytes each, and the Pi sessions of one machine share them. The shared server host enforces these limits for all sessions of the machine and user, with these IDE settings:
