@@ -6,7 +6,7 @@ import { issueSource } from "#agent-data/task-state/address.ts";
 import { formatBoundContext } from "#agent-data/task-state/bound-context.ts";
 import { failureCode, type TaskState } from "#agent-data/task-state/service.ts";
 import { BINDING_ENTRY, CONTEXT_MESSAGE, restoreBindingEntry } from "./binding.ts";
-import { BoundTaskPending, type Known, publishBoundTask } from "./pending.ts";
+import { BoundTaskPending, type Known, publishBoundTask, statusOf } from "./pending.ts";
 
 /** The longest the end of a run waits for the bound task's status before it settles anyway. */
 const REFRESH_BEFORE_SETTLE_MS = 5000;
@@ -120,7 +120,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
         const task = await state.findCard({ cwd: context.cwd }, identifier);
         if (task) {
           card = `: ${task.title} [${task.status}]`;
-          observed = { kind: "status", status: task.status };
+          observed = statusOf(task);
         } else {
           observed = { kind: "no-provider" };
           note =

@@ -1,14 +1,16 @@
 import { AgentDataError, type AgentDataEffect } from "#agent-data/errors.ts";
 import { checkOneLine, invalid, normalizeTaskId } from "#agent-data/identifiers.ts";
-import type {
-  NewTask,
-  Receipt,
-  Task,
-  TaskComment,
-  TaskFilter,
-  TaskPage,
-  TaskProvider,
-  TaskUpdate,
+import {
+  STATUS_TYPES,
+  type NewTask,
+  type Receipt,
+  type StatusType,
+  type Task,
+  type TaskComment,
+  type TaskFilter,
+  type TaskPage,
+  type TaskProvider,
+  type TaskUpdate,
 } from "#agent-data/providers.ts";
 
 /** What one backend operation of pi-agent-linear answered; `data` is its parsed JSON. */
@@ -39,6 +41,8 @@ export interface LinearTaskOptions {
   readonly project?: string;
 }
 
+/** How long a read of the team's statuses is reused. */
+const STATUS_TYPES_TTL_MS = 10 * 60_000;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 250;
 const MAX_LABELS = 50;
@@ -59,6 +63,10 @@ function object(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+function isStatusType(value: string): value is StatusType {
+  return (STATUS_TYPES as readonly string[]).includes(value);
 }
 
 function malformed(): AgentDataError {
@@ -206,8 +214,45 @@ export class LinearTaskProvider implements TaskProvider {
     return { task: toTask(object(data)?.issue ?? data) };
   }
 
+  /** The task with the category of its status, which Linear keeps per team and status name. */
   async get(taskId: string): Promise<Task> {
-    return this.fetch(normalizeTaskId(taskId));
+    const task = await this.fetch(normalizeTaskId(taskId));
+    const statusType = await this.statusTypeOf(task.status);
+    return statusType ? { ...task, statusType } : task;
+  }
+
+  private statusTypes:
+    | { readonly readAt: number; readonly byName: Map<string, StatusType> }
+    | undefined;
+
+  /**
+   * The category of a status name from the team's workflow, or undefined when Linear cannot say:
+   * a failed read is not an answer, and the caller then falls back to the name.
+   */
+  private async statusTypeOf(name: string): Promise<StatusType | undefined> {
+    const cached = this.statusTypes;
+    if (!cached || Date.now() - cached.readAt >= STATUS_TYPES_TTL_MS) {
+      try {
+        const receipt = await this.operations.invoke("list_issue_statuses", { team: this.team });
+        if (receipt.effect !== "applied" || receipt.error)
+          return cached?.byName.get(name.toLowerCase());
+        const byName = new Map<string, StatusType>();
+        const data = object(receipt.data);
+        const rows = Array.isArray(receipt.data)
+          ? receipt.data
+          : (data?.statuses ?? data?.issueStatuses ?? data?.nodes);
+        for (const row of Array.isArray(rows) ? rows : []) {
+          const status = object(row);
+          const type = typeof status?.type === "string" ? status.type.toLowerCase() : "";
+          if (typeof status?.name === "string" && isStatusType(type))
+            byName.set(status.name.toLowerCase(), type);
+        }
+        this.statusTypes = { readAt: Date.now(), byName };
+      } catch {
+        return cached?.byName.get(name.toLowerCase());
+      }
+    }
+    return this.statusTypes?.byName.get(name.toLowerCase());
   }
 
   async update(
