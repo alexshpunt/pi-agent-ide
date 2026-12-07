@@ -18,6 +18,10 @@ import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shel
 import { registerTerminalTools } from "#src/plugins/pi-agent-ide-terminal/src/tools.ts";
 import { TerminalUi } from "#src/plugins/pi-agent-ide-terminal/src/ui.ts";
 import { registerTerminalOrigins } from "#src/plugins/pi-agent-ide-terminal/src/origin.ts";
+import {
+  TerminalBridge,
+  takeBridgeEndpoint,
+} from "#src/plugins/pi-agent-ide-terminal/src/bridge/terminal-bridge.ts";
 import { toolPresentation } from "#src/composite/presentation.ts";
 import type { BuiltinExtensionContext } from "#src/composite/selection.ts";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
@@ -60,8 +64,15 @@ export default async function registerTerminal(
   const removePendingPublisher = publishPendingWork(pi, () =>
     terminalPendingWork(manager, ownerSessionId),
   );
+  // A GUI host that started this Pi passes a private endpoint in the environment.
+  const bridgeEndpoint = takeBridgeEndpoint();
+  const bridge =
+    bridgeEndpoint === undefined
+      ? undefined
+      : new TerminalBridge(manager, bridgeEndpoint, currentSessionId);
   pi.on("session_start", (_event, context) => {
     ownerSessionId = context.sessionManager.getSessionId();
+    bridge?.ownerChanged();
   });
   await Promise.all([
     registerTerminalResources(pi, manager, currentSessionId),
@@ -135,6 +146,7 @@ export default async function registerTerminal(
   pi.on("agent_settled", (_event, context) => ui.onAgentSettled(context));
   pi.on("session_shutdown", async (event) => {
     removePendingPublisher();
+    bridge?.dispose();
     removeSteeringObserver();
     ui.dispose();
     removeProcessProvider();
