@@ -40,6 +40,17 @@ import { registerReplicate } from "./replicate.ts";
 import { registerSubagent } from "./subagent.ts";
 import { registerRecovery } from "./recovery.ts";
 
+/**
+ * Delete refusals whose text is the instruction: an agent sees only a thrown error's code, so these
+ * come back as a result that carries the message.
+ */
+const DELETE_REFUSALS = [
+  "HERDR_DELETE_HAS_CHILDREN",
+  "HERDR_DELETE_NOT_OWNER",
+  "HERDR_DELETE_SELF",
+  "HERDR_DELETE_UNSUPPORTED",
+  "HERDR_DELETE_FAILED",
+];
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -509,7 +520,9 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
               } catch (error) {
                 if (
                   !(error instanceof ResourceError) ||
-                  !["HERDR_NOT_SUBMITTED", "HERDR_OUTCOME_UNKNOWN"].includes(error.code)
+                  !["HERDR_NOT_SUBMITTED", "HERDR_OUTCOME_UNKNOWN", ...DELETE_REFUSALS].includes(
+                    error.code,
+                  )
                 )
                   throw error;
                 return {
@@ -552,6 +565,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                   "HERDR_OUTCOME_UNKNOWN",
                   "HERDR_RECOVERY_UNSUPPORTED",
                   "HERDR_RECOVERY_STORAGE",
+                  ...DELETE_REFUSALS,
                 ].includes(error.code)
               )
                 throw error;
