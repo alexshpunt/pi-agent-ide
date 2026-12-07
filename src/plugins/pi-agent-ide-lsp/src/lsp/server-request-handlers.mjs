@@ -7,7 +7,16 @@ import path from "node:path";
 import { URI } from "vscode-uri";
 
 /** Version of the shared server host protocol; part of every shared server key. */
-export const SHARED_SERVER_PROTOCOL = 4;
+export const SHARED_SERVER_PROTOCOL = 5;
+
+/**
+ * Private host notification: the host stops its server for a reason of its own, such as a memory
+ * limit, and closes the session next. The parameters name the reason.
+ */
+export const SHARED_SERVER_STOPPED = "pi/sharedServerStopped";
+
+/** Error code of an attach that waited for a free slot in vain. */
+export const SHARED_SERVER_LIMIT = "SERVER_LIMIT";
 
 /** Private host response: resync from disk before asking again, not a server-side retry. */
 export const SHARED_SOURCE_CHANGED = -32090;
