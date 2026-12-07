@@ -37,6 +37,8 @@ type Fake = {
   holdReply?: (command: string, args: Record<string, unknown>) => Promise<void> | undefined;
   route?: { root: string; moved: boolean };
   retainedExit?: boolean;
+  /** The Pi is gone and only a shell is left: its ownership cannot be read by identity any more. */
+  piGone?: boolean;
   exit?: AgentExit;
   inspectFailures?: number;
   ownershipReadFailures?: number;
@@ -152,6 +154,8 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
             return inspected;
           }
           if (name === "agent.ownership") {
+            if (replica.piGone && args.expected)
+              throw new Error("The target Pi changed; inspect it again before changing ownership");
             if (args.action === "read" && (replica.ownershipReadFailures ?? 0) > 0) {
               replica.ownershipReadFailures = (replica.ownershipReadFailures ?? 0) - 1;
               throw new Error("temporary ownership failure");
@@ -2525,6 +2529,33 @@ describe("replica watcher", () => {
       replica.listed = false;
       await until(() => h.sent.length > 0);
       expect(h.sent[0].details.status).toBe("exited");
+      await settle();
+      expect(h.sent).toHaveLength(1);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("reports the exit of a helper whose Pi left a live shell, whose ownership no longer reads by identity", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await until(() => h.entries.some((item) => item.customType === "herdr-helper-identity"));
+      replica.status = "exited";
+      replica.state = "live";
+      replica.answers = false;
+      replica.retainedExit = true;
+      replica.piGone = true;
+      await until(() => h.sent.length > 0);
+      // No recorded exit: the Pi may be resumed in that shell, so the notice is not final.
+      expect(h.sent[0].details).toMatchObject({ status: "exited", final: false });
       await settle();
       expect(h.sent).toHaveLength(1);
     } finally {

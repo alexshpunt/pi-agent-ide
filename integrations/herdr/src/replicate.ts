@@ -1013,6 +1013,10 @@ export class ReplicaWatcher {
         );
       } catch {
         if (await relocated()) return "changed";
+        // A Pi that left its terminal for a shell has no identity to read ownership by, and never will:
+        // waiting for the read would hold its exit notice back for good.
+        const left = await this.service.retainedExit(terminal).catch(() => undefined);
+        if (left?.state === "live") return true;
         try {
           const latest = await this.service.inspect(`herdr:${terminal}`);
           if (latest.pid !== identity.pid || latest.session !== identity.session) return "changed";
