@@ -246,8 +246,7 @@ export const adapter = {
  * @param {(object: JsonObject) => void} change
  */
 async function write(ctx, expectedRevision, change) {
-  /** @type {string | undefined} */
-  let revision;
+  let revision = "";
   await storeFor(ctx).update(undefined, (object) => {
     checkShape(ctx, object);
     const currentRevision = revisionOf(object.maxResults);

@@ -55,7 +55,7 @@ let agentDir: string;
 let projectRoot: string;
 const file = () => path.join(agentDir, "websearch.json");
 const ctx = () => ({ agentDir, projectRoot, JsonStore: TestStore, SettingsError: TestError });
-const saved = (): Record<string, unknown> => JSON.parse(readFileSync(file(), "utf8"));
+const saved = () => JSON.parse(readFileSync(file(), "utf8")) as Record<string, unknown>;
 const read = () => adapter.read(ctx());
 const set = (value: number, expectedRevision: string) =>
   adapter.set(ctx(), { value, expectedRevision });
