@@ -83,6 +83,11 @@ test.each([false, true])(
         ["allow-delete", "herdr_fixture", { mode: "idle" }],
         ["delete", "delete", { path: "herdr:t7" }],
         ["write-after-delete", "write", { path: "herdr:t7", content: "after-delete-fixture" }],
+        ["children-state", "herdr_fixture", { mode: "children" }],
+        ["children-read", "read", { path: "herdr:t7" }],
+        ["children-refused", "delete", { path: "herdr:t7" }],
+        ["children-listing", "read", { path: "herdr:t7/subtree" }],
+        ["children-cascade", "delete", { path: "herdr:t7/subtree" }],
         ["unavailable-state", "herdr_fixture", { mode: "unavailable" }],
         ["unavailable", "read", { path: "herdr:t7" }],
       ];
@@ -129,6 +134,7 @@ test.each([false, true])(
         "delete-size-native": "HERDR_NOT_SUBMITTED",
         replace: "UNSUPPORTED_OPERATION",
         "write-after-delete": "HERDR_READ_FIRST",
+        "children-refused": "HERDR_DELETE_HAS_CHILDREN",
         "wake-failed": "HERDR_WAKE_FAILED",
         unavailable: "HERDR_UNAVAILABLE",
       };
@@ -244,12 +250,22 @@ test.each([false, true])(
       ).toEqual([1, 1, 2, 2, 2, 2, 2, 2]);
       expect(
         requests.filter((request) => ["agent.stop", "agent.remove"].includes(request.name)),
-      ).toEqual(
-        Array.from({ length: 5 }, () => ({
+      ).toEqual([
+        ...Array.from({ length: 5 }, () => ({
           name: "agent.remove",
           args: { terminal: "t7", pid: 2, session: "target-2" },
         })),
-      );
+        // The refused delete closed nothing; the subtree delete closes the deepest agent first.
+        { name: "agent.remove", args: { terminal: "t31", pid: 31, session: "child-t31" } },
+        { name: "agent.remove", args: { terminal: "t30", pid: 30, session: "child-t30" } },
+        { name: "agent.remove", args: { terminal: "t7", pid: 2, session: "target-2" } },
+      ]);
+      expect(getToolResultText(result, "children-refused")).toContain("t30");
+      expect(getToolResultText(result, "children-refused")).toContain("t31");
+      expect(getToolResultText(result, "children-listing")).toContain("t31");
+      expect(getToolExecutionDetails(getToolExecution(result, "children-cascade"))).toMatchObject({
+        metadata: { semanticAction: { kind: "herdr-delete-subtree", ok: true, effect: "applied" } },
+      });
       expect(getToolResultText(result, "delete")).toContain("herdr:t7");
       expect(
         requests.find(

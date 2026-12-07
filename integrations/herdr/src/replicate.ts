@@ -10,6 +10,7 @@ import {
   launchedHelperGuidance,
   steerHelperGuidance,
 } from "./helper-guidance.ts";
+import { blockers, type DescendantNode } from "./descendants.ts";
 import { idleReminder, stopHead, stopHint, titleOf, type StopFrame } from "./stop-notice.ts";
 import { errorKey, stopWake } from "./stop-wake.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
@@ -1203,6 +1204,7 @@ export class ReplicaWatcher {
         if (status === "idle" || status === "error") idleSince ??= Date.now();
         const final = status === "exited";
         const source = target.source;
+        const orphans = final ? await this.orphansOf(target.listed, source) : undefined;
         const { wake } = stopWake({
           status,
           final,
@@ -1220,6 +1222,7 @@ export class ReplicaWatcher {
           closed: intentionallyClosed(exit),
           failedWake: !!failedWake,
           wake,
+          ...(orphans?.length && { orphans }),
         };
         // A reminder follows a notice that already delivered this timeline, so it renders none.
         const renderReport = reminder
@@ -1403,6 +1406,17 @@ export class ReplicaWatcher {
     }
   }
 
+  /** What a helper that is gone left running: its live descendants, now without an owner. */
+  private async orphansOf(terminal: string, source: string): Promise<DescendantNode[]> {
+    try {
+      const reply = await this.waiter.service.descendants(terminal, source);
+      return reply ? blockers(reply) : [];
+    } catch {
+      // The notice about the exit matters more than the list.
+      return [];
+    }
+  }
+
   private async earlyExit(
     replica: Replica,
     terminal: string,
@@ -1466,6 +1480,7 @@ export class ReplicaWatcher {
         ...(retained !== undefined && { identity: retained }),
       },
     ]);
+    const orphans = await this.orphansOf(terminal, source);
     const exited: StopFrame = {
       kind: replica.kind,
       source,
@@ -1475,6 +1490,7 @@ export class ReplicaWatcher {
       ...(reason && { reason }),
       closed: intentionallyClosed(exit),
       wake: true,
+      ...(orphans.length && { orphans }),
     };
     if (
       replica.after !== stopped &&

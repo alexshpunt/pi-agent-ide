@@ -186,6 +186,11 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
           }
           if (name === "agent.send") return { outcome: "submitted" };
           if (name === "agent.remove") return { outcome: "removed" };
+          if (name === "agent.descendants")
+            return {
+              target: { terminal: args.terminal, state: "live", owner: null },
+              descendants: [],
+            };
           throw new Error(`unexpected ${name}`);
         },
       });

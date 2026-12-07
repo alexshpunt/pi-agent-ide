@@ -2,6 +2,14 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { OwnershipReport, Receipt } from "./ownership-events.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import {
+  blockers,
+  cascadePlan,
+  descendantsReply,
+  nodeLine,
+  subtreeText,
+  type DescendantsReply,
+} from "./descendants.ts";
+import {
   ReadCursor,
   agentStatusOf,
   appReason,
@@ -46,10 +54,11 @@ export interface Agent extends AgentLifecycle {
   pid?: number | null;
   session?: string | null;
 }
-export function agentLine(agent: Agent): string {
+export function agentLine(agent: Agent, orphanOf?: string): string {
   const status = agentStatusOf(agent);
   const reason = status === "exited" ? exitReason(agent.exit) : sleepDetails(agent);
-  return `${agent.terminal} · ${oneLine(agent.name || agent.terminal)} · ${status}${reason ? ` · ${reason}` : ""}`;
+  const orphan = orphanOf ? ` · orphan of ${orphanOf}, which is gone` : "";
+  return `${agent.terminal} · ${oneLine(agent.name || agent.terminal)} · ${status}${reason ? ` · ${reason}` : ""}${orphan}`;
 }
 export function failure(
   code: string,
@@ -77,6 +86,14 @@ export function address(source: string): { terminal: string; history: boolean } 
       "Read herdr: and use an exact displayed terminal address.",
     );
   return { terminal: match[1], history: !!match[2] };
+}
+/**
+ * `herdr:<terminal>/subtree` names an agent together with everything it owns. Only read and delete
+ * accept it, so `address` rejects it for every other operation.
+ */
+export function subtreeAddress(source: string): string | undefined {
+  const match = /^herdr:(?:@terminal\/)?((?:[^\s/:#]+\/)?t[a-zA-Z0-9]+)\/subtree$/u.exec(source);
+  return match?.[1];
 }
 /** The user's workflow profiles: which model and thinking level an agent of each kind of task gets. */
 export const PROFILES = "herdr:profiles";
@@ -326,12 +343,68 @@ export class HerdrService {
     return result.profiles as Profile[];
   }
   async read(source: string, budget: number, receipts?: RecoveryReceipt[]): Promise<string> {
-    if (source === "herdr:")
+    if (source === "herdr:") {
+      const agents = await this.list(true, receipts);
+      const orphans = await this.orphans(agents);
       return (
-        (await this.list(true, receipts)).map(agentLine).join("\n") || "No Pi agents in Herdr."
+        agents.map((agent) => agentLine(agent, orphans.get(agent.terminal))).join("\n") ||
+        "No Pi agents in Herdr."
       );
+    }
     if (source === PROFILES) return profilesText(await this.profiles(receipts));
+    const subtree = subtreeAddress(source);
+    if (subtree) {
+      const reply = await this.descendants(subtree, source, receipts);
+      if (!reply)
+        throw failure("HERDR_DELETE_UNSUPPORTED", source, "Update Herdr App, then reload Pi.");
+      return subtreeText(reply);
+    }
     return this.render(await this.inspect(source, true, receipts), budget);
+  }
+  /**
+   * The owner tree below `terminal`, or every owned agent without one. Undefined when the App is too old
+   * to know descendants; a reply of another shape is an invalid reply.
+   */
+  async descendants(
+    terminal: string | undefined,
+    source: string,
+    receipts?: RecoveryReceipt[],
+  ): Promise<DescendantsReply | undefined> {
+    let value: unknown;
+    try {
+      value = await this.command(
+        "agent.descendants",
+        terminal === undefined ? {} : { terminal },
+        source,
+        null,
+        receipts,
+      );
+    } catch (error) {
+      if (error instanceof Error && /Unsupported Herdr bridge command/iu.test(error.message))
+        return undefined;
+      throw error;
+    }
+    const reply = descendantsReply(value);
+    if (!reply || (terminal !== undefined && !reply.target))
+      throw failure(
+        "HERDR_INVALID_REPLY",
+        source,
+        "Herdr returned an invalid descendants list. Update the App and reload Pi.",
+      );
+    return reply;
+  }
+  /** The listed agents whose owner is gone, by terminal. A listing never fails because of this lookup. */
+  private async orphans(agents: Agent[]): Promise<Map<string, string>> {
+    const marks = new Map<string, string>();
+    if (!agents.length) return marks;
+    try {
+      const reply = await this.descendants(undefined, "herdr:");
+      for (const item of reply?.descendants ?? [])
+        if (item.orphan && item.parent) marks.set(item.terminal, item.parent);
+    } catch {
+      /* No marks beat no listing. */
+    }
+    return marks;
   }
   async inspect(
     source: string,
@@ -922,6 +995,7 @@ export class HerdrService {
         source,
         `Read ${source} in this session before closing it.`,
       );
+    await this.refuseLiveChildren(source, terminal, receipts);
     let result: { exit?: AgentExit } | null | undefined;
     try {
       result = await this.command(
@@ -968,6 +1042,222 @@ export class HerdrService {
     this.sends.delete(`${owner}\0${terminal}`);
     return result?.exit;
   }
+  /**
+   * Closing an agent must not strand what it owns. An App too old to list descendants cannot tell,
+   * and keeps the earlier behaviour.
+   */
+  private async refuseLiveChildren(
+    source: string,
+    terminal: string,
+    receipts?: RecoveryReceipt[],
+  ): Promise<void> {
+    let reply: DescendantsReply | undefined;
+    try {
+      reply = await this.descendants(terminal, source, receipts);
+    } catch (error) {
+      if (error instanceof ResourceError) throw error;
+      throw failure(
+        "HERDR_DELETE_FAILED",
+        source,
+        `Could not list what ${terminal} owns, so nothing was closed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    const live = reply ? blockers(reply) : [];
+    if (!live.length) return;
+    throw Object.assign(
+      failure(
+        "HERDR_DELETE_HAS_CHILDREN",
+        source,
+        `${terminal} still owns ${live.length} live ${live.length === 1 ? "agent" : "agents"}, so nothing was closed:\n${live.map(nodeLine).join("\n")}\nWrite to ${terminal} to let its children finish and close them, then delete it. If it cannot answer (hung, its Pi gone) and it is yours, delete herdr:${terminal}/subtree closes the whole subtree deepest first; read that address to preview it.`,
+      ),
+      { descendants: live },
+    );
+  }
+  /**
+   * Close an agent and everything it owns, deepest first, then the agent. Identities come from the App's
+   * descendant list, never from inspecting the Pi, so a hung or dead target can be closed. A tamed
+   * helper is released after its owner is closed; nothing below it is touched. The target is closed
+   * only when everything under it is, so a failure never strands an agent whose owner is gone.
+   */
+  async removeSubtree(source: string, receipts?: RecoveryReceipt[]): Promise<SubtreeResult> {
+    const terminal = subtreeAddress(source);
+    if (!terminal)
+      throw failure("UNSUPPORTED_OPERATION", source, "Delete herdr:<terminal>/subtree.");
+    const owner = this.owner();
+    const reply = await this.descendants(terminal, source, receipts);
+    if (!reply?.target)
+      throw failure(
+        "HERDR_DELETE_UNSUPPORTED",
+        source,
+        "Update Herdr App, then reload Pi to close a subtree.",
+      );
+    const target = reply.target;
+    // The owner, or anyone for an orphan whose owner is gone; an agent nobody owns is the user's, so it
+    // needs the same read in this session as a plain delete.
+    if (target.owner && !target.orphan && target.owner.session !== owner)
+      throw failure(
+        "HERDR_DELETE_NOT_OWNER",
+        source,
+        `${terminal} belongs to ${target.owner.terminal}. Only its owner closes its subtree.`,
+      );
+    if (!target.owner && !(await this.identity(source, terminal)))
+      throw failure(
+        "HERDR_READ_FIRST",
+        source,
+        `Read ${source} in this session before closing it.`,
+      );
+    const own = await this.bridge()
+      ?.origin?.()
+      .catch(() => undefined);
+    if (
+      own?.terminal &&
+      [target.terminal, ...reply.descendants.map((item) => item.terminal)].some((item) =>
+        sameTerminal(item, own.terminal),
+      )
+    )
+      throw failure(
+        "HERDR_DELETE_SELF",
+        source,
+        "Your own terminal is in this subtree. Nothing was closed.",
+      );
+    const plan = cascadePlan(reply);
+    const steps: SubtreeStep[] = [];
+    const closed = new Set<string>();
+    const failedAncestors = new Set<string>();
+    const byTerminal = new Map(reply.descendants.map((item) => [item.terminal, item]));
+    const forget = (closedTerminal: string) => {
+      closed.add(closedTerminal);
+      if (!this.watchedKey(closedTerminal)) this.unadopt(closedTerminal, owner);
+      this.cursors.forget(owner, closedTerminal);
+      this.sends.delete(`${owner}\0${closedTerminal}`);
+    };
+    const close = async (item: {
+      terminal: string;
+      name: string | null;
+      pid: number | null;
+      session: string | null;
+    }): Promise<SubtreeStep> => {
+      const base = { terminal: item.terminal, name: item.name };
+      if (item.pid === null || item.session === null)
+        return { ...base, action: "failed", reason: "No Pi identity is published for it yet." };
+      try {
+        await this.command(
+          "agent.remove",
+          { terminal: item.terminal, pid: item.pid, session: item.session },
+          `herdr:${item.terminal}`,
+          null,
+          receipts,
+        );
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        if (reason.startsWith("Cannot inspect ") || /not found|unknown agent/iu.test(reason)) {
+          forget(item.terminal);
+          return { ...base, action: "already-gone" };
+        }
+        const effect =
+          error instanceof ResourceError && error.effect === "not-applied"
+            ? "not-applied"
+            : "unknown";
+        return { ...base, action: "failed", reason: appReason(reason) ?? reason, effect };
+      }
+      forget(item.terminal);
+      return { ...base, action: "closed" };
+    };
+    for (const item of plan.close) {
+      if (failedAncestors.has(item.terminal)) {
+        steps.push({ terminal: item.terminal, name: item.name, action: "skipped" });
+        continue;
+      }
+      const step = await close(item);
+      steps.push(step);
+      if (step.action === "failed") {
+        // Everything above a node that stays open must stay open, or it would be orphaned.
+        for (
+          let parent = item.parent ? byTerminal.get(item.parent) : undefined, guard = 0;
+          parent && guard <= byTerminal.size;
+          parent = parent.parent ? byTerminal.get(parent.parent) : undefined, guard++
+        )
+          failedAncestors.add(parent.terminal);
+        failedAncestors.add(target.terminal);
+      }
+    }
+    let targetStep: SubtreeStep;
+    if (failedAncestors.has(target.terminal))
+      targetStep = { terminal: target.terminal, name: target.name, action: "skipped" };
+    else if (target.state === "finished" && target.pid === null)
+      targetStep = { terminal: target.terminal, name: target.name, action: "already-gone" };
+    else targetStep = await close(target);
+    steps.push(targetStep);
+    const targetClosed = targetStep.action === "closed" || targetStep.action === "already-gone";
+    for (const item of plan.release) {
+      const base = { terminal: item.terminal, name: item.name };
+      const holder = item.parent;
+      const holderClosed =
+        holder !== null &&
+        (closed.has(holder) ||
+          byTerminal.get(holder)?.state === "finished" ||
+          (holder === target.terminal && targetClosed));
+      if (!holderClosed || item.pid === null || item.session === null) {
+        steps.push({ ...base, action: "skipped" });
+        continue;
+      }
+      const expected = { pid: item.pid, session: item.session };
+      const itemSource = `herdr:${item.terminal}`;
+      try {
+        const current = await this.command<{ revision?: number } | null>(
+          "agent.ownership",
+          { action: "read", terminal: item.terminal, expected },
+          itemSource,
+        );
+        await this.command(
+          "agent.ownership",
+          {
+            action: "release",
+            terminal: item.terminal,
+            expected,
+            ...(current?.revision !== undefined && { revision: current.revision }),
+          },
+          itemSource,
+        );
+        steps.push({ ...base, action: "released" });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        steps.push({ ...base, action: "failed", reason: appReason(reason) ?? reason });
+      }
+    }
+    return {
+      target: target.terminal,
+      steps,
+      closed: [...closed],
+      complete:
+        targetClosed &&
+        steps.every((step) => step.action !== "failed" && step.action !== "skipped"),
+    };
+  }
+}
+export type SubtreeStep = {
+  terminal: string;
+  name: string | null;
+  action: "closed" | "released" | "already-gone" | "failed" | "skipped";
+  reason?: string;
+  effect?: "not-applied" | "unknown";
+};
+export interface SubtreeResult {
+  target: string;
+  steps: SubtreeStep[];
+  /** Every terminal that is gone now; the caller stops following them. */
+  closed: string[];
+  /** The target is closed and every step went through. */
+  complete: boolean;
+}
+export function subtreeSummary(result: SubtreeResult): string {
+  const lines = result.steps.map(
+    (step) =>
+      `${step.action} ${step.terminal}${step.name && step.name !== step.terminal ? ` ${oneLine(step.name)}` : ""}${step.reason ? `: ${oneLine(step.reason)}` : ""}`,
+  );
+  return result.complete
+    ? `Closed the subtree of ${result.target}:\n${lines.join("\n")}`
+    : `The subtree of ${result.target} is not fully closed. Read herdr: before retrying:\n${lines.join("\n")}`;
 }
 export function historyText(items: HistoryItem[]): string {
   return items

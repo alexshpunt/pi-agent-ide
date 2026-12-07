@@ -57,8 +57,13 @@ export default async function fixture(pi: ExtensionAPI) {
           }
           return { outcome: 'submitted' };
         }
+        if (name === 'agent.descendants') {
+          const node = (terminal: string, parent: string, depth: number) => ({ terminal, name: 'bridge-child-fixture', parent, depth, relation: 'replica', state: 'live', status: 'idle', exited: false, orphan: false, pid: Number(terminal.slice(1)), session: `child-${terminal}` });
+          const descendants = mode === 'children' ? [node('t30', 't7', 1), node('t31', 't30', 2)] : [];
+          return args.terminal === undefined ? { descendants } : { target: { terminal: args.terminal, name: 'bridge-fixture-agent', state: 'live', status: 'idle', exited: false, pid: generation, session: `target-${generation}`, owner: null, orphan: false }, descendants };
+        }
         if (name === 'agent.remove') {
-          if (args.pid !== generation || args.session !== `target-${generation}`) throw Error('The agent PID or session changed.');
+          if (args.terminal === 't7' && (args.pid !== generation || args.session !== `target-${generation}`)) throw Error('The agent PID or session changed.');
           if (mode === 'deadline' || mode === 'size') {
             throw Object.assign(new Error(`\u001b[31mbridge-refusal-${mode}\u001b[0m`), {
               code: 'HERDR_NOT_SUBMITTED', effect: 'not-applied', reason: mode,
