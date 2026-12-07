@@ -31,6 +31,8 @@ const groups: [string[], string[]][] = [
   [["herdr.wait-agents"], ["herdr-wait"]],
   [["herdr.read-wait-exit"], ["herdr-read-wait-exit"]],
   [["herdr.sleep-read-wait-message"], ["herdr-sleep-message"]],
+  // The refusal of a delete that has live children is checked by provider.integration.test.ts.
+  [["herdr.subtree-close"], ["herdr-subtree-close"]],
   [["codemode.provider-tool-names"], ["codemode-tool-names"]],
   [
     ["discovery.ast-search", "discovery.lsp-search", "discovery.diff", "discovery.undo"],

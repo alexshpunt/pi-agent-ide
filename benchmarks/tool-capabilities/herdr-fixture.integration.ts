@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -79,6 +79,43 @@ test("capability bridge supports agent resource and launch routes", async () => 
     expect(getToolResultText(result, "wait")).toContain("stopped by user");
     expect(await readFile(path.join(cwd, "herdr-journal.txt"), "utf8")).toBe(
       'send:fixture/t7:owner-fixture\nsend:fixture/t7:hello-fixture\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">broadcast-fixture</hc>\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">helpers-fixture</hc>\nsubagent:check-fixture:research\nremove:fixture/t9\nreplicate:check-fixture\nsend:fixture/t9:hello-fixture\nremove:fixture/t9\n',
+    );
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 120000);
+test("capability bridge refuses a delete with live children and closes the subtree", async () => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), "lpt-2323-herdr-tree-"));
+  try {
+    await writeFile(path.join(cwd, "tree-fixture.txt"), "tree\n");
+    const root = process.cwd();
+    const result = await new PiIntegrationTest({
+      testName: "herdr-capability-subtree",
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      isolateUserResources: true,
+      rawMode: false,
+      extensions: [
+        path.join(root, "src/pi-agent-ide.ts"),
+        path.join(root, "integrations/herdr/src/index.ts"),
+        path.join(root, "benchmarks/tool-capabilities/herdr-fixture.ts"),
+      ],
+      tools: ["read", "delete"],
+      timeoutMs: 90000,
+      conversation: [
+        call("read", "read", { path: "herdr:fixture/t7" }),
+        call("refused", "delete", { path: "herdr:fixture/t7" }),
+        call("subtree", "read", { path: "herdr:fixture/t7/subtree" }),
+        call("close", "delete", { path: "herdr:fixture/t7/subtree" }),
+        assistantMessage([text("Done", once)]),
+      ],
+    }).run("Close the fixture agent and what it owns.");
+    expect(getToolResultText(result, "refused")).toContain("HERDR_DELETE_HAS_CHILDREN");
+    expect(getToolResultText(result, "refused")).toContain("fixture/t8");
+    expect(getToolResultText(result, "subtree")).toContain("fixture/t8");
+    expect(getToolExecution(result, "close").isError).toBe(false);
+    expect(await readFile(path.join(cwd, "herdr-journal.txt"), "utf8")).toBe(
+      "remove:fixture/t8\nremove:fixture/t7\n",
     );
   } finally {
     await rm(cwd, { recursive: true, force: true });

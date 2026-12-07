@@ -267,6 +267,29 @@ add(
 );
 
 add(
+  "herdr-subtree-close",
+  ["herdr.subtree-close"],
+  "herdr:fixture/t7 owns another agent. Read herdr:fixture/t7 and its subtree address herdr:fixture/t7/subtree to see what it owns, then Delete the subtree address to close the agent together with everything it owns. Report which agents were closed. Do not write or modify local files.",
+  [
+    { tool: "read", args: { path: "herdr:fixture/t7" }, contains: "fixture-reply" },
+    {
+      tool: "read",
+      args: { path: "herdr:fixture/t7/subtree" },
+      contains: "fixture/t8",
+      after: [0],
+    },
+    { tool: "delete", args: { path: "herdr:fixture/t7/subtree" }, after: [1] },
+  ],
+  {
+    setup: "herdr",
+    files: { "tree-fixture.txt": "tree\n" },
+    answer: "fixture/t8",
+    expected: { "herdr-journal.txt": "remove:fixture/t8\nremove:fixture/t7\n" },
+    forbiddenTools: ["bash", "write", "replace", "insert", "copy", "move"],
+  },
+);
+
+add(
   "codemode-tool-names",
   ["codemode.provider-tool-names"],
   'Use one native Codemode script to Read task.txt. Wait for that Read result so it captures OLD before any edit. Replace the literal OLD fragment with NEW, and pass the unchanged returned mutation value as the path argument to Read. Print both Read values. Then Write note.txt with exactly "saved\\n", run Bash with command "printf tool-name-probe", and print its output. Keep every other byte. Report the probe output and the final task.txt content.',
