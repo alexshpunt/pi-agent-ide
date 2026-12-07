@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough, type Readable, type Writable } from "node:stream";
 
-import { SHARED_SERVER_PROTOCOL } from "./server-request-handlers.mjs";
+import { SHARED_SERVER_LIMIT, SHARED_SERVER_PROTOCOL } from "./server-request-handlers.mjs";
 
 /**
  * Pi sessions on one machine share language servers through host processes.
@@ -55,7 +55,12 @@ export function sharedServerLingerOverride(
 }
 
 /** The host script and the local modules it imports, entry first. */
-const HOST_MODULES = ["shared-server-host.mjs", "server-request-handlers.mjs"] as const;
+const HOST_MODULES = [
+  "shared-server-host.mjs",
+  "server-request-handlers.mjs",
+  "shared-server-policy.mjs",
+  "process-memory.mjs",
+] as const;
 const HOST_SCRIPT = HOST_MODULES[0];
 /**
  * A running Pi keeps the code it loaded, but a host it starts later would run whatever is on disk
@@ -101,7 +106,33 @@ export interface LspSharedServerRequest {
   readonly initialize: Readonly<Record<string, unknown>>;
   readonly lingerMs: number;
   readonly timeoutMs: number;
+  /** Executable name of the server; hosts of one class share an instance limit. */
+  readonly serverClass: string;
+  readonly limits?: SharedServerLimits;
+  /** Called with a note for the agent, such as that the attach waited for a free slot. */
+  readonly onNotice?: (text: string) => void;
   readonly signal?: AbortSignal;
+}
+
+/** Limits on this machine's language servers; they are not part of the shared server's identity. */
+export interface SharedServerLimits {
+  /** Servers of this class that may run at once on the machine; absent or 0 is unlimited. */
+  readonly maxInstances?: number;
+  /** How long an attach waits for a free slot when every instance is busy. */
+  readonly waitMs: number;
+  /** Idle servers stop while less memory than this is available; 0 is off. */
+  readonly lowAvailableBytes: number;
+  /** A server above this resident memory is stopped and restarts on the next request; 0 is off. */
+  readonly restartRssBytes: number;
+  /** How often the host checks memory, in milliseconds; absent is every 5 seconds. */
+  readonly monitorMs?: number;
+  /** How long a server must be unused to yield to memory pressure; absent is 10 seconds. */
+  readonly pressureIdleMs?: number;
+}
+
+/** An attach that no slot freed up for within its wait. */
+export class SharedServerLimitError extends Error {
+  readonly code = SHARED_SERVER_LIMIT;
 }
 
 /** Attach Pi sessions to shared language servers of the current user. */
@@ -125,6 +156,8 @@ export class LspSharedServers {
       socket = await waitForHost(socketPath, started, request.signal);
     }
     try {
+      let waitingSince: number | undefined;
+      let waiting: { maxInstances?: unknown } | undefined;
       const reply = await exchange(
         socket,
         {
@@ -137,13 +170,26 @@ export class LspSharedServers {
           initialize: request.initialize,
           lingerMs: request.lingerMs,
           timeoutMs: request.timeoutMs,
+          serverClass: request.serverClass,
+          ...(request.limits && { limits: request.limits }),
         },
-        request.timeoutMs + HOST_START_TIMEOUT_MS,
+        request.timeoutMs + (request.limits?.waitMs ?? 0) + HOST_START_TIMEOUT_MS,
         request.signal,
+        (notice) => {
+          waitingSince ??= Date.now();
+          waiting = notice as { maxInstances?: unknown };
+        },
       );
-      if (typeof reply.pid !== "number")
-        throw new Error(
-          typeof reply.error === "string" ? reply.error : "Shared language server did not attach",
+      if (typeof reply.pid !== "number") {
+        const message =
+          typeof reply.error === "string" ? reply.error : "Shared language server did not attach";
+        throw reply.code === SHARED_SERVER_LIMIT
+          ? new SharedServerLimitError(message)
+          : new Error(message);
+      }
+      if (waitingSince !== undefined)
+        request.onNotice?.(
+          `Waited ${Math.max(1, Math.round((Date.now() - waitingSince) / 1000))} s for a free ${request.serverClass} slot: this machine runs at most ${typeof waiting?.maxInstances === "number" ? waiting.maxInstances : "the configured number of"} instances at once and all of them were busy.`,
         );
       return sharedServer(socket, reply.pid);
     } catch (error) {
@@ -402,26 +448,43 @@ async function waitForHost(
   }
 }
 
-/** Send the attach line and read the host's reply line, leaving later bytes on the socket. */
+/**
+ * Send the attach line and read the host's reply line, leaving later bytes on the socket. A host
+ * that waits for a free slot sends `waiting` lines first; they go to `onWaiting`.
+ */
 function exchange(
   socket: net.Socket,
   request: Record<string, unknown>,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<{ pid?: unknown; error?: unknown }> {
+  onWaiting?: (notice: unknown) => void,
+): Promise<{ pid?: unknown; error?: unknown; code?: unknown }> {
   return new Promise((resolve, reject) => {
     let buffered = Buffer.alloc(0);
     const onData = (chunk: Buffer) => {
       buffered = Buffer.concat([buffered, chunk]);
-      const end = buffered.indexOf(10);
-      if (end === -1) return;
-      finish();
-      socket.pause();
-      if (end + 1 < buffered.length) socket.unshift(buffered.subarray(end + 1));
-      try {
-        resolve(JSON.parse(buffered.subarray(0, end).toString("utf8")) as { pid?: unknown });
-      } catch (error) {
-        reject(error);
+      for (;;) {
+        const end = buffered.indexOf(10);
+        if (end === -1) return;
+        const line = buffered.subarray(0, end).toString("utf8");
+        buffered = buffered.subarray(end + 1);
+        let reply: { pid?: unknown; error?: unknown; code?: unknown; waiting?: unknown };
+        try {
+          reply = JSON.parse(line) as typeof reply;
+        } catch (error) {
+          finish();
+          reject(error);
+          return;
+        }
+        if (reply.waiting !== undefined) {
+          onWaiting?.(reply.waiting);
+          continue;
+        }
+        finish();
+        socket.pause();
+        if (buffered.length > 0) socket.unshift(buffered);
+        resolve(reply);
+        return;
       }
     };
     const onClose = () => {

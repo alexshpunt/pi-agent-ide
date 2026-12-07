@@ -97,4 +97,44 @@ export const AGENT_IDE_PREFERENCES: readonly AgentIdePreference[] = [
     group: "features",
     placeholder: "10",
   },
+  {
+    kind: "text",
+    id: "lsp.rust-analyzer.max-instances",
+    name: "rust-analyzer instances per machine",
+    description:
+      "Most rust-analyzer servers that run at once across all Pi sessions on this machine. Starting another stops the least recently used idle one; if all are busy, the request waits briefly. Use a whole number; 0 means no limit.",
+    default: "2",
+    group: "features",
+    placeholder: "2",
+  },
+  {
+    kind: "text",
+    id: "lsp.rust-analyzer.idle-timeout",
+    name: "rust-analyzer idle timeout",
+    description:
+      "Minutes without requests, in total, before rust-analyzer stops. It replaces the language server idle timeout for rust-analyzer. Use a positive number.",
+    default: "5",
+    group: "features",
+    placeholder: "5",
+  },
+  {
+    kind: "text",
+    id: "lsp.low-memory-threshold",
+    name: "Language server low-memory threshold",
+    description:
+      "Gigabytes of available system memory below which idle language servers stop, least recently used first. Use a number; 0 turns it off.",
+    default: "3",
+    group: "features",
+    placeholder: "3",
+  },
+  {
+    kind: "text",
+    id: "lsp.restart-above-memory",
+    name: "Language server restart memory",
+    description:
+      "Gigabytes of memory above which a language server, with its child processes, is stopped and started again by the next request. Use a number; 0 turns it off.",
+    default: "8",
+    group: "features",
+    placeholder: "8",
+  },
 ];

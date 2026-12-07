@@ -25,6 +25,7 @@ import {
 } from "./lsp/code-views.ts";
 import { coverageNotes, mergeCoverage, type ClangCoverage } from "./lsp/clang-coverage.ts";
 import { missingSourcesNotes } from "./lsp/missing-sources.ts";
+import { takeServerNotices } from "./lsp/server-notices.ts";
 import type { LspManager } from "./lsp/manager.ts";
 import {
   searchSymbols,
@@ -53,7 +54,12 @@ export interface LspSearchOptions {
 
 type ManagerFor = (cwd: string, source?: string, signal?: AbortSignal) => Promise<LspManager>;
 
-type Payload =
+type Payload = PayloadBody & {
+  /** What the agent should know about the servers behind this result, such as a restart. */
+  readonly notices?: readonly string[];
+};
+
+type PayloadBody =
   | {
       readonly mode: "symbols";
       readonly sessionId: string;
@@ -128,12 +134,16 @@ export function createLspSearchResolver(
         options?.calls !== undefined ||
         options?.declaration !== undefined ||
         options?.references === true;
-      const withDocuments = <T>(run: (context: typeof callerContext) => Promise<T>): Promise<T> =>
-        navigate
-          ? withNavigationDeadline(callerContext.signal, (signal) =>
-              withLspDocuments(() => run({ ...callerContext, signal })),
-            )
-          : withLspDocuments(() => run(callerContext));
+      const withDocuments = async <T>(
+        run: (context: typeof callerContext) => Promise<T>,
+      ): Promise<T> =>
+        withServerNotices(
+          await (navigate
+            ? withNavigationDeadline(callerContext.signal, (signal) =>
+                withLspDocuments(() => run({ ...callerContext, signal })),
+              )
+            : withLspDocuments(() => run(callerContext))),
+        );
       // Documents opened for this request close when it finishes.
       return withDocuments(async (context) => {
         // Anchors register only while the file still has the text the server answered for; another
@@ -494,8 +504,8 @@ export function createLspSearchResolver(
       // The rendered graph needs only its text; the selections stay out of the saved session.
       if (result.mode === "calls")
         return {
-          content: [{ type: "text", text: result.text }],
-          details: { mode: "calls", text: result.text },
+          content: [{ type: "text", text: [result.text, ...(result.notices ?? [])].join("\n") }],
+          details: { mode: "calls", text: result.text, notices: result.notices },
         };
       if (result.mode === "declaration") {
         const { match } = result;
@@ -514,6 +524,7 @@ export function createLspSearchResolver(
                       `capture name: ${result.nameTarget} · replace this capture to rename through LSP; replacing the declaration edits only its text.`,
                     ]
                   : []),
+                ...(result.notices ?? []),
               ].join("\n"),
             },
           ],
@@ -542,12 +553,25 @@ export function createLspSearchResolver(
       lines.push(...candidateLimitNotes(result.candidateLimits));
       lines.push(...missingSourcesNotes(result.missing ?? [], display));
       lines.push(...skippedSymbolNotes(result.skipped, display));
+      lines.push(...(result.notices ?? []));
       return {
         content: [{ type: "text", text: [heading, ...lines].join("\n") }],
         details: { ...result, cwd: context.cwd },
       };
     },
   };
+}
+
+/**
+ * Servers that restarted or made this request wait say so next to its result: the notices queued
+ * while the request ran go into a resolved payload.
+ */
+function withServerNotices<T>(outcome: T): T {
+  const notices = takeServerNotices();
+  if (notices.length === 0 || typeof outcome !== "object" || outcome === null) return outcome;
+  const attempt = outcome as { kind?: unknown; payload?: unknown };
+  if (attempt.kind !== "resolved" || typeof attempt.payload !== "object") return outcome;
+  return { ...outcome, payload: { ...attempt.payload, notices } };
 }
 
 function candidateLimitNotes(limits: readonly WorkspaceSymbolCandidateLimit[] = []): string[] {

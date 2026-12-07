@@ -3,7 +3,7 @@
 // attaches with the same configuration. shared-servers.ts starts it and describes the protocol.
 // Plain JavaScript so it runs outside Pi's TypeScript loader.
 import { readFileSync, statSync } from "node:fs";
-import { readdir, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
@@ -17,11 +17,20 @@ import {
   StreamMessageWriter,
 } from "vscode-jsonrpc/node";
 
+import { availableMemoryBytes, processTreeRss } from "./process-memory.mjs";
+import {
+  admissionDecision,
+  belowAvailableMemory,
+  exceedsMemoryLimit,
+  isPressureVictim,
+} from "./shared-server-policy.mjs";
 import {
   configurationItems,
   LspFileWatchers,
   SHARED_DIAGNOSTICS_SUPERSEDED,
+  SHARED_SERVER_LIMIT,
   SHARED_SERVER_PROTOCOL,
+  SHARED_SERVER_STOPPED,
   SHARED_SOURCE_CHANGED,
 } from "./server-request-handlers.mjs";
 
@@ -36,6 +45,25 @@ import {
  * @property {Record<string, unknown>} initialize Initialize parameters of the attaching client.
  * @property {number} lingerMs
  * @property {number} timeoutMs
+ * @property {string} serverClass Executable name of the server; hosts of one class share a limit.
+ * @property {HostLimits} [limits]
+ * @property {"status" | "evict"} [control] A peer host's question instead of a session's attach.
+ */
+
+/**
+ * Limits the sessions' settings put on this machine's language servers.
+ * @typedef {object} HostLimits
+ * @property {number} [maxInstances] Servers of this class that may run at once; 0 or absent is no limit.
+ * @property {number} waitMs How long to wait for a free slot.
+ * @property {number} lowAvailableBytes Idle servers stop below this much available memory; 0 is off.
+ * @property {number} restartRssBytes A server above this much memory is restarted; 0 is off.
+ * @property {number} [monitorMs] How often memory is checked; tests shorten it.
+ * @property {number} [pressureIdleMs] How long a server must be unused to yield to memory pressure; tests shorten it.
+ */
+
+/**
+ * What a host tells its peers.
+ * @typedef {import("./shared-server-policy.mjs").PeerStatus & { pid: number; socketPath: string; rssBytes?: number }} HostStatus
  */
 
 /**
@@ -85,6 +113,15 @@ const SERVER_STATUS = "experimental/serverStatus";
  * for the close could reach the reopened document before the new report.
  */
 const DOCUMENT_CLOSE_DELAY_MS = 5_000;
+/** How often the host checks its server's memory and the machine's. */
+const MONITOR_INTERVAL_MS = 5_000;
+/** A peer that does not answer a status question this soon counts as busy. */
+const PEER_QUERY_TIMEOUT_MS = 2_000;
+/** A peer needs its server's shutdown time to answer an eviction. */
+const EVICT_TIMEOUT_MS = 15_000;
+/** The admission lock is held for one eviction at most; an older one belongs to a dead host. */
+const LOCK_STALE_MS = 30_000;
+const SLOT_POLL_MS = 250;
 
 const socketPath = process.argv[2] ?? "";
 const key = process.argv[3] ?? "";
@@ -122,10 +159,33 @@ let lingerMs = 10 * 60_000;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let stopTimer = setTimeout(() => void stop(), NO_SESSION_TIMEOUT_MS);
 let stopping = false;
+/** Executable name of the server; hosts of one class share a limit. */
+let serverClass = "";
+/** Workspace the server runs for. */
+let serverRoot = "";
+/** @type {HostLimits} */
+let limits = { waitMs: 0, lowAvailableBytes: 0, restartRssBytes: 0 };
+/** Whether this host holds one of the limited slots of its class. */
+let admitted = false;
+/** Requests the server has not answered yet. */
+let inFlight = 0;
+let lastActiveAt = Date.now();
+/** @type {number | undefined} */
+let lastRss;
+/**
+ * Sessions that wait for the server to start, which a full class can delay.
+ * @type {Set<net.Socket>}
+ */
+const attaching = new Set();
+/** @type {unknown} */
+let slotWait;
+const directory = path.dirname(logPath);
+const registrationPath = path.join(directory, `${key}.host`);
 
 const listener = net.createServer((socket) => void accept(socket));
 await listen();
 void sweep();
+let monitor = setTimeout(() => void monitorServer(), MONITOR_INTERVAL_MS);
 for (const signal of /** @type {const} */ (["SIGTERM", "SIGINT", "SIGHUP"]))
   process.on(signal, () => void stop());
 process.on("uncaughtException", () => void stop(1));
@@ -211,16 +271,36 @@ async function accept(socket) {
     socket.end(`${JSON.stringify({ error: "Shared language server configuration mismatch" })}\n`);
     return;
   }
+  if (attach.control !== undefined) {
+    await answerPeer(socket, attach.control);
+    return;
+  }
+  serverClass = attach.serverClass;
+  serverRoot = attach.cwd;
+  limits = attach.limits ?? limits;
   let started;
+  attaching.add(socket);
+  if (slotWait !== undefined) socket.write(`${JSON.stringify({ waiting: slotWait })}\n`);
   try {
-    started = await (server ??= startServer(attach));
+    started = await (server ??= startAdmitted(attach));
     running = started;
   } catch (error) {
-    socket.end(
-      `${JSON.stringify({ error: error instanceof Error ? error.message : String(error) })}\n`,
-    );
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof Error && "code" in error && error.code === SHARED_SERVER_LIMIT) {
+      // Nothing started: let the next attach try again, and stop when nobody attaches.
+      server = undefined;
+      if (sessions.size === 0) {
+        clearTimeout(stopTimer);
+        stopTimer = setTimeout(() => void stop(), NO_SESSION_TIMEOUT_MS);
+      }
+      socket.end(`${JSON.stringify({ error: message, code: SHARED_SERVER_LIMIT })}\n`);
+      return;
+    }
+    socket.end(`${JSON.stringify({ error: message })}\n`);
     void stop(1);
     return;
+  } finally {
+    attaching.delete(socket);
   }
   if (stopping || socket.destroyed) {
     socket.destroy();
@@ -268,6 +348,291 @@ function readLine(socket) {
     socket.once("end", onEnd);
     socket.once("close", onEnd);
   });
+}
+/**
+ * Wait for a slot of the server's class, then start the server. Hosts of one class on this
+ * machine share `maxInstances` slots: a full class frees the least recently used idle server, or
+ * makes the attach wait while all of them are busy.
+ * @param {AttachRequest} attach
+ * @returns {Promise<Server>}
+ */
+async function startAdmitted(attach) {
+  await admit(attach);
+  try {
+    const started = await startServer(attach);
+    clearTimeout(monitor);
+    monitor = setTimeout(() => void monitorServer(), limits.monitorMs ?? MONITOR_INTERVAL_MS);
+    return started;
+  } catch (error) {
+    admitted = false;
+    await rm(registrationPath, { force: true }).catch(() => void 0);
+    throw error;
+  }
+}
+
+/** @param {AttachRequest} attach */
+async function admit(attach) {
+  const maxInstances = attach.limits?.maxInstances ?? 0;
+  if (maxInstances <= 0) {
+    admitted = true;
+    await writeRegistration();
+    return;
+  }
+  const waitMs = attach.limits?.waitMs ?? 0;
+  const deadline = Date.now() + waitMs;
+  const started = Date.now();
+  let evictions = 0;
+  try {
+    for (;;) {
+      const decision = await withAdmissionLock(async () => {
+        const peers = (await listPeers()).filter(
+          (peer) => peer.class === attach.serverClass && peer.admitted,
+        );
+        const next = admissionDecision(peers, maxInstances);
+        if (next.action === "start") {
+          admitted = true;
+          await writeRegistration();
+        } else if (next.action === "evict") await evictPeer(next.peer);
+        return { ...next, peers };
+      });
+      if (decision.action === "start") return;
+      // A peer that became busy refuses its eviction; look again, but not forever.
+      if (decision.action === "evict" && ++evictions <= 10) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        continue;
+      }
+      if (slotWait === undefined) {
+        slotWait = {
+          class: attach.serverClass,
+          maxInstances,
+          roots: decision.peers.map((peer) => peer.root),
+        };
+        for (const waiting of attaching)
+          waiting.write(`${JSON.stringify({ waiting: slotWait })}\n`);
+      }
+      if (Date.now() >= deadline) {
+        const seconds = Math.round((Date.now() - started) / 1000);
+        throw Object.assign(
+          new Error(
+            `[lsp] ${attach.serverClass}: waited ${seconds} s for a free slot. This machine runs at most ${maxInstances} ${attach.serverClass} instances and all of them are busy${decision.peers.length ? ` (${decision.peers.map((peer) => peer.root).join(", ")})` : ""}. Try again shortly, or raise the maximum in the IDE settings.`,
+          ),
+          { code: SHARED_SERVER_LIMIT },
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, SLOT_POLL_MS));
+    }
+  } finally {
+    slotWait = undefined;
+  }
+}
+
+/**
+ * Run `action` while no other host decides about slots: counting the servers and claiming a slot
+ * must not interleave, or two starting hosts would both see a free one.
+ * @template T
+ * @param {() => Promise<T>} action
+ * @returns {Promise<T>}
+ */
+async function withAdmissionLock(action) {
+  const lock = path.join(directory, "admission.lock");
+  const deadline = Date.now() + LOCK_STALE_MS + EVICT_TIMEOUT_MS;
+  for (;;) {
+    try {
+      await mkdir(lock);
+      break;
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EEXIST") throw error;
+      const { mtimeMs } = await stat(lock).catch(() => ({ mtimeMs: Date.now() }));
+      if (Date.now() - mtimeMs > LOCK_STALE_MS) await rm(lock, { recursive: true, force: true });
+      else if (Date.now() > deadline)
+        throw new Error("Shared language server admission is busy", { cause: error });
+      else await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+  try {
+    return await action();
+  } finally {
+    await rm(lock, { recursive: true, force: true }).catch(() => void 0);
+  }
+}
+
+/** @returns {boolean} Whether a session uses the server right now. */
+function isBusy() {
+  if (server !== undefined && running === undefined) return true;
+  if (inFlight > 0) return true;
+  for (const document of documents.values()) if (document.holders.size > 0) return true;
+  return false;
+}
+
+/** Note that a session used the server, for least-recently-used decisions. */
+function markActive() {
+  lastActiveAt = Date.now();
+}
+
+/** @returns {HostStatus} */
+function ownStatus() {
+  return {
+    key,
+    class: serverClass,
+    root: serverRoot,
+    admitted,
+    running: running !== undefined && !stopping,
+    busy: isBusy(),
+    lastActiveAt,
+    pid: process.pid,
+    socketPath,
+    ...(lastRss !== undefined && { rssBytes: lastRss }),
+  };
+}
+
+/** Publish this host's slot so its peers count it; written atomically, they read it unlocked. */
+async function writeRegistration() {
+  const staging = `${registrationPath}.${process.pid}.tmp`;
+  await writeFile(staging, JSON.stringify(ownStatus()));
+  await rename(staging, registrationPath);
+}
+
+/**
+ * The hosts of this directory that are alive, with their current state. Registrations of dead
+ * hosts are removed. A host that does not answer counts as busy.
+ * @returns {Promise<HostStatus[]>}
+ */
+async function listPeers() {
+  const names = (await readdir(directory).catch(() => [])).filter(
+    (name) => name.endsWith(".host") && name !== `${key}.host`,
+  );
+  const peers = await Promise.all(
+    names.map(async (name) => {
+      const file = path.join(directory, name);
+      /** @type {HostStatus} */
+      let registered;
+      try {
+        registered = /** @type {HostStatus} */ (JSON.parse(await readFile(file, "utf8")));
+      } catch {
+        return undefined;
+      }
+      if (!processAlive(registered.pid)) {
+        await rm(file, { force: true }).catch(() => void 0);
+        return undefined;
+      }
+      return (await askPeer(registered, "status")) ?? { ...registered, busy: true };
+    }),
+  );
+  return peers.filter((peer) => peer !== undefined);
+}
+
+/** @param {number} pid */
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return /** @type {NodeJS.ErrnoException} */ (error).code === "EPERM";
+  }
+}
+
+/**
+ * Ask a peer host a question and read its one-line answer.
+ * @param {{ key: string; socketPath: string }} peer
+ * @param {"status" | "evict"} control
+ * @param {number} [timeoutMs]
+ * @returns {Promise<HostStatus | undefined>}
+ */
+function askPeer(peer, control, timeoutMs = PEER_QUERY_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    const connection = net.connect(peer.socketPath);
+    let buffered = "";
+    const finish = (/** @type {HostStatus | undefined} */ value) => {
+      clearTimeout(timer);
+      connection.destroy();
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(undefined), timeoutMs);
+    connection.setEncoding("utf8");
+    connection.once("connect", () =>
+      connection.write(
+        `${JSON.stringify({ protocol: SHARED_SERVER_PROTOCOL, key: peer.key, control })}\n`,
+      ),
+    );
+    connection.on("data", (chunk) => {
+      buffered += chunk;
+      const end = buffered.indexOf("\n");
+      if (end === -1) return;
+      try {
+        finish(/** @type {HostStatus} */ (JSON.parse(buffered.slice(0, end))));
+      } catch {
+        finish(undefined);
+      }
+    });
+    connection.once("error", () => finish(undefined));
+    connection.once("close", () => finish(undefined));
+  });
+}
+
+/**
+ * Stop a peer's idle server so this host can take its slot; returns once the server is gone.
+ * @param {HostStatus} peer
+ */
+async function evictPeer(peer) {
+  await askPeer(peer, "evict", EVICT_TIMEOUT_MS);
+}
+
+/**
+ * Answer a question of a peer host.
+ * @param {net.Socket} socket
+ * @param {"status" | "evict"} control
+ */
+async function answerPeer(socket, control) {
+  if (control === "status") {
+    socket.end(`${JSON.stringify(ownStatus())}\n`);
+    return;
+  }
+  if (isBusy() || running === undefined || stopping) {
+    socket.end(`${JSON.stringify({ stopped: false })}\n`);
+    return;
+  }
+  await stop(
+    0,
+    { reason: "evicted", class: serverClass, maxInstances: limits.maxInstances },
+    () => new Promise((resolve) => socket.end(`${JSON.stringify({ stopped: true })}\n`, resolve)),
+  );
+}
+
+/** Stop the server when it holds too much memory, or when the machine runs out of it. */
+async function monitorServer() {
+  try {
+    if (running === undefined || stopping) return;
+    const serverPid = running.process.pid;
+    const rssBytes = serverPid === undefined ? undefined : await processTreeRss(serverPid);
+    lastRss = rssBytes;
+    // eslint-disable-next-line typescript/no-unnecessary-condition -- a stop can happen while awaiting
+    if (stopping) return;
+    if (exceedsMemoryLimit(rssBytes, limits.restartRssBytes)) {
+      await stop(0, {
+        reason: "memory-limit",
+        class: serverClass,
+        rssBytes,
+        limitBytes: limits.restartRssBytes,
+      });
+      return;
+    }
+    if (isBusy() || limits.lowAvailableBytes <= 0) return;
+    const availableBytes = await availableMemoryBytes();
+    if (!belowAvailableMemory(availableBytes, limits.lowAvailableBytes)) return;
+    const statuses = [ownStatus(), ...(await listPeers())];
+    // eslint-disable-next-line typescript/no-unnecessary-condition -- a stop can happen while awaiting
+    if (stopping || isBusy() || !isPressureVictim(key, statuses, Date.now(), limits.pressureIdleMs))
+      return;
+    await stop(0, {
+      reason: "memory-pressure",
+      class: serverClass,
+      availableBytes,
+      thresholdBytes: limits.lowAvailableBytes,
+    });
+  } finally {
+    if (!stopping)
+      monitor = setTimeout(() => void monitorServer(), limits.monitorMs ?? MONITOR_INTERVAL_MS);
+  }
 }
 
 /**
@@ -564,6 +929,8 @@ function openSession(socket, started) {
     const cancellation = new CancellationTokenSource();
     const forward = token.onCancellationRequested(() => cancellation.cancel());
     session.requests.add(cancellation);
+    inFlight++;
+    markActive();
     try {
       /** @type {unknown} */
       const result = await started.connection.sendRequest(method, parameters, cancellation.token);
@@ -584,6 +951,8 @@ function openSession(socket, started) {
         );
       return sessionVersions(session, result, sent);
     } finally {
+      inFlight--;
+      markActive();
       forward.dispose();
       session.requests.delete(cancellation);
       cancellation.dispose();
@@ -599,6 +968,7 @@ function openSession(socket, started) {
  * @param {string} uri
  */
 function align(session, uri) {
+  markActive();
   const owned = session.documents.get(uri);
   const document = documents.get(uri);
   if (!owned || !document) return;
@@ -837,6 +1207,7 @@ function detach(session) {
  * @param {unknown} parameters
  */
 function notifyServer(method, parameters) {
+  markActive();
   void running?.connection.sendNotification(method, parameters).catch(() => void 0);
 }
 
@@ -863,14 +1234,26 @@ function notifySession(session, method, parameters) {
 /**
  * Stop the server, disconnect every session and remove the socket.
  * @param {number} [exitCode]
+ * @param {Record<string, unknown>} [reason] Why the host stops on its own; sessions are told first.
+ * @param {() => Promise<void>} [stopped] Runs once the server is gone, before the host exits.
  */
-async function stop(exitCode = 0) {
+async function stop(exitCode = 0, reason, stopped) {
   if (stopping) return;
   stopping = true;
   clearTimeout(stopTimer);
+  clearTimeout(monitor);
   listener.close();
   // A new host may bind this path while the server shuts down.
   if (process.platform !== "win32") await rm(socketPath, { force: true }).catch(() => void 0);
+  if (reason !== undefined)
+    await Promise.all(
+      [...sessions].map((session) =>
+        Promise.race([
+          session.connection.sendNotification(SHARED_SERVER_STOPPED, reason).catch(() => void 0),
+          new Promise((resolve) => setTimeout(resolve, 500)),
+        ]),
+      ),
+    );
   for (const session of sessions) session.socket.destroy();
   const started = await server?.catch(() => undefined);
   fileWatchers?.dispose();
@@ -888,6 +1271,9 @@ async function stop(exitCode = 0) {
     await exited;
     clearTimeout(killed);
   }
+  // The slot is free once the server has exited.
+  await rm(registrationPath, { force: true }).catch(() => void 0);
+  await stopped?.();
   if (exitCode === 0) await rm(logPath, { force: true }).catch(() => void 0);
   process.exit(exitCode);
 }
