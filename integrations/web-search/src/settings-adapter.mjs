@@ -53,15 +53,42 @@ const DESCRIPTION = "Web searches run through Serper.";
 const PROJECT_FILE_NOTE =
   "This project has its own .pi/websearch.json, which replaces the global file here, so these values do not apply in this project.";
 
+/** @typedef {Record<string, unknown>} JsonObject */
+/**
+ * The host's `JsonStore` (shared lock, atomic replace, unknown keys kept).
+ * @typedef {object} Store
+ * @property {() => Promise<{ exists: boolean, object: JsonObject }>} read
+ * @property {(expected: string | undefined, mutate: (object: JsonObject) => void) => Promise<{ revision: string }>} update
+ */
+/**
+ * What the host hands every adapter call. An older host lacks `JsonStore`.
+ * @typedef {object} Context
+ * @property {string} agentDir
+ * @property {string} [projectRoot]
+ * @property {new (file: string) => Store} [JsonStore]
+ * @property {new (code: string, message: string, details?: JsonObject) => Error} [SettingsError]
+ */
+
+/** @param {unknown} value @returns {value is JsonObject} */
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+/**
+ * @param {Context} ctx
+ * @param {string} code
+ * @param {string} message
+ * @param {JsonObject} [details]
+ * @returns {never}
+ */
 const fail = (ctx, code, message, details) => {
   const Error_ = ctx.SettingsError;
   if (!Error_) throw Object.assign(new Error(message), { code });
   throw new Error_(code, message, details);
 };
 
-/** An opaque revision of the one value this adapter owns. */
+/**
+ * An opaque revision of the one value this adapter owns.
+ * @param {unknown} value
+ */
 const revisionOf = (value) =>
   "r1:" +
   createHash("sha256")
@@ -69,17 +96,22 @@ const revisionOf = (value) =>
     .digest("hex")
     .slice(0, 24);
 
+/** @param {Context} ctx */
 const storeFor = (ctx) => {
   if (typeof ctx.JsonStore !== "function") {
     // A host older than this adapter cannot give it the shared store; refuse instead of writing without the lock.
-    const error = new Error("The settings host is too old for this adapter.");
-    error.code = "ADAPTER_INCOMPATIBLE";
-    throw error;
+    throw Object.assign(new Error("The settings host is too old for this adapter."), {
+      code: "ADAPTER_INCOMPATIBLE",
+    });
   }
   return new ctx.JsonStore(path.join(ctx.agentDir, FILE));
 };
 
-/** `loadWebsearchConfig` refuses a `providers` that is not an array; so must an edit, which would hide the cause. */
+/**
+ * `loadWebsearchConfig` refuses a `providers` that is not an array; so must an edit, which would hide the cause.
+ * @param {Context} ctx
+ * @param {JsonObject} object
+ */
 function checkShape(ctx, object) {
   if ("providers" in object && !Array.isArray(object.providers)) {
     fail(
@@ -93,6 +125,7 @@ function checkShape(ctx, object) {
 /**
  * What the reader uses when the file has no valid `maxResults`: the largest provider limit, at least the default.
  * Without a file it is the default.
+ * @param {JsonObject} object
  */
 function derivedDefault(object) {
   const limits = Array.isArray(object.providers)
@@ -105,7 +138,10 @@ function derivedDefault(object) {
   return Math.max(...limits, DEFAULT_MAX_RESULTS);
 }
 
-/** A file with none of these makes the reader fail with "No provider configuration found". */
+/**
+ * A file with none of these makes the reader fail with "No provider configuration found".
+ * @param {JsonObject} object
+ */
 const needsProviders = (object) =>
   !("providers" in object) &&
   object.provider === undefined &&
@@ -115,8 +151,10 @@ const needsProviders = (object) =>
 export const adapter = {
   contract: 1,
 
+  /** @param {Context} [ctx] */
   schema(ctx) {
-    const own = ctx?.projectRoot && existsSync(path.join(ctx.projectRoot, ".pi", FILE));
+    const own =
+      Boolean(ctx?.projectRoot) && existsSync(path.join(String(ctx?.projectRoot), ".pi", FILE));
     return {
       version: 1,
       extension: {
@@ -130,6 +168,7 @@ export const adapter = {
     };
   },
 
+  /** @param {Context} ctx */
   async read(ctx) {
     const { object } = await storeFor(ctx).read();
     const saved = object.maxResults;
@@ -158,6 +197,10 @@ export const adapter = {
     };
   },
 
+  /**
+   * @param {Context} ctx
+   * @param {{ value: number, expectedRevision: string }} params
+   */
   async set(ctx, { value, expectedRevision }) {
     return write(ctx, expectedRevision, (object) => {
       if (needsProviders(object)) object.providers = [];
@@ -165,6 +208,10 @@ export const adapter = {
     });
   },
 
+  /**
+   * @param {Context} ctx
+   * @param {{ expectedRevision: string }} params
+   */
   async reset(ctx, { expectedRevision }) {
     const store = storeFor(ctx);
     const { object, exists } = await store.read();
@@ -183,13 +230,23 @@ export const adapter = {
     });
   },
 
+  /**
+   * @param {Context} ctx
+   * @param {{ expectedRevision: string }} params
+   */
   async resetSection(ctx, { expectedRevision }) {
     return adapter.reset(ctx, { expectedRevision });
   },
 };
 
-/** Change the file under its lock; the revision of `maxResults` is compared inside the update. */
+/**
+ * Change the file under its lock; the revision of `maxResults` is compared inside the update.
+ * @param {Context} ctx
+ * @param {string} expectedRevision
+ * @param {(object: JsonObject) => void} change
+ */
 async function write(ctx, expectedRevision, change) {
+  /** @type {string | undefined} */
   let revision;
   await storeFor(ctx).update(undefined, (object) => {
     checkShape(ctx, object);
