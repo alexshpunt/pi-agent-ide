@@ -50,6 +50,7 @@ function harness(
     fail?: Record<string, string>;
     origin?: string;
     release?: () => unknown;
+    readOwnership?: () => unknown;
   } = {},
 ) {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
@@ -73,6 +74,7 @@ function harness(
           }
           if (name === "agent.ownership") {
             if (args.action === "release" && options.release) return options.release();
+            if (args.action === "read" && options.readOwnership) return options.readOwnership();
             return { owner: null, revision: 7 };
           }
           if (name === "agent.inspect")
@@ -222,6 +224,44 @@ describe("closing a subtree", () => {
     const h = harness({ target: { state: "finished", exited: true } });
     const result = await h.service.removeSubtree("herdr:m/t1/subtree");
     expect(result.complete).toBe(true);
+    expect(removed(h.calls)).toEqual(["m/t3", "m/t2", "m/t1"]);
+  });
+
+  it("closes what a vanished terminal owned without a read of it", async () => {
+    const h = harness({
+      target: { state: "finished", exited: true, pid: null, session: null, owner: null },
+      descendants: tree().filter((item) => item.terminal !== "m/t4" && item.terminal !== "m/t5"),
+    });
+    const result = await h.service.removeSubtree("herdr:m/t1/subtree");
+    expect(removed(h.calls)).toEqual(["m/t3", "m/t2"]);
+    expect(result.steps.at(-1)).toMatchObject({ terminal: "m/t1", action: "already-gone" });
+    expect(result.complete).toBe(true);
+  });
+
+  it("closes nothing when the ownership of a tamed helper cannot be read", async () => {
+    const h = harness({
+      readOwnership: () => {
+        throw new Error("The target Pi changed; inspect it again before changing ownership");
+      },
+    });
+    await expect(h.service.removeSubtree("herdr:m/t1/subtree")).rejects.toMatchObject({
+      code: "HERDR_DELETE_FAILED",
+      effect: "not-applied",
+    });
+    expect(removed(h.calls)).toEqual([]);
+  });
+
+  it("says a helper it could not release is still running as an orphan", async () => {
+    const h = harness({
+      release: () => {
+        throw new Error("The ownership change may have applied; inspect it before retrying");
+      },
+    });
+    const result = await h.service.removeSubtree("herdr:m/t1/subtree");
+    expect(result.complete).toBe(false);
+    const step = result.steps.find((item) => item.terminal === "m/t4");
+    expect(step?.action).toBe("failed");
+    expect(step?.reason).toContain("orphan of m/t1");
     expect(removed(h.calls)).toEqual(["m/t3", "m/t2", "m/t1"]);
   });
 

@@ -1102,7 +1102,9 @@ export class HerdrService {
         source,
         `${terminal} belongs to ${target.owner.terminal}. Only its owner closes its subtree.`,
       );
-    if (!target.owner && !(await this.identity(source, terminal)))
+    // A terminal that vanished has no identity left to read; what it owned is orphaned.
+    const vanished = target.state === "finished" && target.pid === null;
+    if (!target.owner && !vanished && !(await this.identity(source, terminal)))
       throw failure(
         "HERDR_READ_FIRST",
         source,
@@ -1123,6 +1125,28 @@ export class HerdrService {
         "Your own terminal is in this subtree. Nothing was closed.",
       );
     const plan = cascadePlan(reply);
+    // A tamed helper can only be released once its holder is closed, so a helper whose ownership cannot
+    // be read now would be left an orphan: refuse before anything is closed.
+    for (const item of plan.release) {
+      if (item.pid === null || item.session === null) continue;
+      try {
+        await this.command(
+          "agent.ownership",
+          {
+            action: "read",
+            terminal: item.terminal,
+            expected: { pid: item.pid, session: item.session },
+          },
+          `herdr:${item.terminal}`,
+        );
+      } catch (error) {
+        throw failure(
+          "HERDR_DELETE_FAILED",
+          source,
+          `Cannot read the ownership of ${item.terminal}, so nothing was closed: ${appReason(error instanceof Error ? error.message : String(error)) ?? "unknown error"}`,
+        );
+      }
+    }
     const steps: SubtreeStep[] = [];
     const closed = new Set<string>();
     const failedAncestors = new Set<string>();
@@ -1224,7 +1248,11 @@ export class HerdrService {
         steps.push({ ...base, action: "released" });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        steps.push({ ...base, action: "failed", reason: appReason(reason) ?? reason });
+        steps.push({
+          ...base,
+          action: "failed",
+          reason: `${appReason(reason) ?? reason}. It is still running as an orphan of ${holder}; claim it with tame to take it over.`,
+        });
       }
     }
     return {
