@@ -354,7 +354,7 @@ export class HerdrService {
     if (source === PROFILES) return profilesText(await this.profiles(receipts));
     const subtree = subtreeAddress(source);
     if (subtree) {
-      const reply = await this.descendants(subtree, source, receipts);
+      const reply = await this.descendants(subtree, source, receipts, true);
       if (!reply)
         throw failure("HERDR_DELETE_UNSUPPORTED", source, "Update Herdr App, then reload Pi.");
       return subtreeText(reply);
@@ -369,14 +369,16 @@ export class HerdrService {
     terminal: string | undefined,
     source: string,
     receipts?: RecoveryReceipt[],
+    tracked = false,
   ): Promise<DescendantsReply | undefined> {
     let value: unknown;
     try {
+      // Only a read the caller asked for leaves a receipt; a check inside a delete is not evidence.
       value = await this.command(
         "agent.descendants",
         terminal === undefined ? {} : { terminal },
         source,
-        null,
+        tracked ? null : undefined,
         receipts,
       );
     } catch (error) {
