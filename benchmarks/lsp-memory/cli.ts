@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { findRepositoryRoot } from "#scripts/repository-root.ts";
 import { requestDiagnostics } from "#src/plugins/pi-agent-ide-lsp/src/lsp/diagnostics.ts";
+import { withLspDocuments } from "#src/plugins/pi-agent-ide-lsp/src/lsp/document-leases.ts";
 import type * as ServerLimits from "#src/plugins/pi-agent-ide-lsp/src/lsp/server-limits.ts";
 import { LspManager } from "#src/plugins/pi-agent-ide-lsp/src/lsp/manager.ts";
 import { LspServerRegistry } from "#src/plugins/pi-agent-ide-lsp/src/lsp/registry.ts";
@@ -248,7 +249,9 @@ const relative = (worktree: string, source: string) =>
 async function untilLoaded<T>(run: () => Promise<T>): Promise<{ value: T; retries: number }> {
   for (let retries = 0; ; retries++) {
     try {
-      return { value: await run(), retries };
+      // Like every tool call: documents opened for the question close when it finishes, so the
+      // server counts as idle between questions.
+      return { value: await withLspDocuments(run), retries };
     } catch (error) {
       const code = (error as { code?: unknown }).code;
       // A full class makes the request wait; when its wait ends, a client asks again.
