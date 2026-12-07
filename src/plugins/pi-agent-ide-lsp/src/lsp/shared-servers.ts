@@ -183,7 +183,9 @@ export class LspSharedServers {
       if (typeof reply.pid !== "number") {
         const message =
           typeof reply.error === "string" ? reply.error : "Shared language server did not attach";
-        throw reply.code === SHARED_SERVER_LIMIT
+        // A Pi reloaded in place can still hold an older copy of the constants module, where the
+        // code is undefined: a reply without a code is then not a limit error.
+        throw reply.code !== undefined && reply.code === SHARED_SERVER_LIMIT
           ? new SharedServerLimitError(message)
           : new Error(message);
       }
