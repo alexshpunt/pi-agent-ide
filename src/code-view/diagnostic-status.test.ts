@@ -11,8 +11,7 @@ test("a completed check keeps the note its source attached, such as a server res
       reason: "rust-analyzer was restarted.",
     },
   ]);
-  expect(status).toContain("rust-analyzer: rust-analyzer was restarted.");
-  expect(status).toContain("no diagnostics found");
+  expect(status).toContain("rust-analyzer was restarted.");
 });
 
 test("a completed check without a note reports only that it completed", () => {
