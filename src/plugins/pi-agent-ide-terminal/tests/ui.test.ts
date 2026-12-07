@@ -253,6 +253,139 @@ describe("terminal completion UI", () => {
       vi.useRealTimers();
     }
   });
+  describe("a stop the user asked for in a GUI", () => {
+    const context = {
+      isIdle: () => true,
+      sessionManager: { getSessionId: () => "session-a" },
+    } as ExtensionContext;
+    const owned = () => ({
+      ...backgroundSession(),
+      origin: { toolCallId: "child", parentToolCallId: "launch", sessionId: "session-a" },
+    });
+
+    test("keeps the agent asleep and saves only a UI entry that shows how the terminal ended", async () => {
+      vi.useFakeTimers();
+      try {
+        const sendMessage = vi.fn();
+        const appendEntry = vi.fn();
+        const manager = fakeManager();
+        const ui = new TerminalUi(
+          extensionApi({
+            registerMessageRenderer: vi.fn(),
+            registerCommand: vi.fn(),
+            sendMessage,
+            appendEntry,
+          }),
+          manager.value,
+        );
+        ui.bind(context);
+        const session = owned();
+        manager.change(session);
+
+        await ui.stopByUser(session);
+        // The manager reports the end of the stopped terminal like any other.
+        manager.complete(session, "stopped");
+        vi.advanceTimersByTime(500);
+
+        expect(session.status).toBe("stopped");
+        expect(session.completionDelivered).toBe(true);
+        expect(sendMessage).not.toHaveBeenCalled();
+        expect(appendEntry).toHaveBeenCalledTimes(1);
+        expect(appendEntry.mock.calls[0]).toMatchObject([
+          "terminal-completion-display",
+          { parentToolCallId: "launch", sessions: [{ id: session.id, status: "stopped" }] },
+        ]);
+        ui.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("does not touch a terminal that already ended, and the agent still hears of a natural end", async () => {
+      vi.useFakeTimers();
+      try {
+        const sendMessage = vi.fn();
+        const appendEntry = vi.fn();
+        const manager = fakeManager();
+        const ui = new TerminalUi(
+          extensionApi({
+            registerMessageRenderer: vi.fn(),
+            registerCommand: vi.fn(),
+            sendMessage,
+            appendEntry,
+          }),
+          manager.value,
+        );
+        ui.bind(context);
+        const ended = { ...owned(), status: "completed" as const };
+        manager.change(ended);
+        await ui.stopByUser(ended);
+        expect(appendEntry).not.toHaveBeenCalled();
+        expect(ended.completionDelivered).toBe(false);
+
+        const natural = { ...owned(), id: "natural", source: "shell:natural" };
+        manager.change(natural);
+        manager.complete(natural);
+        vi.advanceTimersByTime(120);
+        expect(sendMessage).toHaveBeenCalledTimes(1);
+        expect(sendMessage.mock.calls[0]?.[0]).toMatchObject({ customType: "terminal-completion" });
+        ui.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("gives the agent its notice back when the stop itself fails", async () => {
+      vi.useFakeTimers();
+      try {
+        const sendMessage = vi.fn();
+        const manager = fakeManager();
+        manager.stopFails = true;
+        const ui = new TerminalUi(
+          extensionApi({
+            registerMessageRenderer: vi.fn(),
+            registerCommand: vi.fn(),
+            sendMessage,
+          }),
+          manager.value,
+        );
+        ui.bind(context);
+        const session = owned();
+        manager.change(session);
+        await expect(ui.stopByUser(session)).rejects.toThrow("stop failed");
+        expect(session.completionDelivered).toBe(false);
+        manager.complete(session);
+        vi.advanceTimersByTime(120);
+        expect(sendMessage).toHaveBeenCalledTimes(1);
+        ui.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("leaves a foreground terminal's completion to the usual path", async () => {
+      const appendEntry = vi.fn();
+      const manager = fakeManager();
+      const ui = new TerminalUi(
+        extensionApi({
+          registerMessageRenderer: vi.fn(),
+          registerCommand: vi.fn(),
+          sendMessage: vi.fn(),
+          appendEntry,
+        }),
+        manager.value,
+      );
+      ui.bind(context);
+      const session = { ...owned(), background: false };
+      manager.change(session);
+      await ui.stopByUser(session);
+      expect(session.status).toBe("stopped");
+      expect(session.completionDelivered).toBe(false);
+      expect(appendEntry).not.toHaveBeenCalled();
+      ui.dispose();
+    });
+  });
+
   test("registers completion and stale rendering without owning a process command", () => {
     const registerMessageRenderer = vi.fn();
     const registerCommand = vi.fn();
@@ -407,10 +540,18 @@ function fakeManager() {
   let changeListener: ((session: TerminalSession) => void) | undefined;
   let completeListener: ((session: TerminalSession) => void) | undefined;
   const sessions = new Map<string, TerminalSession>();
+  const state = { stopFails: false };
   return {
     sessions,
-    complete(session: TerminalSession) {
-      session.status = "completed";
+    /** Make `stop` throw, as a manager does when its process cannot be ended. */
+    get stopFails() {
+      return state.stopFails;
+    },
+    set stopFails(value: boolean) {
+      state.stopFails = value;
+    },
+    complete(session: TerminalSession, status: TerminalSession["status"] = "completed") {
+      session.status = status;
       completeListener?.(session);
     },
     change(session: TerminalSession) {
@@ -420,6 +561,13 @@ function fakeManager() {
     value: {
       list() {
         return [...sessions.values()].map((session) => ({ id: session.id }));
+      },
+      async stop(source: string): Promise<TerminalSession> {
+        if (state.stopFails) throw new Error("stop failed");
+        const session = [...sessions.values()].find((candidate) => candidate.source === source);
+        if (session === undefined) throw new Error(`Unknown terminal session ${source}`);
+        if (session.status === "running") session.status = "stopped";
+        return session;
       },
       onDidChange(listener: (session: TerminalSession) => void) {
         changeListener = listener;

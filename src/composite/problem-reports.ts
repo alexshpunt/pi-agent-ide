@@ -27,7 +27,7 @@ import {
   type ProblemSource,
 } from "pi-problem-report";
 
-export const PROBLEM_REPORTS_FLAG = "pi-agent-ide-problem-reports";
+export { PROBLEM_REPORTS_FLAG } from "./agent-ide-flags.ts";
 const PROBLEM_COMMAND = "agent-ide-problem";
 const PACKAGE_NAME = "pi-agent-ide";
 

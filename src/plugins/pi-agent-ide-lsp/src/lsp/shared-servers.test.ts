@@ -127,7 +127,13 @@ test("a host started after its files change on disk runs the code the session lo
   await mkdir(parent, { recursive: true });
   const checkout = await mkdtemp(path.join(parent, "loaded-host-"));
   directories.push(checkout);
-  const modules = ["shared-servers.ts", "shared-server-host.mjs", "server-request-handlers.mjs"];
+  const modules = [
+    "shared-servers.ts",
+    "shared-server-host.mjs",
+    "server-request-handlers.mjs",
+    "shared-server-policy.mjs",
+    "process-memory.mjs",
+  ];
   for (const name of modules)
     await writeFile(
       path.join(checkout, name),

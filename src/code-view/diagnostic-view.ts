@@ -135,18 +135,27 @@ export function addDiagnosticAnnotations(
 
 /** Report completed clean checks or explain why readiness is not established. */
 export function diagnosticStatus(sources: readonly DiagnosticSource[]): string {
+  // A completed check can still carry a note, such as that its server restarted.
+  const notes = sources
+    .filter((source) => source.status === "ready" && source.reason)
+    .map((source) => `${source.source}: ${source.reason}`);
   if (
     sources.length > 0 &&
     sources.every((source) => source.status === "ready" && source.diagnostics.length === 0)
   )
-    return `Checks completed (${sources.map((source) => source.source).join(", ")}); no diagnostics found at this point.`;
-  return sources
-    .filter((source) => source.status && source.status !== "ready")
-    .map(
-      (source) =>
-        `${source.source}: ${source.status}${source.reason ? ` (${source.reason})` : ""}.`,
-    )
-    .join(" ");
+    return [
+      `Checks completed (${sources.map((source) => source.source).join(", ")}); no diagnostics found at this point.`,
+      ...notes,
+    ].join(" ");
+  return [
+    ...sources
+      .filter((source) => source.status && source.status !== "ready")
+      .map(
+        (source) =>
+          `${source.source}: ${source.status}${source.reason ? ` (${source.reason})` : ""}.`,
+      ),
+    ...notes,
+  ].join(" ");
 }
 
 interface NamedDiagnostic {

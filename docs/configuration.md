@@ -12,6 +12,8 @@ The UI tab contains separate presentation settings for diffs, Read, Search, and 
 
 **Show tool results from Codemode** in the UI tab controls extra Agent IDE result panels, not Codemode itself. **Off** is the default: successful IDE panels stay hidden and errors remain visible. **On** shows IDE panels using each tool's own Read, Search, terminal or diff presentation setting. Expanding shows the full retained IDE panels in either mode. Codemode's JavaScript, output and other tools are unchanged. The saved value is `preferences["ui.codemode"]`: `off` or `on`. Project overrides Global; Default removes only the selected scope's override. Reload or restart applies the saved choice.
 
+Pierdr's Herdr Settings shows the same options under Pi extensions → Agent IDE, with Global and Project scopes, a reset per row and the module merge described below. It edits the same `extensions.json` files, so a change made there appears in `/agent-ide-settings` and the reverse. While Pi runs, it watches both files: settings that apply live take effect after a change made outside the command, and the status line reports settings that wait for a reload. Options that other extensions register at run time appear only in `/agent-ide-settings`; Herdr Settings keeps them when it saves.
+
 All user-configurable presentation and behavior preferences belong in Agent IDE settings. New options must carry a human name, explanation and default in their registration. Presentation options belong in the UI tab.
 
 Built-in boolean options that need a Pi CLI flag use `createFeatureFlags().register` with an ID, human name, description and default. External extensions use the [public settings API](extensions.md#settings) for boolean, choice and text settings; no separate menu entry or storage implementation is needed.
@@ -259,6 +261,25 @@ To enable rust-analyzer's compiler checks, build scripts, and procedural macros,
 These options can start Cargo compilation during workspace loading, not just after an edit. Enabling procedural macros also enables build scripts in rust-analyzer. Existing custom LSP entries retain their settings and replace the whole built-in entry; omitting these options in a custom entry uses the server's own defaults, which may compile.
 
 Use the global tool configuration directory for a machine-wide opt-in instead. Restart Pi or use `/reload` after changing either file. Remove the overrides to restore the safe defaults. See [rust-analyzer configuration](https://rust-analyzer.github.io/book/configuration.html) for its individual check options.
+
+Memory: on a large workspace (herdr-app, about 5.4 GiB per server) no further rust-analyzer option gave a large saving with identical answers, so the built-in entry adds none. `lru.capacity` and `numThreads` did not change memory. `cachePriming.enable: false` saves about 0.5 GiB per server with the same answers, but the first `lsp_search` result comes about 10 seconds later; add it to a custom entry only when memory matters more than that delay. `cargo.noDeps: true` cuts a server to under 1 GiB but makes rust-analyzer report false type errors and lose cross-crate references, so do not use it for diagnostics. The language server memory limits below bound the total instead.
+
+### Language server memory limits
+
+Language servers can hold gigabytes each, and the Pi sessions of one machine share them. The shared server host enforces these limits for all sessions of the machine and user, with these IDE settings:
+
+| Setting                           | Default | Meaning                                                                                                                                                               |
+| --------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lsp.rust-analyzer.max-instances` | `2`     | Most rust-analyzer servers running at once on the machine, across all Pi sessions. `0` means no limit.                                                                |
+| `lsp.rust-analyzer.idle-timeout`  | `5`     | Minutes without requests, in total, before rust-analyzer stops. It replaces `lsp.idle-timeout` for rust-analyzer; other servers keep `lsp.idle-timeout` (10 minutes). |
+| `lsp.low-memory-threshold`        | `3`     | Gigabytes of available system memory below which idle language servers stop, least recently used first. `0` turns it off.                                             |
+| `lsp.restart-above-memory`        | `8`     | Gigabytes of resident memory, including child processes, above which a language server is stopped and started again by the next request. `0` turns it off.            |
+
+Each server project is a separate rust-analyzer. When a third project needs one, the host stops the least recently used server that no request is using; the stopped project starts again with its next request. If every server is busy, the request waits up to 10 seconds for one to free up and tells the agent that it waited; after that it fails with a message that names the busy projects. A server that the host stopped because it exceeded the memory limit, or that was stopped to stay within the limits, is reported in the result of the request that starts it again.
+
+All crates of one Cargo workspace use one rust-analyzer, rooted at the workspace root: a crate that the root's `[workspace]` lists as a member does not start a server of its own. Worktrees of one repository are separate projects with separate servers, because their files differ.
+
+The memory figure counts the server process and everything it started. On Windows only the server process itself is counted. Without a way to read available memory, such as on macOS, the low-memory threshold does nothing. Changing a setting takes effect for servers that start afterwards; run `/reload` in running sessions to apply it to new connections.
 
 ### Files without a language extension
 

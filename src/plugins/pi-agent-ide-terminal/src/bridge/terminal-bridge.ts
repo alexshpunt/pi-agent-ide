@@ -73,6 +73,7 @@ export class TerminalBridge {
   readonly #manager: TerminalSessionManager;
   readonly #endpoint: BridgeEndpoint;
   readonly #owner: () => string | undefined;
+  readonly #stopByUser: (session: TerminalSession) => Promise<void>;
   readonly #removeListener: () => void;
   readonly #sent = new Map<string, string>();
   readonly #dirty = new Set<string>();
@@ -91,14 +92,23 @@ export class TerminalBridge {
   #flushTimer: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
+  /**
+   * @param stopByUser Ends a terminal the user stopped in the GUI, keeping its log and exit status.
+   *   The plugin passes one that also keeps the agent from being woken for the user's own action;
+   *   without it the manager's `stop` is used as is.
+   */
   constructor(
     manager: TerminalSessionManager,
     endpoint: BridgeEndpoint,
     owner: () => string | undefined,
+    stopByUser: (session: TerminalSession) => Promise<void> = async (session) => {
+      await manager.stop(session.source);
+    },
   ) {
     this.#manager = manager;
     this.#endpoint = endpoint;
     this.#owner = owner;
+    this.#stopByUser = stopByUser;
     const removeChange = manager.onDidChange((session) => this.#touch(session.id));
     const removeComplete = manager.onDidComplete((session) => this.#touch(session.id));
     this.#removeListener = () => {
@@ -151,7 +161,7 @@ export class TerminalBridge {
       for (let end = pending.indexOf("\n"); end >= 0; end = pending.indexOf("\n")) {
         const line = pending.slice(0, end);
         pending = pending.slice(end + 1);
-        this.#receive(line);
+        this.#receive(socket, line);
       }
       if (pending.length > BRIDGE_LIMITS.maxRecord) socket.destroy();
     });
@@ -173,10 +183,15 @@ export class TerminalBridge {
     });
   }
 
-  /** Write one record. Returns false when the socket is saturated and the record was dropped. */
-  #write(record: BridgePush | BridgeResponse, droppable = false): boolean {
+  /**
+   * Write one record. Returns false when the socket is saturated and the record was dropped.
+   * A response names the connection its request came from and is dropped when that connection is
+   * gone: a request id of a dead connection means nothing to the next one.
+   */
+  #write(record: BridgePush | BridgeResponse, droppable = false, only?: Socket): boolean {
     const socket = this.#socket;
     if (socket === undefined || !this.#connected || socket.destroyed) return false;
+    if (only !== undefined && only !== socket) return false;
     if (droppable && socket.writableLength > BRIDGE_LIMITS.maxQueuedBytes) return false;
     const line = JSON.stringify(record);
     if (line.length > BRIDGE_LIMITS.maxRecord) return false;
@@ -242,6 +257,7 @@ export class TerminalBridge {
       source: snapshot.source,
       ...(snapshot.name === undefined ? {} : { name: snapshot.name }),
       shell: snapshot.shell,
+      family: snapshot.shellFamily,
       cwd: cwd.text,
       command: command.text,
       ...(command.clipped || cwd.clipped ? { clipped: true as const } : {}),
@@ -357,20 +373,21 @@ export class TerminalBridge {
       try {
         const size = (await stat(session.fullOutputPath)).size;
         if (size <= watch.sentTo) continue;
-        let gap = false;
-        if (size - watch.sentTo > BRIDGE_LIMITS.maxWatchLagBytes) {
-          watch.sentTo = size - BRIDGE_LIMITS.maxPageBytes;
-          gap = true;
-        }
+        // Skipping ahead only counts once the skipped range is reported, so a push that is
+        // dropped leaves the watcher where it was and the next attempt reports the gap again.
+        const gap = size - watch.sentTo > BRIDGE_LIMITS.maxWatchLagBytes;
+        const start = gap ? size - BRIDGE_LIMITS.maxPageBytes : watch.sentTo;
         const socket = this.#socket;
         if (socket === undefined || socket.writableLength > BRIDGE_LIMITS.maxQueuedBytes) continue;
         const page = await readRange(
           session.fullOutputPath,
-          watch.sentTo,
-          Math.min(size, watch.sentTo + BRIDGE_LIMITS.maxPageBytes),
+          start,
+          Math.min(size, start + BRIDGE_LIMITS.maxPageBytes),
           { startBoundary: gap },
         );
-        if (page.to <= watch.sentTo && !gap) continue;
+        if (page.to <= start && !gap) continue;
+        // The connection can have changed while the log was read; its watches were cleared.
+        if (this.#watches.get(id) !== watch) continue;
         const wrote = this.#write(
           {
             v: 1,
@@ -399,29 +416,35 @@ export class TerminalBridge {
 
   // Requests --------------------------------------------------------------------------------
 
-  #receive(line: string): void {
+  #receive(socket: Socket, line: string): void {
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
     } catch {
-      this.#socket?.destroy();
+      socket.destroy();
       return;
     }
     if (!isRequest(parsed)) {
-      this.#socket?.destroy();
+      socket.destroy();
       return;
     }
     const request = parsed;
     if (this.#pending >= BRIDGE_LIMITS.maxPendingRequests) {
-      this.#respond(request.requestId, undefined, new BridgeError("busy", "Too many requests"));
+      this.#respond(
+        socket,
+        request.requestId,
+        undefined,
+        new BridgeError("busy", "Too many requests"),
+      );
       return;
     }
     this.#pending += 1;
-    void this.#handle(request)
+    void this.#handle(socket, request)
       .then(
-        (result) => this.#respond(request.requestId, result),
+        (result) => this.#respond(socket, request.requestId, result),
         (error: unknown) =>
           this.#respond(
+            socket,
             request.requestId,
             undefined,
             error instanceof BridgeError ? error : new BridgeError("failed", "Request failed"),
@@ -432,18 +455,22 @@ export class TerminalBridge {
       });
   }
 
-  #respond(requestId: string, result?: unknown, error?: BridgeError): void {
+  #respond(socket: Socket, requestId: string, result?: unknown, error?: BridgeError): void {
     const response: BridgeResponse =
       error === undefined
         ? { v: 1, requestId, ok: true, result: result ?? null }
         : { v: 1, requestId, ok: false, error: { code: error.code, message: error.message } };
-    if (!this.#write(response)) {
-      this.#write({
-        v: 1,
-        requestId,
-        ok: false,
-        error: { code: "too-large", message: "Response is too large" },
-      });
+    if (!this.#write(response, false, socket)) {
+      this.#write(
+        {
+          v: 1,
+          requestId,
+          ok: false,
+          error: { code: "too-large", message: "Response is too large" },
+        },
+        false,
+        socket,
+      );
     }
   }
 
@@ -455,7 +482,7 @@ export class TerminalBridge {
     return session;
   }
 
-  async #handle(request: BridgeRequest): Promise<unknown> {
+  async #handle(socket: Socket, request: BridgeRequest): Promise<unknown> {
     switch (request.op) {
       case "read": {
         return await this.#read(this.#session(request.id), request.before, request.limit);
@@ -463,8 +490,15 @@ export class TerminalBridge {
       case "watch": {
         const session = this.#session(request.id);
         // A second watcher joins the first one's position, so both see contiguous output.
+        const size =
+          this.#watches.get(session.id)?.sentTo ??
+          (await stat(session.fullOutputPath).catch(() => undefined))?.size;
+        if (size === undefined) throw new BridgeError("expired", "The output log is gone");
+        // The connection that asked is gone: its watches were cleared and nobody wants this one.
+        if (this.#socket !== socket) throw new BridgeError("failed", "The connection was lost");
+        // Another watch request may have registered while the size was read.
         const existing = this.#watches.get(session.id);
-        const at = existing?.sentTo ?? (await stat(session.fullOutputPath)).size;
+        const at = existing?.sentTo ?? size;
         if (existing === undefined) this.#watches.set(session.id, { sentTo: at, busy: false });
         return { at, cursor: `b:${at}` };
       }
@@ -504,7 +538,7 @@ export class TerminalBridge {
         const session = this.#session(request.id);
         // `stop` keeps the log and the exit status; `delete` would remove both.
         // The manager resolves a named session by its current source, not by id.
-        await this.#manager.stop(session.source);
+        await this.#stopByUser(session);
         return { status: session.status };
       }
       default: {
@@ -522,8 +556,11 @@ export class TerminalBridge {
       if (match === null) throw new BridgeError("bad-request", "Invalid cursor");
       end = Math.min(Number(match[1]), size);
     }
+    if (limit !== undefined && (typeof limit !== "number" || !Number.isFinite(limit)))
+      throw new BridgeError("bad-request", "Invalid limit");
+    // A page of fewer than 4 bytes can lie inside one code point and make no progress.
     const bytes = Math.min(
-      Math.max(1, Math.floor(limit ?? BRIDGE_LIMITS.defaultPageBytes)),
+      Math.max(4, Math.floor(limit ?? BRIDGE_LIMITS.defaultPageBytes)),
       BRIDGE_LIMITS.maxPageBytes,
     );
     const page = await readRange(session.fullOutputPath, Math.max(0, end - bytes), end, {

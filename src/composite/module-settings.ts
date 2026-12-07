@@ -19,21 +19,31 @@ import {
   pendingReloadChanges,
   preferenceRequiresReload,
 } from "./reload-required.ts";
-import { IDE_PRESENTATION_CHANGED } from "./live-presentation.ts";
-import { IDE_FEATURE_FLAGS_CHANGED } from "#src/core/live-feature-flag.ts";
 import {
-  SEMANTIC_SETTINGS_CHANGED_EVENT,
-  type SemanticSettingsChanged,
-} from "#src/semantic/extension.ts";
+  cliFlagIds,
+  publishSavedSettings,
+  RELOAD_STATUS,
+  reloadStatus,
+  watchExternalChanges,
+} from "./saved-settings.ts";
 
 /** Keep settings available even when every optional module is disabled. */
 export function registerModuleSettings(
-  pi: Pick<ExtensionAPI, "registerCommand"> & Partial<Pick<ExtensionAPI, "events">>,
+  pi: Pick<ExtensionAPI, "registerCommand"> & Partial<Pick<ExtensionAPI, "events" | "on">>,
   flags: readonly FeatureFlag[] = [],
   preferences: readonly AgentIdePreference[] = [],
   initialConfig?: PiAgentIdeExtensionsConfig,
 ): void {
   let runningConfig = initialConfig;
+  watchExternalChanges(
+    pi,
+    flags,
+    preferences,
+    () => runningConfig,
+    (config) => {
+      runningConfig ??= config;
+    },
+  );
   pi.registerCommand("agent-ide-settings", {
     description: "Configure Agent IDE modules and features",
     async handler(_args, ctx) {
@@ -44,13 +54,7 @@ export function registerModuleSettings(
         const paths = resolvePiAgentIdeExtensionsConfigPaths(process.env, undefined, ctx.cwd);
         const before = await readPiAgentIdeExtensionsConfig(paths);
         runningConfig ??= before;
-        const cliFlags = new Set(
-          flags
-            .filter((flag) =>
-              process.argv.some((arg) => arg === `--${flag.id}` || arg.startsWith(`--${flag.id}=`)),
-            )
-            .map((flag) => flag.id),
-        );
+        const cliFlags = cliFlagIds(flags);
         const pendingNames = new Set(
           pendingReloadChanges(
             runningConfig,
@@ -251,24 +255,7 @@ export function registerModuleSettings(
           preferenceChoices,
           presetChoice,
         );
-        const effective = await readPiAgentIdeExtensionsConfig(paths);
-        for (const preference of preferences) {
-          const value = effective.preferences?.[preference.id];
-          if (
-            value !== undefined &&
-            preference.kind === "choice" &&
-            !preference.values.some((item) => item.value === value)
-          )
-            throw new Error(`Saved settings contain an invalid choice: ${preference.id}`);
-        }
-        pi.events?.emit(IDE_PRESENTATION_CHANGED, { preferences: effective.preferences ?? {} });
-        pi.events?.emit(IDE_FEATURE_FLAGS_CHANGED, { flags: configuredFeatureFlags(effective) });
-        const refreshes: Promise<void>[] = [];
-        pi.events?.emit(SEMANTIC_SETTINGS_CHANGED_EVENT, {
-          cwd: ctx.cwd,
-          waitUntil: (promise) => refreshes.push(promise),
-        } satisfies SemanticSettingsChanged);
-        await Promise.all(refreshes);
+        const effective = await publishSavedSettings(pi, ctx.cwd, paths, preferences);
         const pending = pendingReloadChanges(
           runningConfig,
           effective,
@@ -277,10 +264,7 @@ export function registerModuleSettings(
           preferences,
           cliFlags,
         );
-        ctx.ui.setStatus(
-          "pi-agent-ide-reload",
-          pending.length ? `Reload required (${pending.length}; see settings)` : undefined,
-        );
+        ctx.ui.setStatus(RELOAD_STATUS, reloadStatus(pending));
         if (pending.length === 0) {
           ctx.ui.notify(`Saved ${scope.toLowerCase()} Agent IDE settings.`, "info");
           return;

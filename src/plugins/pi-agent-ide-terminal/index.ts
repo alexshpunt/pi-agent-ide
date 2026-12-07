@@ -69,7 +69,9 @@ export default async function registerTerminal(
   const bridge =
     bridgeEndpoint === undefined
       ? undefined
-      : new TerminalBridge(manager, bridgeEndpoint, currentSessionId);
+      : new TerminalBridge(manager, bridgeEndpoint, currentSessionId, (session) =>
+          ui.stopByUser(session),
+        );
   pi.on("session_start", (_event, context) => {
     ownerSessionId = context.sessionManager.getSessionId();
     bridge?.ownerChanged();
