@@ -154,6 +154,13 @@ connection.onRequest("lifecycle/flaky", ({ key, code, failures, data }) => {
   if (attempt <= failures) throw new ResponseError(code, code === -32801 ? "content modified" : "server cancelled the request", data);
   return attempt;
 });
+// Holds this much memory from now on, like an index that keeps growing.
+const held = [];
+connection.onRequest("lifecycle/allocate", ({ megabytes }) => {
+  // Filled, so the pages are resident.
+  held.push(Buffer.alloc(megabytes * 1024 * 1024, 1));
+  return process.memoryUsage().rss;
+});
 connection.onRequest("lifecycle/slow", ({ ms }) => new Promise((resolve) => setTimeout(() => resolve("slow done"), ms)));
 connection.onRequest("lifecycle/crash", () => {
   process.stderr.write("fixture panic: index out of bounds\n");

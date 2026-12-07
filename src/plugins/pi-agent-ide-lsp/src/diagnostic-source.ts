@@ -1,5 +1,6 @@
 import { requestDiagnostics, type LspDiagnosticResult } from "./lsp/diagnostics.ts";
 import { completedDiagnosticAdapter } from "./lsp/diagnostic-adapters.ts";
+import { takeServerNotices } from "./lsp/server-notices.ts";
 import type { LspManager } from "./lsp/manager.ts";
 import type { IdeDiagnosticReport, IdeDiagnosticSource } from "pi-agent-ide/api/plugin-protocol";
 
@@ -137,7 +138,12 @@ export function createLspDiagnosticSource(
       try {
         const result = await request();
         version = client.documentVersion(uri);
-        return toReport(result, client.commandName);
+        const report = toReport(result, client.commandName);
+        // A restarted server or a wait for a free slot goes with the completed check.
+        const notices = takeServerNotices();
+        return report.status === "ready" && notices.length > 0
+          ? { ...report, reason: notices.join(" ") }
+          : report;
       } catch (error) {
         refreshState.queued = false;
         unsubscribe();

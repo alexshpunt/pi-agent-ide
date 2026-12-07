@@ -17,6 +17,14 @@ import { SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-search/api/plugin-
 import { readAgentIdeSetting, SETTINGS_UNAVAILABLE } from "pi-agent-ide/api/settings";
 import { LSP_RECIPES } from "./src/catalog.ts";
 import { LSP_IDLE_TIMEOUT_SETTING, lspIdleTimeoutMs } from "./src/idle-timeout.ts";
+import {
+  LSP_LOW_MEMORY_SETTING,
+  LSP_RESTART_MEMORY_SETTING,
+  lspServerLimits,
+  RUST_ANALYZER_IDLE_TIMEOUT_SETTING,
+  RUST_ANALYZER_MAX_INSTANCES_SETTING,
+  type LspServerLimits,
+} from "./src/lsp/server-limits.ts";
 import { createLspDiagnosticSource } from "./src/diagnostic-source.ts";
 import { lspDoctorPlugin } from "./src/doctor-plugin.ts";
 import { createLspCompiler, LspManager, LspServerRegistry } from "./src/lsp/index.ts";
@@ -100,11 +108,13 @@ export async function registerLspWithOwner(
           ? await owner.loadRegistry(cwd, external, startupSignal)
           : await loadRegistry(cwd, external, startupSignal);
         const idleTimeoutMs = await readIdleTimeoutMs(pi, cwd);
+        const limits = await readServerLimits(pi, cwd);
         startupSignal.throwIfAborted();
         if (disposed) throw new Error("LSP session has ended");
         return LspManager.init(registry, owner?.workspace(cwd), {
           idleTimeoutMs,
           sharedServers,
+          limits,
         });
       });
       const pending = ready;
@@ -244,6 +254,38 @@ async function readIdleTimeoutMs(pi: ExtensionAPI, cwd: string): Promise<number>
       return lspIdleTimeoutMs("");
     throw error;
   }
+}
+
+/** Read the instance, idle and memory limits for this workspace; without a settings host use the defaults. */
+async function readServerLimits(pi: ExtensionAPI, cwd: string): Promise<LspServerLimits> {
+  const read = async (id: string): Promise<string> => {
+    try {
+      const { value } = await readAgentIdeSetting(pi.events, id, cwd);
+      if (typeof value !== "string") throw new Error(`Invalid ${id} setting`);
+      return value;
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === SETTINGS_UNAVAILABLE)
+        return "";
+      throw error;
+    }
+  };
+  const [
+    rustAnalyzerMaxInstances,
+    rustAnalyzerIdleMinutes,
+    lowMemoryGigabytes,
+    restartMemoryGigabytes,
+  ] = await Promise.all([
+    read(RUST_ANALYZER_MAX_INSTANCES_SETTING),
+    read(RUST_ANALYZER_IDLE_TIMEOUT_SETTING),
+    read(LSP_LOW_MEMORY_SETTING),
+    read(LSP_RESTART_MEMORY_SETTING),
+  ]);
+  return lspServerLimits({
+    rustAnalyzerMaxInstances,
+    rustAnalyzerIdleMinutes,
+    lowMemoryGigabytes,
+    restartMemoryGigabytes,
+  });
 }
 
 async function loadRegistry(

@@ -23,15 +23,20 @@ import { LspFileWatchers, type LspFileWatcherSubscriptions } from "./file-watche
 import {
   configurationItems,
   SHARED_DIAGNOSTICS_SUPERSEDED,
+  SHARED_SERVER_STOPPED,
   SHARED_SOURCE_CHANGED,
 } from "./server-request-handlers.mjs";
 import { sourceChanged } from "./source-changes.ts";
 import {
   DEFAULT_SHARED_SERVER_LINGER_MS,
   sharedServerLingerOverride,
+  SharedServerLimitError,
   type LspSharedServer,
   type LspSharedServers,
+  type SharedServerLimits,
 } from "./shared-servers.ts";
+import { postServerNotice } from "./server-notices.ts";
+import { stoppedServerNotice } from "./shared-server-policy.mjs";
 
 import { TransportWriter } from "./transport-writer.ts";
 import { documentUri } from "./document-uri.ts";
@@ -107,6 +112,10 @@ export class LspClient {
   private _idleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly _idleTimeoutMs: number | undefined;
   private readonly _onIdle: (() => void) | undefined;
+  private readonly _lingerMs: number | undefined;
+  private readonly _limits: SharedServerLimits | undefined;
+  /** Why the shared host stopped the server on its own, until the next start reports it. */
+  private _hostStop: Record<string, unknown> | undefined;
 
   readonly serverId: string;
   readonly rootUri: string;
@@ -133,6 +142,10 @@ export class LspClient {
     /** Without requests or open operations for this long, onIdle runs. Omitted: never idle. */
     idleTimeoutMs?: number;
     onIdle?: () => void;
+    /** How long a shared server outlives its last session; defaults to the idle timeout. */
+    lingerMs?: number;
+    /** Limits the shared host enforces for this machine's servers. */
+    limits?: SharedServerLimits;
   }) {
     this.serverId = parameters.serverId;
     this.rootUri = parameters.rootUri;
@@ -151,6 +164,8 @@ export class LspClient {
     this._sharedServers = parameters.sharedServers;
     this._idleTimeoutMs = parameters.idleTimeoutMs;
     this._onIdle = parameters.onIdle;
+    this._lingerMs = parameters.lingerMs;
+    this._limits = parameters.limits;
   }
 
   // ── lifecycle ──────────────────────────────────────────────────────
@@ -358,6 +373,11 @@ export class LspClient {
         { code: "UNSUPPORTED_SOURCE" },
       );
     }
+    // The host stopped the previous server by itself; this request starts a new one.
+    const hostStop = this._hostStop;
+    this._hostStop = undefined;
+    const notice = hostStop && stoppedServerNotice(hostStop);
+    if (notice) postServerNotice(notice);
     await this._closeFileWatchers();
     signal?.throwIfAborted();
     // Shutdown can dispose this client while watcher cleanup is awaited.
@@ -631,6 +651,10 @@ export class LspClient {
           return;
         this._supersededDiagnostics.add(notice.uri);
       }
+      if (method === SHARED_SERVER_STOPPED && this.shared) {
+        this._hostStop = (mapped ?? {}) as Record<string, unknown>;
+        return;
+      }
       if (method === "textDocument/publishDiagnostics") {
         const publication = mapped as
           | { uri?: unknown; version?: unknown; diagnostics?: unknown }
@@ -751,13 +775,19 @@ export class LspClient {
         initialize,
         lingerMs:
           sharedServerLingerOverride(process.env) ??
+          this._lingerMs ??
           this._idleTimeoutMs ??
           DEFAULT_SHARED_SERVER_LINGER_MS,
         timeoutMs: this._timeoutMs,
+        serverClass: this.commandName.replace(/\.exe$/iu, ""),
+        ...(this._limits && { limits: this._limits }),
+        onNotice: postServerNotice,
         ...(signal && { signal }),
       });
-    } catch {
+    } catch (error) {
       signal?.throwIfAborted();
+      // A full machine is not a broken host: starting an own process would exceed the limit.
+      if (error instanceof SharedServerLimitError) throw error;
       // The shared host is optional: an own process gives the same results.
       return undefined;
     }

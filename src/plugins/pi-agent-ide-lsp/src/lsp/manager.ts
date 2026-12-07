@@ -5,7 +5,11 @@ import path from "node:path";
 import { readUnchanged, type FileGenerationReader } from "pi-agent-resource";
 import { URI } from "vscode-uri";
 
+import { configuredExecutableName } from "pi-agent-ide/api/tool-config";
+
 import { LspClient } from "./client.ts";
+import { cargoWorkspaceRoot } from "./cargo-workspace.ts";
+import { sharedServerLimits, splitIdleTotal, type LspServerLimits } from "./server-limits.ts";
 import type { LspSharedServers } from "./shared-servers.ts";
 import { SharedStartup, waitWithSignal } from "./abort.ts";
 import { documentUri } from "./document-uri.ts";
@@ -47,6 +51,15 @@ export interface LspManagerOptions {
   readonly sharedServers?: LspSharedServers;
   /** Reads file metadata for source snapshots; tests supply the timestamps of a coarse clock. */
   readonly fileGeneration?: FileGenerationReader;
+  /** Instance, idle and memory limits for this machine's language servers. */
+  readonly limits?: LspServerLimits;
+}
+
+/** How long a Cargo workspace root found for a directory is reused. */
+const WORKSPACE_ROOT_CACHE_MS = 30_000;
+
+function executableName(command: readonly string[]): string {
+  return configuredExecutableName([...command]).replace(/\.exe$/iu, "");
 }
 
 /**
@@ -64,6 +77,7 @@ export class LspManager {
   private readonly _pushUnsubscribers = new Map<string, () => void>();
   private readonly _pushHandlers = new Set<PushHandler>();
   private readonly _pushFingerprints = new Map<string, string>();
+  private readonly _workspaceRoots = new Map<string, { root: string; at: number }>();
   private _disposed = false;
 
   private static _instance: LspManager | null = null;
@@ -167,7 +181,7 @@ export class LspManager {
         ? resolved[0]
         : resolved.find((s) => s.config.capabilities.includes(capability));
     if (!match) return null;
-    const rootUri = remote ? cwd : URI.file(cwd).toString();
+    const rootUri = remote ? cwd : URI.file(await this._serverRoot(match, cwd)).toString();
     const options = match.config.initializationOptions;
     const project = remote
       ? decodeURIComponent(new URL(rootUri).pathname)
@@ -225,6 +239,19 @@ export class LspManager {
     return started;
   }
 
+  /**
+   * The directory a local server is rooted at. rust-analyzer loads a whole Cargo workspace from
+   * any of its crates, so every crate of one workspace uses the server at the workspace root.
+   */
+  private async _serverRoot(match: ResolvedServer, cwd: string): Promise<string> {
+    if (executableName(match.config.command) !== "rust-analyzer") return cwd;
+    const known = this._workspaceRoots.get(cwd);
+    if (known && Date.now() - known.at < WORKSPACE_ROOT_CACHE_MS) return known.root;
+    const root = await cargoWorkspaceRoot(cwd);
+    this._workspaceRoots.set(cwd, { root, at: Date.now() });
+    return root;
+  }
+
   /** Stop a server with no requests or open operations; the next request starts a new one. */
   private _stopIdleClient(clientKey: string, client: LspClient): void {
     if (this._clients.get(clientKey) === client) {
@@ -247,6 +274,15 @@ export class LspManager {
     initOptions: Record<string, unknown> | undefined,
     signal: AbortSignal,
   ): Promise<LspClient> {
+    const executable = executableName(match.config.command);
+    const limits = this._options.limits;
+    // A server with its own idle total is released by the session after half of it and stopped by
+    // the host after the rest, so it never stays longer than the total.
+    const idleTotalMs = limits?.idleTotalMs[executable];
+    const idle =
+      idleTotalMs === undefined
+        ? { sessionMs: this._options.idleTimeoutMs, lingerMs: undefined }
+        : splitIdleTotal(idleTotalMs);
     const startingClient =
       client ??
       new LspClient({
@@ -263,10 +299,12 @@ export class LspManager {
         ...(initOptions && { initOptions }),
         ...(match.config.settings && { settings: match.config.settings }),
         ...(match.config.timeoutMs && { timeoutMs: match.config.timeoutMs }),
-        ...(this._options.idleTimeoutMs !== undefined && {
-          idleTimeoutMs: this._options.idleTimeoutMs,
+        ...(idle.sessionMs !== undefined && {
+          idleTimeoutMs: idle.sessionMs,
           onIdle: () => this._stopIdleClient(clientKey, startingClient),
         }),
+        ...(idle.lingerMs !== undefined && { lingerMs: idle.lingerMs }),
+        ...(limits && { limits: sharedServerLimits(limits, executable) }),
       });
 
     try {
