@@ -51,6 +51,7 @@ function harness(
     origin?: string;
     release?: () => unknown;
     readOwnership?: () => unknown;
+    inspect?: (args: Record<string, unknown>) => unknown;
   } = {},
 ) {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
@@ -77,6 +78,7 @@ function harness(
             if (args.action === "read" && options.readOwnership) return options.readOwnership();
             return { owner: null, revision: 7 };
           }
+          if (name === "agent.inspect" && options.inspect) return options.inspect(args);
           if (name === "agent.inspect")
             return {
               terminal: args.terminal,
@@ -263,6 +265,42 @@ describe("closing a subtree", () => {
     expect(step?.action).toBe("failed");
     expect(step?.reason).toContain("orphan of m/t1");
     expect(removed(h.calls)).toEqual(["m/t3", "m/t2", "m/t1"]);
+  });
+
+  it("needs no read of a target whose Pi exited and left a shell", async () => {
+    const h = harness({ target: { owner: null, exited: true, state: "live", status: null } });
+    const result = await h.service.removeSubtree("herdr:m/t1/subtree");
+    expect(result.complete).toBe(true);
+    expect(removed(h.calls)).toEqual(["m/t3", "m/t2", "m/t1"]);
+    expect(h.calls.some((call) => call.name === "agent.inspect")).toBe(false);
+  });
+
+  it("neither reads nor releases a tamed helper whose Pi exited", async () => {
+    const h = harness({
+      descendants: tree().map((item) =>
+        item.terminal === "m/t4" ? { ...item, exited: true, status: null } : item,
+      ),
+    });
+    const result = await h.service.removeSubtree("herdr:m/t1/subtree");
+    expect(result.complete).toBe(true);
+    expect(result.steps.find((step) => step.terminal === "m/t4")?.action).toBe("already-gone");
+    expect(h.calls.some((call) => call.name === "agent.ownership")).toBe(false);
+    expect(removed(h.calls)).not.toContain("m/t4");
+  });
+
+  it("counts a live terminal whose Pi left it to a shell as exited", async () => {
+    const live = (exited: boolean) =>
+      harness({
+        inspect: (args) => ({
+          terminal: args.terminal,
+          state: "live",
+          exited,
+          pid: 10,
+          session: "s",
+        }),
+      }).service.retainedExit("m/t1");
+    expect(await live(true)).toMatchObject({ exited: true });
+    expect(await live(false)).toBeUndefined();
   });
 
   it("is for the owner of the target only", async () => {

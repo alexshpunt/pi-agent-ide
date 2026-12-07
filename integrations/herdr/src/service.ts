@@ -444,11 +444,9 @@ export class HerdrService {
     const reply = await this.command<
       (AgentLifecycle & { terminal?: string; pid?: number; session?: string }) | null
     >("agent.inspect", { terminal, screen: false }, `herdr:${terminal}`);
-    return reply?.terminal === terminal &&
-      reply.exited === true &&
-      (reply.state === "finished" || reply.exit)
-      ? reply
-      : undefined;
+    // The App decides "exited" from the Pi's identity being gone: a finished terminal, a recorded exit, or
+    // a live terminal whose Pi left it to a shell. Only the first two carry exit details.
+    return reply?.terminal === terminal && reply.exited === true ? reply : undefined;
   }
 
   /** Render an inspection as a read: advances the reply cursor and authorizes a later send. */
@@ -1102,13 +1100,19 @@ export class HerdrService {
         source,
         `${terminal} belongs to ${target.owner.terminal}. Only its owner closes its subtree.`,
       );
-    // A terminal that vanished has no identity left to read; what it owned is orphaned.
+    // An agent whose Pi is gone, or whose terminal vanished, has no identity left to read (reading it
+    // would only wait on a dead socket); what it owned is orphaned.
     const vanished = target.state === "finished" && target.pid === null;
-    if (!target.owner && !vanished && !(await this.identity(source, terminal)))
+    if (
+      !target.owner &&
+      !vanished &&
+      !target.exited &&
+      !(await this.identity(`herdr:${terminal}`, terminal))
+    )
       throw failure(
         "HERDR_READ_FIRST",
         source,
-        `Read ${source} in this session before closing it.`,
+        `Read herdr:${terminal} in this session before closing its subtree.`,
       );
     const own = await this.bridge()
       ?.origin?.()
@@ -1128,7 +1132,8 @@ export class HerdrService {
     // A tamed helper can only be released once its holder is closed, so a helper whose ownership cannot
     // be read now would be left an orphan: refuse before anything is closed.
     for (const item of plan.release) {
-      if (item.pid === null || item.session === null) continue;
+      // A helper whose Pi is gone has no ownership left to read or release.
+      if (item.exited || item.pid === null || item.session === null) continue;
       try {
         await this.command(
           "agent.ownership",
@@ -1223,6 +1228,15 @@ export class HerdrService {
         (closed.has(holder) ||
           byTerminal.get(holder)?.state === "finished" ||
           (holder === target.terminal && targetClosed));
+      if (item.exited) {
+        // Nothing to release: only the shell its Pi left is running, and it stays for its user.
+        steps.push({
+          ...base,
+          action: "already-gone",
+          reason: "Its Pi exited; only a shell is left in its terminal.",
+        });
+        continue;
+      }
       if (!holderClosed || item.pid === null || item.session === null) {
         steps.push({ ...base, action: "skipped" });
         continue;
