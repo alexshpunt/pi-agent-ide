@@ -152,6 +152,29 @@ test("every registered option and module has exactly one valid row", () => {
   );
   expect(schema.scopes).toEqual(["global", "project"]);
 });
+test("a two-state option is a boolean row that still stores the words on and off", async () => {
+  type Row = { id: string; type: string; choices?: { value: string }[]; default: unknown };
+  const rows: Row[] = adapter.schema().sections.flatMap((section: { rows: Row[] }) => section.rows);
+  for (const row of rows) {
+    const values = (row.choices ?? []).map((choice) => choice.value).sort();
+    expect(row.type === "enum" && values.join() === "off,on", `${row.id} is an on/off enum`).toBe(
+      false,
+    );
+  }
+  expect(rows.find((row) => row.id === "ui.codemode")).toMatchObject({
+    type: "boolean",
+    default: false,
+  });
+  const f = await fixture();
+  await f.write("global", { preferences: { "ui.codemode": "on" } });
+  expect((await read(f, "global")).values["ui.codemode"]).toMatchObject({
+    value: true,
+    origin: "global",
+    overridden: true,
+  });
+  await f.write("project", { preferences: { "ui.codemode": "off" } });
+  expect((await read(f, "global")).values["ui.codemode"]?.note).toContain("overrides it: off");
+});
 
 test("a module's effective state matches Agent IDE's own selection for every combination", () => {
   const configOf = (disabled: string[], enabled: string[], preset?: string) => ({
@@ -206,7 +229,8 @@ test("saving a row writes the file exactly as /agent-ide-settings does", async (
       flags: [["pi-agent-ide-no-animations", true]],
     },
     { row: "pi-agent-ide-yolo", value: undefined, flags: [["pi-agent-ide-yolo", undefined]] },
-    { row: "ui.codemode", value: "on", preferences: [["ui.codemode", "on"]] },
+    { row: "ui.codemode", value: true, preferences: [["ui.codemode", "on"]] },
+    { row: "ui.codemode", value: false, preferences: [["ui.codemode", "off"]] },
     { row: "lsp.idle-timeout", value: 2.5, preferences: [["lsp.idle-timeout", "2.5"]] },
     { row: "ui.codemode", value: undefined, preferences: [["ui.codemode", undefined]] },
     { row: "module.ide.lsp", value: "disabled", choices: [["ide.lsp", "disabled"]] },

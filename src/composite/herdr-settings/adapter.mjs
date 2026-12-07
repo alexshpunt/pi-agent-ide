@@ -71,7 +71,9 @@ for (const preference of catalog.preferences) {
   };
   const { control } = preference;
   let schema;
-  if (control.type === "enum")
+  if (control.type === "toggle")
+    schema = { ...base, type: "boolean", default: preference.default === control.on };
+  else if (control.type === "enum")
     schema = { ...base, type: "enum", choices: control.choices, default: preference.default };
   else if (control.type === "number")
     schema = {
@@ -343,6 +345,8 @@ const moduleChoice = (config, id) =>
 /** The page value of a saved preference; `undefined` for a saved value Agent IDE would reject. */
 function preferenceValue(row, saved) {
   const { control } = row.preference;
+  if (control.type === "toggle")
+    return saved === control.on ? true : saved === control.off ? false : undefined;
   if (control.type === "enum")
     return control.choices.some((choice) => choice.value === saved) ? saved : undefined;
   if (control.type === "number") {
@@ -436,7 +440,15 @@ function applyRow(ctx, object, row, value, scope) {
     }
     default: {
       const preferences = { ...config.preferences };
-      const stored = value === undefined || value === "" ? undefined : String(value);
+      const { control } = row.preference;
+      const stored =
+        value === undefined || value === ""
+          ? undefined
+          : control.type === "toggle"
+            ? value
+              ? control.on
+              : control.off
+            : String(value);
       if (stored === undefined) delete preferences[row.preference.id];
       else preferences[row.preference.id] = stored;
       object.preferences = preferences;
