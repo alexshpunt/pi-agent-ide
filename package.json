@@ -210,6 +210,7 @@
     "check:paths": "oxnode scripts/check-no-machine-paths.ts && node --experimental-strip-types scripts/check-no-task-evidence.ts",
     "dev:export-agent-interface": "oxnode scripts/dev/export-agent-interface.ts",
     "docs:catalog": "oxnode scripts/generate-tool-catalog.ts",
+    "docs:herdr-settings": "oxnode scripts/generate-herdr-settings-catalog.ts",
     "lint": "oxlint --deny-warnings .",
     "lint:paths": "oxnode scripts/check-no-parent-paths.ts",
     "lint:fix": "oxlint --fix --deny-warnings .",
@@ -289,6 +290,10 @@
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*",
     "typebox": "*"
+  },
+  "herdrSettings": {
+    "contract": 1,
+    "adapter": "./src/composite/herdr-settings/adapter.mjs"
   },
   "pi": {
     "extensions": [

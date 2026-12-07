@@ -1,0 +1,485 @@
+{
+  "flags": [
+    {
+      "id": "pi-agent-ide-developer-mode",
+      "name": "Developer mode",
+      "description": "Enable development commands, including manual setup-hint previews.",
+      "default": false,
+      "group": "features",
+      "reload": "reload"
+    },
+    {
+      "id": "pi-agent-ide-no-animations",
+      "name": "Static edit previews",
+      "description": "Show edit results immediately, without animated playback.",
+      "default": false,
+      "group": "ui",
+      "reload": "live"
+    },
+    {
+      "id": "pi-agent-ide-no-post-processing",
+      "name": "Skip automatic post-processing",
+      "description": "Skip automatic formatting and diagnostics after edits. Explicit diagnostic reads still work.",
+      "default": false,
+      "group": "features",
+      "reload": "live"
+    },
+    {
+      "id": "pi-agent-ide-no-diagnostic-buffer",
+      "name": "Immediate diagnostic notices",
+      "description": "Send findings immediately instead of combining reports received over five seconds.",
+      "default": false,
+      "group": "ui",
+      "reload": "reload"
+    },
+    {
+      "id": "pi-agent-ide-code-review",
+      "name": "Jev code review",
+      "description": "Review saved edit fragments against project YAML rules in the background. Sends code to a connected Jev provider.",
+      "default": false,
+      "group": "features",
+      "reload": "live"
+    },
+    {
+      "id": "pi-agent-ide-code-review-capture",
+      "name": "Capture code-review rules",
+      "description": "Use the packaged skill to propose reusable rules from user review feedback. Save only after confirmation.",
+      "default": false,
+      "group": "features",
+      "reload": "live"
+    },
+    {
+      "id": "pi-agent-ide-problem-reports",
+      "name": "Problem reports",
+      "description": "After an internal Pi Agent IDE error, offer a prefilled GitHub issue above the editor. Nothing is sent until you submit it.",
+      "default": true,
+      "group": "ui",
+      "reload": "live"
+    },
+    {
+      "id": "pi-agent-ide-yolo",
+      "name": "YOLO: allow all operations",
+      "description": "Skip existing operation confirmation dialogs unless an extension explicitly disables its YOLO setting. Safety checks and remote permissions still apply.",
+      "default": false,
+      "group": "features",
+      "reload": "live"
+    },
+    {
+      "id": "pi-agent-ide-filesystem-yolo",
+      "name": "YOLO: filesystem operations",
+      "description": "Skip filesystem operation confirmations. Default inherits common YOLO; Off disables persistent permission, not remembered session grants. Protected paths stay protected.",
+      "default": false,
+      "group": "features",
+      "reload": "live"
+    }
+  ],
+  "preferences": [
+    {
+      "id": "search.semantic.engine",
+      "name": "Semantic search engine",
+      "description": "Choose the engine used by /semantic-index and semantic_search.",
+      "default": "colgrep",
+      "group": "features",
+      "reload": "live",
+      "control": {
+        "type": "enum",
+        "choices": [
+          { "value": "colgrep", "label": "ColGREP" },
+          { "value": "vera", "label": "Vera" }
+        ]
+      }
+    },
+    {
+      "id": "ui.codemode",
+      "name": "Show tool results from Codemode",
+      "description": "Show extra Agent IDE result panels using each tool's presentation setting. Off hides successful panels; errors stay visible. Codemode's own output and other tools are unchanged.",
+      "default": "off",
+      "group": "ui",
+      "reload": "live",
+      "control": {
+        "type": "enum",
+        "choices": [
+          { "value": "off", "label": "Off" },
+          { "value": "on", "label": "On" }
+        ]
+      }
+    },
+    {
+      "id": "ui.diffs",
+      "name": "Diffs",
+      "description": "Choose how mutation and comparison diffs are displayed.",
+      "default": "compact",
+      "group": "ui",
+      "reload": "live",
+      "control": {
+        "type": "enum",
+        "choices": [
+          { "value": "full", "label": "Full" },
+          { "value": "compact", "label": "Compact" },
+          { "value": "disabled", "label": "Disabled" }
+        ]
+      }
+    },
+    {
+      "id": "ui.read",
+      "name": "Read",
+      "description": "Choose how Read calls and results are displayed.",
+      "default": "compact",
+      "group": "ui",
+      "reload": "live",
+      "control": {
+        "type": "enum",
+        "choices": [
+          { "value": "full", "label": "Full" },
+          { "value": "compact", "label": "Compact" },
+          { "value": "disabled", "label": "Disabled" }
+        ]
+      }
+    },
+    {
+      "id": "ui.search",
+      "name": "Search",
+      "description": "Choose how Search calls and results are displayed.",
+      "default": "compact",
+      "group": "ui",
+      "reload": "live",
+      "control": {
+        "type": "enum",
+        "choices": [
+          { "value": "full", "label": "Full" },
+          { "value": "compact", "label": "Compact" },
+          { "value": "disabled", "label": "Disabled" }
+        ]
+      }
+    },
+    {
+      "id": "ui.terminal",
+      "name": "Terminal",
+      "description": "Choose how shell commands and terminal output are displayed.",
+      "default": "compact",
+      "group": "ui",
+      "reload": "live",
+      "control": {
+        "type": "enum",
+        "choices": [
+          { "value": "full", "label": "Full" },
+          { "value": "compact", "label": "Compact" },
+          { "value": "disabled", "label": "Disabled" }
+        ]
+      }
+    },
+    {
+      "id": "processes.activity",
+      "name": "Active Agent IDE processes",
+      "description": "Choose detailed process cards, a compact active count, or no persistent Agent IDE process UI.",
+      "default": "detailed",
+      "group": "ui",
+      "reload": "live",
+      "control": {
+        "type": "enum",
+        "choices": [
+          { "value": "detailed", "label": "Detailed cards" },
+          { "value": "compact", "label": "Compact count" },
+          { "value": "off", "label": "Off" }
+        ]
+      }
+    },
+    {
+      "id": "lsp.idle-timeout",
+      "name": "Language server idle timeout",
+      "description": "Minutes without requests before a language server stops; the next request starts it again. Use a positive number.",
+      "default": "10",
+      "group": "features",
+      "reload": "reload",
+      "control": { "type": "number", "min": 0.1, "unit": "min" }
+    }
+  ],
+  "modules": [
+    {
+      "id": "ide.core",
+      "name": "IDE services",
+      "description": "Shared services used by language, formatting and diagnostic modules.",
+      "dependencies": [],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.tips",
+      "name": "Getting started tips",
+      "description": "Show contextual guidance while setting up a project.",
+      "dependencies": [],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.doctor",
+      "name": "Setup doctor",
+      "description": "Check external tools and help configure project support.",
+      "dependencies": [],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.languages",
+      "name": "Language setup",
+      "description": "Discover languages and their recommended toolchains.",
+      "dependencies": ["ide.doctor"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.core",
+      "name": "Read tools",
+      "description": "Read sources through the configured readers and views.",
+      "dependencies": [],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.documentation",
+      "name": "Progressive agent documentation",
+      "description": "Expose packaged guides and attach them on first relevant tool use.",
+      "dependencies": ["read.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.filesystem",
+      "name": "Local files",
+      "description": "Resolve files and folders from the local filesystem.",
+      "dependencies": ["read.core", "editor.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.ssh",
+      "name": "SSH files",
+      "description": "Read and edit configured SSH file sources through existing tools.",
+      "dependencies": ["read.filesystem"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.filesystem.jq",
+      "name": "JSON queries",
+      "description": "Query local JSON files through jq read views.",
+      "dependencies": ["read.filesystem", "ide.documentation", "ide.doctor"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.filesystem.image",
+      "name": "Local images",
+      "description": "Read local images as visual content.",
+      "dependencies": ["read.filesystem"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.filesystem.pdf",
+      "name": "Local PDFs",
+      "description": "Extract readable content from local PDF documents.",
+      "dependencies": ["read.filesystem"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.filesystem.text",
+      "name": "Local text",
+      "description": "Read local text files with their source coordinates.",
+      "dependencies": ["read.filesystem"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.web",
+      "name": "Web sources",
+      "description": "Read remote sources over HTTP and HTTPS.",
+      "dependencies": ["read.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.web.html",
+      "name": "Web pages",
+      "description": "Extract readable content from HTML pages.",
+      "dependencies": ["read.web"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.web.image",
+      "name": "Web images",
+      "description": "Read remote images as visual content.",
+      "dependencies": ["read.web"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.web.pdf",
+      "name": "Web PDFs",
+      "description": "Extract text from remote PDF documents.",
+      "dependencies": ["read.web"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "read.web.text",
+      "name": "Web text",
+      "description": "Read remote plain-text sources.",
+      "dependencies": ["read.web"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "search.core",
+      "name": "Search tools",
+      "description": "Run searches through the configured search providers.",
+      "dependencies": [],
+      "defaultEnabled": true
+    },
+    {
+      "id": "search.semantic",
+      "name": "Optional semantic search",
+      "description": "Search indexed project code by meaning using the selected engine.",
+      "dependencies": ["search.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "search.text",
+      "name": "Text search",
+      "description": "Find text and files and register reusable search selections.",
+      "dependencies": ["search.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "editor.renderer",
+      "name": "Edit previews",
+      "description": "Display changes in the shared colored diff panels.",
+      "dependencies": ["editor.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "editor.core",
+      "name": "Editing tools",
+      "description": "Make guarded text and whole-file changes, directly or through native Codemode.",
+      "dependencies": [],
+      "defaultEnabled": true
+    },
+    {
+      "id": "editor.anchor.constant",
+      "name": "File boundary selectors",
+      "description": "Use begin and end to select file boundaries.",
+      "dependencies": ["read.core", "editor.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "editor.anchor.line-hash",
+      "name": "Line anchors",
+      "description": "Select lines by content-derived anchors that stay valid while other lines change.",
+      "dependencies": ["read.core", "editor.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "editor.anchor.exact",
+      "name": "Exact text selectors",
+      "description": "Locate edit ranges using unique source text.",
+      "dependencies": ["editor.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "editor.stale-anchor",
+      "name": "Stale selection recovery",
+      "description": "Provide recovery guidance when an edit selection is outdated.",
+      "dependencies": ["editor.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.ast",
+      "name": "Structural code support",
+      "description": "Read code outlines and search or edit exact syntax-tree nodes.",
+      "dependencies": ["ide.core", "read.core", "search.core", "editor.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.formatter",
+      "name": "Code formatting",
+      "description": "Run configured formatters after edits.",
+      "dependencies": ["ide.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.lint",
+      "name": "Lint checks",
+      "description": "Run configured linters and collect their findings.",
+      "dependencies": ["ide.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.changes",
+      "name": "Git changes",
+      "description": "Inspect and manage uncommitted changes and undo history.",
+      "dependencies": ["ide.core", "read.core", "editor.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.lsp",
+      "name": "Language servers",
+      "description": "Resolve symbols, rename references and collect language-server diagnostics.",
+      "dependencies": ["ide.core", "read.core", "search.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.processes",
+      "name": "Agent IDE processes",
+      "description": "Show active terminal and debugger sessions in one shared process surface.",
+      "dependencies": [],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.debugger",
+      "name": "Debugger sessions",
+      "description": "Debug local programs through addressable DAP sessions and anchored breakpoints.",
+      "dependencies": ["ide.processes", "read.core", "editor.core"],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.terminal",
+      "name": "Terminal sessions",
+      "description": "Run and manage local interactive and background terminal processes.",
+      "dependencies": [
+        "ide.processes",
+        "read.core",
+        "search.core",
+        "editor.core",
+        "editor.anchor.constant"
+      ],
+      "defaultEnabled": true
+    },
+    {
+      "id": "ide.diagnostics",
+      "name": "Diagnostic views",
+      "description": "Show diagnostic findings through read views and sources.",
+      "dependencies": ["ide.core", "read.core"],
+      "defaultEnabled": true
+    }
+  ],
+  "presets": [
+    {
+      "value": "full",
+      "label": "Full IDE",
+      "description": "Load every built-in Agent IDE extension unless it is explicitly disabled.",
+      "disabled": []
+    },
+    {
+      "value": "text-editor",
+      "label": "Text Editor",
+      "description": "Load text read, search, editing, anchors, and AST only.",
+      "disabled": [
+        "ide.doctor",
+        "ide.languages",
+        "ide.documentation",
+        "read.ssh",
+        "read.filesystem.jq",
+        "read.filesystem.image",
+        "read.filesystem.pdf",
+        "read.web",
+        "read.web.html",
+        "read.web.image",
+        "read.web.pdf",
+        "read.web.text",
+        "ide.formatter",
+        "ide.lint",
+        "ide.changes",
+        "ide.lsp",
+        "ide.processes",
+        "ide.debugger",
+        "ide.terminal",
+        "ide.diagnostics"
+      ]
+    }
+  ]
+}

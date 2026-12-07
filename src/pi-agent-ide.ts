@@ -10,6 +10,11 @@ import { selectBuiltinExtensions } from "#src/composite/selection.ts";
 import { registerModuleSettings } from "#src/composite/module-settings.ts";
 import { registerSettingsHelp } from "#src/composite/settings-help.ts";
 import { createFeatureFlags } from "#src/composite/feature-flags.ts";
+import {
+  AGENT_IDE_FLAGS,
+  AGENT_IDE_SETTING_FLAGS,
+  PROBLEM_REPORTS_FLAG,
+} from "#src/composite/agent-ide-flags.ts";
 import { connectAgentDocumentation } from "#src/api/documentation.ts";
 import { createIdeSettingsDocumentation } from "#src/composite/settings-documentation.ts";
 import { createIdeToolAvailability } from "#src/composite/tool-availability.ts";
@@ -29,7 +34,7 @@ import { createAgentIdeSettingsRegistry } from "#src/composite/settings-registry
 import { readAgentIdeSetting } from "#src/api/settings.ts";
 import { listenPresentationPreference } from "#src/composite/live-presentation.ts";
 import { createLiveFeatureFlag, IDE_FEATURE_FLAGS_CHANGED } from "#src/core/live-feature-flag.ts";
-import { createIdeProblemReports, PROBLEM_REPORTS_FLAG } from "#src/composite/problem-reports.ts";
+import { createIdeProblemReports } from "#src/composite/problem-reports.ts";
 import { saveModuleChoices } from "#src/composite/module-settings-store.ts";
 import { registerBuiltinModules } from "#src/composite/module-registration.ts";
 import { VERSION } from "@earendil-works/pi-coding-agent";
@@ -163,56 +168,7 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
     "pi-agent-ide-no-post-processing": config.noPostProcessing ?? false,
     ...config.flags,
   });
-  flags.register({
-    id: "pi-agent-ide-developer-mode",
-    name: "Developer mode",
-    description: "Enable development commands, including manual setup-hint previews.",
-    default: false,
-  });
-  flags.register({
-    id: "pi-agent-ide-no-animations",
-    name: "Static edit previews",
-    group: "ui",
-    description: "Show edit results immediately, without animated playback.",
-    default: false,
-  });
-  flags.register({
-    id: "pi-agent-ide-no-post-processing",
-    name: "Skip automatic post-processing",
-    description:
-      "Skip automatic formatting and diagnostics after edits. Explicit diagnostic reads still work.",
-    default: false,
-  });
-  flags.register({
-    id: "pi-agent-ide-no-diagnostic-buffer",
-    name: "Immediate diagnostic notices",
-    description:
-      "Send findings immediately instead of combining reports received over five seconds.",
-    group: "ui",
-    default: false,
-  });
-  flags.register({
-    id: "pi-agent-ide-code-review",
-    name: "Jev code review",
-    description:
-      "Review saved edit fragments against project YAML rules in the background. Sends code to a connected Jev provider.",
-    default: false,
-  });
-  flags.register({
-    id: "pi-agent-ide-code-review-capture",
-    name: "Capture code-review rules",
-    description:
-      "Use the packaged skill to propose reusable rules from user review feedback. Save only after confirmation.",
-    default: false,
-  });
-  flags.register({
-    id: PROBLEM_REPORTS_FLAG,
-    name: "Problem reports",
-    description:
-      "After an internal Pi Agent IDE error, offer a prefilled GitHub issue above the editor. Nothing is sent until you submit it.",
-    group: "ui",
-    default: true,
-  });
+  for (const flag of AGENT_IDE_FLAGS) flags.register(flag);
   problemReportsEnabled = createLiveFeatureFlag(pi, PROBLEM_REPORTS_FLAG, true);
   const stopProblemRefresh = pi.events.on(IDE_FEATURE_FLAGS_CHANGED, () => {
     // The live flag reads the same event; refresh after it has.
@@ -221,25 +177,7 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   pi.on("session_shutdown", stopProblemRefresh);
   const settings = createAgentIdeSettingsRegistry(
     pi,
-    [
-      ...flags.definitions,
-      {
-        id: "pi-agent-ide-yolo",
-        name: "YOLO: allow all operations",
-        description:
-          "Skip existing operation confirmation dialogs unless an extension explicitly disables its YOLO setting. Safety checks and remote permissions still apply.",
-        default: false,
-        labels: { on: "on", off: "off" },
-      },
-      {
-        id: "pi-agent-ide-filesystem-yolo",
-        name: "YOLO: filesystem operations",
-        description:
-          "Skip filesystem operation confirmations. Default inherits common YOLO; Off disables persistent permission, not remembered session grants. Protected paths stay protected.",
-        default: false,
-        labels: { on: "on", off: "off" },
-      },
-    ],
+    [...flags.definitions, ...AGENT_IDE_SETTING_FLAGS],
     AGENT_IDE_PREFERENCES,
   );
   registerOperationApproval(pi, {
