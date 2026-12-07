@@ -32,7 +32,15 @@ const REQUIRED_ITEM_FIELDS = [
   "status",
   "tail",
 ];
-const OPTIONAL_ITEM_FIELDS = ["clipped", "endedAt", "exitCode", "name", "origin", "signal"];
+const OPTIONAL_ITEM_FIELDS = [
+  "clipped",
+  "endedAt",
+  "exitCode",
+  "family",
+  "name",
+  "origin",
+  "signal",
+];
 
 /** Any record on the wire, read loosely so the test checks the JSON, not the plugin's types. */
 interface Wire {
@@ -200,6 +208,7 @@ describe.runIf(process.platform !== "win32")("terminal bridge v1: the plugin's s
     });
     expect(first.command).toContain("printf");
     expect(first.shell).toBe(shell().displayName);
+    expect(first.family).toBe("posix");
     expect(first.startedAt).toBe(session.startedAt);
     expect(Array.isArray(first.tail)).toBe(true);
 
