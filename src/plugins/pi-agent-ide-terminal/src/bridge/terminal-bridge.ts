@@ -73,6 +73,7 @@ export class TerminalBridge {
   readonly #manager: TerminalSessionManager;
   readonly #endpoint: BridgeEndpoint;
   readonly #owner: () => string | undefined;
+  readonly #stopByUser: (session: TerminalSession) => Promise<void>;
   readonly #removeListener: () => void;
   readonly #sent = new Map<string, string>();
   readonly #dirty = new Set<string>();
@@ -91,14 +92,23 @@ export class TerminalBridge {
   #flushTimer: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
+  /**
+   * @param stopByUser Ends a terminal the user stopped in the GUI, keeping its log and exit status.
+   *   The plugin passes one that also keeps the agent from being woken for the user's own action;
+   *   without it the manager's `stop` is used as is.
+   */
   constructor(
     manager: TerminalSessionManager,
     endpoint: BridgeEndpoint,
     owner: () => string | undefined,
+    stopByUser: (session: TerminalSession) => Promise<void> = async (session) => {
+      await manager.stop(session.source);
+    },
   ) {
     this.#manager = manager;
     this.#endpoint = endpoint;
     this.#owner = owner;
+    this.#stopByUser = stopByUser;
     const removeChange = manager.onDidChange((session) => this.#touch(session.id));
     const removeComplete = manager.onDidComplete((session) => this.#touch(session.id));
     this.#removeListener = () => {
@@ -504,7 +514,7 @@ export class TerminalBridge {
         const session = this.#session(request.id);
         // `stop` keeps the log and the exit status; `delete` would remove both.
         // The manager resolves a named session by its current source, not by id.
-        await this.#manager.stop(session.source);
+        await this.#stopByUser(session);
         return { status: session.status };
       }
       default: {
