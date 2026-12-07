@@ -79,6 +79,20 @@ export default defineConfig({
     "eslint/preserve-caught-error": "error",
     "eslint/no-useless-assignment": "error",
   },
+  overrides: [
+    {
+      // Plain JavaScript that the Herdr settings host runs outside Pi; it has no TypeScript types to check.
+      files: ["src/composite/herdr-settings/adapter.mjs"],
+      rules: {
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/no-unnecessary-condition": "off",
+      },
+    },
+  ],
   env: {
     builtin: true,
     node: true,
