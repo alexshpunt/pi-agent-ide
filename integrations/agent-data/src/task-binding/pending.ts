@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { Task } from "#agent-data/providers.ts";
+import type { StatusType, Task } from "#agent-data/providers.ts";
 
 /** One item of the `agent:pending-work` event, as the consumers read it. */
 export interface PendingTask {
@@ -13,11 +13,28 @@ export interface PendingTask {
 /** How long a read status is trusted before a snapshot starts a new read in the background. */
 export const STATUS_TTL_MS = 60_000;
 
-/** The statuses that end a task; every other status, known or not, is open work. */
-const FINAL_STATUSES = new Set(["done", "canceled", "cancelled"]);
+/**
+ * The names that end a task when the provider gives no status category: Linear's default closed
+ * states (Done, Canceled, Duplicate) and their common spellings. Every other name is open work.
+ */
+const CLOSED_NAMES = new Set(["done", "completed", "canceled", "cancelled", "duplicate"]);
 
-export function isFinalStatus(status: string): boolean {
-  return FINAL_STATUSES.has(status.trim().toLowerCase());
+/**
+ * Whether a status ends the task. The category decides when the provider knows it, because teams
+ * name their closed states freely (`Shipped`, `Won't fix`); the name decides only without one.
+ */
+export function isClosedStatus(status: string, statusType?: StatusType): boolean {
+  if (statusType !== undefined) return statusType === "completed" || statusType === "canceled";
+  return CLOSED_NAMES.has(status.trim().toLowerCase());
+}
+
+/** The status of a read card, with its category when the provider gave one. */
+export function statusOf(card: Pick<Task, "status" | "statusType">): Known {
+  return {
+    kind: "status",
+    status: card.status,
+    ...(card.statusType === undefined ? {} : { statusType: card.statusType }),
+  };
 }
 
 /** What the tracker knows about the bound task's status. */
@@ -26,7 +43,7 @@ export type Known =
   | { readonly kind: "unknown" }
   /** The project's tasks domain serves no card, so the task cannot be judged. */
   | { readonly kind: "no-provider" }
-  | { readonly kind: "status"; readonly status: string };
+  | { readonly kind: "status"; readonly status: string; readonly statusType?: StatusType };
 
 /** Reads the bound task's card; resolves undefined when the project serves no task provider. */
 export type ReadCard = (identifier: string, cwd: string) => Promise<Task | undefined>;
@@ -90,7 +107,7 @@ export class BoundTaskPending {
       let known: Known;
       try {
         const card = await this.readCard(binding.identifier, binding.cwd);
-        known = card ? { kind: "status", status: card.status } : { kind: "no-provider" };
+        known = card ? statusOf(card) : { kind: "no-provider" };
       } catch {
         known = { kind: "unknown" };
       }
@@ -109,7 +126,7 @@ export class BoundTaskPending {
     if (this.now() - this.readAt >= STATUS_TTL_MS) void this.refresh();
     const { known } = this;
     if (known.kind === "no-provider") return [];
-    if (known.kind === "status" && isFinalStatus(known.status)) return [];
+    if (known.kind === "status" && isClosedStatus(known.status, known.statusType)) return [];
     const state = known.kind === "status" ? known.status : "unknown";
     return [
       {
