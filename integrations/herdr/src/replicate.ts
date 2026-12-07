@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { publishPending } from "./pending.ts";
+import { enterStatus, helperPendingItem, publishPending } from "./pending.ts";
 import {
   claimedHelperGuidance,
   launchedHelperGuidance,
@@ -326,6 +326,8 @@ export class ReplicaWatcher {
       name: string;
       startedAt: number;
       status: string;
+      /** When `status` last changed; the pending list shows this age, not the launch age. */
+      statusSince: number;
       wakes: boolean | null;
       epoch?: OwnershipEpoch;
       baseline?: string;
@@ -354,14 +356,9 @@ export class ReplicaWatcher {
       }
     });
     this.removePendingPublisher = publishPending(pi, () =>
-      [...this.follows.entries()].map(([terminal, follow]) => ({
-        kind: follow.kind,
-        summary: `${follow.name} · herdr:${this.service.watchedTerminal(terminal)}`,
-        state: follow.status,
-        wakes: follow.wakes,
-        wakeOn: "its next stop",
-        startedAt: follow.startedAt,
-      })),
+      [...this.follows.entries()].map(([terminal, follow]) =>
+        helperPendingItem(follow, `herdr:${this.service.watchedTerminal(terminal)}`),
+      ),
     );
   }
 
@@ -732,6 +729,7 @@ export class ReplicaWatcher {
       name: replica.name,
       startedAt: replica.since ?? Date.now(),
       status: "following",
+      statusSince: Date.now(),
       wakes: null,
     });
     if (admitted && epoch) {
@@ -1135,7 +1133,7 @@ export class ReplicaWatcher {
                     : status === "exited" || status === "asleep"
                       ? false
                       : null;
-                follow.status = status;
+                enterStatus(follow, status);
               }
             }
           },
@@ -1187,7 +1185,7 @@ export class ReplicaWatcher {
           if (!exited) {
             const follow = this.follows.get(replica.terminal);
             if (follow?.controller.signal === signal) {
-              follow.status = "following";
+              enterStatus(follow, "following");
               follow.wakes = null;
             }
             await sleep(this.waiter.timing.pollMs, signal);
@@ -1291,7 +1289,7 @@ export class ReplicaWatcher {
         if (owner !== this.owner()) return;
         const follow = this.follows.get(replica.terminal);
         if (follow) {
-          follow.status = status;
+          enterStatus(follow, status);
           const pending = value?.inspection.pending;
           follow.wakes = failedWake
             ? false
