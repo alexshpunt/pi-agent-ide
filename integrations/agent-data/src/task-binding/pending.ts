@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { StatusType, Task } from "#agent-data/providers.ts";
+import { isClosedType, type StatusType, type Task } from "#agent-data/providers.ts";
 
 /** One item of the `agent:pending-work` event, as the consumers read it. */
 export interface PendingTask {
@@ -24,7 +24,7 @@ const CLOSED_NAMES = new Set(["done", "completed", "canceled", "cancelled", "dup
  * name their closed states freely (`Shipped`, `Won't fix`); the name decides only without one.
  */
 export function isClosedStatus(status: string, statusType?: StatusType): boolean {
-  if (statusType !== undefined) return statusType === "completed" || statusType === "canceled";
+  if (statusType !== undefined) return isClosedType(statusType);
   return CLOSED_NAMES.has(status.trim().toLowerCase());
 }
 

@@ -41,8 +41,6 @@ export interface LinearTaskOptions {
   readonly project?: string;
 }
 
-/** How long a read of the team's statuses is reused. */
-const STATUS_TYPES_TTL_MS = 10 * 60_000;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 250;
 const MAX_LABELS = 50;
@@ -99,10 +97,15 @@ function toTask(value: unknown): Task {
     : [];
   const version = Date.parse(issue.updatedAt);
   if (Number.isNaN(version)) throw malformed();
+  // Linear's own category of the state, such as `completed`, `canceled` or `duplicate`; a value
+  // this code does not know is left out, so that the caller falls back to the status name.
+  const statusType =
+    typeof issue.statusType === "string" ? issue.statusType.toLowerCase() : undefined;
   return {
     id: normalizeTaskId(issue.id),
     title: issue.title,
     status: issue.status,
+    ...(statusType !== undefined && isStatusType(statusType) ? { statusType } : {}),
     description: typeof issue.description === "string" ? issue.description : "",
     labels,
     ...(typeof issue.assignee === "string" && issue.assignee ? { assignee: issue.assignee } : {}),
@@ -214,45 +217,8 @@ export class LinearTaskProvider implements TaskProvider {
     return { task: toTask(object(data)?.issue ?? data) };
   }
 
-  /** The task with the category of its status, which Linear keeps per team and status name. */
   async get(taskId: string): Promise<Task> {
-    const task = await this.fetch(normalizeTaskId(taskId));
-    const statusType = await this.statusTypeOf(task.status);
-    return statusType ? { ...task, statusType } : task;
-  }
-
-  private statusTypes:
-    | { readonly readAt: number; readonly byName: Map<string, StatusType> }
-    | undefined;
-
-  /**
-   * The category of a status name from the team's workflow, or undefined when Linear cannot say:
-   * a failed read is not an answer, and the caller then falls back to the name.
-   */
-  private async statusTypeOf(name: string): Promise<StatusType | undefined> {
-    const cached = this.statusTypes;
-    if (!cached || Date.now() - cached.readAt >= STATUS_TYPES_TTL_MS) {
-      try {
-        const receipt = await this.operations.invoke("list_issue_statuses", { team: this.team });
-        if (receipt.effect !== "applied" || receipt.error)
-          return cached?.byName.get(name.toLowerCase());
-        const byName = new Map<string, StatusType>();
-        const data = object(receipt.data);
-        const rows = Array.isArray(receipt.data)
-          ? receipt.data
-          : (data?.statuses ?? data?.issueStatuses ?? data?.nodes);
-        for (const row of Array.isArray(rows) ? rows : []) {
-          const status = object(row);
-          const type = typeof status?.type === "string" ? status.type.toLowerCase() : "";
-          if (typeof status?.name === "string" && isStatusType(type))
-            byName.set(status.name.toLowerCase(), type);
-        }
-        this.statusTypes = { readAt: Date.now(), byName };
-      } catch {
-        return cached?.byName.get(name.toLowerCase());
-      }
-    }
-    return this.statusTypes?.byName.get(name.toLowerCase());
+    return this.fetch(normalizeTaskId(taskId));
   }
 
   async update(
