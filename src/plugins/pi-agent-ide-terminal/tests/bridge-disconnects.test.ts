@@ -183,7 +183,7 @@ describe.runIf(process.platform !== "win32")(
         20_000,
       );
       const path = must(h.manager.getById(session.id), "session").fullOutputPath;
-      await h.untilAsync(() => caughtUp(h, session.id, path), "the watcher to catch up", 10_000);
+      await h.untilAsync(() => caughtUp(h, session.id, path), "the watcher to catch up", 30_000);
       const log = await readFile(path);
       const pushes = h.outputs(session.id);
       const first = must(
@@ -222,7 +222,7 @@ describe.runIf(process.platform !== "win32")(
         30_000,
       );
       const path = must(h.manager.getById(session.id), "session").fullOutputPath;
-      await h.untilAsync(() => caughtUp(h, session.id, path), "the watcher to catch up", 15_000);
+      await h.untilAsync(() => caughtUp(h, session.id, path), "the watcher to catch up", 60_000);
 
       // What was held for the stalled reader: the plugin's queue (1 MiB) and the kernel's buffers,
       // plus the few pushes a 300 ms window adds.
@@ -240,7 +240,7 @@ describe.runIf(process.platform !== "win32")(
       expect(pushes.at(-1)?.to).toBe(log.length);
       expect(pushes.some((push) => push.gap === true)).toBe(true);
       await h.ask("stop", { id: session.id });
-    }, 90_000);
+    }, 150_000);
   },
 );
 

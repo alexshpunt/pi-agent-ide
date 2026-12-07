@@ -85,6 +85,11 @@ describe.runIf(process.platform !== "win32")("terminal bridge: stop races", () =
     const endedAt = ended.endedAt;
     expect(ended.status).toBe("stopped");
     expect(endedAt).toBeGreaterThan(0);
+    await harness.until(
+      () => harness.hasItem(session.id, (item) => item.status === "stopped"),
+      "the stopped item",
+    );
+    await sleep(300);
     const before = harness.changedItems().length;
 
     // A stop after the end changes nothing and says nothing.
