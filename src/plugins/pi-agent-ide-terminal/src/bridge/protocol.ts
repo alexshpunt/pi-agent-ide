@@ -51,6 +51,8 @@ export interface BridgeItem {
   readonly source: string;
   readonly name?: string;
   readonly shell: string;
+  /** Command syntax of the shell, for the prompt glyph; `shell` is a display name only. */
+  readonly family?: "posix" | "powershell" | "cmd";
   readonly cwd: string;
   readonly command: string;
   readonly clipped?: true;
