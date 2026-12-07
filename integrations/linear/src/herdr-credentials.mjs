@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-unsafe-assignment, typescript/no-unsafe-call, typescript/no-unsafe-member-access, typescript/no-unsafe-argument, typescript/no-unsafe-return -- plain-JavaScript adapter loaded by the host with bare Node: its context object and AXI's JSON replies are untyped by design (the host validates every result against the contract) */
 // Herdr Account adapter for the Linear extension's named connections (contract A1, `herdrCredentials` in package.json).
 // Normative contract: pierdr docs/settings-service/account-extensions.md. The host (pierdr settings-host) loads this file on
 // the machine that owns the Pi and calls it for `account.extensions.*`.
@@ -58,7 +59,7 @@ function backend(ctx) {
     try {
       executable = createRequire(import.meta.url).resolve("@nikolauska/linear-axi/dist/bin.js");
     } catch {
-      const inTree = path.join(HERE, "..", "packages", "linear-axi", "dist", "bin.js");
+      const inTree = path.join(path.dirname(HERE), "packages", "linear-axi", "dist", "bin.js");
       if (existsSync(inTree)) executable = inTree;
     }
   }
@@ -165,8 +166,7 @@ function mapped(ctx, text, field) {
       "The Linear command line is not installed on this machine.",
     ],
   ].find(([pattern]) => pattern.test(text));
-  if (known)
-    return new SettingsError(known[1], known[2], { ...(known[3] ?? {}), ...(details ?? {}) });
+  if (known) return new SettingsError(known[1], known[2], Object.assign({}, known[3], details));
   return new SettingsError("ADAPTER_ERROR", "Linear's connection command failed.", details);
 }
 
@@ -228,7 +228,7 @@ function run(
     child.on("close", (code) => {
       if (code !== 0) return finish(reject, mapped(ctx, out + err, field));
       try {
-        finish(resolve, JSON.parse(out.split("\n").filter(Boolean).at(-1) ?? "null"));
+        finish(resolve, JSON.parse(out.split("\n").findLast(Boolean) ?? "null"));
       } catch {
         finish(
           reject,
@@ -360,14 +360,14 @@ function listeningLogin(ctx, { name, signal }) {
     announced = false; // the transcript is only ever searched for AXI's error codes
   const exited = new Promise((resolve) => child.on("close", resolve));
   listeners.set(LOOPBACK, exited);
-  exited.then(() => {
+  void exited.then(() => {
     if (listeners.get(LOOPBACK) === exited) listeners.delete(LOOPBACK);
   });
   const stop = () => {
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill("SIGTERM"); // AXI cancels its pending login on SIGTERM
     const hard = setTimeout(() => child.kill("SIGKILL"), STOP_GRACE_MS);
-    exited.then(() => clearTimeout(hard));
+    void exited.then(() => clearTimeout(hard));
   };
   const onAbort = () => {
     stop();
@@ -623,6 +623,7 @@ export const adapter = {
         "This connection cannot be revoked at Linear (a personal key can only be forgotten here); nothing was removed.",
         { connectionId, mode },
       );
+    /** @type {string | null} */
     let remote = "not-attempted";
     if (mode === "revoke") {
       // `--forget-on-refusal`: the person asked to remove it; a refusal by Linear is reported but the grant is still forgotten.
