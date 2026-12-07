@@ -38,6 +38,8 @@ Read the timeline in a stop notice. A notice from one helper names it in its mes
 
 A stop notice or idle reminder wakes you when the stop needs you: the helper exited or was closed, stopped in error, failed to wake, reports `Status: done` on a line of its latest reply, asks you a question in its latest reply (a sentence that ends with a question mark), shows an error that no earlier notice about it showed, has nothing pending that will wake it, or reports unknown pending work.
 
+A helper observed as `interrupted by shutdown` wakes you once; Herdr continues the turn on recovery, so don't resend its task. An explicit user stop does not wake you. An older App can only report `interrupted`; that does not wake you or identify who stopped the helper. Check before sending it back to work.
+
 A stop that needs nothing from you arrives quietly: the notice joins your context without starting a turn or steering a running one, and you read it at your next turn, in order with the other notices. A stop is quiet when the helper waits for the user's answer to a form, or when it is idle with at least one pending wake source, such as its own background shell or helper, and has no question for you and no new error. A quiet idle notice says so in its last paragraph. If you wait for nothing else, you are not stuck: the helper's later stop that needs you wakes you. `wait_for_agents` ends on quiet stops as on any other.
 
 When a helper exits or is closed while it still owns live agents, its notice lists them as left without an owner. They keep running and nobody follows them: read `herdr:<helper>/subtree`, close them with `delete` on that address, or claim the ones you need with `tame`.

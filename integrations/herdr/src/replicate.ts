@@ -1194,7 +1194,9 @@ export class ReplicaWatcher {
         }
         const status: Status = value ? statusOf(value) : "exited";
         const failedWake = wakeFailureOf(value);
-        if (status === "stopped by user") {
+        // An older App cannot identify who stopped the turn. Do not treat it as
+        // new work for the parent, just as for a confirmed user stop.
+        if (status === "stopped by user" || status === "interrupted") {
           after = current;
           idleSince = undefined;
           reminded = false;

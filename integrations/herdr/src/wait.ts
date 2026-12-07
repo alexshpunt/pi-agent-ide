@@ -280,7 +280,11 @@ export class AgentWaiter {
       if (status === "working") this.service.acknowledge(target.terminal);
       if (status === "working" || status === "waking") return undefined;
       if (
-        (status === "idle" || status === "error" || status === "stopped by user") &&
+        (status === "idle" ||
+          status === "error" ||
+          status === "stopped by user" ||
+          status === "interrupted" ||
+          status === "interrupted by shutdown") &&
         this.service.sendPending(value, this.timing.sendGraceMs)
       )
         return undefined;

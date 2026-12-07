@@ -34,6 +34,11 @@ const frame = (extra: Partial<StopFrame> = {}): StopFrame => ({
 });
 
 describe("stop notice", () => {
+  it("does not ask the parent to restart a child Herdr will recover", () => {
+    const notice = frame({ status: "interrupted by shutdown", wake: true });
+    expect(stopHead(notice)).toContain(notice.source);
+    expect(stopHint(notice)).not.toBe(stopHint(frame({ wake: true })));
+  });
   it("heads a stop with the wake-source count and the helper's address, not its pending list", () => {
     const head = stopHead(frame());
     expect(head).not.toContain("\n");

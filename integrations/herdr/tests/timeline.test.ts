@@ -154,14 +154,23 @@ describe("agent timeline", () => {
       expect(line).toContain("error-tail");
     });
   });
-  it("shows an aborted stop in a read and clears it while working", () => {
-    const value = inspection();
-    value.inspection.aborted = true;
-    expect(statusOf(value)).toBe("stopped by user");
-    expect(renderTimeline(value, 3000)).toContain("stopped by user");
-    value.inspection.busy = true;
-    expect(statusOf(value)).toBe("working");
-  });
+  it.each([
+    ["user", "stopped by user"],
+    ["shutdown", "interrupted by shutdown"],
+    [undefined, "interrupted"],
+  ] as const)(
+    "classifies an abort with source %s and clears it while working",
+    (source, status) => {
+      const value = inspection();
+      value.inspection.aborted = true;
+      if (source) value.inspection.abortSource = source;
+      expect(statusOf(value)).toBe(status);
+      expect(renderTimeline(value, 3000)).toContain(status);
+      if (!source) expect(renderTimeline(value, 3000)).not.toContain("stopped by user");
+      value.inspection.busy = true;
+      expect(statusOf(value)).toBe("working");
+    },
+  );
   it("maps list status and lifecycle into the timeline vocabulary", () => {
     for (const [status, expected] of [
       ["working", "working"],
