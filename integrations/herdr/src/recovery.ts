@@ -73,6 +73,9 @@ const actionName: Record<string, string> = {
   "agent.remove": "agent closure",
   "agent.replicate": "replica launch",
   "agent.subagent": "sub-agent launch",
+  "agent.park": "agent parking",
+  "agent.restore": "agent restore",
+  "agent.parked.forget": "bookmark removal",
 };
 /** Avoid injecting raw tool payloads, logs, code, or stack traces into a recovery notice. */
 function proseExcerpt(
@@ -208,6 +211,12 @@ function describeOutcome(item: RecoveryItem): string {
     return `The message was submitted to ${source}.`;
   if (item.operation === "agent.remove" && result?.outcome === "removed" && source)
     return `The agent at ${source} was closed.`;
+  if (item.operation === "agent.park" && result?.outcome === "parked")
+    return `The agent was parked${typeof result.bookmark === "string" ? ` as ${oneLine(result.bookmark)}` : ""}. Read herdr: for your parked helpers; restore brings it back.`;
+  if (item.operation === "agent.parked.forget" && result?.outcome === "forgotten")
+    return `The parked bookmark${typeof result.id === "string" ? ` ${oneLine(result.id)}` : ""} was forgotten.`;
+  if (item.operation === "agent.restore" && result?.outcome === "restored" && source)
+    return `The parked agent was restored at ${source}. Read it, and use tame to follow it if its stops do not arrive.`;
   if ((item.operation === "agent.replicate" || item.operation === "agent.subagent") && source) {
     if (item.operation === "agent.replicate") {
       if (result?.outcome === "unknown") return uncertain(source);
@@ -289,7 +298,10 @@ export function registerRecovery(
         } else if (entry.message.isError) continue;
         if ((name === "read" || name === "search") && isHerdr(details, true))
           values.push(details?.herdrReceipts);
-        if ((name === "replicate" || name === "subagent") && isHerdr(details, false))
+        if (
+          (name === "replicate" || name === "subagent" || name === "park" || name === "restore") &&
+          isHerdr(details, false)
+        )
           values.push(details?.herdrReceipts);
         if (target === tool && (name === "write" || name === "delete") && isHerdr(action, true))
           values.push(action?.herdrReceipts);
@@ -378,13 +390,16 @@ export function registerRecovery(
         outcomes,
         items: items.map(({ id, revision }) => ({ id, revision })),
         helpers: items.flatMap((item) => {
+          const result = record(item.result);
           const kind =
             item.operation === "agent.replicate"
               ? "replica"
               : item.operation === "agent.subagent"
                 ? "subagent"
-                : undefined;
-          const result = record(item.result);
+                : item.operation === "agent.restore" &&
+                    (result?.relation === "replica" || result?.relation === "subagent")
+                  ? result.relation
+                  : undefined;
           if (
             !kind ||
             item.state !== "result" ||

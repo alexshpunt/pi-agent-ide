@@ -1,7 +1,17 @@
 const standingAssignment =
   "Keep a helper open and send it new requests only if its assignment explicitly says to stay open and take them, as with a standing project manager.";
 
-export const launchedHelperGuidance = `Use each replica or sub-agent only for the assignment you started it with. Once you check its finished result, close it with delete. Start a new helper for new work. ${standingAssignment}`;
+/** The line that ends a helper's role preamble and starts its task; a parked bookmark shows the task after it. */
+export const ASSIGNMENT_MARKER = "Your assignment:";
+
+/**
+ * A standing helper that has nothing open costs a Pi process for nothing, and its idle reminders keep
+ * coming. Parking closes it for real and keeps its session, so the next request can reach it again.
+ */
+export const parkingGuidance =
+  "A standing helper with nothing open may be parked with park between requests and restored with restore for the next one; restore brings it back on its own session, followed again.";
+
+export const launchedHelperGuidance = `Use each replica or sub-agent only for the assignment you started it with. Once you check its finished result, close it with delete. Start a new helper for new work. ${standingAssignment} ${parkingGuidance}`;
 
 export const claimedHelperGuidance = `Claim a helper with tame for one assignment. Once you check its finished result, release it with tame (action: release), not delete. Use a new helper for new work. ${standingAssignment}`;
 

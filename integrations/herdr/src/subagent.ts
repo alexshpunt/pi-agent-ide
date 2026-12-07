@@ -5,7 +5,11 @@ import { Type } from "typebox";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import { failure, type RecoveryReceipt } from "./service.ts";
 import { oneLine } from "./timeline.ts";
-import { launchedHelperGuidance, steerHelperGuidance } from "./helper-guidance.ts";
+import {
+  ASSIGNMENT_MARKER,
+  launchedHelperGuidance,
+  steerHelperGuidance,
+} from "./helper-guidance.ts";
 import { namePattern, type ReplicaDetails, type ReplicaWatcher } from "./replicate.ts";
 
 export interface SubagentDetails extends ReplicaDetails {
@@ -65,7 +69,7 @@ export function subagentAssignment(
       : []),
     "- When you finish, stop with a final message: the result, the files you changed, and what is left or failed. Stay open and take new requests only if the assignment explicitly says to do so.",
     "",
-    "Your assignment:",
+    ASSIGNMENT_MARKER,
     task,
   ].join("\n");
 }

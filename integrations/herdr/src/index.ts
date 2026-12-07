@@ -26,7 +26,6 @@ import {
   HerdrService,
   PROFILES,
   address,
-  agentLine,
   failure,
   historyText,
   subtreeAddress,
@@ -38,6 +37,8 @@ import { budgetValue, exitReason, oneLine, type AgentExit } from "./timeline.ts"
 import { AgentWaiter, registerWaitForAgents } from "./wait.ts";
 import { registerReplicate } from "./replicate.ts";
 import { registerSubagent } from "./subagent.ts";
+import { registerPark } from "./park.ts";
+import { parkedAddress } from "./parked.ts";
 import { registerRecovery } from "./recovery.ts";
 
 /**
@@ -120,6 +121,8 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
         })),
         { tool: "replicate" },
         { tool: "subagent" },
+        { tool: "park" },
+        { tool: "restore" },
       ],
     },
   ]);
@@ -144,6 +147,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
     },
   );
   registerSubagent(pi, replicas, () => owner);
+  registerPark(pi, replicas, () => owner);
   const inputResolver: ResourceResolver = {
     id: "herdr-input",
     async tryResolve(source) {
@@ -207,6 +211,8 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
             const source = context.request.path;
             if (!source?.startsWith("herdr:")) return { kind: "continue", context };
             try {
+              // A bookmark has no timeline, history or budget: the resolver reads it as it is.
+              if (parkedAddress(source)) return { kind: "continue", context };
               if (subtreeAddress(source)) {
                 const receipts: RecoveryReceipt[] = [];
                 const text = await service.read(source, 0, receipts);
@@ -311,7 +317,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
           },
         });
         api.describe({
-          path: "Read herdr: to list independent agents, or herdr:<terminal> for a timeline. Read herdr:<terminal>/history at a Search match line number. Read herdr:<terminal>/subtree for the agents it owns, at any depth. Read herdr:profiles for the workflow profiles that select an agent's model.",
+          path: "Read herdr: to list independent agents and your parked helpers, herdr:parked/<id> for one parked helper, or herdr:<terminal> for a timeline. Read herdr:<terminal>/history at a Search match line number. Read herdr:<terminal>/subtree for the agents it owns, at any depth. Read herdr:profiles for the workflow profiles that select an agent's model.",
           views: "Use budget:<chars> on a Herdr timeline to override its character ceiling.",
         });
       },
@@ -350,11 +356,10 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 const matches: SearchSelectionMatch[] = [];
                 const receipts: RecoveryReceipt[] = [];
                 if (source === "herdr:") {
-                  const agents = await service.list(true, receipts);
-                  for (const [index, agent] of agents.entries()) {
-                    const lineText = agentLine(agent);
+                  const lines = await service.listing(receipts);
+                  for (const [index, { line: lineText, entry }] of lines.entries()) {
                     const startColumn = fold(lineText).indexOf(fold(query));
-                    if (startColumn >= 0 && matches.length < limit)
+                    if (entry && startColumn >= 0 && matches.length < limit)
                       matches.push({
                         source,
                         lineNumber: index + 1,
@@ -514,6 +519,52 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 "Delete herdr:<terminal> with path alone.",
               );
             const receipts: RecoveryReceipt[] = [];
+            if (parkedAddress(source)) {
+              try {
+                const forgotten = await service.forgetParked(source, receipts);
+                return {
+                  source,
+                  summary: `Forgot ${forgotten.id} (${forgotten.name}). Its session file stays on disk, but nothing points at it now.`,
+                  data: {
+                    kind: "herdr-forget",
+                    forgotten: true,
+                    ...forgotten,
+                    effect: "applied",
+                    herdrReceipts: receipts,
+                  },
+                  script: { source, ...forgotten },
+                };
+              } catch (error) {
+                if (
+                  !(error instanceof ResourceError) ||
+                  !(
+                    error.code.startsWith("HERDR_PARK_") ||
+                    [
+                      "HERDR_NOT_SUBMITTED",
+                      "HERDR_OUTCOME_UNKNOWN",
+                      "HERDR_RECOVERY_UNSUPPORTED",
+                      "HERDR_RECOVERY_STORAGE",
+                    ].includes(error.code)
+                  )
+                )
+                  throw error;
+                return {
+                  source,
+                  summary: error.message,
+                  data: {
+                    kind: "herdr-forget",
+                    ok: false,
+                    effect: error.effect,
+                    error: {
+                      code: error.code,
+                      message: error.message,
+                      ...("data" in error && { data: error.data }),
+                    },
+                    herdrReceipts: receipts,
+                  },
+                };
+              }
+            }
             if (subtreeAddress(source)) {
               let outcome: SubtreeResult;
               try {
@@ -629,7 +680,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
             },
           });
         api.describe(
-          "Write to herdr:<terminal> to send a steering message; delete it to close the agent and its tab. Read the target first in this session. Delete is refused while the agent owns live agents (HERDR_DELETE_HAS_CHILDREN lists them): let them finish or close them first, or, for an agent you own that cannot do that, delete herdr:<terminal>/subtree to close it with everything below it, deepest first. Broadcast with herdr: (all), herdr:<machine>, or herdr:@helpers (your helpers).",
+          "Write to herdr:<terminal> to send a steering message; delete it to close the agent and its tab. Read the target first in this session. Delete herdr:parked/<id> forgets a parked helper. Delete is refused while the agent owns live agents (HERDR_DELETE_HAS_CHILDREN lists them): let them finish or close them first, or, for an agent you own that cannot do that, delete herdr:<terminal>/subtree to close it with everything below it, deepest first. Broadcast with herdr: (all), herdr:<machine>, or herdr:@helpers (your helpers).",
         );
       },
     }),
