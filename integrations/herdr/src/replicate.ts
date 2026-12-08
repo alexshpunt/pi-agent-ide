@@ -6,6 +6,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { enterStatus, helperPendingItem, publishPending } from "./pending.ts";
 import {
+  ASSIGNMENT_MARKER,
   claimedHelperGuidance,
   launchedHelperGuidance,
   steerHelperGuidance,
@@ -21,6 +22,7 @@ import {
   sameTerminal,
   senderOf,
   type Agent,
+  type ParkTarget,
   type RecoveryReceipt,
 } from "./service.ts";
 import { writeReplicaSession, type ForkEntry, type ForkMessage } from "./fork.ts";
@@ -111,11 +113,21 @@ export interface Replica {
   identity?: { pid?: number; session: string };
   revision?: number;
 }
-/** The tools whose results start a followed agent. */
-const LAUNCH_TOOLS = new Map<unknown, HelperKind>([
+/**
+ * The tools whose results start a followed agent. `restore` starts the kind of helper that was parked,
+ * so its result names the kind.
+ */
+const LAUNCH_TOOLS = new Map<unknown, HelperKind | "from-result">([
   ["replicate", "replica"],
   ["subagent", "subagent"],
+  ["restore", "from-result"],
 ]);
+
+function launchKind(toolName: unknown, details: Record<string, unknown>): HelperKind | undefined {
+  const kind = LAUNCH_TOOLS.get(toolName);
+  if (kind !== "from-result") return kind;
+  return details.kind === "replica" || details.kind === "subagent" ? details.kind : undefined;
+}
 
 /** True once the replica has done anything since it was copied; before that it shows the original's inherited timeline. */
 function begun(value: Inspection, since: number): boolean {
@@ -276,7 +288,7 @@ export function replicaAssignment(name: string, task: string): string {
     "- Do not ask the user. When you need a decision, end your turn with the question; the original answers with a message.",
     "- When you finish, stop with a final message: what you did, the files you changed, and what is left or failed. Stay open and take new requests only if the assignment explicitly says to do so.",
     "",
-    "Your assignment:",
+    ASSIGNMENT_MARKER,
     task,
   ].join("\n");
 }
@@ -549,15 +561,18 @@ export class ReplicaWatcher {
         !message.isError &&
         details?.owner === owner &&
         typeof details.terminal === "string"
-      )
+      ) {
         replicas.set(details.terminal, {
           terminal: details.terminal,
           name: String(details.name),
-          kind: LAUNCH_TOOLS.get(message.toolName),
+          kind: launchKind(message.toolName, details),
           restored: true,
           ...(typeof details.since === "number" ? { since: details.since } : {}),
         });
-      else if (
+        // A restored helper runs under a new address; the old one is not parked any more.
+        if (message.toolName === "restore" && typeof details.bookmark === "string")
+          this.service.unmarkParked(details.bookmark);
+      } else if (
         onBranch &&
         entry?.type === "custom_message" &&
         entry.customType === "herdr-recovery" &&
@@ -692,6 +707,12 @@ export class ReplicaWatcher {
       } else if (entry?.type === "custom" && entry.customType === REPLICA_CLOSED) {
         const data = record(entry.data);
         if (data?.owner === owner && typeof data.terminal === "string") {
+          const parked = record(data.parked);
+          if (onBranch && typeof parked?.bookmark === "string" && typeof parked.name === "string")
+            this.service.markParked(
+              typeof parked.terminal === "string" ? parked.terminal : data.terminal,
+              { bookmark: parked.bookmark, name: parked.name },
+            );
           const epoch = record(data.ownershipEpoch);
           const replica = savedReplica(replicas, data.terminal, !!epoch);
           if (epoch) {
@@ -883,11 +904,18 @@ export class ReplicaWatcher {
     }
     return { terminal, action };
   }
-  /** The original closed the replica, by its full or bare address: stop following it and keep that across reloads. */
-  closed(address: string): void {
+  /**
+   * The original closed the replica, by its full or bare address: stop following it and keep that across
+   * reloads. A parked helper is closed too, and the record names its bookmark so a later read of the old
+   * address can say where it went.
+   */
+  closed(address: string, parked?: { bookmark: string; name: string; terminal: string }): void {
+    const mark = parked && { parked };
+    if (parked)
+      this.service.markParked(parked.terminal, { bookmark: parked.bookmark, name: parked.name });
     const terminal = this.followKey(address);
     if (terminal === undefined) {
-      this.pi.appendEntry(REPLICA_CLOSED, { terminal: address, owner: this.owner() });
+      this.pi.appendEntry(REPLICA_CLOSED, { terminal: address, owner: this.owner(), ...mark });
       return;
     }
     const follow = this.follows.get(terminal);
@@ -898,8 +926,26 @@ export class ReplicaWatcher {
       terminal,
       owner: this.owner(),
       ...(follow?.transferred && { ownershipEpoch: follow.epoch }),
+      ...mark,
     });
     this.updateStatus();
+  }
+
+  /**
+   * The Pi identity and owner revision a follow last verified for `address`. A park whose outcome is
+   * unknown is repeated with it after the terminal is gone and cannot be inspected any more.
+   */
+  followIdentity(address: string): ParkTarget | undefined {
+    const key = this.followKey(address);
+    const epoch = key === undefined ? undefined : this.follows.get(key)?.epoch;
+    const { pid } = epoch?.target ?? {};
+    if (!epoch || typeof pid !== "number") return undefined;
+    return {
+      terminal: epoch.target.terminal,
+      pid,
+      session: epoch.target.session,
+      revision: epoch.revision,
+    };
   }
 
   stopAll(): void {

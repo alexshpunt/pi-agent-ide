@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cascadePlan, descendantsReply, type DescendantNode } from "#herdr/descendants.ts";
-import { HerdrService } from "#herdr/service.ts";
+import { HerdrService, subtreeSummary } from "#herdr/service.ts";
 import { stopHint } from "#herdr/stop-notice.ts";
 
 const node = (
@@ -51,6 +51,7 @@ function harness(
     origin?: string;
     release?: () => unknown;
     readOwnership?: () => unknown;
+    parked?: Record<string, unknown>[];
     inspect?: (args: Record<string, unknown>) => unknown;
   } = {},
 ) {
@@ -77,6 +78,10 @@ function harness(
             if (args.action === "release" && options.release) return options.release();
             if (args.action === "read" && options.readOwnership) return options.readOwnership();
             return { owner: null, revision: 7 };
+          }
+          if (name === "agent.parked") {
+            if (!options.parked) throw new Error("Unsupported Herdr bridge command");
+            return { items: options.parked };
           }
           if (name === "agent.inspect" && options.inspect) return options.inspect(args);
           if (name === "agent.inspect")
@@ -175,6 +180,25 @@ describe("deleting an agent that owns live agents", () => {
 });
 
 describe("closing a subtree", () => {
+  it("reports how many parked bookmarks a close kept, and nothing on an App without parking", async () => {
+    const bookmark = (id: string) => ({
+      id,
+      name: id,
+      state: "parked",
+      relation: "subagent",
+      parkedAt: 1,
+      task: "task",
+      child: { session: "s", sessionFile: "/s.jsonl", folder: "/repo", model: "p/m" },
+    });
+    const kept = harness({ parked: [bookmark("pk-1"), bookmark("pk-2")] });
+    const result = await kept.service.removeSubtree("herdr:m/t1/subtree");
+    expect(result.parkedKept).toBe(2);
+    expect(subtreeSummary(result)).toContain("2 parked bookmarks kept");
+    const old = await harness().service.removeSubtree("herdr:m/t1/subtree");
+    expect(old.parkedKept).toBeUndefined();
+    expect(subtreeSummary(old)).not.toContain("parked");
+  });
+
   it("closes deepest first with identities from the list, then releases the tamed helper", async () => {
     const h = harness();
     const result = await h.service.removeSubtree("herdr:m/t1/subtree");

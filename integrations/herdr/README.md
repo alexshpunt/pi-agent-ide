@@ -4,7 +4,7 @@ Read and search the user's independent Pi agents and send coordination messages 
 
 ## Setup
 
-Run `pnpm install` at the repository root to link the workspace dependencies. Install Pi Agent IDE and add the absolute path to `integrations/herdr` to Pi's `packages` in `settings.json`, then reload Pi. Herdr App must be current and Pi must run in a Herdr terminal. `replicate` needs a Herdr App whose Pi bridge supports `agent.replicate`; `subagent` and `herdr:profiles` need `agent.subagent` and `workflow.get`. Do not load the old `pi-agent-herdr` or `pi-agent-replicate` packages alongside this integration: they register the same tools.
+Run `pnpm install` at the repository root to link the workspace dependencies. Install Pi Agent IDE and add the absolute path to `integrations/herdr` to Pi's `packages` in `settings.json`, then reload Pi. Herdr App must be current and Pi must run in a Herdr terminal. `replicate` needs a Herdr App whose Pi bridge supports `agent.replicate`; `subagent` and `herdr:profiles` need `agent.subagent` and `workflow.get`; `park`, `restore` and the `Parked` section of `herdr:` need `agent.park`, `agent.restore`, `agent.parked` and `agent.parked.forget`. Do not load the old `pi-agent-herdr` or `pi-agent-replicate` packages alongside this integration: they register the same tools.
 
 This integration is not published to npm.
 
@@ -22,6 +22,8 @@ This integration is not published to npm.
 - `replicate({name: "check-auth", task: "Check the auth module and report the risks."})` copies the session into a new tab of the caller's space. Each time the replica stops, its timeline arrives as a message, until the caller closes it with `delete` or it exits. The caller writes to the replica without reading it first.
 - `read({path: "herdr:profiles"})` lists the user's workflow profiles with what each is for.
 - `subagent({name: "research-tooltips", task: "Find how GPUI shows tooltips and report the API.", profile: "research"})` starts a fresh agent with that profile in a new tab of the caller's space; the caller follows it as a replica.
+- `park({terminal: "herdr:workstation/t7"})` closes the caller's idle sub-agent or replica for good and keeps a bookmark of its session; no stop notices or idle reminders arrive for it. `herdr:` lists the bookmarks under `Parked:`, `read({path: "herdr:parked/pk-1a2b3c4d"})` shows one, and `delete({path: "herdr:parked/pk-1a2b3c4d"})` forgets it.
+- `restore({bookmark: "pk-1a2b3c4d", message: "Next request."})` starts the parked helper again on its own session, followed like a fresh one.
 
 Add `askUser: true` to let a sub-agent ask the user with `ask_user` for decisions only the user can make; its other questions still go to the caller.
 

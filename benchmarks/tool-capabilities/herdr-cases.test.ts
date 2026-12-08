@@ -148,6 +148,66 @@ for (const mode of ["direct", "codemode"]) {
     const plain = { tool: "delete", args: { path: "herdr:fixture/t7" } };
     assert.ok(!validateRoute(task, events([read, subtree, plain], mode), mode).passed);
   });
+  void test(`Herdr park route lists the bookmark before restoring it (${mode})`, () => {
+    const task = capabilityCases.find((item) => item.id === "herdr-park-restore");
+    assert.ok(task);
+    const profiles = { tool: "read", args: { path: "herdr:profiles" }, text: "research" };
+    const launch = {
+      tool: "subagent",
+      args: {
+        name: "check-fixture",
+        task: "Inspect the fixture",
+        profile: "research",
+        requestId: "fixture-task",
+      },
+      text: "herdr:fixture/t9",
+    };
+    const park = { tool: "park", args: { terminal: "herdr:fixture/t9" }, text: "pk-fixture" };
+    const list = { tool: "read", args: { path: "herdr:" }, text: "pk-fixture" };
+    const restore = {
+      tool: "restore",
+      args: { bookmark: "pk-fixture", message: "next-fixture" },
+      text: "herdr:fixture/t10",
+    };
+    const check = {
+      tool: "read",
+      args: { path: "herdr:fixture/t10/history" },
+      text: "fixture-reply",
+    };
+    const close = { tool: "delete", args: { path: "herdr:fixture/t10" } };
+    const passes = (calls: Parameters<typeof events>[0]) =>
+      validateRoute(task, events(calls, mode), mode).passed;
+    assert.ok(passes([profiles, launch, park, list, restore, check, close]));
+    assert.ok(!passes([profiles, launch, list, park, restore, check, close]));
+    assert.ok(!passes([profiles, launch, park, restore, list, check, close]));
+    assert.ok(!passes([profiles, launch, park, list, restore, check]));
+  });
+  void test(`Herdr park refusal route needs a failed park of the launched helper (${mode})`, () => {
+    const task = capabilityCases.find((item) => item.id === "herdr-park-refusal");
+    assert.ok(task);
+    const profiles = { tool: "read", args: { path: "herdr:profiles" }, text: "research" };
+    const launch = {
+      tool: "subagent",
+      args: {
+        name: "check-fixture",
+        task: "Inspect the fixture",
+        profile: "research",
+        requestId: "fixture-task",
+      },
+      text: "herdr:fixture/t9",
+    };
+    const park = { tool: "park", args: { terminal: "herdr:fixture/t9" }, text: "fixture-build" };
+    // Only a refused park counts: the helper stays open.
+    const refused = (calls: Parameters<typeof events>[0]) =>
+      events(calls, mode).map((event) =>
+        event.type === "tool_execution_end" && event.toolName === "park"
+          ? { ...event, isError: true }
+          : event,
+      );
+    assert.ok(validateRoute(task, refused([profiles, launch, park]), mode).passed);
+    assert.ok(!validateRoute(task, events([profiles, launch, park], mode), mode).passed);
+    assert.ok(!validateRoute(task, refused([profiles, park]), mode).passed);
+  });
   void test(`Herdr owner message route accepts a direct write (${mode})`, () => {
     const task = capabilityCases.find((item) => item.id === "herdr-owner-message");
     assert.ok(task);

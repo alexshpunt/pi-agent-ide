@@ -10,6 +10,12 @@ export default async function fixture(pi: ExtensionAPI) {
   let asleep = false;
   let closed = false;
   let childOpen = false;
+  let busy = false;
+  let restored = false;
+  let parked = false;
+  /** The launched helper, or the one restored from its bookmark. */
+  const isChild = (terminal: string) =>
+    (terminal === "fixture/t9" && launched) || (terminal === "fixture/t10" && restored);
   const sleeping = { state: "asleep", status: "done", slept_at: 1794873600000 };
   const owners = new Map<string, string>();
   let revision = 0;
@@ -26,6 +32,10 @@ export default async function fixture(pi: ExtensionAPI) {
     );
     childOpen = await readFile(path.join(cwd, "tree-fixture.txt"), "utf8").then(
       (value) => value === "tree\n",
+      () => false,
+    );
+    busy = await readFile(path.join(cwd, "busy-fixture.txt"), "utf8").then(
+      (value) => value === "busy\n",
       () => false,
     );
   });
@@ -68,12 +78,21 @@ export default async function fixture(pi: ExtensionAPI) {
               ...(launched
                 ? [{ terminal: "fixture/t9", name: "fixture-child", state: "live", status: "done" }]
                 : []),
+              ...(restored
+                ? [
+                    {
+                      terminal: "fixture/t10",
+                      name: "fixture-child",
+                      state: "live",
+                      status: "done",
+                    },
+                  ]
+                : []),
             ],
           };
         if (name === "agent.inspect") {
           const terminal = String(args.terminal);
-          if (terminal !== "fixture/t7" && !(terminal === "fixture/t9" && launched))
-            throw Error("No such terminal");
+          if (terminal !== "fixture/t7" && !isChild(terminal)) throw Error("No such terminal");
           if (terminal === "fixture/t7" && closed)
             return {
               terminal,
@@ -135,7 +154,7 @@ export default async function fixture(pi: ExtensionAPI) {
             },
           };
         }
-        if (name === "agent.history" && args.terminal === "fixture/t9" && launched) {
+        if (name === "agent.history" && isChild(String(args.terminal))) {
           return {
             items: [{ index: 0, at: "2026-11-17T00:00:00Z", kind: "reply", text: "fixture-reply" }],
           };
@@ -144,7 +163,7 @@ export default async function fixture(pi: ExtensionAPI) {
           const terminal = String(args.terminal);
           if (
             terminal !== "fixture/t7" &&
-            !(terminal === "fixture/t9" && launched) &&
+            !isChild(terminal) &&
             !(terminal === "fixture/t8" && childOpen)
           )
             throw Error("No such terminal");
@@ -226,11 +245,92 @@ export default async function fixture(pi: ExtensionAPI) {
             model: "fixture/model",
           };
         }
+        if (name === "agent.park") {
+          if (args.terminal !== "fixture/t9" || !launched) throw Error("No such terminal");
+          // A pending command blocks parking, as a working agent would in the App.
+          if (busy)
+            throw Object.assign(new Error("The helper still has a pending command"), {
+              code: "HERDR_NOT_SUBMITTED",
+              effect: "not-applied",
+              reason: "refused",
+              refusal: {
+                code: "HERDR_PARK_WORKING",
+                data: {
+                  reason: "pending",
+                  items: [{ kind: "shell", summary: "fixture-build · /fixture" }],
+                },
+              },
+            });
+          launched = false;
+          parked = true;
+          owners.delete("fixture/t9");
+          await record("park:fixture/t9");
+          return {
+            outcome: "parked",
+            bookmark: "pk-fixture",
+            name: "fixture-child",
+            terminal: "fixture/t9",
+            session: "fixture-session",
+            sessionFile: "/fixture/child.jsonl",
+            relation: "subagent",
+          };
+        }
+        if (name === "agent.parked")
+          return {
+            items: parked
+              ? [
+                  {
+                    id: "pk-fixture",
+                    name: "fixture-child",
+                    state: "parked",
+                    relation: "subagent",
+                    parkedAt: 1794873600000,
+                    task: "Inspect the fixture",
+                    child: {
+                      session: "fixture-session",
+                      sessionFile: "/fixture/child.jsonl",
+                      folder: "/fixture",
+                      machine: "fixture",
+                      model: "fixture/model",
+                      thinking: "off",
+                      depth: 1,
+                    },
+                  },
+                ]
+              : [],
+          };
+        if (name === "agent.restore") {
+          if (!parked || args.id !== "pk-fixture") throw Error("Unknown bookmark");
+          parked = false;
+          restored = true;
+          owners.set("fixture/t10", ownerSession);
+          await record(
+            `restore:pk-fixture:${typeof args.message === "string" ? args.message : ""}`,
+          );
+          return {
+            outcome: "restored",
+            terminal: "fixture/t10",
+            space: "fixture/sp1",
+            tab: "fixture/tb10",
+            name: "fixture-child",
+            bookmark: "pk-fixture",
+            session: "fixture-session",
+            sessionFile: "/fixture/child.jsonl",
+            relation: "subagent",
+            confirmed: true,
+          };
+        }
+        if (name === "agent.parked.forget") {
+          if (!parked || args.id !== "pk-fixture") throw Error("Unknown bookmark");
+          parked = false;
+          await record("forget:pk-fixture");
+          return { outcome: "forgotten", id: "pk-fixture", name: "fixture-child" };
+        }
         if (name === "agent.send" || name === "agent.remove") {
           const terminal = String(args.terminal);
           if (
             (terminal !== "fixture/t7" &&
-              !(terminal === "fixture/t9" && launched) &&
+              !isChild(terminal) &&
               !(terminal === "fixture/t8" && childOpen)) ||
             args.pid !== 1 ||
             args.session !== "fixture-session"
@@ -245,6 +345,7 @@ export default async function fixture(pi: ExtensionAPI) {
           } else {
             await record(`remove:${terminal}`);
             if (terminal === "fixture/t9") launched = false;
+            if (terminal === "fixture/t10") restored = false;
             if (terminal === "fixture/t8") childOpen = false;
           }
           return { outcome: name === "agent.send" ? "submitted" : "removed" };

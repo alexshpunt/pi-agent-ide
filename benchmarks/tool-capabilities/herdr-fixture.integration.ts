@@ -31,7 +31,17 @@ test("capability bridge supports agent resource and launch routes", async () => 
         path.join(root, "integrations/herdr/src/index.ts"),
         path.join(root, "benchmarks/tool-capabilities/herdr-fixture.ts"),
       ],
-      tools: ["read", "write", "delete", "replicate", "subagent", "tame", "wait_for_agents"],
+      tools: [
+        "read",
+        "write",
+        "delete",
+        "park",
+        "replicate",
+        "restore",
+        "subagent",
+        "tame",
+        "wait_for_agents",
+      ],
       timeoutMs: 90000,
       conversation: [
         call("owner-send", "write", { path: "herdr:fixture/t7", content: "owner-fixture" }),
@@ -116,6 +126,85 @@ test("capability bridge refuses a delete with live children and closes the subtr
     expect(getToolExecution(result, "close").isError).toBe(false);
     expect(await readFile(path.join(cwd, "herdr-journal.txt"), "utf8")).toBe(
       "remove:fixture/t8\nremove:fixture/t7\n",
+    );
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 120000);
+test("capability bridge parks a helper, lists its bookmark and restores it", async () => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), "lpt-2332-herdr-park-"));
+  try {
+    const root = process.cwd();
+    const result = await new PiIntegrationTest({
+      testName: "herdr-capability-park",
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      isolateUserResources: true,
+      rawMode: false,
+      extensions: [
+        path.join(root, "src/pi-agent-ide.ts"),
+        path.join(root, "integrations/herdr/src/index.ts"),
+        path.join(root, "benchmarks/tool-capabilities/herdr-fixture.ts"),
+      ],
+      tools: ["read", "delete", "park", "restore", "subagent"],
+      timeoutMs: 90000,
+      conversation: [
+        call("sub", "subagent", {
+          name: "check-fixture",
+          task: "Inspect the fixture",
+          profile: "research",
+        }),
+        call("park", "park", { terminal: "herdr:fixture/t9" }),
+        call("list", "read", { path: "herdr:" }),
+        call("restore", "restore", { bookmark: "pk-fixture", message: "next-fixture" }),
+        call("close", "delete", { path: "herdr:fixture/t10" }),
+        assistantMessage([text("Done", once)]),
+      ],
+    }).run("Park the fixture helper and restore it.");
+    for (const id of ["sub", "park", "list", "restore", "close"])
+      expect(getToolExecution(result, id).isError, id).toBe(false);
+    expect(getToolResultText(result, "park")).toContain("pk-fixture");
+    expect(getToolResultText(result, "list")).toContain("pk-fixture");
+    expect(getToolResultText(result, "restore")).toContain("herdr:fixture/t10");
+    expect(await readFile(path.join(cwd, "herdr-journal.txt"), "utf8")).toBe(
+      "subagent:check-fixture:research\npark:fixture/t9\nrestore:pk-fixture:next-fixture\nremove:fixture/t10\n",
+    );
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 120000);
+test("capability bridge refuses to park a helper with a pending command", async () => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), "lpt-2332-herdr-busy-"));
+  try {
+    await writeFile(path.join(cwd, "busy-fixture.txt"), "busy\n");
+    const root = process.cwd();
+    const result = await new PiIntegrationTest({
+      testName: "herdr-capability-park-refusal",
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      isolateUserResources: true,
+      rawMode: false,
+      extensions: [
+        path.join(root, "src/pi-agent-ide.ts"),
+        path.join(root, "integrations/herdr/src/index.ts"),
+        path.join(root, "benchmarks/tool-capabilities/herdr-fixture.ts"),
+      ],
+      tools: ["read", "park", "subagent"],
+      timeoutMs: 90000,
+      conversation: [
+        call("sub", "subagent", {
+          name: "check-fixture",
+          task: "Inspect the fixture",
+          profile: "research",
+        }),
+        call("park", "park", { terminal: "herdr:fixture/t9" }),
+        assistantMessage([text("Done", once)]),
+      ],
+    }).run("Park the fixture helper.");
+    expect(getToolExecution(result, "park").isError).toBe(true);
+    expect(getToolResultText(result, "park")).toContain("fixture-build");
+    expect(await readFile(path.join(cwd, "herdr-journal.txt"), "utf8")).toBe(
+      "subagent:check-fixture:research\n",
     );
   } finally {
     await rm(cwd, { recursive: true, force: true });

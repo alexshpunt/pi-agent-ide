@@ -10,6 +10,17 @@ import {
   type DescendantsReply,
 } from "./descendants.ts";
 import {
+  isBookmarkId,
+  listingLines,
+  type ListingLine,
+  parkedAddress,
+  parkedReply,
+  parkedText,
+  refusalText,
+  selectParked,
+  type ParkedItem,
+} from "./parked.ts";
+import {
   ReadCursor,
   agentStatusOf,
   appReason,
@@ -70,6 +81,43 @@ export function failure(
   error.message = `${code}: ${message}`;
   return error;
 }
+/** A park or restore failure with its blocking items as data; the agent reads the code and the text. */
+export function parkFailure(
+  code: string,
+  source: string,
+  data: Record<string, unknown> = {},
+  effect: "not-applied" | "unknown" = "not-applied",
+): ResourceError & { data: Record<string, unknown> } {
+  return Object.assign(failure(code, source, refusalText(code, data), effect), { data });
+}
+/** The failure for an App refusal of a parking command, or undefined for any other error. */
+export function parkRefusal(error: unknown, source: string): ResourceError | undefined {
+  const refusal = (error as { refusal?: unknown } | null)?.refusal;
+  if (!refusal || typeof refusal !== "object") return undefined;
+  const { code, data } = refusal as { code?: unknown; data?: unknown };
+  if (typeof code !== "string" || !/^HERDR_PARK_[A-Z_]+$/u.test(code)) return undefined;
+  return parkFailure(
+    code,
+    source,
+    data && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : {},
+  );
+}
+/** An App without the parking commands answers the bridge's refusal; nothing was recorded or sent. */
+export const parkUnsupported = (source: string) =>
+  failure(
+    "HERDR_PARK_UNSUPPORTED",
+    source,
+    "Update Herdr App, then reload Pi to park and restore agents.",
+  );
+/** The child a park names: its terminal, Pi identity and the owner revision the caller holds. */
+export interface ParkTarget {
+  terminal: string;
+  pid: number;
+  session: string;
+  revision: number;
+}
 export function address(source: string): { terminal: string; history: boolean } | undefined {
   if (!source.startsWith("herdr:")) return undefined;
   if (source === PROFILES)
@@ -77,6 +125,12 @@ export function address(source: string): { terminal: string; history: boolean } 
       "UNSUPPORTED_OPERATION",
       source,
       "herdr:profiles only lists the workflow profiles: read it. The user changes them in Herdr App's Workflow settings.",
+    );
+  if (parkedAddress(source))
+    throw failure(
+      "UNSUPPORTED_OPERATION",
+      source,
+      "A parked bookmark can be read, and deleted to forget it. Restore it with the restore tool.",
     );
   const match = /^herdr:(?:@terminal\/)?((?:[^\s/:#]+\/)?t[a-zA-Z0-9]+)(\/history)?$/u.exec(source);
   if (!match)
@@ -140,6 +194,8 @@ const SELF_TTL_MS = 60_000;
 const staleIdentity = /PID or session changed|stale|identity.*changed|No current Pi identity/iu;
 export type HelperRoute = { terminal: string; root: string; revision: number };
 type WatchedHelper = HelperRoute & { session: string };
+/** What a parked helper's old terminal address answers: the bookmark it became. */
+export type ParkedMark = { bookmark: string; name: string };
 type AgentIdentity = { pid: number; session: string };
 
 export class HerdrService {
@@ -151,6 +207,8 @@ export class HerdrService {
   private readonly replicas = new Map<string, Set<string>>();
   private readonly watched = new Map<string, Map<string, WatchedHelper>>();
   private readonly replicaPins = new Map<string, Map<string, string>>();
+  /** Per owner session: the terminals it parked, by terminal as the App named it. */
+  private readonly parkedTerminals = new Map<string, Map<string, ParkedMark>>();
   private self: { terminal: string; sender: string; at: number } | undefined;
   constructor(
     private pi: Pick<ExtensionAPI, "events">,
@@ -252,16 +310,21 @@ export class HerdrService {
             );
           const appMessage = appReason("message" in error ? error.message : undefined);
           const appDetail = appMessage ? ` App: ${appMessage}` : "";
+          // A definite refusal of a park or restore names its cause and the blocking items.
+          const refusal = "refusal" in error ? error.refusal : undefined;
           const detail =
-            reason === "deadline"
-              ? `The App request was not submitted (deadline). Wait for the App to respond, then retry.${appDetail}`
-              : reason === "size"
-                ? `The App request was not submitted (size limit). Shorten the request input before retrying.${appDetail}`
-                : reason === "busy" || reason === "queue"
-                  ? "The App request was not submitted. Wait for other Herdr requests to finish, then retry."
-                  : "The App request was not submitted. Check the recovery guide before retrying.";
+            reason === "refused"
+              ? `The App refused the request; nothing changed.${appDetail}`
+              : reason === "deadline"
+                ? `The App request was not submitted (deadline). Wait for the App to respond, then retry.${appDetail}`
+                : reason === "size"
+                  ? `The App request was not submitted (size limit). Shorten the request input before retrying.${appDetail}`
+                  : reason === "busy" || reason === "queue"
+                    ? "The App request was not submitted. Wait for other Herdr requests to finish, then retry."
+                    : "The App request was not submitted. Check the recovery guide before retrying.";
           throw Object.assign(failure("HERDR_NOT_SUBMITTED", source, detail), {
             reason: typeof reason === "string" ? reason : undefined,
+            ...(refusal !== undefined && { refusal }),
           });
         }
         const reason = appReason("message" in error ? error.message : undefined);
@@ -343,15 +406,11 @@ export class HerdrService {
     return result.profiles as Profile[];
   }
   async read(source: string, budget: number, receipts?: RecoveryReceipt[]): Promise<string> {
-    if (source === "herdr:") {
-      const agents = await this.list(true, receipts);
-      const orphans = await this.orphans(agents);
-      return (
-        agents.map((agent) => agentLine(agent, orphans.get(agent.terminal))).join("\n") ||
-        "No Pi agents in Herdr."
-      );
-    }
+    if (source === "herdr:")
+      return (await this.listing(receipts, true)).map((item) => item.line).join("\n");
     if (source === PROFILES) return profilesText(await this.profiles(receipts));
+    const bookmark = parkedAddress(source);
+    if (bookmark) return parkedText(await this.parkedBookmark(source, bookmark));
     const subtree = subtreeAddress(source);
     if (subtree) {
       const reply = await this.descendants(subtree, source, receipts, true);
@@ -359,7 +418,132 @@ export class HerdrService {
         throw failure("HERDR_DELETE_UNSUPPORTED", source, "Update Herdr App, then reload Pi.");
       return subtreeText(reply);
     }
+    const named = address(source);
+    if (named && !named.history) this.refuseParked(source, named.terminal);
     return this.render(await this.inspect(source, true, receipts), budget);
+  }
+  /**
+   * The lines of the `herdr:` listing: one per agent, then the parked bookmarks. A search matches these
+   * lines, so it passes the same numbering the read shows.
+   */
+  async listing(receipts?: RecoveryReceipt[], withOrphans = false): Promise<ListingLine[]> {
+    const agents = await this.list(true, receipts);
+    const orphans = withOrphans ? await this.orphans(agents) : new Map<string, string>();
+    const lines = agents.map((agent) => agentLine(agent, orphans.get(agent.terminal)));
+    return listingLines(lines, await this.parkedQuietly());
+  }
+  /** The caller's parked bookmarks. Undefined when the App has no parking commands. */
+  async parked(source = "herdr:"): Promise<ParkedItem[] | undefined> {
+    let value: unknown;
+    try {
+      value = await this.command("agent.parked", {}, source);
+    } catch (error) {
+      if (error instanceof Error && /Unsupported Herdr bridge command/iu.test(error.message))
+        return undefined;
+      throw error;
+    }
+    const items = parkedReply(value);
+    if (!items)
+      throw failure(
+        "HERDR_INVALID_REPLY",
+        source,
+        "Herdr returned an invalid list of parked agents. Update the App and reload Pi.",
+      );
+    return items;
+  }
+  /** A listing never fails because of its extra section: without the commands or on error, omit it. */
+  private async parkedQuietly(): Promise<ParkedItem[]> {
+    try {
+      return (await this.parked()) ?? [];
+    } catch {
+      return [];
+    }
+  }
+  /** The one bookmark an id or a name selects. */
+  async parkedBookmark(source: string, selector: string): Promise<ParkedItem> {
+    const items = await this.parked(source);
+    if (!items) throw parkUnsupported(source);
+    const matches = selectParked(items, selector);
+    if (matches.length !== 1)
+      throw parkFailure("HERDR_PARK_UNKNOWN", source, {
+        id: selector,
+        ...(matches.length > 1 && { matches: matches.map((entry) => entry.id) }),
+      });
+    return matches[0];
+  }
+  /** Forget a bookmark by id or name; its session file stays where it is. */
+  async forgetParked(
+    source: string,
+    receipts?: RecoveryReceipt[],
+  ): Promise<{ id: string; name: string }> {
+    const selector = parkedAddress(source);
+    if (!selector) throw failure("HERDR_INVALID_ADDRESS", source, "Use herdr:parked/<id>.");
+    const id = isBookmarkId(selector) ? selector : (await this.parkedBookmark(source, selector)).id;
+    let reply: { outcome?: unknown; id?: unknown; name?: unknown } | null;
+    try {
+      reply = await this.command("agent.parked.forget", { id }, source, null, receipts);
+    } catch (error) {
+      const refused = parkRefusal(error, source);
+      if (refused) throw refused;
+      if (error instanceof Error && /Unsupported Herdr bridge command/iu.test(error.message))
+        throw parkUnsupported(source);
+      throw error;
+    }
+    if (reply?.outcome !== "forgotten" || typeof reply.id !== "string")
+      throw failure(
+        "HERDR_INVALID_REPLY",
+        source,
+        "Herdr did not confirm that the bookmark was forgotten. Read herdr: to check.",
+        "unknown",
+      );
+    this.unmarkParked(reply.id);
+    return { id: reply.id, name: typeof reply.name === "string" ? reply.name : id };
+  }
+  /** Remember that this session parked `terminal`, so a later read of its old address can say so. */
+  markParked(terminal: string, mark: ParkedMark): void {
+    const owner = this.owner();
+    let marks = this.parkedTerminals.get(owner);
+    if (!marks) this.parkedTerminals.set(owner, (marks = new Map<string, ParkedMark>()));
+    marks.set(terminal, mark);
+  }
+  /** A restored helper runs under a new address; its old one is not parked any more. */
+  unmarkParked(bookmark: string): void {
+    for (const marks of this.parkedTerminals.values())
+      for (const [terminal, mark] of marks) if (mark.bookmark === bookmark) marks.delete(terminal);
+  }
+  parkedMark(terminal: string): ParkedMark | undefined {
+    for (const [listed, mark] of this.parkedTerminals.get(this.owner()) ?? [])
+      if (sameTerminal(listed, terminal)) return mark;
+  }
+  private refuseParked(source: string, terminal: string): void {
+    const mark = this.parkedMark(terminal);
+    if (mark) throw parkFailure("HERDR_PARKED", source, { ...mark, terminal });
+  }
+  /**
+   * The identity a park is checked against: the child's current terminal and Pi, and the owner revision
+   * its follow holds. An agent that is not followed has its owner read from the App instead.
+   */
+  async parkTarget(source: string): Promise<ParkTarget> {
+    const target = address(source);
+    if (!target || target.history)
+      throw failure("UNSUPPORTED_OPERATION", source, "Park herdr:<terminal>.");
+    this.refuseParked(source, target.terminal);
+    const { terminal, identity, revision } = await this.mutationIdentity(source, target.terminal);
+    if (!identity)
+      throw failure(
+        "HERDR_READ_FIRST",
+        source,
+        `Read ${source} in this session before parking it.`,
+      );
+    if (revision !== undefined) return { terminal, ...identity, revision };
+    const current = await this.command<{
+      owner?: { terminal?: string; session?: string } | null;
+      revision?: number;
+    } | null>("agent.ownership", { action: "read", terminal, expected: identity }, source);
+    if (!current?.owner) throw parkFailure("HERDR_PARK_NOT_HELPER", source, { relation: null });
+    if (current.owner.session !== this.owner() || typeof current.revision !== "number")
+      throw parkFailure("HERDR_PARK_NOT_OWNER", source, { owner: current.owner });
+    return { terminal, ...identity, revision: current.revision };
   }
   /**
    * The owner tree below `terminal`, or every owned agent without one. Undefined when the App is too old
@@ -562,7 +746,7 @@ export class HerdrService {
   private async mutationIdentity(
     source: string,
     terminal: string,
-  ): Promise<{ terminal: string; identity: AgentIdentity | undefined }> {
+  ): Promise<{ terminal: string; identity: AgentIdentity | undefined; revision?: number }> {
     const owner = this.owner();
     const key = this.watchedKey(terminal) ?? terminal;
     const helper = this.watched.get(owner)?.get(key);
@@ -602,7 +786,7 @@ export class HerdrService {
       current.revision !== helper.revision
     )
       throw changed();
-    return { terminal: physical, identity };
+    return { terminal: physical, identity, revision: helper.revision };
   }
 
   /** End the automatic authority granted to a followed helper. */
@@ -701,6 +885,7 @@ export class HerdrService {
   ): Promise<HistoryItem[]> {
     const target = address(source);
     if (!target) throw failure("HERDR_INVALID_ADDRESS", source, "Use a Herdr agent address.");
+    this.refuseParked(source, target.terminal);
     const result = await this.command<{ items?: HistoryItem[]; matches?: HistoryItem[] }>(
       "agent.history",
       { terminal: target.terminal, ...params },
@@ -717,6 +902,7 @@ export class HerdrService {
     const target = address(source);
     if (!target || target.history)
       throw failure("UNSUPPORTED_OPERATION", source, "Write a message to herdr:<terminal>.");
+    this.refuseParked(source, target.terminal);
     const owner = this.owner();
     const resolved = await this.mutationIdentity(source, target.terminal);
     const identity = resolved.identity ?? (await this.ownerIdentity(source, resolved.terminal));
@@ -987,6 +1173,7 @@ export class HerdrService {
     const target = address(source);
     if (!target || target.history)
       throw failure("UNSUPPORTED_OPERATION", source, "Delete herdr:<terminal> to close an agent.");
+    this.refuseParked(source, target.terminal);
     const owner = this.owner();
     const { terminal, identity } = await this.mutationIdentity(source, target.terminal);
     if (!identity)
@@ -1269,6 +1456,8 @@ export class HerdrService {
         });
       }
     }
+    // A close never touches bookmarks; say how many remain. An old App has none to report.
+    const kept = (await this.parkedQuietly()).length;
     return {
       target: target.terminal,
       steps,
@@ -1276,6 +1465,7 @@ export class HerdrService {
       complete:
         targetClosed &&
         steps.every((step) => step.action !== "failed" && step.action !== "skipped"),
+      ...(kept > 0 && { parkedKept: kept }),
     };
   }
 }
@@ -1293,15 +1483,20 @@ export interface SubtreeResult {
   closed: string[];
   /** The target is closed and every step went through. */
   complete: boolean;
+  /** How many parked bookmarks the App holds for the caller; closing never removes them. */
+  parkedKept?: number;
 }
 export function subtreeSummary(result: SubtreeResult): string {
   const lines = result.steps.map(
     (step) =>
       `${step.action} ${step.terminal}${step.name && step.name !== step.terminal ? ` ${oneLine(step.name)}` : ""}${step.reason ? `: ${oneLine(step.reason)}` : ""}`,
   );
+  const kept = result.parkedKept
+    ? `\n${result.parkedKept} parked ${result.parkedKept === 1 ? "bookmark" : "bookmarks"} kept`
+    : "";
   return result.complete
-    ? `Closed the subtree of ${result.target}:\n${lines.join("\n")}`
-    : `The subtree of ${result.target} is not fully closed. Read herdr: before retrying:\n${lines.join("\n")}`;
+    ? `Closed the subtree of ${result.target}:\n${lines.join("\n")}${kept}`
+    : `The subtree of ${result.target} is not fully closed. Read herdr: before retrying:\n${lines.join("\n")}${kept}`;
 }
 export function historyText(items: HistoryItem[]): string {
   return items
