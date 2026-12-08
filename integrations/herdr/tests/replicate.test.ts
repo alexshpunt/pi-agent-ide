@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  HELPER_IDENTITY,
   HELPER_TAMED,
   REPLICA_CLOSED,
   REPLICA_MESSAGE,
@@ -55,21 +56,28 @@ const answer = (replica: Fake, reply: string) => {
   replica.at = new Date(Date.now() + 1).toISOString();
 };
 
-/** A Herdr bridge with one replica whose state the test changes, and a Pi that records delivered messages. */
-function harness(replica: Fake, owner = "owner", budget = async () => 3000, reminderMs = 300_000) {
+/** A Herdr bridge with mutable helpers and a Pi that records delivered messages. */
+function harness(
+  primary: Fake,
+  owner = "owner",
+  budget = async () => 3000,
+  reminderMs = 300_000,
+  helpers = [primary],
+) {
   const sent: { content: string; details: ReplicaMessageDetails; options: unknown }[] = [];
   const entries: { customType: string; data: unknown }[] = [];
   const commands: string[] = [];
   const calls: { name: string; args: Record<string, unknown> }[] = [];
   const events = {
     emit(_name: string, request: { provide(api: unknown): void }) {
-      if (replica.bridgeUnavailable) return;
+      if (primary.bridgeUnavailable) return;
       request.provide({
         version: 1,
-        ...(replica.ownershipReport && { ownershipReport: replica.ownershipReport }),
+        ...(primary.ownershipReport && { ownershipReport: primary.ownershipReport }),
         async command(name: string, args: Record<string, unknown>) {
           commands.push(name);
           calls.push({ name, args });
+          const replica = helpers.find((helper) => helper.terminal === args.terminal) ?? primary;
           if (name === "agent.helper-locate") {
             if (
               !replica.route?.moved ||
@@ -98,18 +106,16 @@ function harness(replica: Fake, owner = "owner", budget = async () => 3000, remi
                 throw new Error("temporary list failure");
             }
             return {
-              agents: replica.listed
-                ? [
-                    {
-                      terminal: replica.terminal,
-                      name: "r",
-                      state: replica.state ?? "live",
-                      status: replica.status,
-                      pid: replica.pid ?? 7,
-                      session: replica.session ?? "replica-session",
-                    },
-                  ]
-                : [],
+              agents: helpers
+                .filter((helper) => helper.listed)
+                .map((helper) => ({
+                  terminal: helper.terminal,
+                  name: "r",
+                  state: helper.state ?? "live",
+                  status: helper.status,
+                  pid: helper.pid ?? 7,
+                  session: helper.session ?? "replica-session",
+                })),
             };
           }
           if (name === "agent.inspect") {
@@ -2165,6 +2171,190 @@ describe("replica watcher", () => {
     expect(replica.ownedBy).toBe("owner");
     h.watcher.stopAll();
   });
+
+  it("keeps both acknowledged stops across reload when a parallel launch delays a tool result", async () => {
+    const reports: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      session: "replica-session",
+      status: "working",
+      reply: "replica-result",
+      listed: true,
+      answers: true,
+      async ownershipReport(report) {
+        reports.push(report);
+        return { state: "persisted" };
+      },
+    };
+    const subagent: Fake = {
+      terminal: "t8",
+      session: "subagent-session",
+      status: "working",
+      reply: "subagent-result",
+      listed: true,
+      answers: true,
+    };
+    const h = harness(replica, "owner", undefined, 0, [replica, subagent]);
+    const since = Date.now();
+    const launch = (helper: Fake, toolName: "replicate" | "subagent") => ({
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolName,
+        isError: false,
+        details: {
+          terminal: helper.terminal,
+          name: helper.terminal,
+          owner: "owner",
+          since,
+          ...(toolName === "replicate" && { session: helper.session }),
+        },
+      },
+    });
+    const identity = (index: number) => ({
+      ...h.entries[index],
+      type: "custom",
+      timestamp: new Date().toISOString(),
+    });
+    const receipt = ({ id, report, target, revision }: OwnershipReport) => ({
+      type: "custom_message",
+      customType: REPLICA_MESSAGE,
+      details: {
+        ...report.details,
+        ownershipEventId: id,
+        ownershipRecipientSession: "owner",
+        ownershipEpoch: { target, revision },
+      },
+    });
+    const stop = async (helper: Fake, count: number) => {
+      answer(helper, helper.reply);
+      helper.status = "done";
+      await until(() => reports.length >= count);
+    };
+    const identify = () => h.entries.filter((entry) => entry.customType === HELPER_IDENTITY).length;
+    try {
+      h.watcher.follow(
+        { terminal: replica.terminal, name: replica.terminal, since, restored: false },
+        "/repo",
+      );
+      await until(() => identify() === 1);
+      // Pi saves the replica's identity while the other tool is still running. The batch
+      // then publishes both tool results, followed by the waking stop notices.
+      const earlyIdentity = identity(0);
+      h.watcher.follow(
+        {
+          terminal: subagent.terminal,
+          name: subagent.terminal,
+          kind: "subagent",
+          since,
+          restored: false,
+        },
+        "/repo",
+      );
+      await until(() => identify() === 2);
+      await stop(replica, 1);
+      await stop(subagent, 2);
+      subagent.status = "working";
+      await until(() => h.entries.some((entry) => entry.customType === "herdr-helper-active"));
+      const activity = identity(2);
+      await stop(subagent, 3);
+      expect(reports.map(({ target }) => target.terminal)).toEqual(["t9", "t8", "t8"]);
+      expect(reports.every(({ report }) => report.wake)).toBe(true);
+      const branch = [
+        earlyIdentity,
+        launch(subagent, "subagent"),
+        launch(replica, "replicate"),
+        identity(1),
+        receipt(reports[0]),
+        receipt(reports[1]),
+        activity,
+        receipt(reports[2]),
+      ].map((entry, index) => ({ ...entry, id: String(index) }));
+      const acknowledged = reports.slice();
+      h.watcher.restore({
+        cwd: "/repo",
+        ui: { setStatus() {} },
+        sessionManager: { getBranch: () => branch, getEntries: () => branch },
+      } as never);
+      expect(h.watcher.count).toBe(2);
+      await settle();
+      expect(reports).toEqual(acknowledged);
+      // They reply with the same text after reload, but these are two new stops.
+      await stop(replica, 4);
+      await stop(subagent, 5);
+      await settle();
+      expect(reports.slice(3).map(({ target, report }) => [target.terminal, report.wake])).toEqual([
+        ["t9", true],
+        ["t8", true],
+      ]);
+      expect(reports[3].report.content).toBe(reports[0].report.content);
+      expect(reports[4].report.content).toBe(reports[2].report.content);
+      expect(reports[3].report.details.signature).not.toBe(reports[0].report.details.signature);
+      expect(reports[4].report.details.signature).not.toBe(reports[2].report.details.signature);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it.each(["matching launch", "earlier launch", "different session", "other branch"])(
+    "only applies an early identity to a matching launch: %s",
+    (scenario) => {
+      const terminal = "t9";
+      const since = Date.now();
+      const session = "replica-session";
+      const h = harness({ terminal, listed: false, answers: false, reply: "", status: "done" });
+      const identity = {
+        id: "identity",
+        type: "custom",
+        customType: HELPER_IDENTITY,
+        timestamp: new Date(since + (scenario === "earlier launch" ? -1 : 1)).toISOString(),
+        data: { terminal, owner: "owner", pid: 7, session, revision: 1 },
+      };
+      const entries = [
+        identity,
+        {
+          id: "launch",
+          type: "message",
+          message: {
+            role: "toolResult",
+            toolName: "replicate",
+            isError: false,
+            details: {
+              terminal,
+              name: terminal,
+              owner: "owner",
+              since,
+              session: scenario === "different session" ? "new-session" : session,
+            },
+          },
+        },
+        {
+          id: "close",
+          type: "custom",
+          customType: REPLICA_CLOSED,
+          data: {
+            terminal,
+            owner: "owner",
+            ownershipEpoch: { target: { root: terminal, terminal, session, pid: 7 }, revision: 1 },
+          },
+        },
+      ];
+      try {
+        h.watcher.restore({
+          cwd: "/repo",
+          ui: { setStatus() {} },
+          sessionManager: {
+            getBranch: () => (scenario === "other branch" ? entries.slice(1) : entries),
+            getEntries: () => entries,
+          },
+        } as never);
+        // Only a matching identity authenticates the saved closure.
+        expect(h.watcher.count).toBe(scenario === "matching launch" ? 0 : 1);
+      } finally {
+        h.watcher.dispose();
+      }
+    },
+  );
 
   it("follows a persisted recovered helper once and remembers its closure across reloads", async () => {
     const h = harness({
