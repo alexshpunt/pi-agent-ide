@@ -33,7 +33,11 @@ export function terminalPendingWork(
 }
 
 function handoffWork(manager: TerminalSessionManager, ownerSessionId: string): PendingWork[] {
-  const starts = manager.pendingRemoteStarts(ownerSessionId).map((startedAt) => ({
+  const pendingStarts =
+    typeof manager.pendingRemoteStarts === "function"
+      ? manager.pendingRemoteStarts(ownerSessionId)
+      : [];
+  const starts = pendingStarts.map((startedAt) => ({
     kind: "shell",
     summary: "Remote terminal",
     state: "starting",
