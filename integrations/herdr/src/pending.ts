@@ -8,7 +8,7 @@ export interface PendingItem {
   wakes: boolean | null;
   wakeOn?: string;
   startedAt: number;
-  paneHandoff: "restore-from-session";
+  paneHandoff?: "restore-from-session";
 }
 
 /** What the pending list needs to know about a followed helper. */
