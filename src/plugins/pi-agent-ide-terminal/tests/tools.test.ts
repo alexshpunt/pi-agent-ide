@@ -6,6 +6,7 @@ import type {
 import { expect, test, vi } from "vitest";
 
 import { formatAgentTerminalSnapshot } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
+import { terminalPendingWork } from "#src/plugins/pi-agent-ide-terminal/src/pending.ts";
 import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
 import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
 import { registerTerminalTools } from "#src/plugins/pi-agent-ide-terminal/src/tools.ts";
@@ -108,6 +109,11 @@ test.runIf(process.platform !== "win32")(
     try {
       if (execute === undefined) throw new Error("Terminal tool was not registered");
       // An old retained manager has no steering-specific method or new private fields.
+      const start = manager.start.bind(manager);
+      vi.spyOn(manager, "start").mockImplementation(({ origin: _origin, ...options }) =>
+        start(options),
+      );
+      Object.defineProperty(manager, "pendingRemoteStarts", { value: undefined });
       expect(manager).not.toHaveProperty("releaseForegroundWaits");
       const waiting = execute();
       const source = manager.list()[0]?.source;
@@ -131,6 +137,12 @@ test.runIf(process.platform !== "win32")(
         waitReason: "steering",
       });
       expect(notifyWaitTransition).not.toHaveBeenCalled();
+      expect(terminalPendingWork(manager, "session-a")).toMatchObject([
+        { kind: "shell", state: "running" },
+      ]);
+      expect(terminalPendingWork(manager, "session-a", Date.now(), "pane-handoff")).toMatchObject([
+        { kind: "shell", state: "running" },
+      ]);
       await manager.write(source, "hello");
       await manager.sendKeys(source, "Enter");
       const completed = await manager.wait(source);

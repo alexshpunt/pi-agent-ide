@@ -28,3 +28,38 @@ it("publishes a fresh snapshot and stops contributing after disposal", () => {
   stop();
   expect(read()).toEqual([]);
 });
+
+it("only forwards the known handoff purpose and otherwise publishes the normal snapshot", () => {
+  const events = createEventBus();
+  const ordinary = {
+    kind: "shell",
+    summary: "fixture",
+    state: "completed",
+    wakes: false,
+    startedAt: 1,
+    endedAt: 2,
+  };
+  const handoff = {
+    kind: "shell",
+    summary: "fixture",
+    state: "delivering",
+    wakes: true,
+    startedAt: 1,
+  };
+  const stop = publishPendingWork({ events } as never, (purpose) =>
+    purpose === "pane-handoff" ? [handoff] : [ordinary],
+  );
+  const read = (purpose?: string) => {
+    const items: PendingWork[] = [];
+    events.emit("agent:pending-work", {
+      version: 1,
+      add: (value: PendingWork) => items.push(value),
+      ...(purpose === undefined ? {} : { purpose }),
+    });
+    return items;
+  };
+  expect(read("pane-handoff")).toEqual([handoff]);
+  expect(read()).toEqual([ordinary]);
+  expect(read("unknown-purpose")).toEqual([ordinary]);
+  stop();
+});

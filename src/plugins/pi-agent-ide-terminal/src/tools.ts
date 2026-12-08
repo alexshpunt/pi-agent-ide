@@ -206,6 +206,7 @@ export function registerTerminalTools(
             requestedName === undefined ? undefined : manager.nameProblem(requestedName);
           const options = {
             command: input.command,
+            ...(origin === undefined ? {} : { origin }),
             ...(requestedName === undefined || nameProblem !== undefined
               ? {}
               : { name: requestedName }),
@@ -224,7 +225,7 @@ export function registerTerminalTools(
                 cwd: input.cwd === undefined ? context.cwd : path.resolve(context.cwd, input.cwd),
                 shell: toolProfile,
               });
-          // Set once at launch, including when the manager was retained from older code.
+          // A manager retained across reload may ignore the new launch option.
           session.origin ??= origin;
           // A concurrent start can take the name between the check and the launch.
           const nameRejection =
