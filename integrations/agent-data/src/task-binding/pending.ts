@@ -8,6 +8,7 @@ export interface PendingTask {
   readonly state: string;
   readonly wakes: false;
   readonly startedAt: number;
+  readonly paneHandoff?: "restore-from-session";
 }
 
 /** How long a read status is trusted before a snapshot starts a new read in the background. */
@@ -144,12 +145,18 @@ export class BoundTaskPending {
 }
 
 /** Answer `agent:pending-work` requests with the tracker's current snapshot. */
-export function publishBoundTask(pi: ExtensionAPI, tracker: BoundTaskPending): () => void {
+export function publishBoundTask(
+  pi: ExtensionAPI,
+  tracker: BoundTaskPending,
+  restoresFromSession: () => boolean,
+): () => void {
   return pi.events.on("agent:pending-work", (value: unknown) => {
     if (!value || typeof value !== "object") return;
     const request = value as { version?: unknown; add?: unknown };
     if (request.version !== 1 || typeof request.add !== "function") return;
     const add = request.add as (item: PendingTask) => void;
-    for (const item of tracker.snapshot()) add(item);
+    for (const item of tracker.snapshot()) {
+      add(restoresFromSession() ? { ...item, paneHandoff: "restore-from-session" } : item);
+    }
   });
 }

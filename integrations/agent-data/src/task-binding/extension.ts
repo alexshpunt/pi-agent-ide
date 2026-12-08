@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as Type from "typebox";
 import { AgentDataError } from "#agent-data/errors.ts";
@@ -35,7 +36,11 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
   let stopPublishing: (() => void) | undefined;
 
   const restore = (_event: unknown, context: ExtensionContext): void => {
-    stopPublishing ??= publishBoundTask(pi, pending);
+    stopPublishing ??= publishBoundTask(pi, pending, () => {
+      // A new session can have a path and in-memory entries before Pi writes the file.
+      const file = context.sessionManager.getSessionFile();
+      return file !== undefined && existsSync(file);
+    });
     const restored = restoreBindingEntry(context.sessionManager.getBranch());
     bound = restored?.task;
     pending.bind(

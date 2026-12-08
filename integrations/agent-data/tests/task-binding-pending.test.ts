@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { createEventBus, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import { temporaryFolder } from "#agent-data-tests/support.ts";
@@ -218,6 +220,7 @@ function extensionHost() {
   const events = createEventBus();
   const handlers = new Map<string, ((event: unknown, context: unknown) => unknown)[]>();
   const branch: { type: string; customType: string; data: unknown; timestamp?: string }[] = [];
+  let sessionFile: string | undefined;
   let tool:
     | {
         execute: (
@@ -245,18 +248,21 @@ function extensionHost() {
   const context = {
     cwd: "/project",
     isIdle: () => true,
-    sessionManager: { getBranch: () => branch },
+    sessionManager: { getBranch: () => branch, getSessionFile: () => sessionFile },
   };
   return {
     pi,
     branch,
     events,
+    setSessionFile: (file: string) => {
+      sessionFile = file;
+    },
     context,
     emit: async (name: string, event: unknown = {}) => {
       for (const handler of handlers.get(name) ?? []) await handler(event, context);
     },
     run: (params: Record<string, unknown>) =>
-      tool?.execute("call", params, undefined, undefined, { cwd: context.cwd }),
+      tool?.execute("call", params, undefined, undefined, context),
     /** What a consumer of `agent:pending-work` collects now. */
     collect(): PendingTask[] {
       const items: PendingTask[] = [];
@@ -283,10 +289,34 @@ async function localState(withTasks = true) {
       }),
     () => "host/session",
   );
-  return { local, state };
+  return { local, state, folder };
 }
 
 describe("the binding extension as a pending-work publisher", () => {
+  it("keeps a saved open binding pending without blocking pane handoff", async () => {
+    const { local, state, folder } = await localState();
+    const { task } = await local.tasks.create({ title: "Open", status: "In Progress" });
+    const host = extensionHost();
+    const sessionFile = path.join(folder, "session.jsonl");
+    host.setSessionFile(sessionFile);
+    registerTaskBinding(host.pi, state);
+    await host.emit("session_start");
+
+    await host.run({ action: "bind", task: task.id });
+    expect(host.collect()[0]).not.toHaveProperty("paneHandoff");
+
+    await writeFile(sessionFile, host.branch.map((entry) => JSON.stringify(entry)).join("\n"));
+    await host.emit("session_shutdown");
+    await host.emit("session_start");
+    await host.emit("agent_before_settle");
+    expect(host.collect()).toMatchObject([
+      { kind: "task", wakes: false, state: "In Progress", paneHandoff: "restore-from-session" },
+    ]);
+    expect(host.collect()[0]).not.toHaveProperty("endedAt");
+
+    await host.run({ action: "bind", task: task.id });
+    expect(host.collect()[0]).toHaveProperty("paneHandoff", "restore-from-session");
+  });
   it("follows the task through bind, a status change, clear and a session switch", async () => {
     const { local, state } = await localState();
     const { task } = await local.tasks.create({ title: "Open", status: "In Progress" });
