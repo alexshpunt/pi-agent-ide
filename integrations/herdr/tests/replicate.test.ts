@@ -1148,7 +1148,12 @@ describe("replica watcher", () => {
     };
     const h = harness(replica);
     const items = () => {
-      const found: { state: string; summary: string; startedAt: number }[] = [];
+      const found: {
+        state: string;
+        summary: string;
+        startedAt: number;
+        paneHandoff?: string;
+      }[] = [];
       h.listeners.get("agent:pending-work")?.({
         version: 1,
         add: (item: never) => found.push(item),
@@ -1164,6 +1169,7 @@ describe("replica watcher", () => {
       await until(() => h.sent.length === 1);
       const [item] = items();
       expect(item.state).toBe("idle");
+      expect(item.paneHandoff).toBe("restore-from-session");
       expect(item.summary).toContain("started 105m ago");
       // The stop just happened, minutes after nothing: the item's age is far below the launch age.
       expect(Date.now() - item.startedAt).toBeLessThan(60_000);

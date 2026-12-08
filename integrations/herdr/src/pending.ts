@@ -8,6 +8,7 @@ export interface PendingItem {
   wakes: boolean | null;
   wakeOn?: string;
   startedAt: number;
+  paneHandoff: "restore-from-session";
 }
 
 /** What the pending list needs to know about a followed helper. */
@@ -49,6 +50,8 @@ export function helperPendingItem(
     wakes: helper.wakes,
     wakeOn: "its next stop",
     startedAt: helper.statusSince,
+    // The watcher rebuilds following from the saved session and App ownership.
+    paneHandoff: "restore-from-session",
   };
 }
 
