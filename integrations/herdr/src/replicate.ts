@@ -254,6 +254,42 @@ function savedReplica(
   return legacy.length === 1 ? legacy[0] : undefined;
 }
 
+function savedIdentity(value: unknown, owner: string) {
+  const data = record(value);
+  if (
+    data?.owner !== owner ||
+    typeof data.terminal !== "string" ||
+    typeof data.pid !== "number" ||
+    typeof data.session !== "string" ||
+    typeof data.revision !== "number"
+  )
+    return undefined;
+  return {
+    terminal: data.terminal,
+    pid: data.pid,
+    session: data.session,
+    revision: data.revision,
+    root: data.root,
+    active: typeof data.active === "string" ? data.active : undefined,
+    exact: data.exact === true,
+  };
+}
+
+function applySavedIdentity(replica: Replica, data: NonNullable<ReturnType<typeof savedIdentity>>) {
+  if (
+    replica.ownerTerminal &&
+    (replica.identity?.session !== data.session ||
+      replica.revision !== data.revision ||
+      replica.root !== (data.root ?? data.terminal))
+  )
+    return;
+  replica.identity = { pid: data.pid, session: data.session };
+  replica.revision = data.revision;
+  if (typeof data.root === "string") replica.root = data.root;
+  if (data.active !== undefined) replica.active = data.active;
+  else if (data.exact) replica.active = data.terminal;
+}
+
 function savedEpochMatches(replica: Replica, data: Record<string, unknown> | undefined): boolean {
   const known = replicaEpoch(replica);
   const target = record(data?.target);
@@ -528,6 +564,10 @@ export class ReplicaWatcher {
     const owner = this.owner();
     const replicas = new Map<string, Replica>();
     const finished = new Set<string>();
+    const earlyIdentities = new Map<
+      string,
+      { data: NonNullable<ReturnType<typeof savedIdentity>>; timestamp: number }
+    >();
     const branch = new Set(ctx.sessionManager.getBranch().map((entry) => entry.id));
     for (const source of ctx.sessionManager.getEntries()) {
       // App ownership is session-wide, even when Pi navigates to another branch.
@@ -562,13 +602,23 @@ export class ReplicaWatcher {
         details?.owner === owner &&
         typeof details.terminal === "string"
       ) {
-        replicas.set(details.terminal, {
+        const replica: Replica = {
           terminal: details.terminal,
           name: String(details.name),
           kind: launchKind(message.toolName, details),
           restored: true,
           ...(typeof details.since === "number" ? { since: details.since } : {}),
-        });
+        };
+        const early = earlyIdentities.get(replica.terminal);
+        earlyIdentities.delete(replica.terminal);
+        if (
+          early &&
+          replica.since !== undefined &&
+          early.timestamp >= replica.since &&
+          (typeof details.session !== "string" || early.data.session === details.session)
+        )
+          applySavedIdentity(replica, early.data);
+        replicas.set(replica.terminal, replica);
         // A restored helper runs under a new address; the old one is not parked any more.
         if (message.toolName === "restore" && typeof details.bookmark === "string")
           this.service.unmarkParked(details.bookmark);
@@ -680,29 +730,16 @@ export class ReplicaWatcher {
             }
           }
         }
-      } else if (entry?.type === "custom" && entry.customType === HELPER_IDENTITY) {
-        const data = record(entry.data);
-        if (
-          data?.owner === owner &&
-          typeof data.terminal === "string" &&
-          typeof data.pid === "number" &&
-          typeof data.session === "string" &&
-          typeof data.revision === "number"
-        ) {
-          const replica = savedReplica(replicas, data.terminal, data.exact === true);
-          if (!replica || (!onBranch && !replica.ownerTerminal)) continue;
-          if (
-            replica.ownerTerminal &&
-            (replica.identity?.session !== data.session ||
-              replica.revision !== data.revision ||
-              replica.root !== (data.root ?? data.terminal))
-          )
-            continue;
-          replica.identity = { pid: data.pid, session: data.session };
-          replica.revision = data.revision;
-          if (typeof data.root === "string") replica.root = data.root;
-          if (typeof data.active === "string") replica.active = data.active;
-          else if (data.exact === true) replica.active = data.terminal;
+      } else if (source.type === "custom" && source.customType === HELPER_IDENTITY) {
+        const data = savedIdentity(source.data, owner);
+        if (!data) continue;
+        const replica = savedReplica(replicas, data.terminal, data.exact);
+        if (replica) {
+          if (onBranch || replica.ownerTerminal) applySavedIdentity(replica, data);
+        } else if (onBranch && !data.exact) {
+          // A watcher can verify identity while Pi is still executing a parallel tool batch.
+          // Wait for that launch's result before trusting the identity for saved stop receipts.
+          earlyIdentities.set(data.terminal, { data, timestamp: Date.parse(source.timestamp) });
         }
       } else if (entry?.type === "custom" && entry.customType === REPLICA_CLOSED) {
         const data = record(entry.data);
