@@ -61,8 +61,8 @@ export default async function registerTerminal(
   // Listing and searching `shell:` cover the sessions this Pi session started.
   let ownerSessionId: string | undefined;
   const currentSessionId = (): string | undefined => ownerSessionId;
-  const removePendingPublisher = publishPendingWork(pi, () =>
-    terminalPendingWork(manager, ownerSessionId),
+  const removePendingPublisher = publishPendingWork(pi, (purpose) =>
+    terminalPendingWork(manager, ownerSessionId, Date.now(), purpose),
   );
   // A GUI host that started this Pi passes a private endpoint in the environment.
   const bridgeEndpoint = takeBridgeEndpoint();

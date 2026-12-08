@@ -16,6 +16,7 @@ import type { IPty, IPtyForkOptions, IWindowsPtyForkOptions } from "node-pty";
 
 import type {
   ShellProfile,
+  TerminalExecutionOrigin,
   TerminalSession,
   TerminalSessionSnapshot,
   TerminalWaitOutcomeReason,
@@ -61,7 +62,7 @@ export class TerminalSessionManager {
   readonly #outputText = new WeakMap<TerminalSession, TerminalTextStream>();
   readonly #pendingStarts = new Map<
     string,
-    { readonly abort: AbortController; readonly completion: Promise<TerminalSession> }
+    { readonly abort: AbortController; readonly session: TerminalSession }
   >();
   #disposed = false;
 
@@ -83,6 +84,16 @@ export class TerminalSessionManager {
     return [...this.#sessions.values()]
       .sort((left, right) => right.startedAt - left.startedAt)
       .map((session) => this.snapshot(session));
+  }
+
+  /** Remote starts already owned by this Pi but not yet visible as sessions. */
+  public pendingRemoteStarts(sessionId: string): number[] {
+    const starts: number[] = [];
+    for (const [id, { session }] of this.#pendingStarts) {
+      if (!this.#sessions.has(id) && session.origin?.sessionId === sessionId)
+        starts.push(session.startedAt);
+    }
+    return starts;
   }
 
   /** List sessions owned by one Pi session, plus sessions whose owner is unknown. */
@@ -175,6 +186,7 @@ export class TerminalSessionManager {
   }
 
   public start(options: {
+    readonly origin?: TerminalExecutionOrigin;
     readonly command: string;
     readonly name?: string;
     readonly background: boolean;
@@ -255,6 +267,7 @@ export class TerminalSessionManager {
   }
 
   #createSession(options: {
+    readonly origin?: TerminalExecutionOrigin;
     readonly command: string;
     readonly name?: string;
     readonly background: boolean;
@@ -285,6 +298,7 @@ export class TerminalSessionManager {
       id,
       ...(name === undefined ? {} : { name }),
       source: `shell:${name ?? id}`,
+      ...(options.origin === undefined ? {} : { origin: options.origin }),
       command: options.command,
       background: options.background,
       cwd: options.cwd,
@@ -312,6 +326,7 @@ export class TerminalSessionManager {
     readonly name?: string;
     readonly background: boolean;
     readonly remote: ResolvedSshSource;
+    readonly origin?: TerminalExecutionOrigin;
     readonly cols?: number;
     readonly rows?: number;
     readonly signal?: AbortSignal;
@@ -319,7 +334,7 @@ export class TerminalSessionManager {
     const shell = remoteShellProfile(targetOs(options.remote.backend.target));
     const base = this.#createSession({ ...options, cwd: options.remote.location.source, shell });
     const startupAbort = new AbortController();
-    this.#pendingStarts.set(base.id, { abort: startupAbort, completion: base.completion });
+    this.#pendingStarts.set(base.id, { abort: startupAbort, session: base });
     const abortStartup = (): void => startupAbort.abort();
     options.signal?.addEventListener("abort", abortStartup, { once: true });
     if (options.signal?.aborted) abortStartup();
@@ -620,7 +635,7 @@ export class TerminalSessionManager {
     this.#disposed = true;
     const pending = [...this.#pendingStarts.values()];
     for (const start of pending) start.abort.abort();
-    await Promise.all(pending.map((start) => start.completion));
+    await Promise.all(pending.map((start) => start.session.completion));
     await Promise.all(
       [...this.#sessions.values()]
         .filter((session) => !isTerminalStatus(session.status))
