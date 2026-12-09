@@ -21,7 +21,7 @@ export const steerHelperGuidance =
 // Stop notices carry one short line: the rules above are already in the system prompt,
 // and a parent receives many notices, each of which stays in its context.
 export const stoppedHelperGuidance =
-  "Answer or steer it with write to its herdr: address; close or release it once you check its result.";
+  "Check its result; answer or steer it only if needed. If its assignment is finished, close or release it.";
 
 export const quietHelperGuidance =
   "Quiet stop: it waits for its own pending work. Step in only if this shows a problem.";
