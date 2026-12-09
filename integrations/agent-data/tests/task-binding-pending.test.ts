@@ -324,13 +324,38 @@ describe("the binding extension as a pending-work publisher", () => {
     for (let i = 0; i < 100; i++) host.collect();
     expect(reads).toHaveBeenCalledTimes(1);
     await host.emit("session_tree");
+    await host.emit("agent_before_settle");
     expect(reads).toHaveBeenCalledTimes(2);
     await host.emit("agent_before_settle");
     expect(reads).toHaveBeenCalledTimes(3);
     await host.emit("session_shutdown");
     await host.emit("session_start");
+    await host.emit("agent_before_settle");
     expect(reads).toHaveBeenCalledTimes(4);
   });
+  it.each(["session_start", "session_tree"])(
+    "does not wait for a slow status read on %s",
+    async (event) => {
+      const { state } = await localState();
+      const read = vi.spyOn(state, "findCard").mockImplementation(() => new Promise(() => {}));
+      const host = extensionHost();
+      host.branch.push({ type: "custom", customType: BINDING_ENTRY, data: { task: "APP-1" } });
+      registerTaskBinding(host.pi, state);
+      vi.useFakeTimers();
+      try {
+        let finished = false;
+        const restoring = host.emit(event).then(() => {
+          finished = true;
+        });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(finished).toBe(true);
+        await restoring;
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
   it("keeps a saved open binding pending without blocking pane handoff", async () => {
     const { local, state, folder } = await localState();
     const { task } = await local.tasks.create({ title: "Open", status: "In Progress" });

@@ -9,7 +9,7 @@ import { failureCode, type TaskState } from "#agent-data/task-state/service.ts";
 import { BINDING_ENTRY, CONTEXT_MESSAGE, restoreBindingEntry } from "./binding.ts";
 import { BoundTaskPending, type Known, publishBoundTask, statusOf } from "./pending.ts";
 
-/** A slow provider must not hold up restore or settling. */
+/** A slow provider must not hold up settling. */
 const REFRESH_DEADLINE_MS = 5000;
 
 /** What `bind_task` tells the agent after a successful bind. */
@@ -49,7 +49,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
     }
   };
 
-  const restore = async (_event: unknown, context: ExtensionContext): Promise<void> => {
+  const restore = (_event: unknown, context: ExtensionContext): void => {
     stopPublishing ??= publishBoundTask(pi, pending, () => {
       // A new session can have a path and in-memory entries before Pi writes the file.
       const file = context.sessionManager.getSessionFile();
@@ -63,7 +63,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
       restored?.boundAt === undefined ? {} : { startedAt: restored.boundAt },
     );
     runActive = false;
-    await refreshWithDeadline();
+    void pending.refresh();
   };
   pi.on("session_start", restore);
   pi.on("session_tree", restore);
