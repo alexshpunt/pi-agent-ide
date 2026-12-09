@@ -9,8 +9,8 @@ import { failureCode, type TaskState } from "#agent-data/task-state/service.ts";
 import { BINDING_ENTRY, CONTEXT_MESSAGE, restoreBindingEntry } from "./binding.ts";
 import { BoundTaskPending, type Known, publishBoundTask, statusOf } from "./pending.ts";
 
-/** The longest the end of a run waits for the bound task's status before it settles anyway. */
-const REFRESH_BEFORE_SETTLE_MS = 5000;
+/** A slow provider must not hold up settling. */
+const REFRESH_DEADLINE_MS = 5000;
 
 /** What `bind_task` tells the agent after a successful bind. */
 function boundText(identifier: string, card: string, note: string): string {
@@ -35,6 +35,20 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
   const pending = new BoundTaskPending((identifier, cwd) => state.findCard({ cwd }, identifier));
   let stopPublishing: (() => void) | undefined;
 
+  const refreshWithDeadline = async (): Promise<void> => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        pending.refresh(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, REFRESH_DEADLINE_MS);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   const restore = (_event: unknown, context: ExtensionContext): void => {
     stopPublishing ??= publishBoundTask(pi, pending, () => {
       // A new session can have a path and in-memory entries before Pi writes the file.
@@ -49,6 +63,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
       restored?.boundAt === undefined ? {} : { startedAt: restored.boundAt },
     );
     runActive = false;
+    void pending.refresh();
   };
   pi.on("session_start", restore);
   pi.on("session_tree", restore);
@@ -65,19 +80,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
   });
   // The task's status may have changed during the run, so read it before Herdr sees the session
   // settle. A slow provider must not hold the session back: the snapshot keeps the last status.
-  pi.on("agent_before_settle", async () => {
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      await Promise.race([
-        pending.refresh(),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, REFRESH_BEFORE_SETTLE_MS);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  });
+  pi.on("agent_before_settle", refreshWithDeadline);
 
   pi.registerTool({
     name: "bind_task",

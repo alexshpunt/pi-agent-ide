@@ -11,9 +11,6 @@ export interface PendingTask {
   readonly paneHandoff?: "restore-from-session";
 }
 
-/** How long a read status is trusted before a snapshot starts a new read in the background. */
-export const STATUS_TTL_MS = 60_000;
-
 /**
  * The names that end a task when the provider gives no status category: Linear's default closed
  * states (Done, Canceled, Duplicate) and their common spellings. Every other name is open work.
@@ -51,15 +48,12 @@ export type ReadCard = (identifier: string, cwd: string) => Promise<Task | undef
 
 /**
  * Tracks whether the session's bound task is still open and reports it as pending work. The
- * snapshot is synchronous, so it answers from the last read status and refreshes it in the
- * background once it is older than `STATUS_TTL_MS`; a caller that needs a fresh answer awaits
- * `refresh()` first.
+ * snapshot is synchronous and never reads the provider. Callers refresh explicitly when needed.
  */
 export class BoundTaskPending {
   private binding: { identifier: string; startedAt: number; cwd: string } | undefined;
   private known: Known = { kind: "unknown" };
-  private readAt = 0;
-  private inflight: Promise<void> | undefined;
+  private inflight: { generation: number; promise: Promise<void> } | undefined;
   /** Grows with every change of the binding, so a read of a former binding is discarded. */
   private generation = 0;
 
@@ -87,7 +81,6 @@ export class BoundTaskPending {
     } else {
       this.binding = { identifier, startedAt: options.startedAt ?? this.now(), cwd };
       this.known = { kind: "unknown" };
-      this.readAt = 0;
       this.generation++;
     }
     if (options.observed) this.record(options.observed);
@@ -95,15 +88,14 @@ export class BoundTaskPending {
 
   private record(known: Known): void {
     this.known = known;
-    this.readAt = this.now();
   }
 
   /** Read the status now. Never rejects; a failed read leaves the task pending. */
   refresh(): Promise<void> {
     const binding = this.binding;
     if (!binding) return Promise.resolve();
-    if (this.inflight) return this.inflight;
     const generation = this.generation;
+    if (this.inflight?.generation === generation) return this.inflight.promise;
     const run = (async () => {
       let known: Known;
       try {
@@ -114,9 +106,9 @@ export class BoundTaskPending {
       }
       if (generation === this.generation) this.record(known);
     })().finally(() => {
-      if (this.inflight === run) this.inflight = undefined;
+      if (this.inflight?.promise === run) this.inflight = undefined;
     });
-    this.inflight = run;
+    this.inflight = { generation, promise: run };
     return run;
   }
 
@@ -124,7 +116,6 @@ export class BoundTaskPending {
   snapshot(): PendingTask[] {
     const binding = this.binding;
     if (!binding) return [];
-    if (this.now() - this.readAt >= STATUS_TTL_MS) void this.refresh();
     const { known } = this;
     if (known.kind === "no-provider") return [];
     if (known.kind === "status" && isClosedStatus(known.status, known.statusType)) return [];
