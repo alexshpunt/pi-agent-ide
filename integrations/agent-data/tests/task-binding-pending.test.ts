@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createEventBus, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { temporaryFolder } from "#agent-data-tests/support.ts";
 import { AgentDataError } from "#agent-data/errors.ts";
 import { createLocalProviders } from "#agent-data/local/index.ts";
@@ -11,7 +11,6 @@ import { registerTaskBinding } from "#agent-data/task-binding/extension.ts";
 import {
   BoundTaskPending,
   isClosedStatus,
-  STATUS_TTL_MS,
   type PendingTask,
 } from "#agent-data/task-binding/pending.ts";
 import { TaskState } from "#agent-data/task-state/service.ts";
@@ -113,7 +112,7 @@ describe("BoundTaskPending", () => {
     expect(pending.snapshot()).toEqual([]);
     // A reopened task is open work again.
     current = card("In Review");
-    clock.now += STATUS_TTL_MS;
+    clock.now += 60_000;
     await pending.refresh();
     expect(pending.snapshot()).toHaveLength(1);
   });
@@ -156,6 +155,25 @@ describe("BoundTaskPending", () => {
     expect(pending.snapshot()[0]?.state).toBe("unknown");
   });
 
+  it("reads the new binding even while the old binding's read is in flight", async () => {
+    let release: (value: Task) => void = () => {};
+    const pending = new BoundTaskPending((identifier) =>
+      identifier === "APP-1"
+        ? new Promise<Task>((resolve) => {
+            release = resolve;
+          })
+        : Promise.resolve(card("Done")),
+    );
+    pending.bind("APP-1", "/p");
+    const oldRead = pending.refresh();
+    pending.bind("APP-2", "/p");
+    await pending.refresh();
+    expect(pending.snapshot()).toEqual([]);
+    release(card("In Progress"));
+    await oldRead;
+    expect(pending.snapshot()).toEqual([]);
+  });
+
   it("reports an unreadable status as pending, not as free", async () => {
     const { pending } = tracker(() =>
       Promise.reject(new AgentDataError("AGENT_DATA_UNAVAILABLE", "down")),
@@ -177,7 +195,7 @@ describe("BoundTaskPending", () => {
     await pending.refresh();
     expect(pending.snapshot()).toEqual([]);
     fail = true;
-    clock.now += STATUS_TTL_MS;
+    clock.now += 60_000;
     await pending.refresh();
     expect(pending.snapshot()).toHaveLength(1);
   });
@@ -191,27 +209,28 @@ describe("BoundTaskPending", () => {
     expect(pending.snapshot()).toEqual([]);
   });
 
-  it("refreshes in the background once the read status is older than the TTL", async () => {
-    let status = "In Progress";
+  it("never reads the provider while collecting stale snapshots", async () => {
     let reads = 0;
     const { pending, clock } = tracker(async () => {
       reads++;
-      return card(status);
+      return card("In Progress");
     });
-    pending.bind("APP-1", "/p", { observed: { kind: "status", status } });
-    pending.snapshot();
+    pending.bind("APP-1", "/p", { observed: { kind: "status", status: "In Progress" } });
+    for (let i = 0; i < 10_800; i++) {
+      clock.now += 1_000;
+      expect(pending.snapshot()).toHaveLength(1);
+      await Promise.resolve();
+    }
     expect(reads).toBe(0);
-    status = "Done";
-    clock.now += STATUS_TTL_MS;
-    expect(pending.snapshot()).toHaveLength(1);
     await pending.refresh();
     expect(reads).toBe(1);
-    expect(pending.snapshot()).toEqual([]);
+    expect(pending.snapshot()).toHaveLength(1);
   });
 });
 
 const disposers: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const dispose of disposers.splice(0)) await dispose();
 });
 
@@ -293,6 +312,25 @@ async function localState(withTasks = true) {
 }
 
 describe("the binding extension as a pending-work publisher", () => {
+  it("reads on bind, restore and settle, not idle polls", async () => {
+    const { local, state } = await localState();
+    const { task } = await local.tasks.create({ title: "Open", status: "In Progress" });
+    const reads = vi.spyOn(local.tasks, "get");
+    const host = extensionHost();
+    registerTaskBinding(host.pi, state);
+    await host.emit("session_start");
+    await host.run({ action: "bind", task: task.id });
+    expect(reads).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 100; i++) host.collect();
+    expect(reads).toHaveBeenCalledTimes(1);
+    await host.emit("session_tree");
+    expect(reads).toHaveBeenCalledTimes(2);
+    await host.emit("agent_before_settle");
+    expect(reads).toHaveBeenCalledTimes(3);
+    await host.emit("session_shutdown");
+    await host.emit("session_start");
+    expect(reads).toHaveBeenCalledTimes(4);
+  });
   it("keeps a saved open binding pending without blocking pane handoff", async () => {
     const { local, state, folder } = await localState();
     const { task } = await local.tasks.create({ title: "Open", status: "In Progress" });
@@ -318,6 +356,8 @@ describe("the binding extension as a pending-work publisher", () => {
     expect(host.collect()[0]).toHaveProperty("paneHandoff", "restore-from-session");
   });
   it("follows the task through bind, a status change, clear and a session switch", async () => {
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     const { local, state } = await localState();
     const { task } = await local.tasks.create({ title: "Open", status: "In Progress" });
     const host = extensionHost();
@@ -338,10 +378,12 @@ describe("the binding extension as a pending-work publisher", () => {
 
     // The run ends after the agent closed the task: the status is read again before it settles.
     await local.tasks.update(task.id, { status: "Done" });
+    now += 60_000;
     await host.emit("agent_before_settle");
     expect(host.collect()).toEqual([]);
 
     await local.tasks.update(task.id, { status: "In Review" });
+    now += 60_000;
     await host.emit("agent_before_settle");
     expect(host.collect()).toHaveLength(1);
 
