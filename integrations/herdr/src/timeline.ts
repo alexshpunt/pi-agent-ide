@@ -177,7 +177,11 @@ export function age(ms: number): string {
 
 // The age alone tells how long the item has run; its start time would repeat it.
 function pendingLine(item: PendingItem, now = Date.now()): string {
-  return `${oneLine(item.kind)}: ${oneLine(item.summary)} · ${oneLine(item.state)} · ${age((item.endedAt ?? now) - item.startedAt)}${item.wakes === true ? ` · wakes on ${oneLine(item.wakeOn || "its event")}` : item.wakes === null ? " · wake unknown" : " · no wake registered"}`;
+  const summary = oneLine(item.summary).replace(
+    / \(started at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\)$/u,
+    (_match, timestamp: string) => ` (started ${age(now - Date.parse(timestamp))} ago)`,
+  );
+  return `${oneLine(item.kind)}: ${summary} · ${oneLine(item.state)} · ${age((item.endedAt ?? now) - item.startedAt)}${item.wakes === true ? ` · wakes on ${oneLine(item.wakeOn || "its event")}` : item.wakes === null ? " · wake unknown" : " · no wake registered"}`;
 }
 
 /**

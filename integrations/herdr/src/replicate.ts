@@ -1286,6 +1286,10 @@ export class ReplicaWatcher {
           activity.resumed = false;
           continue;
         }
+        if (after !== undefined && current !== after) {
+          idleSince = undefined;
+          reminded = false;
+        }
         const reminder =
           current === after && (status === "idle" || status === "error") && !activity.resumed;
         if (status === "idle" || status === "error") idleSince ??= Date.now();

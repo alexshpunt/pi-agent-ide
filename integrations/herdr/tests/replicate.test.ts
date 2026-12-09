@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   HELPER_IDENTITY,
   HELPER_TAMED,
@@ -11,6 +11,7 @@ import {
 import type { OwnershipReport, Receipt, WatchChange } from "#herdr/ownership-events.ts";
 import { HerdrService } from "#herdr/service.ts";
 import { AgentWaiter } from "#herdr/wait.ts";
+import { helperPendingItem } from "#herdr/pending.ts";
 import type { AgentExit } from "#herdr/timeline.ts";
 
 type Fake = {
@@ -47,7 +48,14 @@ type Fake = {
   ownershipReport?: (args: OwnershipReport) => Promise<Receipt>;
   missingListCalls?: number;
   failMissingListAt?: number;
-  pending?: { kind: string; summary: string; state: string; wakes: boolean; startedAt: number }[];
+  pending?: {
+    kind: string;
+    summary: string;
+    state: string;
+    wakes: boolean | null;
+    startedAt: number;
+  }[];
+  pendingSnapshot?: () => Fake["pending"];
 };
 const inherited = "2026-11-19T00:00:00Z";
 /** Give the fake replica a reply it wrote now, after the copy. */
@@ -149,7 +157,7 @@ function harness(
                 busy: replica.busy ?? replica.status === "working",
                 failed: replica.failed ?? false,
                 aborted: replica.aborted ?? false,
-                pending: replica.pending,
+                pending: replica.pendingSnapshot?.() ?? replica.pending,
                 pendingQuestion: replica.pendingQuestion,
                 lastError: replica.lastError,
                 omitted: { calls: 0, reasoning: 0 },
@@ -1063,6 +1071,58 @@ describe("replica watcher", () => {
     }
   });
 
+  it("does not redeliver an idle manager as its sleeping helper ages, but reports real changes", async () => {
+    let now = 1_000_000_000_000;
+    const child = {
+      kind: "subagent",
+      name: "sleeper",
+      startedAt: now - 60_000,
+      status: "asleep",
+      statusSince: now - 30_000,
+      wakes: false,
+    };
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "result",
+      listed: true,
+      answers: true,
+      pendingSnapshot: () => {
+        const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+        try {
+          return [helperPendingItem(child, "herdr:t10")];
+        } finally {
+          clock.mockRestore();
+        }
+      },
+    };
+    const h = harness(replica, "owner", async () => 3000, 30);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "manager", restored: false }, "/repo");
+      await settle();
+      replica.status = "done";
+      answer(replica, "first-result");
+      await until(() => h.sent.length >= 2);
+      for (let minute = 0; minute < 5; minute++) {
+        now += 60_000;
+        await settle();
+      }
+      expect(h.sent).toHaveLength(2);
+      expect(h.sent.filter((message) => !message.details.reminded)).toHaveLength(1);
+      child.status = "idle";
+      child.statusSince = now;
+      await until(() => h.sent.length >= 3);
+      expect(h.sent[2].details.reminded).toBe(false);
+      replica.status = "working";
+      await settle();
+      answer(replica, "second-result");
+      replica.status = "done";
+      await until(() => h.sent.some((message) => message.content.includes("second-result")));
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
   it("reminds once per idle stretch and again after the helper works", async () => {
     const replica: Fake = {
       terminal: "t9",
@@ -1176,7 +1236,7 @@ describe("replica watcher", () => {
       const [item] = items();
       expect(item.state).toBe("idle");
       expect(item.paneHandoff).toBe("restore-from-session");
-      expect(item.summary).toContain("started 105m ago");
+      expect(item.summary).toContain(new Date(launched).toISOString());
       // The stop just happened, minutes after nothing: the item's age is far below the launch age.
       expect(Date.now() - item.startedAt).toBeLessThan(60_000);
     } finally {
