@@ -16,20 +16,20 @@ const helper = (extra: Partial<FollowedHelper> = {}): FollowedHelper => ({
 
 describe("pending item of a followed helper", () => {
   it("counts its age from the last status change and shows the launch age beside the address", () => {
-    const item = helperPendingItem(helper(), "herdr:laptop/t9", NOW);
+    const item = helperPendingItem(helper(), "herdr:laptop/t9");
     expect(item.startedAt).toBe(NOW - 2 * MINUTE);
     expect(item.state).toBe("idle");
-    expect(item.summary).toBe("builder · herdr:laptop/t9 (started 105m ago)");
+    expect(item.summary).toContain(new Date(NOW - 105 * MINUTE).toISOString());
   });
 
   it("reports a stop that just happened as young, whatever the helper's age", () => {
-    const item = helperPendingItem(helper({ statusSince: NOW - 3000 }), "herdr:t9", NOW);
+    const item = helperPendingItem(helper({ statusSince: NOW - 3000 }), "herdr:t9");
     expect(NOW - item.startedAt).toBe(3000);
-    expect(item.summary).toContain("started 105m ago");
+    expect(item.summary).toContain(new Date(NOW - 105 * MINUTE).toISOString());
   });
 
   it("passes the wake verdict through", () => {
-    expect(helperPendingItem(helper({ wakes: true }), "herdr:t9", NOW)).toMatchObject({
+    expect(helperPendingItem(helper({ wakes: true }), "herdr:t9")).toMatchObject({
       wakes: true,
       wakeOn: "its next stop",
     });

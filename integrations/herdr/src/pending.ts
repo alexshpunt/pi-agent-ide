@@ -1,5 +1,4 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { age } from "./timeline.ts";
 
 export interface PendingItem {
   kind: string;
@@ -38,14 +37,10 @@ export function enterStatus(
  * The pending item of a followed helper. Its age counts from the last status change, so a fresh
  * stop does not read as a long idle; the launch age stays beside the address.
  */
-export function helperPendingItem(
-  helper: FollowedHelper,
-  source: string,
-  now = Date.now(),
-): PendingItem {
+export function helperPendingItem(helper: FollowedHelper, source: string): PendingItem {
   return {
     kind: helper.kind,
-    summary: `${helper.name} · ${source} (started ${age(now - helper.startedAt)} ago)`,
+    summary: `${helper.name} · ${source} (started at ${new Date(helper.startedAt).toISOString()})`,
     state: helper.status,
     wakes: helper.wakes,
     wakeOn: "its next stop",

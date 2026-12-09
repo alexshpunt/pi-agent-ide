@@ -89,6 +89,23 @@ describe("agent timeline", () => {
     delete value.inspection.pending;
     expect(pendingVerdict(value)).not.toBe(empty);
   });
+  it("renders the launch age of a followed helper from its stable timestamp", () => {
+    const value = inspection();
+    const launched = Date.now() - 105 * 60_000;
+    value.inspection.pending = [
+      {
+        kind: "subagent",
+        summary: `fixture · herdr:t9 (started at ${new Date(launched).toISOString()})`,
+        state: "asleep",
+        wakes: false,
+        startedAt: Date.now() - 2000,
+      },
+    ];
+    const text = renderTimeline(value, 3000);
+    expect(text).toContain("fixture · herdr:t9 (started 105m ago)");
+    expect(text).not.toContain(new Date(launched).toISOString());
+  });
+
   it("leaves out the pending field when nothing is pending", () => {
     const value = inspection();
     value.inspection.pending = [];
