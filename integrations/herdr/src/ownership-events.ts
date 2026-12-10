@@ -141,7 +141,6 @@ export function registerOwnershipEvents(
   },
 ): void {
   let context: ExtensionContext | undefined;
-  let blocked = false;
   const queued = new Map<string, "quiet" | "steer" | "start" | "deferred-start">();
   let stopWatchingSteers: (() => void) | undefined;
 
@@ -200,8 +199,7 @@ export function registerOwnershipEvents(
 
       const wake = kind === "report" ? value.report.wake : kind === "gain";
       // During startup, cancellation or post-run hooks we wait for a new App admission.
-      if (wake && (blocked || (!idle && (!ctx.signal || ctx.signal.aborted))))
-        return { state: "deferred" };
+      if (wake && !idle && (!ctx.signal || ctx.signal.aborted)) return { state: "deferred" };
       const notice =
         value.kind === "loss" || value.kind === "moved"
           ? { ...value, target: { ...value.target, task: undefined } }
@@ -242,10 +240,6 @@ export function registerOwnershipEvents(
     if (context && typeof provide === "function")
       (provide as (api: OwnershipReceiver) => void)(receiver);
   });
-  pi.events.on("herdr:blocked", (event: unknown) => {
-    const active = record(event)?.active;
-    if (typeof active === "boolean") blocked = active;
-  });
   pi.on("before_agent_start", (event) => {
     if (event.messageType !== "custom") return;
     const id = record(event.message.details)?.ownershipEventId;
@@ -270,7 +264,6 @@ export function registerOwnershipEvents(
   });
   pi.on("session_shutdown", () => {
     context = undefined;
-    blocked = false;
     queued.clear();
     unwatchSteers();
   });
