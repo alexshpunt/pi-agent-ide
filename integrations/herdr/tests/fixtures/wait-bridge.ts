@@ -56,7 +56,7 @@ export default async function fixture(pi: ExtensionAPI) {
       description: 'Reload after starting a background wait',
       handler: async (_args, ctx) => {
         reload = () => ctx.reload();
-        pi.sendUserMessage('Start the background wait');
+        pi.sendUserMessage(`Start the background wait. ${'fixture '.repeat(12000)}`);
       },
     });
     pi.on('session_before_compact', event => ({ compaction: {
