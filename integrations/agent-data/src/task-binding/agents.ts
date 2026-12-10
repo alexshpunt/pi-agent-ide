@@ -59,12 +59,17 @@ export async function publishBinding(
   identifier?: string,
 ): Promise<string[]> {
   const terminal = process.env.HC_TERMINAL_ID?.trim();
-  if (!terminal) return ["Herdr label skipped: this session is outside a Herdr terminal."];
+  if (!terminal)
+    return [
+      identifier
+        ? "Herdr label and agent address skipped: this session is outside a Herdr terminal."
+        : "Herdr label skipped: this session is outside a Herdr terminal.",
+    ];
   const notes: string[] = [];
   try {
     await exec("hc", ["label", terminal, `herdr.task=${identifier ?? ""}`], { timeout: 5000 });
   } catch {
-    notes.push("Herdr label could not be updated; check hc and retry the binding.");
+    notes.push("Herdr label update was not confirmed; inspect the terminal label before retrying.");
   }
   if (!identifier) return notes;
   try {
@@ -86,7 +91,7 @@ export async function publishBinding(
       });
     }
   } catch {
-    notes.push("Agent address could not be recorded in task memory; retry the binding.");
+    notes.push("Agent address update was not confirmed; inspect task memory before retrying.");
   }
   return notes;
 }
