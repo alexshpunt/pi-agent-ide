@@ -41,7 +41,7 @@ export async function recordAgent(
       body = `${current.body}${current.body && !current.body.endsWith("\n") ? "\n" : ""}${line}\n`;
     }
     try {
-      await state.saveEdit(call, address, body, current.version);
+      await state.saveEdit(call, address, body, current.version, { observe: false });
       return;
     } catch (error) {
       if ((error as { code?: string }).code !== "TASK_MEMORY_CONFLICT" || attempt === RETRIES - 1)

@@ -220,6 +220,25 @@ describe("the binding extension", () => {
     expect(await fake.bound()).toEqual({ task: "APP-2" });
   });
 
+  it("clears a stale terminal label when starting an unbound session", async () => {
+    const { folder, dispose } = await temporaryFolder("binding-unbound");
+    disposers.push(dispose);
+    const log = path.join(folder, "calls");
+    await writeFile(
+      path.join(folder, "hc"),
+      '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", folder);
+    vi.stubEnv("HC_TEST_LOG", log);
+    vi.stubEnv("HC_TERMINAL_ID", "t9");
+    const { state } = await setup();
+    const fake = fakePi();
+    registerTaskBinding(fake.pi, state);
+    await fake.emit("session_start", {}, sessionContext([]));
+    expect(await readFile(log, "utf8")).toContain("label t9 herdr.task=\n");
+  });
+
   it("restores the label and session address on session start", async () => {
     const { folder, dispose } = await temporaryFolder("binding-restore");
     disposers.push(dispose);

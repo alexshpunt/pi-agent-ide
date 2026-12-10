@@ -68,7 +68,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
   };
   pi.on("session_start", async (event, context) => {
     restore(event, context);
-    if (bound) {
+    if (bound || process.env.HC_TERMINAL_ID?.trim()) {
       const notes = await publishBinding(
         pi,
         state,

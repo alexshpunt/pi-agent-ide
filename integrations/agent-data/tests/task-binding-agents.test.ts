@@ -45,6 +45,33 @@ describe("bound agents", () => {
     expect((await local.state.readSection("APP-1", "agents"))?.body).toContain("herdr:host/t4");
   });
 
+  it("does not authorize a whole-section overwrite after a background agent update", async () => {
+    const { folder, dispose } = await temporaryFolder("binding-observation");
+    disposers.push(dispose);
+    const local = createLocalProviders({ folder, taskPrefix: "APP" });
+    const state = new TaskState(
+      () => Promise.resolve({ key: "local", ...local }),
+      () => "test",
+    );
+    const address = {
+      kind: "section" as const,
+      identifier: "APP-1",
+      section: "agents",
+      source: "task://APP-1/agents",
+    };
+    await state.writeWhole({ cwd: folder }, address, "seen");
+    await recordAgent(state, { cwd: folder }, "APP-1", {
+      session: "a",
+      terminal: "host/t1",
+      machine: "host",
+      time: "2026-01-01T00:00:00Z",
+    });
+    await expect(state.writeWhole({ cwd: folder }, address, "stale")).rejects.toMatchObject({
+      code: "TASK_MEMORY_CONFLICT",
+    });
+    expect((await local.state.readSection("APP-1", "agents"))?.body).toContain("host/t1");
+  });
+
   it("retains both sessions when two writers race", async () => {
     const { folder, dispose } = await temporaryFolder("binding-race");
     disposers.push(dispose);
