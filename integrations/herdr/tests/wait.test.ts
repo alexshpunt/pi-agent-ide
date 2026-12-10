@@ -153,6 +153,11 @@ it("retries a queued result after reload, but never repeats an admitted result",
   const delivered = queued[0];
   pi.emit("message_end", { message: { role: "custom", ...delivered } });
   entries.push({ type: "custom_message", ...delivered, id: String(entries.length) });
+  await vi.waitFor(() =>
+    expect(
+      entries.some((entry) => (entry.data as { kind?: string } | undefined)?.kind === "closed"),
+    ).toBe(true),
+  );
   pi.emit("session_compact", {});
   pi.emit("session_shutdown", { reason: "reload" });
   queued.length = 0;

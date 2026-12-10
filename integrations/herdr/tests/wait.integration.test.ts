@@ -144,6 +144,7 @@ test.each(["after", "during"])(
           calls(["search-reload", "tool_search", { query: "wait_for_agents" }]),
           calls(["background-reload", "wait_for_agents", { path: "herdr:t7", background: true }]),
           assistantMessage([text("Waiting.", once)]),
+          calls(["pending-reload", "herdr_wait_fixture", { pending: true }]),
           calls(["finish-reload", "herdr_wait_fixture", { terminal: "t7", status: "done" }]),
           assistantMessage([text("Result received.", once)]),
         ],
@@ -151,6 +152,9 @@ test.each(["after", "during"])(
       await ide.record(result.artifacts.directory);
       expect(getToolExecutionDetails(getToolExecution(result, "background-reload"))).toMatchObject({
         status: "waiting",
+      });
+      expect(getToolExecutionDetails(getToolExecution(result, "pending-reload"))).toMatchObject({
+        items: [{ kind: "agent wait", summary: "herdr:t7", state: "waiting" }],
       });
       const snapshot = result.traceEvents.findLast((event) => event.type === "session_snapshot");
       const branch = snapshot?.branch as { type: string; customType?: string; content?: unknown }[];

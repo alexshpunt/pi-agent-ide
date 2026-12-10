@@ -24,8 +24,13 @@ export default async function fixture(pi: ExtensionAPI) {
   });
   pi.registerTool({ name: 'herdr_wait_fixture', label: 'Herdr wait fixture', description: 'Change fixture agents or steer the session',
     executionMode: 'parallel',
-    parameters: Type.Object({ terminal: Type.Optional(Type.String()), status: Type.Optional(Type.String()), steer: Type.Optional(Type.String()) }),
+    parameters: Type.Object({ terminal: Type.Optional(Type.String()), status: Type.Optional(Type.String()), steer: Type.Optional(Type.String()), pending: Type.Optional(Type.Boolean()) }),
     async execute(_id, args) {
+      if (args.pending) {
+        const items: unknown[] = [];
+        pi.events.emit('agent:pending-work', { version: 1, add: (item: unknown) => items.push(item) });
+        return { content: [{ type: 'text', text: JSON.stringify(items) }], details: { items } };
+      }
       if (args.terminal && args.status) statuses[args.terminal] = args.status;
       if (process.env.HERDR_WAIT_RELOAD_FIXTURE && args.status === 'done') await new Promise(resolve => setTimeout(resolve, 5000));
       if (args.steer) {

@@ -428,9 +428,25 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
   pi.on("message_end", (event) => {
     if (event.message.role !== "custom" || event.message.customType !== WAIT_MESSAGE) return;
     const details = event.message.details as WaitDetails | undefined;
-    if (!details || !waits.get(details.requestId)?.delivering) return;
-    waits.delete(details.requestId);
-    updateStatus();
+    const wait = details && waits.get(details.requestId);
+    if (!details || !wait?.delivering) return;
+    // Pi emits message_end before persisting a streamed message. Close only after
+    // it appears in the session; reload can otherwise discard a queued result.
+    setTimeout(() => {
+      if (waits.get(details.requestId) !== wait) return;
+      const admitted = context?.sessionManager
+        .getEntries()
+        .some(
+          (entry) =>
+            entry.type === "custom_message" &&
+            entry.customType === WAIT_MESSAGE &&
+            (entry.details as WaitDetails | undefined)?.requestId === details.requestId,
+        );
+      if (!admitted) return;
+      close(details.requestId, wait);
+      waits.delete(details.requestId);
+      updateStatus();
+    }, 0);
   });
   pi.on("session_start", (event, ctx) => {
     cancelAll(false);
