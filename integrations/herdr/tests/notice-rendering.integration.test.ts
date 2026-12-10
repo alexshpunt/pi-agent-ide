@@ -12,6 +12,7 @@ import { expect, test } from "vitest";
 import { currentIde } from "./fixtures/current-ide.ts";
 
 const root = path.dirname(import.meta.dirname);
+const repoRoot = path.dirname(path.dirname(root));
 const once = { chunks: { kind: "fixed" as const, size: Number.MAX_SAFE_INTEGER } };
 
 test("legacy and new Herdr notices stay out of the transcript but remain in context", async () => {
@@ -28,7 +29,7 @@ test("legacy and new Herdr notices stay out of the transcript but remain in cont
       extensions: [
         ide.extension,
         path.join(root, "tests/fixtures/notice-rendering.ts"),
-        path.resolve(root, "../../tests/integration/fixtures/restore-tool-history.ts"),
+        path.join(repoRoot, "tests/integration/fixtures/restore-tool-history.ts"),
       ],
       environment: { IDE_HISTORY_EXPANDED: "1" },
       tools: ["notice_fixture"],
@@ -55,7 +56,7 @@ test("legacy and new Herdr notices stay out of the transcript but remain in cont
       extensions: [
         ide.extension,
         path.join(root, "tests/fixtures/notice-rendering.ts"),
-        path.resolve(root, "../../tests/integration/fixtures/restore-tool-history.ts"),
+        path.join(repoRoot, "tests/integration/fixtures/restore-tool-history.ts"),
       ],
       environment: { IDE_HISTORY_EXPANDED: "1", IDE_RESTORE_SESSION: session },
       tools: ["notice_fixture"],
