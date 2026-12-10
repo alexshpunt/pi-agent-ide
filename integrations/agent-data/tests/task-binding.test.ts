@@ -253,6 +253,12 @@ describe("the binding extension", () => {
     vi.stubEnv("HC_TERMINAL_ID", "t9");
     const { local, state } = await setup();
     const { task } = await local.tasks.create({ title: "Restored" });
+    await local.state.writeSection(
+      task.id,
+      "agents",
+      "- session test-session | terminal: herdr:old/t1 | machine: old | last bind: earlier\n",
+      { expectedVersion: 0, author: "test" },
+    );
     const fake = fakePi();
     fake.pi.events.on("herdr:bridge", (event: unknown) => {
       (event as { provide: (bridge: unknown) => void }).provide({
@@ -262,7 +268,10 @@ describe("the binding extension", () => {
     registerTaskBinding(fake.pi, state);
     await fake.emit("session_start", {}, sessionContext([entry(task.id)]));
     expect(await readFile(log, "utf8")).toContain(`label t9 herdr.task=${task.id}`);
-    expect((await local.state.readSection(task.id, "agents"))?.body).toContain("herdr:machine/t9");
+    const agents = (await local.state.readSection(task.id, "agents"))?.body ?? "";
+    expect(agents).toContain("session test-session | terminal: herdr:machine/t9");
+    expect(agents).not.toContain("herdr:old/t1");
+    expect(agents.match(/session test-session/g)).toHaveLength(1);
   });
 
   it("binds after checking the task, shows and clears the binding", async () => {
