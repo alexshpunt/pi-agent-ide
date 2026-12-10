@@ -520,7 +520,7 @@ void test("a full catalog rejects an addition before it can make a working conne
     if (!Array.isArray(connections)) throw new Error("Expected catalog connections");
     const limit = 128 * 1024;
     const serialized = () => JSON.stringify(catalog) + "\n";
-    while (true) {
+    while (connections.length < 1000) {
       connections.push({
         id: randomUUID(),
         name: `Profile ${connections.length}`.padEnd(120, "x"),
