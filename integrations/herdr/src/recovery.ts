@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import { hiddenNotice } from "./hidden-notice.ts";
 import {
   agentStatusOf,
   appReason,
@@ -245,15 +245,7 @@ export function registerRecovery(
   const proposed = new Map<string, number>();
   let serial: Promise<unknown> = Promise.resolve();
   const pollMs = options.pollMs ?? 5000;
-  pi.registerMessageRenderer(DELIVERY, (message, _options, theme) => {
-    const items = record(message.details)?.items;
-    const count = Array.isArray(items) ? items.length : 0;
-    return new Text(
-      theme.fg("muted", `Recovered ${count} Herdr request outcome${count === 1 ? "" : "s"}.`),
-      0,
-      0,
-    );
-  });
+  pi.registerMessageRenderer(DELIVERY, hiddenNotice);
   const bridge = () => {
     let result: Bridge | undefined;
     pi.events.emit("herdr:bridge", {
@@ -385,7 +377,7 @@ export function registerRecovery(
     return {
       customType: DELIVERY,
       content: items.map(describeOutcome).join("\n\n"),
-      display: true,
+      display: false,
       details: {
         outcomes,
         items: items.map(({ id, revision }) => ({ id, revision })),

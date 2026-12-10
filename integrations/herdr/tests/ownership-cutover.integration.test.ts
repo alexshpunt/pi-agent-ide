@@ -91,6 +91,7 @@ test("deduplicates admitted messages while queued and after persistence", async 
     const branch = (snapshot?.branch ?? []) as {
       type: string;
       customType?: string;
+      display?: boolean;
       content?: string;
       data?: { kind?: string; newOwner?: unknown; revision?: number };
       details?: {
@@ -103,6 +104,7 @@ test("deduplicates admitted messages while queued and after persistence", async 
     const messages = branch.filter(
       (entry) => entry.type === "custom_message" && entry.details?.ownershipEventId,
     );
+    expect(messages.every((entry) => entry.display === false)).toBe(true);
     expect(messages.map((entry) => entry.details?.kind).sort()).toEqual([
       "gain",
       "loss",

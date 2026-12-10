@@ -26,6 +26,7 @@ type Entry = {
   type: string;
   customType?: string;
   content?: unknown;
+  display?: boolean;
   details?: { quiet?: boolean };
 };
 type TraceEvent = {
@@ -41,6 +42,7 @@ function notices(result: PiRun) {
     .filter((entry) => entry.type === "custom_message" && entry.customType === "herdr-replica")
     .map((entry) => {
       const content = String(entry.content);
+      expect(entry.display).toBe(false);
       const stop = content.includes("final-result")
         ? "final"
         : content.includes("waiting-for-ci")

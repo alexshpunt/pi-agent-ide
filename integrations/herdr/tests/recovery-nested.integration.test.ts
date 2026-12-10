@@ -57,11 +57,14 @@ test("a nested Herdr result is persisted before its recovery acknowledgement", a
     const branch = snapshot?.branch as {
       type: string;
       customType?: string;
+      display?: boolean;
       details?: { items?: { id: string; revision: string }[] };
     }[];
     const deliveries = branch.filter(
       (entry) => entry.type === "custom_message" && entry.customType === "herdr-recovery",
     );
+    expect(deliveries.length).toBeGreaterThan(0);
+    expect(deliveries.every((entry) => entry.display === false)).toBe(true);
     expect(deliveries.flatMap((entry) => entry.details?.items ?? [])).toContainEqual({
       id: "fixture-1",
       revision: "revision-1",

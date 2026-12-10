@@ -200,7 +200,7 @@ export function registerOwnershipEvents(
       try {
         if (wake && !idle && ctx.mode === "tui") watchSteers();
         pi.sendMessage(
-          { customType, content, details, display: true },
+          { customType, content, details, display: false },
           wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false },
         );
         // A send from an agent_settled hook can still be deferred by Pi.
