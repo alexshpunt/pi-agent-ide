@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   assistantMessage,
   PiIntegrationTest,
+  PiRun,
   testArtifactsDir,
   text,
   toolCall,
@@ -36,6 +37,36 @@ test("legacy and new Herdr notices stay out of the transcript but remain in cont
       ],
     }).run("Emit the notice fixtures.");
     await ide.record(result.artifacts.directory);
+    const saved = (await PiRun.open(result.artifacts.run)).session;
+    if (!saved) throw new Error("Missing fixture session");
+    const lines = saved.trimEnd().split("\n");
+    const header = JSON.parse(lines[0]) as Record<string, unknown>;
+    header.cwd = cwd;
+    lines[0] = JSON.stringify(header);
+    const session = path.join(cwd, "legacy-session.jsonl");
+    await writeFile(session, `${lines.join("\n")}\n`);
+    const resumed = await new PiIntegrationTest({
+      testName: "herdr-notice-resume",
+      tuiSize: { cols: 160, rows: 60 },
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      isolateUserResources: true,
+      rawMode: false,
+      extensions: [
+        ide.extension,
+        path.join(root, "tests/fixtures/notice-rendering.ts"),
+        path.join(
+          path.dirname(path.dirname(root)),
+          "tests/integration/fixtures/restore-tool-history.ts",
+        ),
+      ],
+      environment: { IDE_RESTORE_SESSION: session },
+      tools: ["notice_fixture"],
+      timeoutMs: 60000,
+      conversation: [assistantMessage([text("Restored fixture.", once)])],
+    }).run("/restore-tool-history");
+    expect(resumed.tuiRenderedOutput).toContain("visible-control-marker");
+    const resumedRequests = JSON.stringify(resumed.providerRequests);
     expect(result.tuiRenderedOutput).toContain("visible-control-marker");
     const requests = JSON.stringify(result.providerRequests);
     for (const type of [
@@ -47,6 +78,8 @@ test("legacy and new Herdr notices stay out of the transcript but remain in cont
       for (const prefix of ["legacy", "new"]) {
         const marker = `${prefix}-marker-${type}`;
         expect(result.tuiRenderedOutput).not.toContain(marker);
+        expect(resumed.tuiRenderedOutput).not.toContain(marker);
+        expect(resumedRequests).toContain(marker);
         expect(requests).toContain(marker);
       }
     }
