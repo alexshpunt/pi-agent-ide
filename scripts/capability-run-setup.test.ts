@@ -138,6 +138,7 @@ test.each(["timeout", "failure"] as const)(
   async (kind) => {
     await fixture(async ({ source, results, invoke }) => {
       const execution = await invoke();
+      console.log("DEBUG-EXECUTION", execution);
       expect(execution.timedOut).toBe(false);
       expect(execution.code).toBe(1);
       const attempts = JSON.parse(await readFile(path.join(results, "attempts.json"), "utf8")) as {
