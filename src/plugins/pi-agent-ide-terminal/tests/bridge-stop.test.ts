@@ -93,19 +93,17 @@ beforeEach(async () => {
   });
   await new Promise<void>((resolve) => server.listen(socketPath, resolve));
   manager = new TerminalSessionManager();
-  ui = new TerminalUi(
-    {
-      registerMessageRenderer: vi.fn(),
-      registerEntryRenderer: vi.fn(),
-      sendMessage,
-      appendEntry,
-    } as unknown as ExtensionAPI,
-    manager,
-  );
+  const api: Partial<ExtensionAPI> = {
+    registerMessageRenderer: vi.fn(),
+    registerEntryRenderer: vi.fn(),
+    sendMessage,
+    appendEntry,
+  };
+  ui = new TerminalUi(api as ExtensionAPI, manager);
   ui.bind({
     isIdle: () => true,
     sessionManager: { getSessionId: () => "s-1" },
-  } as unknown as ExtensionContext);
+  } as ExtensionContext);
   bridge = new TerminalBridge(
     manager,
     { socketPath, token: "tok", bridgeId: "bridge-1" },

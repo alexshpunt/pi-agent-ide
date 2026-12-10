@@ -42,6 +42,7 @@ export default async function fixture(pi: ExtensionAPI) {
           setTimeout(() => { if (replica) Object.assign(replica, { reply: `answer-to: ${String(args.message)}`, at: new Date().toISOString() }); }, 300);
           return { outcome: 'submitted' };
         }
+        if (name === 'agent.descendants') return { target: { terminal: args.terminal, name: null, state: 'live', status: 'idle', exited: false, pid: 9, session: 'replica', owner: { terminal: 'workstation/t1', session: ownerSession }, orphan: false }, descendants: [] };
         if (name === 'agent.remove') { replica = undefined; return { outcome: 'removed' }; }
         throw Error(`Fixture command ${name} is outside the replicate fixture`);
       },
