@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HerdrService } from "#herdr/service.ts";
-import { AgentWaiter, signature } from "#herdr/wait.ts";
+import { AgentWaiter, registerWaitForAgents, signature } from "#herdr/wait.ts";
 import type { AgentExit } from "#herdr/timeline.ts";
 
 type Fake = {
@@ -87,6 +87,80 @@ function harness(
 }
 const run = async (waiter: AgentWaiter, sources: string[]) =>
   waiter.run(await waiter.resolve(sources), new AbortController().signal, "/fixture");
+
+it("retries a queued result after reload, but never repeats an admitted result", async () => {
+  const agent: Fake = { terminal: "t7", status: "working" };
+  const h = harness([agent]);
+  const entries: Array<Record<string, unknown>> = [];
+  const queued: Array<Record<string, unknown>> = [];
+  const ctx = {
+    cwd: "/fixture",
+    ui: { setStatus() {} },
+    sessionManager: {
+      getEntries: () => entries,
+      getBranch: () => entries,
+    },
+  };
+  const runtime = () => {
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
+    let execute:
+      | ((
+          id: string,
+          args: unknown,
+          signal: AbortSignal,
+          update: unknown,
+          ctx: unknown,
+        ) => Promise<unknown>)
+      | undefined;
+    const pi = {
+      events: { on: () => () => {} },
+      on: (name: string, handler: (event: unknown, ctx: unknown) => void) =>
+        handlers.set(name, handler),
+      registerMessageRenderer() {},
+      registerTool: (tool: { execute: typeof execute }) => {
+        execute = tool.execute;
+      },
+      appendEntry: (customType: string, data: unknown) =>
+        entries.push({ type: "custom", customType, data, id: String(entries.length) }),
+      sendMessage: (message: Record<string, unknown>) => queued.push(message),
+    };
+    registerWaitForAgents(pi as never, h.waiter());
+    const emit = (name: string, event: unknown) => handlers.get(name)?.(event, ctx);
+    return {
+      emit,
+      execute: (...args: Parameters<NonNullable<typeof execute>>) => {
+        if (!execute) throw new Error("wait tool not registered");
+        return execute(...args);
+      },
+    };
+  };
+  let pi = runtime();
+  pi.emit("session_start", { reason: "startup" });
+  await pi.execute(
+    "wait-1",
+    { path: "herdr:t7", background: true },
+    new AbortController().signal,
+    undefined,
+    ctx,
+  );
+  agent.status = "done";
+  await vi.waitFor(() => expect(queued).toHaveLength(1));
+  pi.emit("session_shutdown", { reason: "reload" });
+  queued.length = 0; // Pi lost the undelivered steering queue during reload.
+  pi = runtime();
+  pi.emit("session_start", { reason: "reload" });
+  await vi.waitFor(() => expect(queued).toHaveLength(1));
+  const delivered = queued[0];
+  pi.emit("message_end", { message: { role: "custom", ...delivered } });
+  entries.push({ type: "custom_message", ...delivered, id: String(entries.length) });
+  pi.emit("session_shutdown", { reason: "reload" });
+  queued.length = 0;
+  pi = runtime();
+  pi.emit("session_start", { reason: "reload" });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(queued).toHaveLength(0);
+  pi.emit("session_shutdown", { reason: "quit" });
+});
 
 describe("wait_for_agents waiter", () => {
   it("reads a finished helper by its retained address even after it leaves the catalog", async () => {

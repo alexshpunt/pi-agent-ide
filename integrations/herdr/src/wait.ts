@@ -336,6 +336,7 @@ interface ActiveWait {
   startedAt: number;
   targets: Target[];
   persisted?: boolean;
+  delivering?: boolean;
 }
 
 const WAIT_ENTRY = "herdr-agent-wait";
@@ -346,7 +347,7 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
   const waits = new Map<string, ActiveWait>();
   const removePendingPublisher = publishPending(pi, () =>
     [...waits.values()]
-      .filter((wait) => !wait.release)
+      .filter((wait) => !wait.release && !wait.delivering)
       .map((wait) => ({
         kind: "agent wait",
         summary: wait.sources.join(", "),
@@ -358,7 +359,9 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
   );
   let context: ExtensionContext | undefined;
   const updateStatus = () => {
-    const background = [...waits.values()].filter((wait) => !wait.release).length;
+    const background = [...waits.values()].filter(
+      (wait) => !wait.release && !wait.delivering,
+    ).length;
     context?.ui.setStatus(
       "herdr-wait",
       background ? `Waiting for Herdr agents (${background})` : undefined,
@@ -397,9 +400,13 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
     updateStatus();
     void outcome.then((result) => {
       if (waits.get(requestId) !== wait) return;
-      waits.delete(requestId);
+      if (!result) {
+        waits.delete(requestId);
+        updateStatus();
+        return;
+      }
+      wait.delivering = true;
       updateStatus();
-      if (!result) return;
       const details: WaitDetails = {
         requestId,
         agents: wait.sources,
@@ -416,9 +423,15 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
         },
         { triggerTurn: true, deliverAs: "steer" },
       );
-      close(requestId, wait);
     });
   };
+  pi.on("message_end", (event) => {
+    if (event.message.role !== "custom" || event.message.customType !== WAIT_MESSAGE) return;
+    const details = event.message.details as WaitDetails | undefined;
+    if (!details || !waits.get(details.requestId)?.delivering) return;
+    waits.delete(details.requestId);
+    updateStatus();
+  });
   pi.on("session_start", (event, ctx) => {
     cancelAll(false);
     context = ctx;
@@ -427,6 +440,10 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
     const open = new Map<string, SavedWait>();
     const closed = new Set<string>();
     for (const entry of ctx.sessionManager.getEntries()) {
+      if (entry.type === "custom_message" && entry.customType === WAIT_MESSAGE) {
+        const details = entry.details as WaitDetails | undefined;
+        if (typeof details?.requestId === "string") closed.add(details.requestId);
+      }
       if (entry.type !== "custom" || entry.customType !== WAIT_ENTRY) continue;
       const data = entry.data as (SavedWait & { kind: string }) | undefined;
       if (!data || typeof data.requestId !== "string") continue;

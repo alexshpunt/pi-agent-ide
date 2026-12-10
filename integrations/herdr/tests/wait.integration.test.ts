@@ -143,7 +143,6 @@ test("background waits survive a runtime reload and deliver once", async () => {
         calls(["background-reload", "wait_for_agents", { path: "herdr:t7", background: true }]),
         assistantMessage([text("Waiting.", once)]),
         calls(["finish-reload", "herdr_wait_fixture", { terminal: "t7", status: "done" }]),
-        assistantMessage([text("Agent finishing.", once)]),
         assistantMessage([text("Result received.", once)]),
       ],
     }).run("/wait-fixture-reload");
