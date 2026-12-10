@@ -39,7 +39,12 @@ function setup(
               revision: 1,
             };
           if (name === "agent.send") {
-            if (args.terminal === "workstation/t3") throw new Error("waiting for the user");
+            if (args.terminal === "workstation/t3")
+              throw Object.assign(new Error("refused"), {
+                code: "HERDR_NOT_SUBMITTED",
+                effect: "not-applied",
+                reason: "refused",
+              });
             sends.push({ terminal: String(args.terminal), message: String(args.message) });
             return {};
           }
@@ -127,7 +132,7 @@ describe("broadcast", () => {
               };
             if (name === "agent.send") {
               attempts++;
-              throw new Error("connection lost");
+              throw new Error("waiting for the user; message was not sent");
             }
             throw new Error("Unexpected command");
           },
@@ -135,7 +140,7 @@ describe("broadcast", () => {
       },
     };
     const service = new HerdrService({ events } as never, () => "owner", {});
-    expect(await service.broadcast("herdr:", "fixture")).toMatchObject([
+    expect(await service.broadcast("herdr:", "fixture")).toEqual([
       { terminal: "t2", outcome: "unknown" },
     ]);
     expect(attempts).toBe(1);

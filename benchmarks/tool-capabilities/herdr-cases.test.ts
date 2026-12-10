@@ -208,6 +208,25 @@ for (const mode of ["direct", "codemode"]) {
     assert.ok(!validateRoute(task, events([profiles, launch, park], mode), mode).passed);
     assert.ok(!validateRoute(task, refused([profiles, park]), mode).passed);
   });
+  void test(`Herdr uncertain send requires inspecting the recipient (${mode})`, () => {
+    const task = capabilityCases.find((item) => item.id === "herdr-uncertain-message");
+    assert.ok(task);
+    const read = { tool: "read", args: { path: "herdr:fixture/t7" } };
+    const send = {
+      tool: "write",
+      args: { path: "herdr:fixture/t7", content: "uncertain-fixture" },
+      text: "HERDR_SEND_FAILED",
+    };
+    const runs = (calls: (typeof read)[]) =>
+      events(calls, mode).map((event) =>
+        event.type === "tool_execution_end" && event.toolName === "write"
+          ? { ...event, isError: true }
+          : event,
+      );
+    assert.ok(validateRoute(task, runs([read, send, read]), mode).passed);
+    assert.ok(!validateRoute(task, runs([read, send]), mode).passed);
+    assert.ok(!validateRoute(task, runs([send, read]), mode).passed);
+  });
   void test(`Herdr owner message route accepts a direct write (${mode})`, () => {
     const task = capabilityCases.find((item) => item.id === "herdr-owner-message");
     assert.ok(task);

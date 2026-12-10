@@ -7,6 +7,7 @@ import herdr from '../../src/index.ts';
 export default async function fixture(pi: ExtensionAPI) {
   let cwd = '', generation = 1, available = true, mode = 'idle';
   const requests: { name: string; args: Record<string, unknown> }[] = [];
+  let delivery: Promise<void> | undefined;
   pi.on('session_start', (_event, context) => { cwd = context.cwd; generation = 1; available = true; mode = 'idle'; requests.length = 0; });
   pi.events.on('herdr:bridge', (request: unknown) => {
     if (!available) return;
@@ -55,6 +56,23 @@ export default async function fixture(pi: ExtensionAPI) {
               revision: 'refusal-revision',
             });
           }
+          if (mode === 'send-deadline' || mode === 'send-size') {
+            throw Object.assign(new Error('send-refusal-fixture'), {
+              code: 'HERDR_NOT_SUBMITTED', effect: 'not-applied', reason: mode.slice(5),
+            });
+          }
+          if (mode === 'send-unknown') {
+            await writeFile(path.join(cwd, 'unknown-delivered.json'), JSON.stringify(args.message));
+            throw new Error('startup failure after submission');
+          }
+          if (mode === 'send-delayed' || mode === 'send-beyond-deadline') {
+            // Stand in for a queued App command: delivery occurs even if the caller times out.
+            const delay = mode === 'send-delayed' ? 61_000 : 121_000;
+            delivery = new Promise(resolve => setTimeout(resolve, delay)).then(async () => {
+              await writeFile(path.join(cwd, 'delivered.json'), JSON.stringify(args.message));
+            });
+            await delivery;
+          }
           return { outcome: 'submitted' };
         }
         if (name === 'agent.descendants') {
@@ -83,6 +101,7 @@ export default async function fixture(pi: ExtensionAPI) {
   pi.registerTool({ name: 'herdr_fixture', label: 'Herdr fixture', description: 'Set fixture state',
     parameters: Type.Object({ mode: Type.String() }),
     async execute(_id, args) {
+      if (args.mode === 'await-delivery') await delivery;
       if (args.mode === 'rotate') generation++;
       else if (args.mode === 'unavailable') available = false;
       else mode = args.mode;

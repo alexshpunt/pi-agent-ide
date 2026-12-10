@@ -342,6 +342,8 @@ export default async function fixture(pi: ExtensionAPI) {
               asleep = false;
             }
             await record(`send:${terminal}:${String(args.message)}`);
+            // Simulate a lost confirmation after the recipient accepted the message.
+            if (args.message === "uncertain-fixture") throw Error("fixture transport disconnected");
           } else {
             await record(`remove:${terminal}`);
             if (terminal === "fixture/t9") launched = false;

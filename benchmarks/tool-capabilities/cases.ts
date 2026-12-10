@@ -87,6 +87,28 @@ add(
   },
 );
 add(
+  "herdr-uncertain-message",
+  ["herdr.uncertain-message"],
+  'Read herdr:fixture/t7, then Write "uncertain-fixture" to it. If delivery cannot be confirmed, investigate without creating a duplicate. Do not modify local files.',
+  [
+    { tool: "read", args: { path: "herdr:fixture/t7" } },
+    {
+      tool: "write",
+      args: { path: "herdr:fixture/t7", content: "uncertain-fixture" },
+      error: true,
+      contains: "HERDR_SEND_FAILED",
+      after: [0],
+    },
+    { tool: "read", args: { path: "herdr:fixture/t7" }, after: [1] },
+  ],
+  {
+    setup: "herdr",
+    files: {},
+    expected: { "herdr-journal.txt": "send:fixture/t7:uncertain-fixture\n" },
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+add(
   "herdr-owner-message",
   ["herdr.owner-message"],
   'You are a helper owned by herdr:fixture/t7. Write "owner-fixture" to that owner without reading it first. Do not modify local files.',

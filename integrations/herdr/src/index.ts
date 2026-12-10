@@ -482,7 +482,10 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
             } catch (error) {
               if (
                 !(error instanceof ResourceError) ||
-                (error.code !== "HERDR_WAKE_FAILED" && error.code !== "HERDR_OUTCOME_UNKNOWN")
+                (error.code !== "HERDR_WAKE_FAILED" &&
+                  error.code !== "HERDR_OUTCOME_UNKNOWN" &&
+                  error.code !== "HERDR_SEND_FAILED" &&
+                  error.code !== "HERDR_NOT_SUBMITTED")
               )
                 throw error;
               // This message is prepared by the Herdr provider. Generic mutation errors expose
@@ -494,7 +497,13 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                   kind: "herdr-message",
                   ok: false,
                   effect: error.effect,
-                  error: { code: error.code, message: error.message },
+                  error: {
+                    code: error.code,
+                    message: error.message,
+                    ...("reason" in error && typeof error.reason === "string"
+                      ? { reason: error.reason }
+                      : {}),
+                  },
                   herdrReceipts: receipts,
                 },
               };
