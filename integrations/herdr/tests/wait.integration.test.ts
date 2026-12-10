@@ -117,3 +117,48 @@ test("wait_for_agents waits in the foreground, in the background and after a new
     await rm(cwd, { recursive: true, force: true });
   }
 }, 120000);
+
+test("background waits survive a runtime reload and deliver once", async () => {
+  const ide = await currentIde();
+  await mkdir(path.join(root, ".tmp"), { recursive: true });
+  const cwd = await mkdtemp(path.join(root, ".tmp", "herdr-wait-reload-"));
+  try {
+    const result = await new PiIntegrationTest({
+      testName: "herdr-wait-reload",
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      isolateUserResources: true,
+      rawMode: false,
+      tuiSize: { cols: 100, rows: 30 },
+      extensions: [
+        ide.extension,
+        "builtin:tool-search",
+        path.join(root, "tests/fixtures/wait-bridge.ts"),
+      ],
+      tools: ["tool_search", "herdr_wait_fixture"],
+      environment: { HERDR_WAIT_RELOAD_FIXTURE: "1" },
+      timeoutMs: 90000,
+      conversation: [
+        calls(["search-reload", "tool_search", { query: "wait_for_agents" }]),
+        calls(["background-reload", "wait_for_agents", { path: "herdr:t7", background: true }]),
+        assistantMessage([text("Waiting.", once)]),
+        calls(["finish-reload", "herdr_wait_fixture", { terminal: "t7", status: "done" }]),
+        assistantMessage([text("Agent finishing.", once)]),
+        assistantMessage([text("Result received.", once)]),
+      ],
+    }).run("/wait-fixture-reload");
+    await ide.record(result.artifacts.directory);
+    expect(getToolExecutionDetails(getToolExecution(result, "background-reload"))).toMatchObject({
+      status: "waiting",
+    });
+    const snapshot = result.traceEvents.findLast((event) => event.type === "session_snapshot");
+    const branch = snapshot?.branch as { type: string; customType?: string; content?: unknown }[];
+    const messages = branch.filter(
+      (entry) => entry.type === "custom_message" && entry.customType === "herdr-agents-wait",
+    );
+    expect(messages).toHaveLength(1);
+    expect(String(messages[0].content)).toContain("reply-of-t7 (done)");
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 120000);

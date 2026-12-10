@@ -35,5 +35,24 @@ export default async function fixture(pi: ExtensionAPI) {
       return { content: [{ type: 'text', text: JSON.stringify(statuses) }], details: statuses };
     },
   });
+  if (process.env.HERDR_WAIT_RELOAD_FIXTURE) {
+    let reload: (() => Promise<void>) | undefined;
+    pi.registerCommand('wait-fixture-reload', {
+      description: 'Reload after starting a background wait',
+      handler: async (_args, ctx) => {
+        reload = () => ctx.reload();
+        pi.sendUserMessage('Start the background wait');
+      },
+    });
+    pi.on('agent_settled', () => {
+      if (!reload) return;
+      const change = reload;
+      reload = undefined;
+      setTimeout(() => { void change(); }, 20);
+    });
+    pi.on('session_start', event => {
+      if (event.reason === 'reload') pi.sendUserMessage('Finish the fixture agent');
+    });
+  }
   await herdr(pi);
 }

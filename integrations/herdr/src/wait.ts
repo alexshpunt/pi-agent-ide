@@ -334,7 +334,12 @@ interface ActiveWait {
   sources: string[];
   release?: () => void;
   startedAt: number;
+  targets: Target[];
+  persisted?: boolean;
 }
+
+const WAIT_ENTRY = "herdr-agent-wait";
+type SavedWait = { requestId: string; sources: string[]; targets: Target[]; startedAt: number };
 
 /** Register wait_for_agents with foreground waits that a new message moves to the background. */
 export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): void {
@@ -359,23 +364,95 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
       background ? `Waiting for Herdr agents (${background})` : undefined,
     );
   };
-  const cancelAll = () => {
-    for (const wait of waits.values())
+  const close = (requestId: string, wait: ActiveWait) => {
+    if (wait.persisted) pi.appendEntry(WAIT_ENTRY, { kind: "closed", requestId });
+  };
+  const cancelAll = (persist: boolean) => {
+    for (const [requestId, wait] of waits) {
+      if (persist) close(requestId, wait);
       wait.controller.abort(new DOMException("Herdr agent wait cancelled", "AbortError"));
+    }
     waits.clear();
     updateStatus();
   };
-  pi.on("session_start", (_event, ctx) => {
-    cancelAll();
+  const run = (wait: ActiveWait, cwd: string) =>
+    waiter.runFrom(wait.targets, wait.controller.signal, cwd).then(
+      ({ text, from }) => ({ text, from, failed: false }),
+      (error) =>
+        wait.controller.signal.aborted
+          ? undefined
+          : { text: messageOf(error), from: "", failed: true },
+    );
+  const deliverLater = (requestId: string, wait: ActiveWait, outcome: ReturnType<typeof run>) => {
+    if (!wait.persisted) {
+      pi.appendEntry(WAIT_ENTRY, {
+        kind: "open",
+        requestId,
+        sources: wait.sources,
+        targets: wait.targets,
+        startedAt: wait.startedAt,
+      });
+      wait.persisted = true;
+    }
+    updateStatus();
+    void outcome.then((result) => {
+      if (waits.get(requestId) !== wait) return;
+      waits.delete(requestId);
+      updateStatus();
+      if (!result) return;
+      const details: WaitDetails = {
+        requestId,
+        agents: wait.sources,
+        status: result.failed ? "failed" : "stopped",
+      };
+      pi.sendMessage(
+        {
+          customType: WAIT_MESSAGE,
+          content: result.failed
+            ? `wait_for_agents failed for ${wait.sources.join(", ")}: ${result.text}`
+            : hcTag(result.from, result.text),
+          display: false,
+          details,
+        },
+        { triggerTurn: true, deliverAs: "steer" },
+      );
+      close(requestId, wait);
+    });
+  };
+  pi.on("session_start", (event, ctx) => {
+    cancelAll(false);
     context = ctx;
+    if (event.reason !== "reload") return;
+    const branch = new Set(ctx.sessionManager.getBranch().map((entry) => entry.id));
+    const open = new Map<string, SavedWait>();
+    const closed = new Set<string>();
+    for (const entry of ctx.sessionManager.getEntries()) {
+      if (entry.type !== "custom" || entry.customType !== WAIT_ENTRY) continue;
+      const data = entry.data as (SavedWait & { kind: string }) | undefined;
+      if (!data || typeof data.requestId !== "string") continue;
+      if (data.kind === "closed") closed.add(data.requestId);
+      else if (
+        data.kind === "open" &&
+        branch.has(entry.id) &&
+        Array.isArray(data.sources) &&
+        Array.isArray(data.targets)
+      )
+        open.set(data.requestId, data);
+    }
+    for (const [requestId, saved] of open) {
+      if (closed.has(requestId)) continue;
+      const wait: ActiveWait = { ...saved, controller: new AbortController(), persisted: true };
+      waits.set(requestId, wait);
+      deliverLater(requestId, wait, run(wait, ctx.cwd));
+    }
   });
   pi.on("session_tree", (_event, ctx) => {
-    cancelAll();
     context = ctx;
+    cancelAll(true);
   });
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", (event) => {
     removePendingPublisher();
-    cancelAll();
+    cancelAll(event.reason !== "reload");
     context = undefined;
   });
   // A message that arrives during a foreground wait would otherwise sit queued until the agents stop.
@@ -435,43 +512,13 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
       const wait: ActiveWait = {
         controller: new AbortController(),
         sources,
+        targets,
         startedAt: Date.now(),
       };
       waits.set(toolCallId, wait);
-      const outcome = waiter.runFrom(targets, wait.controller.signal, ctx.cwd).then(
-        ({ text, from }) => ({ text, from, failed: false }),
-        (error) =>
-          wait.controller.signal.aborted
-            ? undefined
-            : { text: messageOf(error), from: "", failed: true },
-      );
-      const deliverLater = () => {
-        updateStatus();
-        void outcome.then((result) => {
-          if (waits.get(toolCallId) !== wait) return;
-          waits.delete(toolCallId);
-          updateStatus();
-          if (!result) return;
-          const details: WaitDetails = {
-            requestId: toolCallId,
-            agents: sources,
-            status: result.failed ? "failed" : "stopped",
-          };
-          pi.sendMessage(
-            {
-              customType: WAIT_MESSAGE,
-              content: result.failed
-                ? `wait_for_agents failed for ${sources.join(", ")}: ${result.text}`
-                : hcTag(result.from, result.text),
-              display: false,
-              details,
-            },
-            { triggerTurn: true, deliverAs: "steer" },
-          );
-        });
-      };
+      const outcome = run(wait, ctx.cwd);
       if (params.background) {
-        deliverLater();
+        deliverLater(toolCallId, wait, outcome);
         return receipt(
           toolCallId,
           sources,
@@ -488,7 +535,7 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
         const result = await Promise.race([outcome, released]);
         if (result === "released") {
           wait.release = undefined;
-          deliverLater();
+          deliverLater(toolCallId, wait, outcome);
           return receipt(
             toolCallId,
             sources,
