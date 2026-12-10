@@ -40,6 +40,7 @@ export default async function fixture(pi: ExtensionAPI) {
           setTimeout(() => { if (agent) Object.assign(agent, { reply: `answer-to: ${String(args.message)}`, at: new Date().toISOString() }); }, 300);
           return { outcome: 'submitted' };
         }
+        if (name === 'agent.descendants') return { target: { terminal: args.terminal, name: null, state: 'live', status: 'idle', exited: false, pid: 7, session: 'sub', owner: { terminal: 'workstation/t1', session: ownerSession }, orphan: false }, descendants: [] };
         if (name === 'agent.remove') { agent = undefined; return { outcome: 'removed' }; }
         throw Error(`Fixture command ${name} is outside the subagent fixture`);
       },

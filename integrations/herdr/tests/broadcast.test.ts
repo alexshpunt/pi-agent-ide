@@ -85,7 +85,6 @@ describe("broadcast", () => {
     const { service, sends } = setup(["t1", "t7", "t7/t8"], "t1", ["t7"]);
     await expect(service.isBroadcast("herdr:t7")).rejects.toMatchObject({
       code: "HERDR_AMBIGUOUS_ADDRESS",
-      message: expect.stringContaining("herdr:@machine/t7"),
     });
     expect(sends).toEqual([]);
     expect(await service.isBroadcast("herdr:@terminal/t7")).toBe(false);

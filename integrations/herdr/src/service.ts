@@ -859,7 +859,7 @@ export class HerdrService {
         return;
       const ownership = await this.command<{
         owner?: { terminal?: string; session?: string } | null;
-      }>(
+      } | null>(
         "agent.ownership",
         { action: "read", terminal: origin.terminal, expected: { pid: origin.pid, session } },
         source,
@@ -952,7 +952,7 @@ export class HerdrService {
   private async machineCatalog(
     source: string,
   ): Promise<{ local: { name: string }; machines: { name: string }[] }> {
-    let catalog: { local?: { name?: string }; machines?: { name?: string }[] };
+    let catalog: { local?: { name?: string }; machines?: ({ name?: string } | null)[] } | null;
     try {
       catalog = await this.command("machine.list", {}, source);
     } catch (error) {
@@ -1099,7 +1099,7 @@ export class HerdrService {
       }
       if (selector === "@helpers") {
         try {
-          const ownership = await this.command<{ owner?: { session?: string } | null }>(
+          const ownership = await this.command<{ owner?: { session?: string } | null } | null>(
             "agent.ownership",
             {
               action: "read",

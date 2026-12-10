@@ -112,8 +112,14 @@ export function watchExternalChanges(
           ),
         );
       } catch (error) {
-        if (ctx.hasUI)
-          ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+        let hasUI: boolean;
+        try {
+          hasUI = ctx.hasUI;
+        } catch {
+          stopWatching();
+          return;
+        }
+        if (hasUI) ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
       }
     };
     const changed = (
@@ -127,11 +133,22 @@ export function watchExternalChanges(
     };
     const files = [paths.globalPath, paths.projectPath];
     for (const file of files) watchFile(file, { interval: POLL_MS, persistent: false }, changed);
-    stop = () => {
+    // SDK hosts may dispose a session without delivering session_shutdown.
+    const checkContext = setInterval(() => {
+      try {
+        void ctx.hasUI;
+      } catch {
+        stopWatching();
+      }
+    }, POLL_MS);
+    checkContext.unref();
+    const stopWatching = () => {
       clearTimeout(timer);
+      clearInterval(checkContext);
       for (const file of files) unwatchFile(file, changed);
-      stop = () => undefined;
+      if (stop === stopWatching) stop = () => undefined;
     };
+    stop = stopWatching;
   });
   pi.on("session_shutdown", () => stop());
 }

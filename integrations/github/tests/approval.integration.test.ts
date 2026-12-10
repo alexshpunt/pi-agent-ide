@@ -46,7 +46,7 @@ test.each([
     const { extension: ideExtension } = await currentIde();
     await mkdir(path.join(root, ".tmp"), { recursive: true });
     const cwd = await mkdtemp(path.join(root, ".tmp/github-headless-yolo-"));
-    let dispose: (() => void) | undefined;
+    let dispose: (() => Promise<void>) | undefined;
     try {
       await mkdir(path.join(cwd, ".pi/pi-agent-ide"), { recursive: true });
       await writeFile(
@@ -82,7 +82,10 @@ test.each([
         sessionManager: SessionManager.inMemory(cwd),
         tools: [standalone ? "github_write" : "write", "verify_pull_headless"],
       });
-      dispose = () => session.dispose();
+      dispose = async () => {
+        await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+        session.dispose();
+      };
       await session.bindExtensions({ mode: "print" });
       const model = session.modelRuntime.getModel("pulls-fixture", "headless");
       if (!model) throw new Error("Local headless GitHub fixture model missing");
@@ -127,7 +130,7 @@ test.each([
       ) as ApprovalLifecycle;
       expect(lifecycle).toEqual({ waiting: [], decisions: [] });
     } finally {
-      dispose?.();
+      await dispose?.();
       await rm(cwd, { recursive: true, force: true });
     }
   },
