@@ -146,13 +146,14 @@ export class TaskState {
     address: SectionAddress,
     body: string,
     expected: number,
+    observe = true,
   ): Promise<SavedSection | "conflict"> {
     try {
       const saved = await stores.state.writeSection(address.identifier, address.section, body, {
         expectedVersion: expected,
         author: this.author(),
       });
-      this.observed.set(this.observedKey(stores, address.source), saved.version);
+      if (observe) this.observed.set(this.observedKey(stores, address.source), saved.version);
       return { version: saved.version, status: saved.status };
     } catch (error) {
       if (error instanceof AgentDataError && error.code === "AGENT_DATA_CONFLICT")
@@ -167,9 +168,16 @@ export class TaskState {
     address: SectionAddress,
     body: string,
     baseVersion: number,
+    options: { observe: boolean } = { observe: true },
   ): Promise<SavedSection> {
     this.checkBody(address, body);
-    const saved = await this.save(await this.open(call), address, body, baseVersion);
+    const saved = await this.save(
+      await this.open(call),
+      address,
+      body,
+      baseVersion,
+      options.observe,
+    );
     if (saved === "conflict")
       throw new ResourceError("TASK_MEMORY_CONFLICT", address.source, "not-applied");
     return saved;

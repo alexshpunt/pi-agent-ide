@@ -1,5 +1,10 @@
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { createEventBus, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+beforeEach(() => vi.stubEnv("HC_TERMINAL_ID", ""));
+afterEach(() => vi.unstubAllEnvs());
 import { temporaryFolder } from "#agent-data-tests/support.ts";
 import { AgentDataError } from "#agent-data/errors.ts";
 import { createLocalProviders } from "#agent-data/local/index.ts";
@@ -14,7 +19,7 @@ import { parseTaskAddress, type SectionAddress } from "#agent-data/task-state/ad
 import { STATE_LIMIT, formatBoundContext } from "#agent-data/task-state/bound-context.ts";
 import { TaskState } from "#agent-data/task-state/service.ts";
 
-const call = { cwd: "/project" };
+const call = { cwd: "/project", sessionManager: { getSessionId: () => "test-session" } };
 
 function entry(task: unknown) {
   return { type: "custom", customType: BINDING_ENTRY, data: { task } };
@@ -185,10 +190,90 @@ function fakePi() {
 }
 
 function sessionContext(branch: unknown[], idle = true) {
-  return { cwd: call.cwd, isIdle: () => idle, sessionManager: { getBranch: () => branch } };
+  return {
+    cwd: call.cwd,
+    isIdle: () => idle,
+    sessionManager: { getBranch: () => branch, getSessionId: () => "test-session" },
+  };
 }
 
 describe("the binding extension", () => {
+  it("keeps the binding when Herdr is unavailable or recording fails", async () => {
+    const { state } = await setup({ withTasks: false });
+    const fake = fakePi();
+    registerTaskBinding(fake.pi, state);
+    expect(await fake.run({ action: "bind", task: "APP-1" })).toContain("Herdr");
+    expect(await fake.bound()).toEqual({ task: "APP-1" });
+
+    const { folder, dispose } = await temporaryFolder("binding-no-hc");
+    disposers.push(dispose);
+    vi.stubEnv("PATH", folder);
+    vi.stubEnv("HC_TERMINAL_ID", "t9");
+    fake.pi.events.on("herdr:bridge", (event: unknown) => {
+      (event as { provide: (bridge: unknown) => void }).provide({
+        origin: () => Promise.reject(new Error("unavailable")),
+      });
+    });
+    const result = await fake.run({ action: "bind", task: "APP-2" });
+    expect(result).toContain("label");
+    expect(result).toContain("address");
+    expect(await fake.bound()).toEqual({ task: "APP-2" });
+  });
+
+  it("clears a stale terminal label when starting an unbound session", async () => {
+    const { folder, dispose } = await temporaryFolder("binding-unbound");
+    disposers.push(dispose);
+    const log = path.join(folder, "calls");
+    await writeFile(
+      path.join(folder, "hc"),
+      '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", folder);
+    vi.stubEnv("HC_TEST_LOG", log);
+    vi.stubEnv("HC_TERMINAL_ID", "t9");
+    const { state } = await setup();
+    const fake = fakePi();
+    registerTaskBinding(fake.pi, state);
+    await fake.emit("session_start", {}, sessionContext([]));
+    expect(await readFile(log, "utf8")).toContain("label t9 herdr.task=\n");
+  });
+
+  it("restores the label and session address on session start", async () => {
+    const { folder, dispose } = await temporaryFolder("binding-restore");
+    disposers.push(dispose);
+    const log = path.join(folder, "calls");
+    await writeFile(
+      path.join(folder, "hc"),
+      '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", folder);
+    vi.stubEnv("HC_TEST_LOG", log);
+    vi.stubEnv("HC_TERMINAL_ID", "t9");
+    const { local, state } = await setup();
+    const { task } = await local.tasks.create({ title: "Restored" });
+    await local.state.writeSection(
+      task.id,
+      "agents",
+      "- session test-session | terminal: herdr:old/t1 | machine: old | last bind: earlier\n",
+      { expectedVersion: 0, author: "test" },
+    );
+    const fake = fakePi();
+    fake.pi.events.on("herdr:bridge", (event: unknown) => {
+      (event as { provide: (bridge: unknown) => void }).provide({
+        origin: () => Promise.resolve({ terminal: "machine/t9", machine: "machine" }),
+      });
+    });
+    registerTaskBinding(fake.pi, state);
+    await fake.emit("session_start", {}, sessionContext([entry(task.id)]));
+    expect(await readFile(log, "utf8")).toContain(`label t9 herdr.task=${task.id}`);
+    const agents = (await local.state.readSection(task.id, "agents"))?.body ?? "";
+    expect(agents).toContain("session test-session | terminal: herdr:machine/t9");
+    expect(agents).not.toContain("herdr:old/t1");
+    expect(agents.match(/session test-session/g)).toHaveLength(1);
+  });
+
   it("binds after checking the task, shows and clears the binding", async () => {
     const { local, state } = await setup();
     const { task } = await local.tasks.create({ title: "Existing" });

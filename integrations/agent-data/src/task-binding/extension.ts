@@ -6,6 +6,7 @@ import { normalizeTaskId } from "#agent-data/identifiers.ts";
 import { issueSource } from "#agent-data/task-state/address.ts";
 import { formatBoundContext } from "#agent-data/task-state/bound-context.ts";
 import { failureCode, type TaskState } from "#agent-data/task-state/service.ts";
+import { publishBinding } from "./agents.ts";
 import { BINDING_ENTRY, CONTEXT_MESSAGE, restoreBindingEntry } from "./binding.ts";
 import { BoundTaskPending, type Known, publishBoundTask, statusOf } from "./pending.ts";
 
@@ -65,8 +66,30 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
     runActive = false;
     void pending.refresh();
   };
-  pi.on("session_start", restore);
-  pi.on("session_tree", restore);
+  pi.on("session_start", async (event, context) => {
+    restore(event, context);
+    if (bound || process.env.HC_TERMINAL_ID?.trim()) {
+      const notes = await publishBinding(
+        pi,
+        state,
+        { cwd: context.cwd },
+        context.sessionManager.getSessionId(),
+        bound,
+      );
+      if (notes.length) console.warn(`Task binding: ${notes.join(" ")}`);
+    }
+  });
+  pi.on("session_tree", async (event, context) => {
+    restore(event, context);
+    const notes = await publishBinding(
+      pi,
+      state,
+      { cwd: context.cwd },
+      context.sessionManager.getSessionId(),
+      bound,
+    );
+    if (notes.length) console.warn(`Task binding: ${notes.join(" ")}`);
+  });
   pi.on("session_shutdown", () => {
     stopPublishing?.();
     stopPublishing = undefined;
@@ -110,7 +133,16 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
         const text = bound ? `Cleared the binding to ${bound}.` : "No task was bound.";
         bound = undefined;
         pending.bind(undefined, context.cwd);
-        return { content: [{ type: "text", text }], details: { task: null } };
+        const notes = await publishBinding(
+          pi,
+          state,
+          { cwd: context.cwd },
+          context.sessionManager.getSessionId(),
+        );
+        return {
+          content: [{ type: "text", text: [text, ...notes].join(" ") }],
+          details: { task: null },
+        };
       }
       let identifier: string;
       try {
@@ -145,6 +177,14 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
       pi.appendEntry(BINDING_ENTRY, { task: identifier });
       bound = identifier;
       pending.bind(identifier, context.cwd, { observed });
+      const notes = await publishBinding(
+        pi,
+        state,
+        { cwd: context.cwd },
+        context.sessionManager.getSessionId(),
+        identifier,
+      );
+      if (notes.length) note += ` ${notes.join(" ")}`;
       return {
         content: [{ type: "text", text: boundText(identifier, card, note) }],
         details: { task: identifier },

@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createEventBus, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { temporaryFolder } from "#agent-data-tests/support.ts";
 import { AgentDataError } from "#agent-data/errors.ts";
 import { createLocalProviders } from "#agent-data/local/index.ts";
@@ -15,6 +15,8 @@ import {
 } from "#agent-data/task-binding/pending.ts";
 import { TaskState } from "#agent-data/task-state/service.ts";
 
+beforeEach(() => vi.stubEnv("HC_TERMINAL_ID", ""));
+afterEach(() => vi.unstubAllEnvs());
 function card(status: string): Task {
   return {
     id: "APP-1",
@@ -267,7 +269,11 @@ function extensionHost() {
   const context = {
     cwd: "/project",
     isIdle: () => true,
-    sessionManager: { getBranch: () => branch, getSessionFile: () => sessionFile },
+    sessionManager: {
+      getBranch: () => branch,
+      getSessionFile: () => sessionFile,
+      getSessionId: () => "test-session",
+    },
   };
   return {
     pi,

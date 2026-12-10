@@ -40,7 +40,7 @@ Waking stop guidance permits deliberate idleness instead of directing an uncondi
 
 Whether a stop notice wakes the parent or arrives quietly is also a watcher decision, not a tool call. Decision unit tests, watcher tests and the scripted real-Pi test `integrations/herdr/tests/quiet-stop.integration.test.ts` cover quiet delivery and its order with later waking notices. No executable case or paid route verifies how a model acts on a quiet notice at its next turn.
 
-The matrix has no `task://` provider cases. The Linear project-binding opt-in is checked with focused provider tests and real-Pi reads and comment writes; the paid direct and Codemode routes for that binding remain unverified.
+The matrix has no `task://` provider or `bind_task` cases. The Linear project-binding opt-in is checked with focused provider tests and real-Pi reads and comment writes. Task binding's terminal label and session address are checked by focused tests and a scripted real-Pi fixture, not by paid routes. The paid direct and Codemode routes for those bindings remain unverified.
 
 The free inventory loads optional Web Search with the IDE and checks the three tool schemas. The web and image cases use a deterministic Serper transport and a fixture credential, then reuse the returned `websearch:` resource with IDE Read and Search. A scripted real-Pi fixture checks the direct transport and resource routes. Direct and Codemode paid routes remain unverified until run; these cases do not contact Serper or verify background delivery.
 
