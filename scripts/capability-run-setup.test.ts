@@ -48,6 +48,7 @@ async function fixture(
     );
     // Bind filesystem setup to a small real Git repository, while inventory loads the real IDE.
     // The CLI, inventory, snapshotting, attempt and report implementations are not replaced.
+    // No Pi process is launched by these tests; use a mounted placeholder for the CLI guard.
     const bindings = {
       "#scripts/repository-root.ts": dataModule(
         `export const findRepositoryRoot = () => ${JSON.stringify(source)};`,
@@ -55,6 +56,7 @@ async function fixture(
       "./inventory.ts": dataModule(
         `import * as actual from ${JSON.stringify(inventory)};
         export * from ${JSON.stringify(inventory)};
+        export const piRuntime = async (...args) => ({ ...await actual.piRuntime(...args), cli: "/usr/bin/env" });
         export const toolInventory = (_, command) => actual.toolInventory(${JSON.stringify(repository)}, command);
         export const herdrInventory = (_, command) => actual.herdrInventory(${JSON.stringify(repository)}, command);
         export const unityInventory = (_, command) => actual.unityInventory(${JSON.stringify(repository)}, command);
@@ -138,7 +140,6 @@ test.each(["timeout", "failure"] as const)(
   async (kind) => {
     await fixture(async ({ source, results, invoke }) => {
       const execution = await invoke();
-      console.log("DEBUG-EXECUTION", execution);
       expect(execution.timedOut).toBe(false);
       expect(execution.code).toBe(1);
       const attempts = JSON.parse(await readFile(path.join(results, "attempts.json"), "utf8")) as {
