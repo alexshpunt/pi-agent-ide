@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import herdr from "../../src/index.ts";
 import type { OwnershipReceiver, OwnershipReport } from "../../src/ownership-events.ts";
@@ -11,6 +12,18 @@ export default async function fixture(pi: ExtensionAPI) {
   let cancelling = false;
   let cancelReceipts: Record<string, unknown> | undefined;
   let dequeueProbe: "pending" | "sent" | undefined;
+  let panelOpen = false;
+  let wakeOnSettle = false;
+  let wakeDispatch: Record<string, unknown> | undefined;
+  const wakeReport = () => ({
+    version: 1,
+    kind: "report",
+    id: "idle-panel-report",
+    recipient: recipient(),
+    target,
+    revision: 12,
+    report: { customType: "herdr-replica", content: "idle-panel-result", details: {}, wake: true },
+  });
   const target = { terminal: "t9", session: "helper-session", pid: 19, root: "t9" };
   const recipient = () => ({ terminal: "t1", session });
   const gain = () => ({
@@ -37,6 +50,9 @@ export default async function fixture(pi: ExtensionAPI) {
     cancelling = false;
     cancelReceipts = undefined;
     dequeueProbe = undefined;
+    panelOpen = false;
+    wakeOnSettle = false;
+    wakeDispatch = undefined;
   });
   pi.events.on("herdr:bridge", (event: unknown) => {
     (event as { provide(api: unknown): void }).provide({
@@ -78,6 +94,8 @@ export default async function fixture(pi: ExtensionAPI) {
         Type.Literal("retry"),
         Type.Literal("independent"),
         Type.Literal("recheck"),
+        Type.Literal("open-panel"),
+        Type.Literal("panel-probe"),
       ]),
     }),
     async execute(_id, args, _signal, _update, ctx) {
@@ -105,6 +123,20 @@ export default async function fixture(pi: ExtensionAPI) {
         while (!reported && Date.now() < deadline)
           await new Promise((resolve) => setTimeout(resolve, 25));
         details = { wrongSession, blocked, queued, repeat, quiet, callsUnderFence, report: reported };
+      } else if (args.phase === "open-panel") {
+        ctx.ui.setWidget("ownership-test-panel", () => {
+          panelOpen = true;
+          return Object.assign(new Text("Pending question", 0, 0), {
+            dispose() { panelOpen = false; },
+          });
+        });
+        pi.events.emit("herdr:blocked", { active: true });
+        wakeOnSettle = true;
+        details = { panelOpen };
+      } else if (args.phase === "panel-probe") {
+        details = { panelOpen, dispatch: wakeDispatch, replay: receive(wakeReport()) };
+        ctx.ui.setWidget("ownership-test-panel", undefined);
+        pi.events.emit("herdr:blocked", { active: false });
       } else if (args.phase === "independent") {
         const loss = {
           ...gain(),
@@ -168,7 +200,17 @@ export default async function fixture(pi: ExtensionAPI) {
     },
   });
   await herdr(pi);
-  pi.on("agent_settled", (event) => {
+  pi.on("agent_settled", (event, ctx) => {
+    if (wakeOnSettle) {
+      wakeOnSettle = false;
+      setImmediate(() => {
+        const idle = ctx.isIdle();
+        const panel = panelOpen;
+        const first = receive(wakeReport());
+        const repeat = receive(wakeReport());
+        wakeDispatch = { idle, panelOpen: panel, first, repeat };
+      });
+    }
     if (dequeueProbe === "pending") {
       dequeueProbe = "sent";
       // Start a probe independently of the gain so a lost wake fails on its receipt, not a timeout.
