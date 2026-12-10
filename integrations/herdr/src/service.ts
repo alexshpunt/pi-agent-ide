@@ -1143,18 +1143,15 @@ export class HerdrService {
         });
         results.push({ terminal: agent.terminal, outcome: "delivered" });
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        const refused =
-          error instanceof ResourceError
-            ? error.effect === "not-applied"
-            : staleIdentity.test(reason) ||
-              /waiting for the user|blocked|still starting|startup|before acting|cannot send.*self/iu.test(
-                reason,
-              );
+        // Only a typed not-applied result proves that delivery was refused. An untyped
+        // transport error can follow delivery, and its text may falsely claim otherwise.
         results.push({
           terminal: agent.terminal,
-          outcome: refused ? "refused" : "unknown",
-          reason,
+          outcome:
+            error instanceof ResourceError && error.effect === "not-applied"
+              ? "refused"
+              : "unknown",
+          ...(error instanceof ResourceError && { reason: error.message }),
         });
       }
     }
