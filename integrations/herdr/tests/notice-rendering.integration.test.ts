@@ -49,6 +49,8 @@ test("legacy and new Herdr notices stay out of the transcript but remain in cont
     await writeFile(session, saved);
     const resumed = await new PiIntegrationTest({
       testName: "herdr-notice-resume",
+      // A standalone TUI is required to dispatch the restore slash command.
+      tuiSize: { cols: 160, rows: 60 },
       artifactsDir: testArtifactsDir(import.meta.filename),
       cwd,
       isolateUserResources: true,
