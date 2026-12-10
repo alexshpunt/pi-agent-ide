@@ -25,6 +25,58 @@ function gainsIn(branch: unknown) {
   );
 }
 
+test("wakes an idle owner while a background question panel remains open", async () => {
+  const ide = await currentIde();
+  const tmp = path.join(path.dirname(import.meta.dirname), ".tmp");
+  await mkdir(tmp, { recursive: true });
+  const cwd = await mkdtemp(path.join(tmp, "herdr-owner-panel-"));
+  try {
+    const result = await new PiIntegrationTest({
+      testName: "herdr-ownership-idle-panel",
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      isolateUserResources: true,
+      extensions: [
+        ide.extension,
+        path.join(import.meta.dirname, "fixtures/ownership-cutover-bridge.ts"),
+      ],
+      tools: ["ownership_fixture"],
+      timeoutMs: 30_000,
+      conversation: [
+        call("open-panel"),
+        assistantMessage([text("First run finished.", once)]),
+        call("panel-probe"),
+        assistantMessage([text("Wake received.", once)]),
+      ],
+    }).run("Exercise an idle ownership wake with an open background panel.");
+    await ide.record(result.artifacts.directory);
+    expect(getToolExecutionDetails(getToolExecution(result, "open-panel"))).toMatchObject({
+      panelOpen: true,
+    });
+    const probe = getToolExecutionDetails(getToolExecution(result, "panel-probe")) as {
+      dispatch: { first: { state: string }; repeat: { state: string } };
+    };
+    expect(probe).toMatchObject({
+      panelOpen: true,
+      dispatch: { idle: true, panelOpen: true },
+      replay: { state: "persisted" },
+    });
+    expect(["queued", "persisted"]).toContain(probe.dispatch.first.state);
+    expect(["queued", "persisted"]).toContain(probe.dispatch.repeat.state);
+    const snapshot = result.traceEvents.findLast((event) => event.type === "session_snapshot");
+    const reports = (
+      (snapshot?.branch ?? []) as { type: string; details?: { ownershipEventId?: string } }[]
+    ).filter(
+      (entry) =>
+        entry.type === "custom_message" && entry.details?.ownershipEventId === "idle-panel-report",
+    );
+    expect(reports).toHaveLength(1);
+    expect(result.traceEvents.filter((event) => event.type === "agent_start")).toHaveLength(2);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 60_000);
+
 // A real Pi must not acknowledge an enqueued message as saved or dispatch a replay twice.
 test("deduplicates admitted messages while queued and after persistence", async () => {
   const ide = await currentIde();
@@ -57,7 +109,7 @@ test("deduplicates admitted messages while queued and after persistence", async 
     };
     expect(delivered).toMatchObject({
       wrongSession: { state: "refused" },
-      blocked: { state: "deferred" },
+      blocked: { state: "queued" },
       queued: { state: "queued" },
       repeat: { state: "queued" },
       quiet: { state: "queued" },
