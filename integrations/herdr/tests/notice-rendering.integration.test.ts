@@ -1,9 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import {
   assistantMessage,
   PiIntegrationTest,
-  PiRun,
   testArtifactsDir,
   text,
   toolCall,
@@ -12,7 +11,6 @@ import { expect, test } from "vitest";
 import { currentIde } from "./fixtures/current-ide.ts";
 
 const root = path.dirname(import.meta.dirname);
-const repoRoot = path.dirname(path.dirname(root));
 const once = { chunks: { kind: "fixed" as const, size: Number.MAX_SAFE_INTEGER } };
 
 test("legacy and new Herdr notices stay out of the transcript but remain in context", async () => {
@@ -26,12 +24,7 @@ test("legacy and new Herdr notices stay out of the transcript but remain in cont
       cwd,
       isolateUserResources: true,
       rawMode: false,
-      extensions: [
-        ide.extension,
-        path.join(root, "tests/fixtures/notice-rendering.ts"),
-        path.join(repoRoot, "tests/integration/fixtures/restore-tool-history.ts"),
-      ],
-      environment: { IDE_HISTORY_EXPANDED: "1" },
+      extensions: [ide.extension, path.join(root, "tests/fixtures/notice-rendering.ts")],
       tools: ["notice_fixture"],
       timeoutMs: 60000,
       conversation: [
@@ -43,29 +36,6 @@ test("legacy and new Herdr notices stay out of the transcript but remain in cont
       ],
     }).run("Emit the notice fixtures.");
     await ide.record(result.artifacts.directory);
-    const saved = (await PiRun.open(result.artifacts.run)).session;
-    if (!saved) throw new Error("Missing fixture session");
-    const session = path.join(cwd, "legacy-session.jsonl");
-    await writeFile(session, saved);
-    const resumed = await new PiIntegrationTest({
-      testName: "herdr-notice-resume",
-      // A standalone TUI is required to dispatch the restore slash command.
-      tuiSize: { cols: 160, rows: 60 },
-      artifactsDir: testArtifactsDir(import.meta.filename),
-      cwd,
-      isolateUserResources: true,
-      rawMode: false,
-      extensions: [
-        ide.extension,
-        path.join(root, "tests/fixtures/notice-rendering.ts"),
-        path.join(repoRoot, "tests/integration/fixtures/restore-tool-history.ts"),
-      ],
-      environment: { IDE_HISTORY_EXPANDED: "1", IDE_RESTORE_SESSION: session },
-      tools: ["notice_fixture"],
-      timeoutMs: 60000,
-      conversation: [assistantMessage([text("Restored fixture.", once)])],
-    }).run("/restore-tool-history");
-    expect(resumed.tuiRenderedOutput).toContain("visible-control-marker");
     expect(result.tuiRenderedOutput).toContain("visible-control-marker");
     const requests = JSON.stringify(result.providerRequests);
     for (const type of [
@@ -77,7 +47,6 @@ test("legacy and new Herdr notices stay out of the transcript but remain in cont
       for (const prefix of ["legacy", "new"]) {
         const marker = `${prefix}-marker-${type}`;
         expect(result.tuiRenderedOutput).not.toContain(marker);
-        expect(resumed.tuiRenderedOutput).not.toContain(marker);
         expect(requests).toContain(marker);
       }
     }

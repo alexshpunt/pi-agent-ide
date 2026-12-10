@@ -33,7 +33,7 @@ The Herdr wait fixture also reports a user-aborted stop. `herdr-read-wait-exit` 
 
 The `herdr-sleep-message` fixture checks the route from listing and searching for a sleeping agent to waiting on it and writing to wake it. The fixture does not test the real Core wake or the parent's stop notification.
 
-Idle reminders are a watcher notification, not a tool call. The existing executable Herdr cases do not verify a model's response to one; their paid routes remain unverified for this behavior. Focused watcher tests and a live Herdr check cover reminder delivery separately; watcher and stop-notice unit tests cover the one-line reminder and the compact notice format.
+Idle reminders are a watcher notification, not a tool call. The existing executable Herdr cases do not verify a model's response to one; their paid routes remain unverified for this behavior. Focused watcher tests cover reminder delivery and the one-line message; real-Pi notification tests cover hidden transcript entries and retained model context.
 A focused watcher regression covers a sleeping descendant's stable pending snapshot across five simulated minutes, a real pending change, and renewed activity. Timeline tests cover rendering the launch age from the stable timestamp. The executable tool cases do not verify notification deduplication; paid routes remain unverified for it.
 Waking stop guidance permits deliberate idleness instead of directing an unconditional response. Stop-notice unit tests cover the notice variants; no paid route verifies the parent's response to this guidance.
 

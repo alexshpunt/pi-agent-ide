@@ -17,7 +17,16 @@ export default async function fixture(pi: ExtensionAPI) {
         "herdr-recovery",
       ]) {
         pi.sendMessage(
-          { customType, content: `legacy-marker-${customType}`, display: true },
+          {
+            customType,
+            content: `legacy-marker-${customType}`,
+            display: true,
+            details: {
+              name: `legacy-marker-${customType}`,
+              target: { terminal: `legacy-marker-${customType}` },
+              agents: [`legacy-marker-${customType}`],
+            },
+          },
           { triggerTurn: false },
         );
         pi.sendMessage(
