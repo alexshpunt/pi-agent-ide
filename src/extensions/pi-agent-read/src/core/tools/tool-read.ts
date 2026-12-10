@@ -526,7 +526,15 @@ async function executeRead(
     const preRead = await runPreReadHandlers(pipeline, handlerSnapshot);
 
     if (preRead.kind === "return") {
-      return withViewWarnings(await limitOutput(preRead.result, pipeline.request), viewWarnings);
+      const limitResourceOutput = readOutputLimiter(audience, outputLimit, (text) =>
+        temporaryResources.saveFile(text),
+      );
+      return withViewWarnings(
+        await limitResourceOutput(preRead.result, pipeline.request, undefined, {
+          savedByteContinuation: true,
+        }),
+        viewWarnings,
+      );
     }
 
     pipeline = preRead.context;

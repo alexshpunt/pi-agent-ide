@@ -14,6 +14,8 @@ import { anchoredStartLine } from "#src/core/tools/read/read-result.ts";
 export interface ReadTruncationOptions {
   /** Absolute 1-based line where an anchored read's window starts. */
   readonly originLine?: number;
+  /** The saved page is a private file and must be read in byte windows before its own continuation. */
+  readonly savedByteContinuation?: boolean;
 }
 
 export const READ_OUTPUT_MAX_BYTES = DEFAULT_MAX_BYTES;
@@ -84,9 +86,11 @@ export async function limitReadOutput(
       ? await oversizedFirstLineNotice(sourceText, result.details, request)
       : truncatedOutputNotice(truncation, result.details, request, originLine);
     const notice =
-      temporarySource === undefined
-        ? baseNotice
-        : appendTemporarySource(baseNotice, temporarySource);
+      temporarySource !== undefined && options?.savedByteContinuation === true
+        ? savedPageNotice(sourceText, truncation.content, temporarySource)
+        : temporarySource === undefined
+          ? baseNotice
+          : appendTemporarySource(baseNotice, temporarySource);
 
     return {
       ...result,
@@ -137,6 +141,27 @@ function emptyTextNotice(
     return `[Offset ${offset} is beyond the end of the source (${selected.totalLines} ${selected.totalLines === 1 ? "line" : "lines"}).]`;
   return undefined;
 }
+function savedPageNotice(text: string, shown: string, source: string): string {
+  const offset = Buffer.byteLength(shown, "utf8");
+  const remainder = text.slice(shown.length);
+  const firstBreak = remainder.indexOf("\n");
+  const lines = firstBreak < 0 ? [] : remainder.slice(firstBreak + 1).split("\n");
+  const tail: string[] = [];
+  const tailBudget = Math.max(0, Math.min(2048, READ_OUTPUT_MAX_BYTES - offset - 1024));
+  let bytes = 0;
+  for (let index = lines.length - 1; index >= 0 && tail.length < 10; index -= 1) {
+    const line = lines[index] ?? "";
+    const size = Buffer.byteLength(line, "utf8") + 1;
+    if (bytes + size > tailBudget) break;
+    tail.unshift(line);
+    bytes += size;
+  }
+  const notice = `[Output truncated. Read ${JSON.stringify(`raw:${source}`)} with offset=${offset} and limit=4096, then continue in bytes through the hidden portion before following any continuation. The saved page is available until this runtime is disposed.]`;
+  return tail.some((line) => line.length > 0)
+    ? `${notice}\n\n[Last lines of the saved page; intervening bytes are omitted:]\n${tail.join("\n")}`
+    : notice;
+}
+
 function appendTemporarySource(notice: string, source: string): string {
   const reference = source.startsWith("temp:") ? source : JSON.stringify(source);
   return `${notice.slice(0, -1)} Full output: ${reference}. Available until this runtime is disposed.]`;
