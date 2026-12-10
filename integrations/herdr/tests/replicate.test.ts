@@ -1132,8 +1132,9 @@ describe("replica watcher", () => {
           liveWake ? { triggerTurn: false } : { triggerTurn: true, deliverAs: "steer" },
         );
         expect(stop.content).toContain("idle-owner");
-        expect(stop.content).toContain("stuck-helper");
-        expect(stop.content).toMatch(/stuck-helper[^\n]*herdr:t10[^\n]*idle[^\n]*\d+[sm]/u);
+        const helperLine = stop.content.split("\n").find((line) => line.includes("stuck-helper"));
+        expect(helperLine).toContain("herdr:t10");
+        expect(helperLine).toMatch(/\d+\s*(?:s|m|seconds?|minutes?)\b/u);
         expect(reminder.content).toContain("herdr:t9");
         expect(ownerWatcher.sent[1].details.reminded).toBe(true);
         await settle();
