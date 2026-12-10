@@ -38,7 +38,7 @@ export default async function fixture(pi: ExtensionAPI) {
         await new Promise(resolve => setTimeout(resolve, 500));
         pi.sendUserMessage(message, { deliverAs: 'steer' });
       }
-      return { content: [{ type: 'text', text: JSON.stringify(statuses) }], details: statuses };
+      return { content: [{ type: 'text', text: JSON.stringify(statuses) }], details: { items: [] as unknown[], statuses } };
     },
   });
   if (process.env.HERDR_WAIT_RELOAD_FIXTURE) {
