@@ -95,6 +95,18 @@ export interface ReplicaMessageDetails {
   reason?: "startup-timeout";
 }
 /** `since` is when the agent was started; `after` is the signature of the last state the caller was told about. */
+export interface ReplicaCheckpointState {
+  owner: string;
+  replicas: Replica[];
+  finished: string[];
+  earlyIdentities: Array<
+    [string, { data: NonNullable<ReturnType<typeof savedIdentity>>; timestamp: number }]
+  >;
+  parked: Array<{ terminal: string; bookmark: string; name: string }>;
+  unparked: string[];
+  transfers: WatchChange[];
+}
+
 export interface Replica {
   terminal: string;
   name: string;
@@ -252,6 +264,33 @@ function savedReplica(
     (item) => !item.ownerTerminal && sameTerminal(item.terminal, terminal),
   );
   return legacy.length === 1 ? legacy[0] : undefined;
+}
+
+function replicaCheckpoint(value: unknown, owner: string): value is ReplicaCheckpointState {
+  const state = record(value);
+  return (
+    !!state &&
+    state.owner === owner &&
+    Array.isArray(state.replicas) &&
+    state.replicas.every((item: unknown) => typeof record(item)?.terminal === "string") &&
+    Array.isArray(state.finished) &&
+    state.finished.every((item: unknown) => typeof item === "string") &&
+    Array.isArray(state.earlyIdentities) &&
+    state.earlyIdentities.every(
+      (item: unknown) => Array.isArray(item) && typeof item[0] === "string" && !!record(item[1]),
+    ) &&
+    Array.isArray(state.parked) &&
+    state.parked.every(
+      (item: unknown) =>
+        typeof record(item)?.terminal === "string" &&
+        typeof record(item)?.bookmark === "string" &&
+        typeof record(item)?.name === "string",
+    ) &&
+    Array.isArray(state.unparked) &&
+    state.unparked.every((item: unknown) => typeof item === "string") &&
+    Array.isArray(state.transfers) &&
+    state.transfers.every((item: unknown) => !!watchChangeOf(item))
+  );
 }
 
 function savedIdentity(value: unknown, owner: string) {
@@ -504,11 +543,9 @@ export class ReplicaWatcher {
   }
 
   private *transferChanges(owner: string): Iterable<WatchChange> {
-    for (const entry of this.context?.sessionManager.getEntries() ?? []) {
-      if (entry.type !== "custom" || entry.customType !== TRANSFER_ENTRY) continue;
-      const change = watchChangeOf(entry.data);
-      if (change?.recipient.session === owner) yield change;
-    }
+    if (!this.context) return;
+    for (const change of this.replay(this.context).transfers)
+      if (change.recipient.session === owner) yield change;
   }
 
   /** A delayed tool reply can outlive both a subsequent gain and its watch. */
@@ -558,9 +595,22 @@ export class ReplicaWatcher {
     this.reconcile(ctx);
   }
 
+  /** Reconstruct persisted state without contacting the service or starting watches. */
+  snapshot(ctx: ExtensionContext): ReplicaCheckpointState {
+    return this.replay(ctx);
+  }
+
   /** Follow persisted recoveries without restarting watches that are already running. */
   reconcile(ctx: ExtensionContext): void {
     this.context = ctx;
+    const state = this.replay(ctx);
+    for (const parked of state.parked) this.service.markParked(parked.terminal, parked);
+    for (const bookmark of state.unparked) this.service.unmarkParked(bookmark);
+    for (const replica of state.replicas)
+      if (!this.followed.has(replica.terminal)) this.follow(replica, ctx.cwd);
+  }
+
+  private replay(ctx: ExtensionContext): ReplicaCheckpointState {
     const owner = this.owner();
     const replicas = new Map<string, Replica>();
     const finished = new Set<string>();
@@ -568,12 +618,45 @@ export class ReplicaWatcher {
       string,
       { data: NonNullable<ReturnType<typeof savedIdentity>>; timestamp: number }
     >();
+    const parkedItems = new Map<string, { terminal: string; bookmark: string; name: string }>();
+    const unparked = new Set<string>();
+    const transfers = new Map<string, WatchChange>();
     const branch = new Set(ctx.sessionManager.getBranch().map((entry) => entry.id));
     for (const source of ctx.sessionManager.getEntries()) {
+      if (
+        branch.has(source.id) &&
+        source.type === "custom" &&
+        source.customType === "pi-compact:checkpoint"
+      ) {
+        const checkpoint = record(source.data);
+        const state = record(checkpoint?.state)?.replica;
+        if (
+          checkpoint?.owner === "herdr" &&
+          checkpoint.version === 1 &&
+          replicaCheckpoint(state, owner)
+        ) {
+          const saved = state;
+          replicas.clear();
+          for (const replica of saved.replicas) replicas.set(replica.terminal, { ...replica });
+          finished.clear();
+          for (const terminal of saved.finished) finished.add(terminal);
+          earlyIdentities.clear();
+          for (const [terminal, identity] of saved.earlyIdentities)
+            earlyIdentities.set(terminal, identity);
+          parkedItems.clear();
+          for (const item of saved.parked) parkedItems.set(item.bookmark, item);
+          unparked.clear();
+          for (const bookmark of saved.unparked) unparked.add(bookmark);
+          transfers.clear();
+          for (const change of saved.transfers) transfers.set(change.id, change);
+        }
+        continue;
+      }
       // App ownership is session-wide, even when Pi navigates to another branch.
       if (source.type === "custom" && source.customType === TRANSFER_ENTRY) {
         const change = watchChangeOf(source.data);
         if (!change || change.recipient.session !== owner) continue;
+        transfers.set(change.id, change);
         for (const [key, replica] of replicas) {
           if (beforeTransfer(replicaEpoch(replica), key, change)) replicas.delete(key);
         }
@@ -620,8 +703,10 @@ export class ReplicaWatcher {
           applySavedIdentity(replica, early.data);
         replicas.set(replica.terminal, replica);
         // A restored helper runs under a new address; the old one is not parked any more.
-        if (message.toolName === "restore" && typeof details.bookmark === "string")
-          this.service.unmarkParked(details.bookmark);
+        if (message.toolName === "restore" && typeof details.bookmark === "string") {
+          parkedItems.delete(details.bookmark);
+          unparked.add(details.bookmark);
+        }
       } else if (
         onBranch &&
         entry?.type === "custom_message" &&
@@ -745,11 +830,15 @@ export class ReplicaWatcher {
         const data = record(entry.data);
         if (data?.owner === owner && typeof data.terminal === "string") {
           const parked = record(data.parked);
-          if (onBranch && typeof parked?.bookmark === "string" && typeof parked.name === "string")
-            this.service.markParked(
-              typeof parked.terminal === "string" ? parked.terminal : data.terminal,
-              { bookmark: parked.bookmark, name: parked.name },
-            );
+          if (onBranch && typeof parked?.bookmark === "string" && typeof parked.name === "string") {
+            const item = {
+              terminal: typeof parked.terminal === "string" ? parked.terminal : data.terminal,
+              bookmark: parked.bookmark,
+              name: parked.name,
+            };
+            parkedItems.set(item.bookmark, item);
+            unparked.delete(item.bookmark);
+          }
           const epoch = record(data.ownershipEpoch);
           const replica = savedReplica(replicas, data.terminal, !!epoch);
           if (epoch) {
@@ -760,8 +849,15 @@ export class ReplicaWatcher {
         }
       }
     }
-    for (const replica of replicas.values())
-      if (!this.followed.has(replica.terminal)) this.follow(replica, ctx.cwd);
+    return {
+      owner,
+      replicas: [...replicas.values()],
+      finished: [...finished],
+      earlyIdentities: [...earlyIdentities],
+      parked: [...parkedItems.values()],
+      unparked: [...unparked],
+      transfers: [...transfers.values()],
+    };
   }
 
   /** Follow a replica until it is closed, ownership changes or the session changes. */

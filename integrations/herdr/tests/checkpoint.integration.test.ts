@@ -1,0 +1,134 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  assistantMessage,
+  getToolExecution,
+  getToolExecutionDetails,
+  PiIntegrationTest,
+  PiRun,
+  testArtifactsDir,
+  text,
+  toolCall,
+} from "pi-coding-agent-test/base";
+import { expect, test } from "vitest";
+import { currentIde } from "./fixtures/current-ide.ts";
+
+const root = path.dirname(import.meta.dirname);
+const once = { chunks: { kind: "fixed" as const, size: Number.MAX_SAFE_INTEGER } };
+const call = (id: string, name: string, args: Record<string, unknown> = {}) =>
+  assistantMessage([toolCall({ id, name, arguments: args, ...once })], { stopReason: "toolUse" });
+
+type Entry = {
+  type: string;
+  id?: string;
+  parentId?: string | null;
+  customType?: string;
+  data?: { owner?: string; covers?: string[] };
+};
+
+/** Remove entries from a session copy while preserving its tree links. */
+function withoutEntries(entries: Entry[], removed: Set<string>): Entry[] {
+  const parents = new Map(
+    entries.flatMap((entry) => (entry.id ? [[entry.id, entry.parentId] as const] : [])),
+  );
+  return entries
+    .filter((entry) => !entry.id || !removed.has(entry.id))
+    .map((entry) => {
+      let parentId = entry.parentId;
+      while (parentId && removed.has(parentId)) parentId = parents.get(parentId);
+      return entry.parentId === undefined ? entry : { ...entry, parentId: parentId ?? null };
+    });
+}
+
+test("checkpoint reload preserves followed helper and suppresses its already reported stop", async () => {
+  const ide = await currentIde();
+  await mkdir(path.join(root, ".tmp"), { recursive: true });
+  const cwd = await mkdtemp(path.join(root, ".tmp", "herdr-checkpoint-"));
+  const extensions = [
+    ide.extension,
+    path.join(root, "tests/fixtures/checkpoint-integration-bridge.ts"),
+  ];
+  try {
+    const seed = await new PiIntegrationTest({
+      testName: "herdr-checkpoint-seed",
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      isolateUserResources: true,
+      extensions,
+      tools: ["checkpoint_fixture"],
+      timeoutMs: 90_000,
+      conversation: [
+        call("seed", "checkpoint_fixture", { phase: "seed" }),
+        call("checkpoint", "checkpoint_fixture", { phase: "checkpoint" }),
+        assistantMessage([text("Saved.", once)]),
+      ],
+    }).run("Exercise ownership and save a checkpoint.");
+    expect(getToolExecution(seed, "seed").isError).toBe(false);
+    expect(getToolExecutionDetails(getToolExecution(seed, "seed"))).toMatchObject({
+      reportCount: 1,
+    });
+    expect(getToolExecution(seed, "checkpoint").isError).toBe(false);
+    const saved = await PiRun.open(seed.artifacts.run);
+    if (!saved.session) throw new Error("Missing real Pi session");
+    const entries = saved.session
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Entry);
+    const checkpoint = entries.findLast(
+      (entry) =>
+        entry.type === "custom" &&
+        entry.customType === "pi-compact:checkpoint" &&
+        entry.data?.owner === "herdr",
+    );
+    expect(checkpoint?.id).toBeDefined();
+    expect(checkpoint?.data?.covers?.length).toBeGreaterThan(0);
+    if (!checkpoint?.id || !checkpoint.data?.covers) throw new Error("Missing Herdr checkpoint");
+    const covered = new Set(checkpoint.data.covers);
+    const removedTypes = entries
+      .filter((entry) => entry.id && covered.has(entry.id))
+      .map((entry) => entry.customType);
+    expect(removedTypes).toContain("herdr-ownership");
+    expect(removedTypes).toContain("herdr-replica");
+    const fullPath = path.join(cwd, "full.jsonl");
+    const checkpointPath = path.join(cwd, "checkpoint.jsonl");
+    const save = (file: string, rows: Entry[]) =>
+      writeFile(file, `${rows.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+    await save(fullPath, withoutEntries(entries, new Set([checkpoint.id])));
+    await save(checkpointPath, withoutEntries(entries, new Set(checkpoint.data.covers)));
+
+    const probe = async (label: string, session: string) => {
+      const run = await new PiIntegrationTest({
+        testName: `herdr-checkpoint-${label}`,
+        artifactsDir: testArtifactsDir(import.meta.filename),
+        cwd,
+        isolateUserResources: true,
+        // Force standalone processes: both copies must go through a fresh Pi session switch.
+        tuiSize: { cols: 120, rows: 40 },
+        extensions,
+        tools: ["checkpoint_fixture"],
+        timeoutMs: 90_000,
+        environment: { HERDR_CHECKPOINT_SESSION: session },
+        conversation: [
+          call("probe", "checkpoint_fixture", { phase: "probe" }),
+          assistantMessage([text("Done.", once)]),
+        ],
+      }).run("/checkpoint-resume");
+      expect(getToolExecution(run, "probe").isError).toBe(false);
+      return getToolExecutionDetails(getToolExecution(run, "probe"));
+    };
+    const replay = await probe("full-replay", fullPath);
+    const restored = await probe("restored", checkpointPath);
+    expect(replay).toMatchObject({
+      duplicate: { state: "persisted" },
+      baseline: { state: "observed" },
+      repeatedReports: 0,
+      newReports: 1,
+    });
+    const result = replay as { baseline: { signature?: unknown }; newReport?: string };
+    expect(typeof result.baseline.signature).toBe("string");
+    expect(result.newReport).toContain("shard-17-next-result");
+    expect(restored).toEqual(replay);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 240_000);

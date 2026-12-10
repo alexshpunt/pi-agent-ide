@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { hiddenNotice } from "./hidden-notice.ts";
+import { branchState, secondaryState, stringArray } from "./checkpoint-secondary.ts";
 import { Type } from "typebox";
 import { publishPending } from "./pending.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
@@ -341,6 +342,46 @@ interface ActiveWait {
 
 const WAIT_ENTRY = "herdr-agent-wait";
 type SavedWait = { requestId: string; sources: string[]; targets: Target[]; startedAt: number };
+export function snapshotWait(ctx: ExtensionContext): { open: SavedWait[]; closed: string[] } {
+  const branch = new Set(ctx.sessionManager.getBranch().map((entry) => entry.id));
+  const previous = branchState(ctx, "wait") as { open?: unknown[] } | undefined;
+  const open = new Map<string, SavedWait>();
+  if (Array.isArray(previous?.open))
+    for (const value of previous.open) {
+      const saved = value as SavedWait | null;
+      if (
+        saved &&
+        typeof saved.requestId === "string" &&
+        Array.isArray(saved.sources) &&
+        Array.isArray(saved.targets)
+      )
+        open.set(saved.requestId, saved);
+    }
+  const closed = new Set<string>();
+  for (const entry of ctx.sessionManager.getEntries()) {
+    const saved = secondaryState(entry, "wait") as { closed?: unknown } | undefined;
+    for (const id of stringArray(saved?.closed)) closed.add(id);
+    if (entry.type === "custom_message" && entry.customType === WAIT_MESSAGE) {
+      const details = entry.details as WaitDetails | undefined;
+      if (typeof details?.requestId === "string") closed.add(details.requestId);
+    }
+    if (entry.type !== "custom" || entry.customType !== WAIT_ENTRY) continue;
+    const data = entry.data as (SavedWait & { kind: string }) | undefined;
+    if (!data || typeof data.requestId !== "string") continue;
+    if (data.kind === "closed") closed.add(data.requestId);
+    else if (
+      data.kind === "open" &&
+      branch.has(entry.id) &&
+      Array.isArray(data.sources) &&
+      Array.isArray(data.targets)
+    )
+      open.set(data.requestId, data);
+  }
+  return {
+    open: [...open.values()].filter((item) => !closed.has(item.requestId)),
+    closed: [...closed],
+  };
+}
 
 /** Register wait_for_agents with foreground waits that a new message moves to the background. */
 export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): void {
@@ -452,28 +493,8 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
     cancelAll(false);
     context = ctx;
     if (event.reason !== "reload") return;
-    const branch = new Set(ctx.sessionManager.getBranch().map((entry) => entry.id));
-    const open = new Map<string, SavedWait>();
-    const closed = new Set<string>();
-    for (const entry of ctx.sessionManager.getEntries()) {
-      if (entry.type === "custom_message" && entry.customType === WAIT_MESSAGE) {
-        const details = entry.details as WaitDetails | undefined;
-        if (typeof details?.requestId === "string") closed.add(details.requestId);
-      }
-      if (entry.type !== "custom" || entry.customType !== WAIT_ENTRY) continue;
-      const data = entry.data as (SavedWait & { kind: string }) | undefined;
-      if (!data || typeof data.requestId !== "string") continue;
-      if (data.kind === "closed") closed.add(data.requestId);
-      else if (
-        data.kind === "open" &&
-        branch.has(entry.id) &&
-        Array.isArray(data.sources) &&
-        Array.isArray(data.targets)
-      )
-        open.set(data.requestId, data);
-    }
-    for (const [requestId, saved] of open) {
-      if (closed.has(requestId)) continue;
+    for (const saved of snapshotWait(ctx).open) {
+      const { requestId } = saved;
       const wait: ActiveWait = { ...saved, controller: new AbortController(), persisted: true };
       waits.set(requestId, wait);
       deliverLater(requestId, wait, run(wait, ctx.cwd));

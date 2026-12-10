@@ -660,6 +660,130 @@ describe("ownership cutover", () => {
     }
   });
 
+  it("replays a checkpoint after old stops are trimmed, including later records and other branches", () => {
+    const h = harness({
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: false,
+      answers: false,
+    });
+    const launch = {
+      id: "launch",
+      type: "custom",
+      customType: HELPER_TAMED,
+      data: { owner: "owner", terminal: "t9", name: "helper" },
+    };
+    const stop = (id: string, signature: string) => ({
+      id,
+      type: "custom_message",
+      customType: REPLICA_MESSAGE,
+      details: { owner: "owner", terminal: "t9", signature, status: "idle", final: false },
+    });
+    const old = stop("stop1", "first");
+    const latest = stop("stop2", "last");
+    let entries: object[] = [launch, old, latest];
+    let branch = entries;
+    const context = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch, getEntries: () => entries },
+    };
+    try {
+      const state = h.watcher.snapshot(context as never);
+      expect(state.replicas).toMatchObject([{ terminal: "t9", after: "last" }]);
+      const checkpoint = {
+        id: "checkpoint",
+        type: "custom",
+        customType: "pi-compact:checkpoint",
+        data: {
+          owner: "herdr",
+          version: 1,
+          state: { replica: JSON.parse(JSON.stringify(state)) as unknown },
+        },
+      };
+      entries = [launch, checkpoint, stop("stop3", "new")];
+      branch = entries;
+      expect(h.watcher.snapshot(context as never).replicas).toMatchObject([
+        { terminal: "t9", after: "new" },
+      ]);
+      const repeated = h.watcher.snapshot(context as never);
+      const checkpoint2 = {
+        ...checkpoint,
+        id: "checkpoint2",
+        data: {
+          ...checkpoint.data,
+          state: { replica: JSON.parse(JSON.stringify(repeated)) as unknown },
+        },
+      };
+      entries = [launch, checkpoint, checkpoint2];
+      branch = entries;
+      expect(h.watcher.snapshot(context as never).replicas).toMatchObject([
+        { terminal: "t9", after: "new" },
+      ]);
+      branch = [launch];
+      expect(h.watcher.snapshot(context as never).replicas).toMatchObject([{ terminal: "t9" }]);
+      expect(h.watcher.snapshot(context as never).replicas[0].after).toBeUndefined();
+      expect(h.calls).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("preserves session-wide transfers and parked helpers in checkpoints", () => {
+    const h = harness({
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: false,
+      answers: false,
+    });
+    const transfer = {
+      id: "transfer",
+      type: "custom",
+      customType: "herdr-ownership-transfer",
+      data: change("gain", 6),
+    };
+    const closed = {
+      id: "close",
+      type: "custom",
+      customType: REPLICA_CLOSED,
+      data: { owner: "owner", terminal: "other", parked: { bookmark: "pk-1", name: "parked" } },
+    };
+    let entries: object[] = [transfer, closed];
+    let branch: object[] = [closed];
+    const context = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch, getEntries: () => entries },
+    };
+    try {
+      const state = h.watcher.snapshot(context as never);
+      expect(state.transfers).toEqual([change("gain", 6)]);
+      expect(state.parked).toEqual([{ terminal: "other", bookmark: "pk-1", name: "parked" }]);
+      const checkpoint = {
+        id: "checkpoint",
+        type: "custom",
+        customType: "pi-compact:checkpoint",
+        data: { owner: "herdr", version: 1, state: { replica: state } },
+      };
+      const loss = {
+        id: "loss",
+        type: "custom",
+        customType: "herdr-ownership-transfer",
+        data: change("loss", 7),
+      };
+      entries = [checkpoint, loss];
+      branch = [checkpoint];
+      const restored = h.watcher.snapshot(context as never);
+      expect(restored.replicas).toEqual([]);
+      expect(restored.transfers).toEqual([change("gain", 6), change("loss", 7)]);
+      expect(restored.parked).toEqual(state.parked);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
   it("keeps exact transfer records separate from a peer with the same bare terminal", async () => {
     const replica: Fake = {
       terminal: "peer/t9",
