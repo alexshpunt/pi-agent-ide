@@ -27,6 +27,7 @@ export default async function fixture(pi: ExtensionAPI) {
     parameters: Type.Object({ terminal: Type.Optional(Type.String()), status: Type.Optional(Type.String()), steer: Type.Optional(Type.String()) }),
     async execute(_id, args) {
       if (args.terminal && args.status) statuses[args.terminal] = args.status;
+      if (process.env.HERDR_WAIT_RELOAD_FIXTURE && args.status === 'done') await new Promise(resolve => setTimeout(resolve, 5000));
       if (args.steer) {
         const message = args.steer;
         await new Promise(resolve => setTimeout(resolve, 500));
