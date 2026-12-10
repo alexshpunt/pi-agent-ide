@@ -45,6 +45,11 @@ export interface LinearUsageBudget {
   identity: string;
   quota: LinearQuota;
   lastObservedAt: number;
+  /** Deficits from individual responses; these are not total spend. */
+  deficit: Partial<Record<"requests" | "complexity", { value: number; observedAt: number }>>;
+  /** Remote and otherwise unobserved spend cannot be derived from quota headers. */
+  unattributed: null;
+  unattributedSources: readonly string[];
 }
 export interface LinearUsageReport {
   entries: LinearUsageEntry[];
@@ -212,8 +217,8 @@ export async function reserveLinearUsageProbe(options: {
         )
         .get(identity, since, now);
       const attempted = db
-        .prepare("SELECT 1 FROM probes WHERE identity=? AND at >= ? AND at <= ?")
-        .get(identity, since, now);
+        .prepare("SELECT 1 FROM probes WHERE identity=? AND at >= ?")
+        .get(identity, since);
       if (fresh || attempted) {
         db.exec("COMMIT");
         return false;
@@ -293,8 +298,27 @@ export function readLinearUsage(
       if (Object.keys(observed).length) {
         let budget = budgets.get(identity);
         if (!budget) {
-          budget = { identity, quota: {}, lastObservedAt: at };
+          budget = {
+            identity,
+            quota: {},
+            lastObservedAt: at,
+            deficit: {},
+            unattributed: null,
+            unattributedSources: ["Supabase task-memory mirror", "other machines"],
+          };
           budgets.set(identity, budget);
+        }
+        for (const kind of ["requests", "complexity"] as const) {
+          const limit = observed[`${kind}-limit`];
+          const remaining = observed[`${kind}-remaining`];
+          if (
+            budget.deficit[kind] === undefined &&
+            limit !== undefined &&
+            remaining !== undefined &&
+            remaining <= limit
+          ) {
+            budget.deficit[kind] = { value: limit - remaining, observedAt: at };
+          }
         }
         for (const field of FIELDS) {
           if (budget.quota[field] === undefined && observed[field] !== undefined)

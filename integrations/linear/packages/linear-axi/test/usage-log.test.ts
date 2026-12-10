@@ -106,6 +106,54 @@ void test("reports rolling observed calls and complexity separately by identity 
   }
 });
 
+void test("reports observed bucket deficits without attributing remote spend", () => {
+  const directory = scratch();
+  try {
+    recordLinearUsage({
+      directory,
+      now: now - 1,
+      identity: "viewer",
+      source: "native",
+      path: "graphql",
+      headers: new Headers({
+        "X-RateLimit-Requests-Limit": "100",
+        "X-RateLimit-Requests-Remaining": "75",
+        "X-RateLimit-Complexity-Limit": "1000",
+        "X-RateLimit-Complexity-Remaining": "800",
+      }),
+    });
+    recordLinearUsage({
+      directory,
+      now,
+      identity: "viewer",
+      source: "native",
+      path: "graphql",
+      headers: new Headers({ "X-RateLimit-Requests-Remaining": "60" }),
+    });
+    const budget = readLinearUsage({ directory, now }).budgets[0];
+    assert.deepEqual(budget.deficit, {
+      requests: { value: 25, observedAt: now - 1 },
+      complexity: { value: 200, observedAt: now - 1 },
+    });
+    assert.equal(budget.unattributed, null);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+void test("a reservation made with a later timestamp prevents an earlier concurrent attempt", async () => {
+  const directory = scratch();
+  try {
+    assert.equal(
+      await reserveLinearUsageProbe({ directory, identity: "viewer", now: now + 1 }),
+      true,
+    );
+    assert.equal(await reserveLinearUsageProbe({ directory, identity: "viewer", now }), false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 void test("reserves at most one probe until the interval expires or quota is fresh", async () => {
   const directory = scratch();
   try {

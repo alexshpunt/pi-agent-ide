@@ -68,14 +68,24 @@ function safeCode(error: unknown, fallback = "LINEAR_OPERATION_FAILED"): string 
 }
 
 /** Bounded private JSON transport to the backend's closed operation catalog. */
-export function createLinearOperationBackend(run: typeof runAxi = runAxi): LinearOperationBackend {
+export function createLinearOperationBackend(
+  run: typeof runAxi = runAxi,
+  usageSource: "pi-agent-linear" | "task" = "pi-agent-linear",
+): LinearOperationBackend {
   return {
     async capabilities(workspace, cwd, signal) {
       checkedWorkspace(workspace);
       signal?.throwIfAborted();
       let output: string;
       try {
-        output = await run(cwd, ["resources", "capabilities", "--workspace", workspace], signal);
+        output = await run(
+          cwd,
+          ["resources", "capabilities", "--workspace", workspace],
+          signal,
+          undefined,
+          undefined,
+          usageSource,
+        );
       } catch (error) {
         signal?.throwIfAborted();
         throw linearResourceError(
@@ -139,6 +149,9 @@ export function createLinearOperationBackend(run: typeof runAxi = runAxi): Linea
           cwd,
           ["resources", "invoke", operation, "--workspace", workspace, "--input-file", file],
           signal,
+          undefined,
+          undefined,
+          usageSource,
         );
         let receipt: LinearOperationReceipt;
         try {
