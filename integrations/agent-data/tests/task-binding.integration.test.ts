@@ -217,83 +217,105 @@ test("binding labels and clears a terminal and records its session in task memor
   }
 }, 180_000);
 
-test("restoring a bound session in another terminal republishes its label and address", async () => {
-  const kit = await project({ tasks: "local", state: "local", milestones: "local" });
-  try {
-    const bin = path.dirname(kit.file);
-    const log = path.join(bin, "hc-restore-calls");
-    const session = path.join(bin, "bound-session.jsonl");
-    await writeFile(path.join(bin, "hc"), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n', {
-      mode: 0o755,
-    });
-    const ide = await currentIde();
-    const extensions = [
-      ide.extension,
-      path.join(root, "src/index.ts"),
-      path.join(import.meta.dirname, "fixtures/binding-origin.ts"),
-      path.join(import.meta.dirname, "fixtures/restore-binding.ts"),
-    ];
-    const environment = {
-      PI_AGENT_DATA_CONFIG: kit.file,
-      HC_TEST_LOG: log,
-      PATH: `${bin}:${process.env.PATH ?? ""}`,
-    };
-    const first = await new PiIntegrationTest({
-      testName: "task-binding-before-restore",
-      artifactsDir: testArtifactsDir(import.meta.filename),
-      cwd: kit.cwd,
-      isolateUserResources: true,
-      environment: { ...environment, HC_TERMINAL_ID: "t42" },
-      extensions,
-      tools: ["bind_task"],
-      timeoutMs: 120_000,
-      conversation: [
-        assistantMessage(
-          [
-            toolCall({
-              id: "bind",
-              name: "bind_task",
-              arguments: { action: "bind", task: kit.id },
-              ...once,
-            }),
-          ],
-          { stopReason: "toolUse" },
-        ),
-        assistantMessage([text("Bound.", once)]),
-      ],
-    }).run("Bind the task.");
-    expect(getToolExecution(first, "bind").isError).toBe(false);
-    const persisted = (await PiRun.open(first.artifacts.run)).session;
-    if (!persisted) throw new Error("Missing persisted session");
-    await writeFile(session, persisted);
-    const restored = await new PiIntegrationTest({
-      testName: "task-binding-after-restore",
-      artifactsDir: testArtifactsDir(import.meta.filename),
-      cwd: kit.cwd,
-      isolateUserResources: true,
-      environment: { ...environment, HC_TERMINAL_ID: "t43", TEST_BINDING_SESSION: session },
-      extensions,
-      tools: ["bind_task"],
-      timeoutMs: 120_000,
-      conversation: [
-        assistantMessage(
-          [toolCall({ id: "show", name: "bind_task", arguments: { action: "show" }, ...once })],
-          { stopReason: "toolUse" },
-        ),
-        assistantMessage([text("Done.", once)]),
-      ],
-    }).run("/restore-binding");
-    expect(getToolExecution(restored, "show").isError).toBe(false);
-    expect(getToolResultText(restored, "show")).toContain(kit.id);
-    expect(await readFile(log, "utf8")).toContain(`label t43 herdr.task=${kit.id}\n`);
-    expect(restored.state?.sessionId).toBe(first.state?.sessionId);
-    const agents = (await kit.stored.state.readSection(kit.id, "agents"))?.body ?? "";
-    expect(agents).toContain(`session ${first.state?.sessionId} | terminal: herdr:workstation/t43`);
-    expect(agents).not.toContain("herdr:workstation/t42");
-  } finally {
-    await kit.dispose();
-  }
-}, 300_000);
+test.each([false, true])(
+  "restoring a bound session in another terminal republishes its label and address (reload=%s)",
+  async (reload) => {
+    const kit = await project({ tasks: "local", state: "local", milestones: "local" });
+    try {
+      const bin = path.dirname(kit.file);
+      const log = path.join(bin, "hc-restore-calls");
+      const session = path.join(bin, "bound-session.jsonl");
+      await writeFile(
+        path.join(bin, "hc"),
+        '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
+        {
+          mode: 0o755,
+        },
+      );
+      const ide = await currentIde();
+      const extensions = [
+        ide.extension,
+        path.join(root, "src/index.ts"),
+        path.join(import.meta.dirname, "fixtures/binding-origin.ts"),
+        path.join(import.meta.dirname, "fixtures/restore-binding.ts"),
+      ];
+      const environment = {
+        PI_AGENT_DATA_CONFIG: kit.file,
+        HC_TEST_LOG: log,
+        PATH: `${bin}:${process.env.PATH ?? ""}`,
+      };
+      const first = await new PiIntegrationTest({
+        testName: "task-binding-before-restore",
+        // The session must outlive a separate Pi process; a shared runner cannot model this.
+        tuiSize: { cols: 100, rows: 30 },
+        artifactsDir: testArtifactsDir(import.meta.filename),
+        cwd: kit.cwd,
+        isolateUserResources: true,
+        environment: { ...environment, HC_TERMINAL_ID: "t42" },
+        extensions,
+        tools: ["bind_task"],
+        timeoutMs: 120_000,
+        conversation: [
+          assistantMessage(
+            [
+              toolCall({
+                id: "bind",
+                name: "bind_task",
+                arguments: { action: "bind", task: kit.id },
+                ...once,
+              }),
+            ],
+            { stopReason: "toolUse" },
+          ),
+          assistantMessage([text("Bound.", once)]),
+        ],
+      }).run("Bind the task.");
+      expect(getToolExecution(first, "bind").isError).toBe(false);
+      const persisted = (await PiRun.open(first.artifacts.run)).session;
+      if (!persisted) throw new Error("Missing persisted session");
+      await writeFile(session, persisted);
+      const restored = await new PiIntegrationTest({
+        testName: "task-binding-after-restore",
+        tuiSize: { cols: 100, rows: 30 },
+        artifactsDir: testArtifactsDir(import.meta.filename),
+        cwd: kit.cwd,
+        isolateUserResources: true,
+        environment: {
+          ...environment,
+          HC_TERMINAL_ID: "t43",
+          TEST_BINDING_SESSION: session,
+          TEST_BINDING_RELOAD: reload ? "1" : "0",
+        },
+        extensions,
+        tools: ["bind_task"],
+        timeoutMs: 120_000,
+        conversation: [
+          assistantMessage(
+            [toolCall({ id: "show", name: "bind_task", arguments: { action: "show" }, ...once })],
+            { stopReason: "toolUse" },
+          ),
+          assistantMessage([text("Done.", once)]),
+        ],
+      }).run("/restore-binding");
+      expect(getToolExecution(restored, "show").isError).toBe(false);
+      expect(getToolResultText(restored, "show")).toContain(kit.id);
+      const calls = await readFile(log, "utf8");
+      const restoredLabels = calls
+        .split("\n")
+        .filter((line) => line === `label t43 herdr.task=${kit.id}`);
+      expect(restoredLabels).toHaveLength(reload ? 2 : 1);
+      expect(restored.state?.sessionId).toBe(first.state?.sessionId);
+      const agents = (await kit.stored.state.readSection(kit.id, "agents"))?.body ?? "";
+      expect(agents).toContain(
+        `session ${first.state?.sessionId} | terminal: herdr:workstation/t43`,
+      );
+      expect(agents).not.toContain("herdr:workstation/t42");
+    } finally {
+      await kit.dispose();
+    }
+  },
+  300_000,
+);
 
 test("a session bound to an open task reports it as pending work until it is cleared", async () => {
   const kit = await project({ tasks: "local", state: "local", milestones: "local" }, "In Review");
