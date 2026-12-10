@@ -127,7 +127,7 @@ test.each(["after", "during"])(
     await mkdir(path.join(cwd, ".pi"));
     await writeFile(
       path.join(cwd, ".pi", "settings.json"),
-      JSON.stringify({ compaction: { keepRecentTokens: 0 } }),
+      JSON.stringify({ compaction: { keepRecentTokens: 100 } }),
     );
     try {
       const result = await new PiIntegrationTest({
