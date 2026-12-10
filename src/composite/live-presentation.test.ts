@@ -26,6 +26,8 @@ test("presentation listeners receive effective values and stop after shutdown", 
   };
   listenPresentationPreference(pi, "ui.read", apply);
   events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "full" } });
+  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "full" } });
+  events.emit(IDE_PRESENTATION_CHANGED, { preferences: {} });
   events.emit(IDE_PRESENTATION_CHANGED, { preferences: {} });
   expect(apply.mock.calls).toEqual([["full"], [undefined]]);
   const shutdown: unknown = on.mock.calls[0]?.[1];
