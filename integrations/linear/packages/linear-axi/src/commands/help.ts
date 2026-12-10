@@ -3,8 +3,8 @@ import { DEFAULT_LIMIT, PROJECT_SCOPED_LIST_ALIASES } from "./shared.ts";
 
 export function topHelp() {
   return `usage: linear-axi [command] [args] [flags]
-commands[15]:
-  (none)=dashboard, init, auth, issues, projects, teams, users, comments, documents, milestones, cycles, statuses, labels, search, resources, assets
+commands[16]:
+  (none)=dashboard, usage, init, auth, issues, projects, teams, users, comments, documents, milestones, cycles, statuses, labels, search, resources, assets
 flags[3]:
   --help, -h, -v/-V/--version
 examples:

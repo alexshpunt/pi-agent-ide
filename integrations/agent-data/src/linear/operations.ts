@@ -20,9 +20,9 @@ const BACKEND_MODULE = "pi-agent-linear/src/operation-backend.ts";
 async function loadBackend(): Promise<LinearBackend> {
   try {
     const module = (await import(BACKEND_MODULE)) as {
-      createLinearOperationBackend: () => LinearBackend;
+      createLinearOperationBackend: (run: undefined, source: "task") => LinearBackend;
     };
-    return module.createLinearOperationBackend();
+    return module.createLinearOperationBackend(undefined, "task");
   } catch (cause) {
     throw new AgentDataError(
       "AGENT_DATA_NOT_CONFIGURED",

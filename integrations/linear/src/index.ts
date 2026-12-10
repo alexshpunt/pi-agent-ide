@@ -11,7 +11,7 @@ import {
 } from "pi-agent-ide/api/read";
 import { connectSearchPlugin, SEARCH_PROTOCOL, SEARCH_API_VERSION } from "pi-agent-ide/api/search";
 import { createLinearResolver } from "./read.ts";
-import { readAxiDocument, readAxiIssue } from "./axi.ts";
+import { readAxiDocument, readAxiIssue, runAxi } from "./axi.ts";
 import { registerLinearAuthCommand } from "./auth-ui.ts";
 import { readAxiPage } from "./pages.ts";
 import { createAuthenticatedLinearSearch } from "./auth-search.ts";
@@ -59,6 +59,7 @@ import { registerLinearFailureRenderers } from "./text-failure-renderer.ts";
 import { registerLinearJsonViews } from "./json-read.ts";
 import { connectLinearReadErrorGuidance } from "./read-error-guidance.ts";
 import { connectLinearSearchErrorGuidance } from "./search-error-guidance.ts";
+import { createLinearUsageScheduler } from "./usage-scheduler.ts";
 
 /** Extend shared resource tools; AXI owns authorization and remote transport. */
 export default async function linearExtension(pi: ExtensionAPI): Promise<void> {
@@ -76,6 +77,15 @@ export default async function linearExtension(pi: ExtensionAPI): Promise<void> {
     targets,
     onChange: () => invalidateProvider(),
   });
+  let usageCwd: string | undefined;
+  const usageScheduler = createLinearUsageScheduler(async (signal) => {
+    const cwd = usageCwd;
+    const selected = selection.get();
+    if (!cwd || !selected || selected === "none") return;
+    await auth.run(cwd, signal, async () => {
+      await runAxi(cwd, ["usage-probe"], signal, undefined, 10_000);
+    });
+  });
   pi.on("session_start", async (_event, context) => {
     try {
       await selection.restore(context);
@@ -86,6 +96,8 @@ export default async function linearExtension(pi: ExtensionAPI): Promise<void> {
       );
     }
     auth.clear();
+    usageCwd = context.cwd;
+    usageScheduler.start();
   });
   const textBackend = createLinearTextBackend();
   const textResolver = auth.resolver(createLinearTextResolver(textBackend));
@@ -168,7 +180,11 @@ export default async function linearExtension(pi: ExtensionAPI): Promise<void> {
     registerStandaloneTools(pi, standalone);
   });
   pi.on("session_tree", () => auth.clear());
-  pi.on("session_shutdown", () => auth.clear());
+  pi.on("session_shutdown", () => {
+    usageScheduler.stop();
+    usageCwd = undefined;
+    auth.clear();
+  });
   return Promise.all([
     connectTextEditorPlugin(pi, {
       protocol: TEXT_EDITOR_PROTOCOL,

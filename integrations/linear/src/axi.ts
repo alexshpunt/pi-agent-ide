@@ -243,13 +243,14 @@ export async function runAxi(
   signal?: AbortSignal,
   onAuthorization?: (url: string) => void,
   timeoutMs = onAuthorization ? 125_000 : 30_000,
+  usageSource: "pi-agent-linear" | "task" = "pi-agent-linear",
 ): Promise<string> {
   signal?.throwIfAborted();
   const executable = await axiPath(cwd);
   const javascript = /\.[cm]?js$/u.test(executable);
   const epoch = currentLinearAuthEpoch();
   const connectionId = currentLinearConnectionId();
-  const environment = { ...process.env };
+  const environment: NodeJS.ProcessEnv = { ...process.env, LINEAR_USAGE_SOURCE: usageSource };
   delete environment.LINEAR_AXI_AUTH_EPOCH;
   delete environment.LINEAR_AXI_CONNECTION_ID;
   if (epoch !== undefined) environment.LINEAR_AXI_AUTH_EPOCH = epoch;

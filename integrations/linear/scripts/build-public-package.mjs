@@ -175,7 +175,7 @@ export async function createPublicPackage({
   if (await exists(path.join(root, "CHANGELOG.md")))
     await copyTree(path.join(root, "CHANGELOG.md"), path.join(stage, "CHANGELOG.md"));
   const internal = path.join(stage, "node_modules", backendName);
-  for (const entry of ["bin.js", "worker.js"]) {
+  for (const entry of ["bin.js", "worker.js", "usage-log.js"]) {
     const source = path.join(backendRoot, "dist", entry);
     assertPackage(
       await exists(source),

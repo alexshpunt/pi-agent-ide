@@ -11,7 +11,7 @@ try {
   // Bundle private source aliases so the installed backend needs only its runtime dependencies.
   await build({
     absWorkingDir: root,
-    entryPoints: ["src/bin.ts", "src/worker.ts"],
+    entryPoints: ["src/bin.ts", "src/worker.ts", "src/usage-log.ts"],
     outdir: scratch,
     bundle: true,
     packages: "external",
@@ -21,7 +21,7 @@ try {
     external: ["#axi-package"],
   });
   await mkdir(dist, { recursive: true });
-  for (const entry of ["bin.js", "worker.js"]) {
+  for (const entry of ["bin.js", "worker.js", "usage-log.js"]) {
     await rename(path.join(scratch, entry), path.join(dist, entry));
   }
 } finally {
