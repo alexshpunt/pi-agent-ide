@@ -93,9 +93,14 @@ it("retries a queued result after reload, but never repeats an admitted result",
   const h = harness([agent]);
   const entries: Array<Record<string, unknown>> = [];
   const queued: Array<Record<string, unknown>> = [];
+  let status: string | undefined;
   const ctx = {
     cwd: "/fixture",
-    ui: { setStatus() {} },
+    ui: {
+      setStatus(_key: string, value: string | undefined) {
+        status = value;
+      },
+    },
     sessionManager: {
       getEntries: () => entries,
       getBranch: () => entries,
@@ -149,7 +154,9 @@ it("retries a queued result after reload, but never repeats an admitted result",
   queued.length = 0; // Pi lost the undelivered steering queue during reload.
   pi = runtime();
   pi.emit("session_start", { reason: "reload" });
+  expect(status).toBeTruthy();
   await vi.waitFor(() => expect(queued).toHaveLength(1));
+  expect(status).toBeUndefined();
   const delivered = queued[0];
   pi.emit("message_end", { message: { role: "custom", ...delivered } });
   entries.push({ type: "custom_message", ...delivered, id: String(entries.length) });
