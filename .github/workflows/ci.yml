@@ -191,6 +191,10 @@ jobs:
           reporter: java-junit
           fail-on-error: false
 
+      - name: Run Unity node tests
+        if: needs.plan.outputs.full == 'true' && (always() && !cancelled())
+        run: pnpm --filter pi-agent-unity test:node
+
       - name: Run benchmark unit tests
         if: needs.plan.outputs.full == 'true'
         run: pnpm test:benchmarks

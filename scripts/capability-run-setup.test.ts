@@ -52,10 +52,14 @@ async function fixture(
       "#scripts/repository-root.ts": dataModule(
         `export const findRepositoryRoot = () => ${JSON.stringify(source)};`,
       ),
-      "./inventory.ts":
-        dataModule(`import { toolInventory as actual } from ${JSON.stringify(inventory)};
-        export { piRuntime } from ${JSON.stringify(inventory)};
-        export const toolInventory = (_, command) => actual(${JSON.stringify(repository)}, command);`),
+      "./inventory.ts": dataModule(
+        `import * as actual from ${JSON.stringify(inventory)};
+        export * from ${JSON.stringify(inventory)};
+        export const toolInventory = (_, command) => actual.toolInventory(${JSON.stringify(repository)}, command);
+        export const herdrInventory = (_, command) => actual.herdrInventory(${JSON.stringify(repository)}, command);
+        export const unityInventory = (_, command) => actual.unityInventory(${JSON.stringify(repository)}, command);
+        export const webSearchInventory = (_, command) => actual.webSearchInventory(${JSON.stringify(repository)}, command);`,
+      ),
     };
     const auth = path.join(root, "auth");
     if (prerequisite) {

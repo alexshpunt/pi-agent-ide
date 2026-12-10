@@ -74,7 +74,7 @@ test.each([
     throw Error("Unexpected issue search");
   });
   await expect(search({ ...base, scope }, ".")).rejects.toThrow(
-    /LINEAR_(?:INVALID_SEARCH_SCOPE|IDENTITY_MISMATCH)/u,
+    /LINEAR_(?:INVALID_SEARCH_SCOPE|PARENT_SCOPE_REQUIRED|IDENTITY_MISMATCH)/u,
   );
   expect(commands.filter(([command]) => command === "search")).toEqual([]);
 });
