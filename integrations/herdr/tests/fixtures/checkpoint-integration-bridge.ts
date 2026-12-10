@@ -95,9 +95,10 @@ export default async function checkpointFixture(pi: ExtensionAPI) {
         details = { receipt,
           ordinaryReported: reports.some((report) => report.target.terminal === ordinary.terminal),
           transferredReported: reports.some((report) => report.target.terminal === target.terminal),
-          ordinaryReport: reports.find((report) => report.target.terminal === ordinary.terminal) };
+          ordinaryReport: reports.find((report) => report.target.terminal === ordinary.terminal),
+          transferredReport: reports.find((report) => report.target.terminal === target.terminal) };
       } else if (args.phase === "checkpoint") {
-        pi.events.emit("pi-compact:prepare-checkpoints", { ctx, compactionId: "fixture-compaction" });
+        pi.events.emit("pi-compact:prepare-checkpoints", { ctx, compactionId: "fixture-compaction", archivesOtherBranches: true });
         details = {};
       } else {
         await waitFor(() => inspections >= 2, "restored helper inspection");
@@ -107,10 +108,12 @@ export default async function checkpointFixture(pi: ExtensionAPI) {
         const duplicate = receive(gain());
         const ordinaryReport = JSON.parse(process.env.HERDR_CHECKPOINT_REPORT ?? "null") as OwnershipReport;
         const duplicateStop = receive({ version: 1, kind: "report", recipient: recipient(), ...ordinaryReport });
+        const transferredReport = JSON.parse(process.env.HERDR_CHECKPOINT_TRANSFERRED_REPORT ?? "null") as OwnershipReport;
+        const duplicateTransferredStop = receive({ version: 1, kind: "report", recipient: recipient(), ...transferredReport });
         const repeatedReports = reports.length;
         reply = "shard-17-next-result";
         await waitFor(() => reports.length > repeatedReports, "new helper stop");
-        details = { baseline, duplicate, duplicateStop, repeatedReports, newReports: reports.length - repeatedReports,
+        details = { baseline, duplicate, duplicateStop, duplicateTransferredStop, repeatedReports, newReports: reports.length - repeatedReports,
           newReport: reports.at(-1)?.report.content };
       }
       return { content: [{ type: "text", text: "Fixture complete" }], details };

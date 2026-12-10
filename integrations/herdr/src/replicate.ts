@@ -56,8 +56,8 @@ export const REPLICA_MESSAGE = STOP_MESSAGE;
 export const REPLICA_CLOSED = "herdr-replica-closed";
 export const HELPER_TAMED = "herdr-helper-tamed";
 export const HELPER_IDENTITY = "herdr-helper-identity";
-const HELPER_ACTIVE = "herdr-helper-active";
-const HELPER_WAKE_RESET = "herdr-helper-wake-reset";
+export const HELPER_ACTIVE = "herdr-helper-active";
+export const HELPER_WAKE_RESET = "herdr-helper-wake-reset";
 export const namePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 /** How long a new replica may take to start answering before the original hears that it did not start. */
 const STARTUP_MS = 180_000;
