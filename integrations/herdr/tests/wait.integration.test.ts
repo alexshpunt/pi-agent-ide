@@ -165,6 +165,8 @@ test.each(["after", "during"])(
           assistantMessage([text("Result received.", once)]),
           calls(["pending-again", "herdr_wait_fixture", { pending: true }]),
           assistantMessage([text("No duplicate.", once)]),
+          calls(["pending-resume", "herdr_wait_fixture", { pending: true }]),
+          assistantMessage([text("Resumed.", once)]),
         ],
       }).run("/wait-fixture-reload");
       await ide.record(result.artifacts.directory);
@@ -175,6 +177,9 @@ test.each(["after", "during"])(
         items: [{ kind: "agent wait", summary: "herdr:t7", state: "waiting" }],
       });
       expect(getToolExecutionDetails(getToolExecution(result, "pending-again"))).toMatchObject({
+        items: [],
+      });
+      expect(getToolExecutionDetails(getToolExecution(result, "pending-resume"))).toMatchObject({
         items: [],
       });
       const snapshot = result.traceEvents.findLast((event) => event.type === "session_snapshot");

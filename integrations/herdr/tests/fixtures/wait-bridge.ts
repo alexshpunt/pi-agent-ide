@@ -9,7 +9,7 @@ export default async function fixture(pi: ExtensionAPI) {
   pi.on('session_start', event => {
     statuses = { ...initial };
     const state = (globalThis as Record<symbol, unknown>)[Symbol.for('herdr.wait.reload.fixture')] as { reloads: number } | undefined;
-    if (event.reason === 'reload' && (process.env.HERDR_WAIT_RELOAD_FIXTURE === 'during' || (state?.reloads ?? 0) > 0)) statuses.t7 = 'done';
+    if ((event.reason === 'reload' && (process.env.HERDR_WAIT_RELOAD_FIXTURE === 'during' || (state?.reloads ?? 0) > 0)) || (event.reason === 'resume' && (state?.reloads ?? 0) > 1)) statuses.t7 = 'done';
   });
   pi.events.on('herdr:bridge', (request: unknown) => {
     (request as { provide(api: unknown): void }).provide({ version: 1,
@@ -50,7 +50,7 @@ export default async function fixture(pi: ExtensionAPI) {
   if (process.env.HERDR_WAIT_RELOAD_FIXTURE) {
     const key = Symbol.for('herdr.wait.reload.fixture');
     const globals = globalThis as Record<symbol, unknown>;
-    const state = (globals[key] ??= { reloads: 0, delivered: false, repeated: false }) as { reloads: number; delivered: boolean; repeated: boolean };
+    const state = (globals[key] ??= { reloads: 0, delivered: false, repeated: false, resumed: false }) as { reloads: number; delivered: boolean; repeated: boolean; resumed: boolean };
     let reload: (() => Promise<void>) | undefined;
     pi.registerCommand('wait-fixture-reload', {
       description: 'Reload after starting a background wait',
@@ -70,6 +70,18 @@ export default async function fixture(pi: ExtensionAPI) {
         await ctx.reload();
       },
     });
+    pi.registerCommand('wait-fixture-resume', {
+      description: 'Switch away and resume the original session',
+      handler: async (_args, ctx) => {
+        const original = ctx.sessionManager.getSessionFile();
+        if (!original) throw new Error('Missing fixture session file');
+        await ctx.newSession({ withSession: async fresh => {
+          await fresh.switchSession(original, { withSession: async resumed => {
+            await resumed.sendUserMessage('Check the resumed session');
+          } });
+        } });
+      },
+    });
     pi.on('message_end', event => {
       if (event.message.role === 'custom' && event.message.customType === 'herdr-agents-wait') state.delivered = true;
     });
@@ -81,6 +93,9 @@ export default async function fixture(pi: ExtensionAPI) {
       } else if (state.reloads === 1 && state.delivered && !state.repeated) {
         state.repeated = true;
         setTimeout(() => pi.sendUserMessage('/wait-fixture-repeat', { expandPromptTemplates: true }), 20);
+      } else if (state.reloads === 2 && state.delivered && !state.resumed) {
+        state.resumed = true;
+        setTimeout(() => pi.sendUserMessage('/wait-fixture-resume', { expandPromptTemplates: true }), 20);
       }
     });
     pi.on('session_start', event => {
