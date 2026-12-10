@@ -26,6 +26,7 @@ The free inventory loads the optional Herdr integration with the IDE and checks 
 The paid Herdr cases exercise physical addresses and legacy ownership. Watcher tests cover reconnect, ownership and routed shared-App moves; an isolated real-Pi worktree round trip checks stop delivery. The paid bridge does not move an agent between cores and does not establish Teleport coverage.
 
 Reload deduplication is watcher replay, not a model action. Focused watcher tests replay fenced stop receipts when a parallel launch saves a helper's identity before its tool result. They also check that both helpers can deliver new stops after reload, even with identical reply text. The executable launch and messaging cases do not verify replay.
+Background `wait_for_agents` recovery across a Pi reload is covered by the scripted real-Pi wait test, not the executable paid cases. The direct and Codemode routes do not verify recovery or redelivery after reload.
 
 A sidebar ownership transfer is an App action, not an agent tool call. Focused watcher tests check fenced report admission and exact ownership epochs, including a late tame claim or release after a transfer; the scripted real-Pi ownership cutover cases check queued and persisted receipts, question deferral, stop catch-up, and redelivery after TUI cancel or dequeue. Existing executable Herdr tool cases do not exercise sidebar transfers or establish live App coverage.
 
