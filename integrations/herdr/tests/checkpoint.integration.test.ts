@@ -22,7 +22,9 @@ type Entry = {
   type: string;
   id?: string;
   parentId?: string | null;
+  cwd?: string;
   customType?: string;
+  details?: { terminal?: string };
   data?: { owner?: string; covers?: string[] };
 };
 
@@ -55,9 +57,10 @@ test("checkpoint reload preserves followed helper and suppresses its already rep
       cwd,
       isolateUserResources: true,
       extensions,
-      tools: ["checkpoint_fixture"],
+      tools: ["replicate", "checkpoint_fixture"],
       timeoutMs: 90_000,
       conversation: [
+        call("launch", "replicate", { name: "ordinary", task: "Inspect the fixture." }),
         call("seed", "checkpoint_fixture", { phase: "seed" }),
         call("checkpoint", "checkpoint_fixture", { phase: "checkpoint" }),
         assistantMessage([text("Saved.", once)]),
@@ -65,7 +68,8 @@ test("checkpoint reload preserves followed helper and suppresses its already rep
     }).run("Exercise ownership and save a checkpoint.");
     expect(getToolExecution(seed, "seed").isError).toBe(false);
     expect(getToolExecutionDetails(getToolExecution(seed, "seed"))).toMatchObject({
-      reportCount: 1,
+      ordinaryReported: true,
+      transferredReported: true,
     });
     expect(getToolExecution(seed, "checkpoint").isError).toBe(false);
     const saved = await PiRun.open(seed.artifacts.run);
@@ -89,10 +93,21 @@ test("checkpoint reload preserves followed helper and suppresses its already rep
       .map((entry) => entry.customType);
     expect(removedTypes).toContain("herdr-ownership");
     expect(removedTypes).toContain("herdr-replica");
+    const ordinaryStop = entries.find(
+      (entry) => entry.customType === "herdr-replica" && entry.details?.terminal === "t10",
+    );
+    const transferredStop = entries.find(
+      (entry) => entry.customType === "herdr-replica" && entry.details?.terminal === "t9",
+    );
+    expect(ordinaryStop?.id && covered.has(ordinaryStop.id)).toBe(true);
+    expect(transferredStop?.id && covered.has(transferredStop.id)).toBe(false);
     const fullPath = path.join(cwd, "full.jsonl");
     const checkpointPath = path.join(cwd, "checkpoint.jsonl");
     const save = (file: string, rows: Entry[]) =>
-      writeFile(file, `${rows.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+      writeFile(
+        file,
+        `${rows.map((entry) => JSON.stringify(entry.type === "session" ? { ...entry, cwd } : entry)).join("\n")}\n`,
+      );
     await save(fullPath, withoutEntries(entries, new Set([checkpoint.id])));
     await save(checkpointPath, withoutEntries(entries, new Set(checkpoint.data.covers)));
 
@@ -107,7 +122,13 @@ test("checkpoint reload preserves followed helper and suppresses its already rep
         extensions,
         tools: ["checkpoint_fixture"],
         timeoutMs: 90_000,
-        environment: { HERDR_CHECKPOINT_SESSION: session },
+        environment: {
+          HERDR_CHECKPOINT_SESSION: session,
+          HERDR_CHECKPOINT_REPORT: JSON.stringify(
+            (getToolExecutionDetails(getToolExecution(seed, "seed")) as { ordinaryReport: unknown })
+              .ordinaryReport,
+          ),
+        },
         conversation: [
           call("probe", "checkpoint_fixture", { phase: "probe" }),
           assistantMessage([text("Done.", once)]),
@@ -120,6 +141,7 @@ test("checkpoint reload preserves followed helper and suppresses its already rep
     const restored = await probe("restored", checkpointPath);
     expect(replay).toMatchObject({
       duplicate: { state: "persisted" },
+      duplicateStop: { state: "persisted" },
       baseline: { state: "observed" },
       repeatedReports: 0,
       newReports: 1,

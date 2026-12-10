@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -9,7 +10,11 @@ export default async function checkpointFixture(pi: ExtensionAPI) {
   let session = "";
   let reply = "shard-17-result";
   let inspections = 0;
+  let ordinaryInspections = 0;
   let reports: OwnershipReport[] = [];
+  let replica: { reply: string; at: string } | undefined;
+  const savedReport = JSON.parse(process.env.HERDR_CHECKPOINT_REPORT ?? "null") as OwnershipReport | null;
+  const ordinary = { terminal: "t10", session: savedReport?.target.session ?? "replica-session", pid: 20, root: "t10" };
   const target = { terminal: "t9", session: "helper-session", pid: 19, root: "t9" };
   const recipient = () => ({ terminal: "t1", session });
   const gain = () => ({
@@ -32,19 +37,37 @@ export default async function checkpointFixture(pi: ExtensionAPI) {
     session = ctx.sessionManager.getSessionId();
     reply = "shard-17-result";
     inspections = 0;
+    ordinaryInspections = 0;
     reports = [];
+    replica = { reply: "ordinary-result", at: "2099-12-06T09:00:01Z" };
   });
   pi.events.on("herdr:bridge", (event: unknown) => {
     (event as { provide(api: unknown): void }).provide({
       version: 1,
-      async command(name: string) {
-        if (name === "agent.list") return { agents: [{ ...gain().target, state: "live" }] };
-        if (name === "agent.helper-locate") return { ...target, revision: 12 };
-        if (name === "agent.ownership") return { owner: recipient(), revision: 12 };
+      async command(name: string, args: Record<string, unknown>) {
+        if (name === "agent.replicate") {
+          const header = JSON.parse((await readFile(String(args.session), "utf8")).split("\n", 1)[0]) as { id: string };
+          ordinary.session = header.id;
+          replica = { reply: "inherited", at: "2026-11-19T00:00:00Z" };
+          return { terminal: ordinary.terminal, tab: "tb10", space: "sp1" };
+        }
+        if (name === "agent.list") return { agents: [
+          { ...gain().target, state: "live" },
+          { ...ordinary, name: "ordinary", status: "done", state: "live" },
+        ] };
+        if (name === "agent.helper-locate") return args.terminal === ordinary.terminal ? null : { ...target, revision: 12 };
+        if (name === "agent.ownership") return { owner: recipient(), revision: args.terminal === ordinary.terminal ? 0 : 12 };
         if (name === "agent.inspect") {
+          if (args.terminal === ordinary.terminal) {
+            ordinaryInspections++;
+            return { ...ordinary, name: "ordinary", state: "live", inspection: {
+            busy: false, pending: [{ kind: "shell", summary: "shell:fixture", state: "running", wakes: true, wakeOn: "completion", startedAt: 1796900000000 }],
+            omitted: { calls: 0, reasoning: 0 }, events: [{ kind: "reply", at: replica?.at, text: replica?.reply }],
+          } };
+          }
           inspections++;
           return { ...target, state: "live", inspection: {
-            busy: false, pending: [], omitted: { calls: 0, reasoning: 0 },
+            busy: false, pending: [{ kind: "shell", summary: "shell:transfer", state: "running", wakes: true, wakeOn: "completion", startedAt: 1796900000000 }], omitted: { calls: 0, reasoning: 0 },
             events: [{ kind: "reply", at: "2026-12-06T09:00:00Z", text: reply }],
           } };
         }
@@ -64,21 +87,30 @@ export default async function checkpointFixture(pi: ExtensionAPI) {
       let details: Record<string, unknown>;
       if (args.phase === "seed") {
         const receipt = receive(gain());
-        await waitFor(() => reports.length > 0, "initial helper stop");
-        details = { receipt, reportCount: reports.length };
+        if (!replica) throw new Error("Ordinary replica was not launched");
+        await waitFor(() => ordinaryInspections >= 2, "ordinary replica baseline");
+        replica = { reply: "ordinary-result", at: "2099-12-06T09:00:01Z" };
+        await waitFor(() => reports.some((report) => report.target.terminal === ordinary.terminal) &&
+          reports.some((report) => report.target.terminal === target.terminal), "both helper stops");
+        details = { receipt,
+          ordinaryReported: reports.some((report) => report.target.terminal === ordinary.terminal),
+          transferredReported: reports.some((report) => report.target.terminal === target.terminal),
+          ordinaryReport: reports.find((report) => report.target.terminal === ordinary.terminal) };
       } else if (args.phase === "checkpoint") {
         pi.events.emit("pi-compact:prepare-checkpoints", { ctx, compactionId: "fixture-compaction" });
         details = {};
       } else {
         await waitFor(() => inspections >= 2, "restored helper inspection");
         // Allow the original stop to pass through the same asynchronous watch path.
-        await sleep(500);
+        await sleep(2_500);
         const baseline = receive({ version: 1, kind: "baseline", id: "baseline", recipient: recipient(), target, revision: 12 });
         const duplicate = receive(gain());
+        const ordinaryReport = JSON.parse(process.env.HERDR_CHECKPOINT_REPORT ?? "null") as OwnershipReport;
+        const duplicateStop = receive({ version: 1, kind: "report", recipient: recipient(), ...ordinaryReport });
         const repeatedReports = reports.length;
         reply = "shard-17-next-result";
         await waitFor(() => reports.length > repeatedReports, "new helper stop");
-        details = { baseline, duplicate, repeatedReports, newReports: reports.length - repeatedReports,
+        details = { baseline, duplicate, duplicateStop, repeatedReports, newReports: reports.length - repeatedReports,
           newReport: reports.at(-1)?.report.content };
       }
       return { content: [{ type: "text", text: "Fixture complete" }], details };
