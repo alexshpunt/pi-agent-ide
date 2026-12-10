@@ -266,7 +266,8 @@ export async function makeRuntime(context: MainContext): Promise<Runtime> {
   });
   connection = new NamedConnections({
     env: { ...env, LINEAR_AXI_MCP_URL: url },
-    fetchImpl: observedFetch,
+    // Credential verification can use a new profile, not the selected one.
+    fetchImpl: usageFetch({ env, mcpUrl: url, identity: async () => undefined }),
   });
   const preflightCache = context.client
     ? undefined
