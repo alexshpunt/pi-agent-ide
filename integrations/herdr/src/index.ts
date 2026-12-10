@@ -40,6 +40,7 @@ import { registerSubagent } from "./subagent.ts";
 import { registerPark } from "./park.ts";
 import { parkedAddress } from "./parked.ts";
 import { registerRecovery } from "./recovery.ts";
+import { registerCheckpoint } from "./checkpoint.ts";
 
 /**
  * Delete refusals whose text is the instruction: an agent sees only a thrown error's code, so these
@@ -146,6 +147,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
       return Number(value) * 1000;
     },
   );
+  registerCheckpoint(pi, replicas);
   registerSubagent(pi, replicas, () => owner);
   registerPark(pi, replicas, () => owner);
   const inputResolver: ResourceResolver = {

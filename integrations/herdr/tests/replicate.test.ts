@@ -11,6 +11,7 @@ import {
 import type { OwnershipReport, Receipt, WatchChange } from "#herdr/ownership-events.ts";
 import { HerdrService } from "#herdr/service.ts";
 import { AgentWaiter } from "#herdr/wait.ts";
+import { registerCheckpoint } from "#herdr/checkpoint.ts";
 import { helperPendingItem } from "#herdr/pending.ts";
 import type { AgentExit } from "#herdr/timeline.ts";
 
@@ -655,6 +656,207 @@ describe("ownership cutover", () => {
       answer(replica, "new-owner-result");
       await until(() => reports.length > 0);
       expect(reports[0].report.content).toContain("new-owner-result");
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("replays a checkpoint after old stops are trimmed, including later records and other branches", () => {
+    const h = harness({
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: false,
+      answers: false,
+    });
+    const launch = {
+      id: "launch",
+      type: "custom",
+      customType: HELPER_TAMED,
+      data: { owner: "owner", terminal: "t9", name: "helper" },
+    };
+    const stop = (id: string, signature: string) => ({
+      id,
+      type: "custom_message",
+      customType: REPLICA_MESSAGE,
+      details: { owner: "owner", terminal: "t9", signature, status: "idle", final: false },
+    });
+    const old = stop("stop1", "first");
+    const latest = stop("stop2", "last");
+    let entries: object[] = [launch, old, latest];
+    let branch = entries;
+    const context = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch, getEntries: () => entries },
+    };
+    try {
+      const state = h.watcher.snapshot(context as never);
+      expect(state.replicas).toMatchObject([{ terminal: "t9", after: "last" }]);
+      const checkpoint = {
+        id: "checkpoint",
+        type: "custom",
+        customType: "pi-compact:checkpoint",
+        data: {
+          owner: "herdr",
+          version: 1,
+          state: { replica: JSON.parse(JSON.stringify(state)) as unknown },
+        },
+      };
+      entries = [launch, checkpoint, stop("stop3", "new")];
+      branch = entries;
+      expect(h.watcher.snapshot(context as never).replicas).toMatchObject([
+        { terminal: "t9", after: "new" },
+      ]);
+      const repeated = h.watcher.snapshot(context as never);
+      const checkpoint2 = {
+        ...checkpoint,
+        id: "checkpoint2",
+        data: {
+          ...checkpoint.data,
+          state: { replica: JSON.parse(JSON.stringify(repeated)) as unknown },
+        },
+      };
+      entries = [launch, checkpoint, checkpoint2];
+      branch = entries;
+      expect(h.watcher.snapshot(context as never).replicas).toMatchObject([
+        { terminal: "t9", after: "new" },
+      ]);
+      branch = [launch];
+      expect(h.watcher.snapshot(context as never).replicas).toMatchObject([{ terminal: "t9" }]);
+      expect(h.watcher.snapshot(context as never).replicas[0].after).toBeUndefined();
+      expect(h.calls).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("preserves transferred helper reports on another branch after checkpoint trimming", () => {
+    const h = harness({
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: false,
+      answers: false,
+    });
+    const gain = change("gain", 6);
+    const transfer = {
+      id: "transfer",
+      type: "custom",
+      customType: "herdr-ownership-transfer",
+      data: gain,
+    };
+    const stop = {
+      id: "stop",
+      type: "custom_message",
+      customType: REPLICA_MESSAGE,
+      details: {
+        owner: "owner",
+        terminal: "t9",
+        signature: "delivered",
+        status: "idle",
+        final: false,
+        ownershipEpoch: { target: gain.target, revision: gain.revision },
+      },
+    };
+    const other = { id: "other", type: "custom", customType: "other" };
+    let entries: object[] = [transfer, other, stop];
+    let branch: object[] = [transfer, stop];
+    const context = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: {
+        getBranch: () => branch,
+        getEntries: () => entries,
+      },
+    };
+    let handler: (event: unknown) => void = () => {};
+    let data: { covers: string[] } | undefined;
+    const pi = {
+      events: {
+        on: (_: string, callback: (event: unknown) => void) => {
+          handler = callback;
+        },
+      },
+      appendEntry: (_: string, value: { covers: string[] }) => {
+        data = value;
+      },
+    };
+    try {
+      branch = [transfer, other];
+      const full = h.watcher.snapshot(context as never);
+      expect(full.replicas).toMatchObject([{ terminal: "t9", after: "delivered" }]);
+      branch = [transfer, stop];
+      registerCheckpoint(pi as never, h.watcher);
+      handler({ ctx: context });
+      if (!data) throw new Error("Checkpoint was not written");
+      const covers = data.covers;
+      const checkpoint = {
+        id: "checkpoint",
+        type: "custom",
+        customType: "pi-compact:checkpoint",
+        data,
+      };
+      entries = [
+        ...entries.filter((entry) => !covers.includes((entry as { id: string }).id)),
+        checkpoint,
+      ];
+      branch = [transfer, other];
+      expect(h.watcher.snapshot(context as never)).toEqual(full);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("preserves session-wide transfers and parked helpers in checkpoints", () => {
+    const h = harness({
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: false,
+      answers: false,
+    });
+    const transfer = {
+      id: "transfer",
+      type: "custom",
+      customType: "herdr-ownership-transfer",
+      data: change("gain", 6),
+    };
+    const closed = {
+      id: "close",
+      type: "custom",
+      customType: REPLICA_CLOSED,
+      data: { owner: "owner", terminal: "other", parked: { bookmark: "pk-1", name: "parked" } },
+    };
+    let entries: object[] = [transfer, closed];
+    let branch: object[] = [closed];
+    const context = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch, getEntries: () => entries },
+    };
+    try {
+      const state = h.watcher.snapshot(context as never);
+      expect(state.transfers).toEqual([change("gain", 6)]);
+      expect(state.parked).toEqual([{ terminal: "other", bookmark: "pk-1", name: "parked" }]);
+      const checkpoint = {
+        id: "checkpoint",
+        type: "custom",
+        customType: "pi-compact:checkpoint",
+        data: { owner: "herdr", version: 1, state: { replica: state } },
+      };
+      const loss = {
+        id: "loss",
+        type: "custom",
+        customType: "herdr-ownership-transfer",
+        data: change("loss", 7),
+      };
+      entries = [checkpoint, loss];
+      branch = [checkpoint];
+      const restored = h.watcher.snapshot(context as never);
+      expect(restored.replicas).toEqual([]);
+      expect(restored.transfers).toEqual([change("gain", 6), change("loss", 7)]);
+      expect(restored.parked).toEqual(state.parked);
     } finally {
       h.watcher.dispose();
     }

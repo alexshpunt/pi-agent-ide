@@ -3,6 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { clean, oneLine } from "./timeline.ts";
+import { secondaryState, stringArray } from "./checkpoint-secondary.ts";
 
 export const TRANSFER_MESSAGE = "herdr-ownership";
 export const STOP_MESSAGE = "herdr-replica";
@@ -96,6 +97,25 @@ function transferText(event: TransferEvent): string {
     : `Your new owner is ${owner}.`;
 }
 
+export function snapshotOwnership(ctx: ExtensionContext): { receipts: string[] } {
+  const receipts = new Set<string>();
+  for (const entry of ctx.sessionManager.getEntries()) {
+    const saved = record(secondaryState(entry, "ownership"));
+    for (const receipt of stringArray(saved?.receipts)) receipts.add(receipt);
+    if (
+      entry.type !== "custom_message" ||
+      (entry.customType !== TRANSFER_MESSAGE && entry.customType !== STOP_MESSAGE)
+    )
+      continue;
+    const details = record(entry.details);
+    if (
+      typeof details?.ownershipEventId === "string" &&
+      typeof details.ownershipRecipientSession === "string"
+    )
+      receipts.add(JSON.stringify([details.ownershipEventId, details.ownershipRecipientSession]));
+  }
+  return { receipts: [...receipts] };
+}
 function knownMessage(context: ExtensionContext, id: string, session: string): Receipt | undefined {
   const manager = context.sessionManager;
   const entry = manager.getEntries().findLast((entry) => {
@@ -104,7 +124,8 @@ function knownMessage(context: ExtensionContext, id: string, session: string): R
     const details = record(entry.details);
     return details?.ownershipEventId === id && details.ownershipRecipientSession === session;
   });
-  if (!entry) return undefined;
+  if (!entry && !snapshotOwnership(context).receipts.includes(JSON.stringify([id, session])))
+    return undefined;
   const file = manager.getSessionFile();
   // Pi keeps custom entries in memory until a fresh session starts a conversation.
   return { state: file && existsSync(file) ? "persisted" : "queued" };

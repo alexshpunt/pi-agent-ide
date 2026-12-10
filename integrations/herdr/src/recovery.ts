@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { hiddenNotice } from "./hidden-notice.ts";
+import { branchState, stringArray } from "./checkpoint-secondary.ts";
 import {
   agentStatusOf,
   appReason,
@@ -233,6 +234,68 @@ function describeOutcome(item: RecoveryItem): string {
     ? "The recovered Herdr read could not be presented. Repeat the read."
     : "The recovered Herdr action could not be confirmed. Inspect its effects before retrying.";
 }
+function savedRecovery(ctx: ExtensionContext) {
+  const previous = record(branchState(ctx, "recovery"));
+  const recovery = new Set(stringArray(previous?.recovery));
+  const tool = new Set(stringArray(previous?.tool));
+  const wakeFailures = new Set(stringArray(previous?.wakeFailures));
+  for (const entry of ctx.sessionManager.getBranch()) {
+    let values: unknown[];
+    let target: Set<string>;
+    if (entry.type === "custom_message" && entry.customType === DELIVERY) {
+      values = [record(entry.details)?.items];
+      target = recovery;
+    } else if (entry.type === "message" && entry.message.role === "toolResult") {
+      const details = record(entry.message.details);
+      const name = entry.message.toolName;
+      const action = record(record(details?.metadata)?.semanticAction);
+      values = [];
+      target = tool;
+      if (
+        name === "write" &&
+        isHerdr(action, true) &&
+        action?.ok === false &&
+        record(action.error)?.code === "HERDR_WAKE_FAILED"
+      ) {
+        values.push(action.herdrReceipts);
+        target = wakeFailures;
+      } else if (entry.message.isError) continue;
+      if ((name === "read" || name === "search") && isHerdr(details, true))
+        values.push(details?.herdrReceipts);
+      if (
+        (name === "replicate" || name === "subagent" || name === "park" || name === "restore") &&
+        isHerdr(details, false)
+      )
+        values.push(details?.herdrReceipts);
+      if (target === tool && (name === "write" || name === "delete") && isHerdr(action, true))
+        values.push(action?.herdrReceipts);
+      if (name === "read" && Array.isArray(details?.resources)) {
+        for (const resource of details.resources as unknown[]) {
+          const resourceDetails = record(record(resource)?.details);
+          if (isHerdr(resourceDetails, true)) values.push(resourceDetails?.herdrReceipts);
+        }
+      }
+    } else continue;
+    for (const items of values) {
+      if (!Array.isArray(items)) continue;
+      for (const value of items as unknown[]) {
+        const item = record(value);
+        if (item && typeof item.id === "string" && typeof item.revision === "string")
+          target.add(key({ id: item.id, revision: item.revision }));
+      }
+    }
+  }
+  return { recovery, tool, wakeFailures };
+}
+
+export function snapshotRecovery(ctx: ExtensionContext) {
+  const saved = savedRecovery(ctx);
+  return {
+    recovery: [...saved.recovery],
+    tool: [...saved.tool],
+    wakeFailures: [...saved.wakeFailures],
+  };
+}
 /** Deliver interrupted App outcomes only after they are written into the originating session. */
 export function registerRecovery(
   pi: ExtensionAPI,
@@ -263,58 +326,6 @@ export function registerRecovery(
     );
     return next;
   };
-  const saved = (ctx: ExtensionContext) => {
-    const recovery = new Set<string>();
-    const tool = new Set<string>();
-    const wakeFailures = new Set<string>();
-    for (const entry of ctx.sessionManager.getBranch()) {
-      let values: unknown[];
-      let target: Set<string>;
-      if (entry.type === "custom_message" && entry.customType === DELIVERY) {
-        values = [record(entry.details)?.items];
-        target = recovery;
-      } else if (entry.type === "message" && entry.message.role === "toolResult") {
-        const details = record(entry.message.details);
-        const name = entry.message.toolName;
-        const action = record(record(details?.metadata)?.semanticAction);
-        values = [];
-        target = tool;
-        if (
-          name === "write" &&
-          isHerdr(action, true) &&
-          action?.ok === false &&
-          record(action.error)?.code === "HERDR_WAKE_FAILED"
-        ) {
-          values.push(action.herdrReceipts);
-          target = wakeFailures;
-        } else if (entry.message.isError) continue;
-        if ((name === "read" || name === "search") && isHerdr(details, true))
-          values.push(details?.herdrReceipts);
-        if (
-          (name === "replicate" || name === "subagent" || name === "park" || name === "restore") &&
-          isHerdr(details, false)
-        )
-          values.push(details?.herdrReceipts);
-        if (target === tool && (name === "write" || name === "delete") && isHerdr(action, true))
-          values.push(action?.herdrReceipts);
-        if (name === "read" && Array.isArray(details?.resources)) {
-          for (const resource of details.resources as unknown[]) {
-            const resourceDetails = record(record(resource)?.details);
-            if (isHerdr(resourceDetails, true)) values.push(resourceDetails?.herdrReceipts);
-          }
-        }
-      } else continue;
-      for (const items of values) {
-        if (!Array.isArray(items)) continue;
-        for (const value of items as unknown[]) {
-          const item = record(value);
-          if (item && typeof item.id === "string" && typeof item.revision === "string")
-            target.add(key({ id: item.id, revision: item.revision }));
-        }
-      }
-    }
-    return { recovery, tool, wakeFailures };
-  };
   const collect = (ctx: ExtensionContext, epoch: number, reserve = false) =>
     run(async () => {
       const session = ctx.sessionManager.getSessionId();
@@ -329,7 +340,7 @@ export function registerRecovery(
       // Pi defers creating a new session file until a user or assistant message exists.
       const seen =
         sessionFile && (options.sessionFileExists ?? existsSync)(sessionFile)
-          ? saved(ctx)
+          ? savedRecovery(ctx)
           : {
               recovery: new Set<string>(),
               tool: new Set<string>(),
