@@ -58,6 +58,41 @@ const COMMANDS: Readonly<Record<string, Command | undefined>> = {
       2,
     );
   },
+  "usage-probe": async (args, runtime) => {
+    if (args.length > 0) throw usage("usage-probe takes no arguments", []);
+    const connection = runtime.connection;
+    if (!connection) return "";
+    const status = await connection.status();
+    const identity = status.identity?.id;
+    if (
+      !identity ||
+      !status.capabilities.native ||
+      !(await reserveLinearUsageProbe({
+        identity,
+        directory: join(piAgentDir(runtime.env), "linear-usage"),
+      }))
+    )
+      return "";
+    const tokenProvider = new LinearAppTokenProvider({ env: runtime.env, connection });
+    const authorization = await tokenProvider.getAuthorization();
+    const observed = usageFetch({
+      env: { ...runtime.env, LINEAR_USAGE_SOURCE: "linear-usage-probe" },
+      mcpUrl: runtime.mcpUrl,
+      identity: async () => identity,
+    });
+    const endpoint = runtime.env.LINEAR_AXI_GRAPHQL_URL ?? "https://api.linear.app/graphql";
+    const init: RequestInit = {
+      method: "POST",
+      headers: { authorization, "content-type": "application/json" },
+      body: JSON.stringify({ query: "query LinearUsageProbe { rateLimitStatus { __typename } }" }),
+      signal: AbortSignal.timeout(3000),
+    };
+    const response = runtime.preflightCache
+      ? await runtime.preflightCache.fetch(endpoint, init, observed)
+      : await observed(endpoint, init);
+    await response.body?.cancel();
+    return "";
+  },
   init: initCommand,
   search: searchCommand,
   resources: resourceCommand,
@@ -228,39 +263,6 @@ export async function makeRuntime(context: MainContext): Promise<Runtime> {
     env,
     mcpUrl: url,
     identity: async () => (await connection.status()).identity?.id,
-    probe: async (identity) => {
-      const status = await connection.status();
-      if (
-        !status.capabilities.native ||
-        !(await reserveLinearUsageProbe({
-          identity,
-          directory: join(piAgentDir(env), "linear-usage"),
-        }))
-      )
-        return;
-      const authorization = await tokenProvider.getAuthorization();
-      const probeFetch = usageFetch({
-        env: { ...env, LINEAR_USAGE_SOURCE: "linear-usage-probe" },
-        mcpUrl: url,
-        identity: async () => identity,
-      });
-      const sendProbe: typeof fetch = preflightCache
-        ? (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-            preflightCache.fetch(input, init, probeFetch)
-        : probeFetch;
-      const response = await sendProbe(
-        env.LINEAR_AXI_GRAPHQL_URL ?? "https://api.linear.app/graphql",
-        {
-          method: "POST",
-          headers: { authorization, "content-type": "application/json" },
-          body: JSON.stringify({
-            query: "query LinearUsageProbe { rateLimitStatus { __typename } }",
-          }),
-          signal: AbortSignal.timeout(3000),
-        },
-      );
-      await response.body?.cancel();
-    },
   });
   connection = new NamedConnections({
     env: { ...env, LINEAR_AXI_MCP_URL: url },

@@ -8,7 +8,6 @@ export function usageFetch(options: {
   env: NodeJS.ProcessEnv;
   mcpUrl: string;
   identity: () => Promise<string | undefined>;
-  probe?: (identity: string) => Promise<void>;
   fetchImpl?: typeof fetch;
 }): typeof fetch {
   const directory = join(piAgentDir(options.env), "linear-usage");
@@ -17,6 +16,7 @@ export function usageFetch(options: {
     "https://api.linear.app/graphql",
     options.env.LINEAR_AXI_GRAPHQL_URL ?? "https://api.linear.app/graphql",
   ]);
+  let identityPromise: Promise<string | undefined> | undefined;
   return async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     const graphql = graphqlUrls.has(url) && (init?.method ?? "GET").toUpperCase() === "POST";
@@ -30,9 +30,13 @@ export function usageFetch(options: {
         // Unrecognized transport messages are not tool calls.
       }
     }
+    // Resolve once before dispatch: identity lookup must not delay an applied mutation's response.
+    const identity =
+      graphql || tool
+        ? await (identityPromise ??= options.identity().catch(() => undefined))
+        : undefined;
     const response = await (options.fetchImpl ?? fetch)(input, init);
     if (graphql || tool) {
-      const identity = await options.identity().catch(() => undefined);
       recordLinearUsage({
         source,
         path: graphql ? "graphql" : "mcp",
@@ -41,9 +45,6 @@ export function usageFetch(options: {
         headers: graphql ? response.headers : undefined,
         directory,
       });
-      const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-      if (tool && identity && options.probe && !signal?.aborted)
-        await options.probe(identity).catch(() => {});
     }
     return response;
   };

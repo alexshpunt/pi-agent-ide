@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { readLinearUsage, recordLinearUsage, reserveLinearUsageProbe } from "#axi/usage-log.ts";
 
@@ -37,7 +38,9 @@ void test("independent processes share observations and reserve one quota probe"
     });
     const results = await Promise.all(processes);
     assert.equal(results.filter((result) => result === "reserved").length, 1);
-    assert.equal(readLinearUsage({ directory }).entries[0]?.lastHour.calls, processes.length);
+    // Contended best-effort writes may be dropped when a short-lived process exits.
+    const calls = readLinearUsage({ directory }).entries[0]?.lastHour.calls ?? 0;
+    assert.ok(calls > 0 && calls <= processes.length);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -136,6 +139,28 @@ void test("reserves at most one probe until the interval expires or quota is fre
   }
 });
 
+void test("locked storage drops a record promptly and reports it after the next successful write", () => {
+  const directory = scratch();
+  try {
+    recordLinearUsage({ directory, source: "native", path: "mcp" });
+    const before = readLinearUsage({ directory }).droppedRecords;
+    const lock = new DatabaseSync(join(directory, "usage.sqlite"));
+    lock.exec("BEGIN EXCLUSIVE");
+    try {
+      const start = performance.now();
+      recordLinearUsage({ directory, source: "native", path: "mcp" });
+      assert.ok(performance.now() - start < 1000);
+    } finally {
+      lock.exec("ROLLBACK");
+      lock.close();
+    }
+    recordLinearUsage({ directory, source: "native", path: "mcp" });
+    assert.equal(readLinearUsage({ directory }).droppedRecords, before + 1);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 void test("missing and unavailable storage do not affect a Linear operation", async () => {
   const directory = scratch();
   try {
@@ -143,6 +168,7 @@ void test("missing and unavailable storage do not affect a Linear operation", as
       entries: [],
       budgets: [],
       truncated: false,
+      droppedRecords: 0,
     });
     const file = join(directory, "file");
     writeFileSync(file, "not a directory");

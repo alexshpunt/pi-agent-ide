@@ -15,6 +15,8 @@ import { DatabaseSync } from "node:sqlite";
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 const MAX_EVENTS = 50_000;
+const BUSY_TIMEOUT_MS = 50;
+const pendingDroppedRecords = new Map<string, number>();
 const FIELDS = [
   "requests-limit",
   "requests-remaining",
@@ -49,6 +51,8 @@ export interface LinearUsageReport {
   budgets: LinearUsageBudget[];
   /** Counts can be incomplete when the capacity limit was reached during the last day. */
   truncated: boolean;
+  /** Lifetime known drops, including unflushed drops in this process. */
+  droppedRecords: number;
 }
 
 function directoryPath(directory?: string): string {
@@ -77,7 +81,7 @@ function openDatabase(directory: string): DatabaseSync {
   );
   closeSync(fd);
   if (process.platform !== "win32") chmodSync(file, 0o600);
-  const db = new DatabaseSync(file, { timeout: 2000 });
+  const db = new DatabaseSync(file, { timeout: BUSY_TIMEOUT_MS });
   try {
     db.exec(`PRAGMA journal_mode=DELETE;
       CREATE TABLE IF NOT EXISTS events (
@@ -121,6 +125,7 @@ export function recordLinearUsage(options: {
   now?: number;
 }): void {
   let db: DatabaseSync | undefined;
+  const directory = directoryPath(options.directory);
   try {
     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/u.test(options.source)) return;
     const paths: ReadonlySet<unknown> = new Set(["graphql", "mcp"]);
@@ -161,12 +166,20 @@ export function recordLinearUsage(options: {
           "INSERT INTO metadata(key, value) VALUES ('truncated_at', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         ).run(now);
       }
+      const dropped = pendingDroppedRecords.get(directory) ?? 0;
+      if (dropped) {
+        db.prepare(
+          "INSERT INTO metadata(key, value) VALUES ('dropped_records', ?) ON CONFLICT(key) DO UPDATE SET value=value+excluded.value",
+        ).run(dropped);
+      }
       db.exec("COMMIT");
+      pendingDroppedRecords.delete(directory);
     } catch (error) {
       db.exec("ROLLBACK");
       throw error;
     }
   } catch {
+    pendingDroppedRecords.set(directory, (pendingDroppedRecords.get(directory) ?? 0) + 1);
     // Observability must not turn a successful mutation into a retryable failure.
   } finally {
     try {
@@ -239,7 +252,12 @@ export function readLinearUsage(
 ): LinearUsageReport {
   const directory = directoryPath(options.directory);
   if (!existsSync(join(directory, "usage.sqlite")))
-    return { entries: [], budgets: [], truncated: false };
+    return {
+      entries: [],
+      budgets: [],
+      truncated: false,
+      droppedRecords: pendingDroppedRecords.get(directory) ?? 0,
+    };
   const db = openDatabase(directory);
   try {
     const now = options.now ?? Date.now();
@@ -291,6 +309,10 @@ export function readLinearUsage(
       entries: [...entries.values()],
       budgets: [...budgets.values()],
       truncated: typeof truncatedAt === "number" && truncatedAt >= now - DAY && truncatedAt <= now,
+      droppedRecords:
+        Number(
+          db.prepare("SELECT value FROM metadata WHERE key='dropped_records'").get()?.value ?? 0,
+        ) + (pendingDroppedRecords.get(directory) ?? 0),
     };
   } finally {
     db.close();

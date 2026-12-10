@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { usageFetch } from "#axi/usage-fetch.ts";
 import { readLinearUsage } from "#axi/usage-log.ts";
 import { makeRuntime, run } from "#axi/cli.ts";
+import { NamedConnections } from "#axi/named-connections.ts";
 
 void test("fake Linear GraphQL and MCP traffic appears in the shared usage command", async () => {
   const root = await mkdtemp(join(tmpdir(), "linear-usage-test-"));
@@ -63,6 +64,67 @@ void test("fake Linear GraphQL and MCP traffic appears in the shared usage comma
     const commandReport = JSON.parse(output) as typeof report;
     assert.deepEqual(commandReport, report);
     assert.ok(!JSON.stringify(report).includes("not-logged"));
+  } finally {
+    server.close();
+    await once(server, "close");
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+void test("background quota probe uses the selected connection and reserves only one request", async () => {
+  const root = await mkdtemp(join(tmpdir(), "linear-probe-test-"));
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests++;
+    response.writeHead(200, {
+      "content-type": "application/json",
+      "x-complexity": "2",
+      "x-ratelimit-requests-remaining": "42",
+    });
+    response.end(JSON.stringify({ data: { rateLimitStatus: { __typename: "RateLimitStatus" } } }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const env = {
+    PI_CODING_AGENT_DIR: root,
+    LINEAR_AXI_CONNECTION_FILE: join(root, "connection.json"),
+    LINEAR_AXI_GRAPHQL_URL: `http://127.0.0.1:${address.port}/graphql`,
+  };
+  try {
+    const manager = new NamedConnections({
+      env,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            data: {
+              viewer: {
+                id: "viewer",
+                name: "Fixture",
+                organization: { id: "org", name: "Fixture", urlKey: "fixture" },
+              },
+            },
+          }),
+        ),
+    });
+    const imported = await manager.importCredential({
+      type: "api-key",
+      token: "fixture-token",
+      name: "Fixture",
+    });
+    assert.equal(typeof imported.connectionId, "string");
+    await manager.setDefault(imported.connectionId);
+    const runtime = await makeRuntime({ env, cwd: root, stdout: process.stdout });
+    await run(["usage-probe"], runtime);
+    await run(["usage-probe"], runtime);
+    assert.equal(requests, 1);
+    const report = readLinearUsage({ directory: join(root, "linear-usage") });
+    assert.equal(
+      report.entries.find((entry) => entry.source === "linear-usage-probe")?.lastHour.complexity,
+      2,
+    );
+    assert.equal(report.budgets[0]?.quota["requests-remaining"], 42);
   } finally {
     server.close();
     await once(server, "close");
