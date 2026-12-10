@@ -49,7 +49,9 @@ export class ToolDeadlineError extends Error {
       effect === "applied"
         ? "The edit was applied. Reread the target before the next edit; do not repeat this one."
         : effect === "unknown"
-          ? "The edit effect is unknown. Check the target before retrying."
+          ? tool === "write" && target.startsWith("herdr:")
+            ? "Message delivery is unknown. Inspect the recipient before resending; do not retry without checking."
+            : "The edit effect is unknown. Check the target before retrying."
           : effect === "not-applied"
             ? "No edit was applied. Reread the target before retrying."
             : tool === "lsp_search"

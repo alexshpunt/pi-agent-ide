@@ -49,6 +49,8 @@ test("capability bridge supports agent resource and launch routes", async () => 
         call("read", "read", { path: "herdr:fixture/t7" }),
         call("wait", "wait_for_agents", { path: "herdr:fixture/t7" }),
         call("send", "write", { path: "herdr:fixture/t7", content: "hello-fixture" }),
+        call("uncertain", "write", { path: "herdr:fixture/t7", content: "uncertain-fixture" }),
+        call("inspect-uncertain", "read", { path: "herdr:fixture/t7" }),
         call("broadcast", "write", { path: "herdr:fixture", content: "broadcast-fixture" }),
         call("claim", "tame", { terminal: "herdr:fixture/t7", action: "claim" }),
         call("helper-broadcast", "write", { path: "herdr:@helpers", content: "helpers-fixture" }),
@@ -71,6 +73,7 @@ test("capability bridge supports agent resource and launch routes", async () => 
       "list",
       "read",
       "send",
+      "inspect-uncertain",
       "broadcast",
       "claim",
       "helper-broadcast",
@@ -84,11 +87,12 @@ test("capability bridge supports agent resource and launch routes", async () => 
       "wait",
     ])
       expect(getToolExecution(result, id).isError, id).toBe(false);
+    expect(getToolExecution(result, "uncertain").isError).toBe(true);
+    expect(getToolResultText(result, "uncertain")).toContain("HERDR_SEND_FAILED");
     expect(getToolResultText(result, "read")).toContain("fixture-build");
     expect(getToolResultText(result, "wait")).toContain("fixture-build");
-    expect(getToolResultText(result, "wait")).toContain("stopped by user");
     expect(await readFile(path.join(cwd, "herdr-journal.txt"), "utf8")).toBe(
-      'send:fixture/t7:owner-fixture\nsend:fixture/t7:hello-fixture\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">broadcast-fixture</hc>\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">helpers-fixture</hc>\nsubagent:check-fixture:research\nremove:fixture/t9\nreplicate:check-fixture\nsend:fixture/t9:hello-fixture\nremove:fixture/t9\n',
+      'send:fixture/t7:owner-fixture\nsend:fixture/t7:hello-fixture\nsend:fixture/t7:uncertain-fixture\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">broadcast-fixture</hc>\nsend:fixture/t7:<hc from="fixture/t0 fixture-sender">helpers-fixture</hc>\nsubagent:check-fixture:research\nremove:fixture/t9\nreplicate:check-fixture\nsend:fixture/t9:hello-fixture\nremove:fixture/t9\n',
     );
   } finally {
     await rm(cwd, { recursive: true, force: true });

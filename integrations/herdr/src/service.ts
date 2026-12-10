@@ -351,7 +351,9 @@ export class HerdrService {
           throw failure(
             "HERDR_OUTCOME_UNKNOWN",
             source,
-            `The request's outcome is unknown. Inspect its effects before retrying a mutation.${detail}`,
+            name === "agent.send"
+              ? `Delivery is unknown. Inspect ${source} before resending; do not retry without checking.`
+              : `The request's outcome is unknown. Inspect its effects before retrying a mutation.${detail}`,
             "unknown",
           );
       }
@@ -929,23 +931,13 @@ export class HerdrService {
       });
     } catch (error) {
       if (error instanceof ResourceError) throw error;
-      const reason = error instanceof Error ? error.message : String(error);
-      if (staleIdentity.test(reason))
-        throw failure(
-          "HERDR_STALE_TARGET",
-          source,
-          `The agent in ${target.terminal} changed since your last read; read it again.`,
-        );
-      // App and IPC precondition refusals happen before delivery. Other transport failures may have applied.
-      const refused =
-        /waiting for the user|blocked|still starting|startup|before acting|cannot send.*self/iu.test(
-          reason,
-        );
+      // An untyped transport error may arrive after delivery, even if its text resembles a refusal.
+      // Do not echo an unverified claim that the message was not submitted.
       throw failure(
-        refused ? "HERDR_SEND_REFUSED" : "HERDR_SEND_FAILED",
+        "HERDR_SEND_FAILED",
         source,
-        reason,
-        refused ? "not-applied" : "unknown",
+        `Delivery is unknown. Inspect ${source} before retrying; do not resend without checking.`,
+        "unknown",
       );
     }
   }

@@ -125,9 +125,9 @@ test.each([false, true])(
       const failures: Record<string, string> = {
         "read-first": "HERDR_READ_FIRST",
         "history-read-first": "HERDR_READ_FIRST",
-        stale: "HERDR_STALE_TARGET",
-        blocked: "HERDR_SEND_REFUSED",
-        starting: "HERDR_SEND_REFUSED",
+        stale: "HERDR_SEND_FAILED",
+        blocked: "HERDR_SEND_FAILED",
+        starting: "HERDR_SEND_FAILED",
         regex: "HERDR_LITERAL_ONLY",
         "delete-read-first": "HERDR_READ_FIRST",
         "delete-deadline-native": "HERDR_NOT_SUBMITTED",
@@ -145,6 +145,17 @@ test.each([false, true])(
         ).toBe(id in failures);
         if (failures[id])
           expect(JSON.stringify(getToolExecution(result, id))).toContain(failures[id]);
+      }
+      for (const id of ["stale", "blocked", "starting"]) {
+        expect(getToolExecutionDetails(getToolExecution(result, id))).toMatchObject({
+          metadata: {
+            semanticAction: {
+              ok: false,
+              effect: "unknown",
+              error: { code: "HERDR_SEND_FAILED" },
+            },
+          },
+        });
       }
       for (const [call, operation] of [
         ["list", "agent.list"],
@@ -201,7 +212,7 @@ test.each([false, true])(
       });
       const unknown = getToolResultText(result, "wake-unknown");
       expect(unknown).toContain("HERDR_OUTCOME_UNKNOWN");
-      expect(unknown).toContain("receipt-missing-fixture");
+      expect(unknown).not.toContain("receipt-missing-fixture");
       for (const [reason, nextAction] of [
         ["deadline", /wait.*retry/iu],
         ["size", /shorten.*retry/iu],
