@@ -29,7 +29,7 @@ export default async function fixture(pi: ExtensionAPI) {
       if (args.pending) {
         const items: unknown[] = [];
         pi.events.emit('agent:pending-work', { version: 1, add: (item: unknown) => items.push(item) });
-        return { content: [{ type: 'text', text: JSON.stringify(items) }], details: { items } };
+        return { content: [{ type: 'text', text: JSON.stringify(items) }], details: { items, statuses } };
       }
       if (args.terminal && args.status) statuses[args.terminal] = args.status;
       if (process.env.HERDR_WAIT_RELOAD_FIXTURE && args.status === 'done') await new Promise(resolve => setTimeout(resolve, 5000));
