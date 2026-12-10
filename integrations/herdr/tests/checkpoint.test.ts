@@ -57,6 +57,32 @@ describe("Herdr checkpoint writer", () => {
     expect(fixture.written[0]).toMatchObject({ data: { covers: ["local"] } });
   });
 
+  it("keeps transferred helper reports available when switching branches", () => {
+    const transfer = {
+      id: "gain",
+      type: "custom",
+      customType: "herdr-ownership-transfer",
+      data: { target: { terminal: "transferred" } },
+    };
+    const branch = [
+      {
+        id: "transferred-stop",
+        type: "custom_message",
+        customType: "herdr-replica",
+        details: { terminal: "transferred", ownershipEpoch: { revision: 1 } },
+      },
+      {
+        id: "ordinary-stop",
+        type: "custom_message",
+        customType: "herdr-replica",
+        details: { terminal: "ordinary", ownershipEpoch: { revision: 0 } },
+      },
+    ];
+    const fixture = setup(branch, undefined, [transfer, ...branch]);
+    fixture.request();
+    expect(fixture.written[0]).toMatchObject({ data: { covers: ["ordinary-stop"] } });
+  });
+
   it("does not commit partial state when snapshot construction fails", () => {
     const fixture = setup([], () => {
       throw new Error("snapshot failed");

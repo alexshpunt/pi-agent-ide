@@ -1,5 +1,11 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { snapshotOwnership, record, STOP_MESSAGE, TRANSFER_MESSAGE } from "./ownership-events.ts";
+import {
+  snapshotOwnership,
+  record,
+  STOP_MESSAGE,
+  TRANSFER_ENTRY,
+  TRANSFER_MESSAGE,
+} from "./ownership-events.ts";
 import { snapshotRecovery } from "./recovery.ts";
 import { snapshotWait } from "./wait.ts";
 import type { ReplicaWatcher } from "./replicate.ts";
@@ -10,14 +16,31 @@ export function registerCheckpoint(pi: ExtensionAPI, watcher: ReplicaWatcher): v
     const ctx = record(event)?.ctx as ExtensionContext | undefined;
     if (!ctx?.sessionManager) return;
     const types = [STOP_MESSAGE, TRANSFER_MESSAGE];
-    const covers = ctx.sessionManager
-      .getBranch()
-      .flatMap((entry) =>
-        (entry.type === "custom" || entry.type === "custom_message") &&
-        types.includes(entry.customType)
-          ? [entry.id]
-          : [],
-      );
+    // A transfer is session-wide: its reports can still affect a different branch.
+    // A branch-local checkpoint cannot replace those reports on that other branch.
+    const transferred = new Set<string>();
+    for (const entry of ctx.sessionManager.getEntries()) {
+      if (entry.type !== "custom" || entry.customType !== TRANSFER_ENTRY) continue;
+      const terminal = record(record(entry.data)?.target)?.terminal;
+      if (typeof terminal === "string") transferred.add(terminal);
+    }
+    const covers = ctx.sessionManager.getBranch().flatMap((entry) => {
+      if (
+        (entry.type !== "custom" && entry.type !== "custom_message") ||
+        !types.includes(entry.customType)
+      )
+        return [];
+      if (entry.type === "custom_message" && entry.customType === STOP_MESSAGE) {
+        const details = record(entry.details);
+        if (
+          record(details?.ownershipEpoch) &&
+          typeof details?.terminal === "string" &&
+          transferred.has(details.terminal)
+        )
+          return [];
+      }
+      return [entry.id];
+    });
     const state = {
       replica: watcher.snapshot(ctx),
       wait: snapshotWait(ctx),

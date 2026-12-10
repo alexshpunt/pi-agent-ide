@@ -11,6 +11,7 @@ import {
 import type { OwnershipReport, Receipt, WatchChange } from "#herdr/ownership-events.ts";
 import { HerdrService } from "#herdr/service.ts";
 import { AgentWaiter } from "#herdr/wait.ts";
+import { registerCheckpoint } from "#herdr/checkpoint.ts";
 import { helperPendingItem } from "#herdr/pending.ts";
 import type { AgentExit } from "#herdr/timeline.ts";
 
@@ -725,6 +726,83 @@ describe("ownership cutover", () => {
       expect(h.watcher.snapshot(context as never).replicas).toMatchObject([{ terminal: "t9" }]);
       expect(h.watcher.snapshot(context as never).replicas[0].after).toBeUndefined();
       expect(h.calls).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
+  it("preserves transferred helper reports on another branch after checkpoint trimming", () => {
+    const h = harness({
+      terminal: "t9",
+      status: "working",
+      reply: "",
+      listed: false,
+      answers: false,
+    });
+    const gain = change("gain", 6);
+    const transfer = {
+      id: "transfer",
+      type: "custom",
+      customType: "herdr-ownership-transfer",
+      data: gain,
+    };
+    const stop = {
+      id: "stop",
+      type: "custom_message",
+      customType: REPLICA_MESSAGE,
+      details: {
+        owner: "owner",
+        terminal: "t9",
+        signature: "delivered",
+        status: "idle",
+        final: false,
+        ownershipEpoch: { target: gain.target, revision: gain.revision },
+      },
+    };
+    const other = { id: "other", type: "custom", customType: "other" };
+    let entries: object[] = [transfer, other, stop];
+    let branch: object[] = [transfer, stop];
+    const context = {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: {
+        getBranch: () => branch,
+        getEntries: () => entries,
+      },
+    };
+    let handler: (event: unknown) => void = () => {};
+    let data: { covers: string[] } | undefined;
+    const pi = {
+      events: {
+        on: (_: string, callback: (event: unknown) => void) => {
+          handler = callback;
+        },
+      },
+      appendEntry: (_: string, value: { covers: string[] }) => {
+        data = value;
+      },
+    };
+    try {
+      branch = [transfer, other];
+      const full = h.watcher.snapshot(context as never);
+      expect(full.replicas).toMatchObject([{ terminal: "t9", after: "delivered" }]);
+      branch = [transfer, stop];
+      registerCheckpoint(pi as never, h.watcher);
+      handler({ ctx: context });
+      if (!data) throw new Error("Checkpoint was not written");
+      const covers = data.covers;
+      const checkpoint = {
+        id: "checkpoint",
+        type: "custom",
+        customType: "pi-compact:checkpoint",
+        data,
+      };
+      entries = [
+        ...entries.filter((entry) => !covers.includes((entry as { id: string }).id)),
+        checkpoint,
+      ];
+      branch = [transfer, other];
+      expect(h.watcher.snapshot(context as never)).toEqual(full);
     } finally {
       h.watcher.dispose();
     }
