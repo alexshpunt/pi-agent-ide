@@ -19,9 +19,9 @@ export function listenPresentationPreference(
     const value = (preferences as Record<string, unknown>)[id];
     if (value !== undefined && typeof value !== "string") return;
     if (applied && value === previous) return;
+    apply(value);
     applied = true;
     previous = value;
-    apply(value);
   });
   pi.on("session_shutdown", unsubscribe);
 }
