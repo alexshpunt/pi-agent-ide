@@ -1,0 +1,92 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { sectionSource, type SectionAddress } from "#agent-data/task-state/address.ts";
+import type { TaskState, TaskStateCall } from "#agent-data/task-state/service.ts";
+
+const exec = promisify(execFile);
+const RETRIES = 5;
+
+interface AgentRecord {
+  readonly session: string;
+  readonly terminal: string;
+  readonly machine: string;
+  readonly time: string;
+}
+
+/** Update only this session's line, retrying against concurrent writers. */
+export async function recordAgent(
+  state: TaskState,
+  call: TaskStateCall,
+  identifier: string,
+  agent: AgentRecord,
+): Promise<void> {
+  const address: SectionAddress = {
+    kind: "section",
+    identifier,
+    section: "agents",
+    source: sectionSource(identifier, "agents"),
+  };
+  const marker = `- session ${agent.session} | `;
+  const line = `${marker}terminal: herdr:${agent.terminal} | machine: ${agent.machine} | last bind: ${agent.time}`;
+  for (let attempt = 0; attempt < RETRIES; attempt++) {
+    const current = await state.readSection(call, address, { observe: false });
+    const lines = current.body.split("\n");
+    const index = lines.findIndex((item) => item.startsWith(marker));
+    let body: string;
+    if (index >= 0) {
+      lines[index] = line;
+      body = lines.join("\n");
+    } else {
+      body = `${current.body}${current.body && !current.body.endsWith("\n") ? "\n" : ""}${line}\n`;
+    }
+    try {
+      await state.saveEdit(call, address, body, current.version);
+      return;
+    } catch (error) {
+      if ((error as { code?: string }).code !== "TASK_MEMORY_CONFLICT" || attempt === RETRIES - 1)
+        throw error;
+    }
+  }
+}
+
+/** Apply the Core label and, when the App identifies this session, record its address on the task. */
+export async function publishBinding(
+  pi: Pick<ExtensionAPI, "events">,
+  state: TaskState,
+  call: TaskStateCall,
+  session: string,
+  identifier?: string,
+): Promise<string[]> {
+  const terminal = process.env.HC_TERMINAL_ID?.trim();
+  if (!terminal) return ["Herdr label skipped: this session is outside a Herdr terminal."];
+  const notes: string[] = [];
+  try {
+    await exec("hc", ["label", terminal, `herdr.task=${identifier ?? ""}`], { timeout: 5000 });
+  } catch {
+    notes.push("Herdr label could not be updated; check hc and retry the binding.");
+  }
+  if (!identifier) return notes;
+  try {
+    let bridge: { origin?: () => Promise<{ terminal?: string; machine?: string }> } | undefined;
+    pi.events.emit("herdr:bridge", {
+      provide: (value: typeof bridge) => {
+        bridge = value;
+      },
+    });
+    const origin = await bridge?.origin?.();
+    if (!origin?.terminal || !origin.machine) {
+      notes.push("Agent address was not recorded: Herdr origin is unavailable.");
+    } else {
+      await recordAgent(state, call, identifier, {
+        session,
+        terminal: origin.terminal,
+        machine: origin.machine,
+        time: new Date().toISOString(),
+      });
+    }
+  } catch {
+    notes.push("Agent address could not be recorded in task memory; retry the binding.");
+  }
+  return notes;
+}
