@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import test from "node:test";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { fixtureRequestUrl, fixtureFormBody, fixtureString } from "./fixtures/http.ts";
 import { jsonRecord } from "./fixtures/json.ts";
@@ -514,17 +515,30 @@ void test("a full catalog rejects an addition before it can make a working conne
     await f.manager.importCredential({ type: "api-key", token: "key-a", name: "Work" });
     const { readFile, writeFile } = await import("node:fs/promises");
     const catalog = jsonRecord(await readFile(f.manager.catalogPath, "utf8"));
-    // Simulate a valid near-capacity catalog without hundreds of browser exchanges.
-    catalog.padding = "";
-    const padding = 128 * 1024 - 64 - Buffer.byteLength(JSON.stringify(catalog) + "\n");
-    catalog.padding = "x".repeat(padding);
-    const before = JSON.stringify(catalog) + "\n";
+    // Fill the catalog with valid profiles: decoding deliberately discards unknown fields.
+    const connections = catalog.connections;
+    if (!Array.isArray(connections)) throw new Error("Expected catalog connections");
+    const limit = 128 * 1024;
+    const serialized = () => JSON.stringify(catalog) + "\n";
+    while (true) {
+      connections.push({
+        id: randomUUID(),
+        name: `Profile ${connections.length}`.padEnd(120, "x"),
+        method: "api-key",
+      });
+      if (Buffer.byteLength(serialized()) > limit) {
+        connections.pop();
+        break;
+      }
+    }
+    assert.ok(connections.length < 1000);
+    const before = serialized();
     await writeFile(f.manager.catalogPath, before, { mode: 0o600 });
     await assert.rejects(
       f.manager.importCredential({
         type: "api-key",
         token: "key-b",
-        name: "Another connection with enough metadata to exceed the remaining capacity",
+        name: "New connection".padEnd(120, "y"),
       }),
       /LINEAR_AUTH_STORE_FULL/,
     );
