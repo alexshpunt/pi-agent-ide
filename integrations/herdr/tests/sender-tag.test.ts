@@ -152,6 +152,7 @@ describe("what a followed agent reports and what a caller launches", () => {
     const sent: { content: string; details: ReplicaMessageDetails }[] = [];
     let tool: { execute(...args: unknown[]): Promise<unknown> } | undefined;
     const pi = {
+      events: { on: () => () => {} },
       sendMessage: (message: { content: string; details: ReplicaMessageDetails }) =>
         sent.push(message),
       appendEntry() {},

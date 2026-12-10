@@ -48,14 +48,20 @@ async function fixture(
     );
     // Bind filesystem setup to a small real Git repository, while inventory loads the real IDE.
     // The CLI, inventory, snapshotting, attempt and report implementations are not replaced.
+    // No Pi process is launched by these tests; use a mounted placeholder for the CLI guard.
     const bindings = {
       "#scripts/repository-root.ts": dataModule(
         `export const findRepositoryRoot = () => ${JSON.stringify(source)};`,
       ),
-      "./inventory.ts":
-        dataModule(`import { toolInventory as actual } from ${JSON.stringify(inventory)};
-        export { piRuntime } from ${JSON.stringify(inventory)};
-        export const toolInventory = (_, command) => actual(${JSON.stringify(repository)}, command);`),
+      "./inventory.ts": dataModule(
+        `import * as actual from ${JSON.stringify(inventory)};
+        export * from ${JSON.stringify(inventory)};
+        export const piRuntime = async (...args) => ({ ...await actual.piRuntime(...args), cli: "/usr/bin/env" });
+        export const toolInventory = (_, command) => actual.toolInventory(${JSON.stringify(repository)}, command);
+        export const herdrInventory = (_, command) => actual.herdrInventory(${JSON.stringify(repository)}, command);
+        export const unityInventory = (_, command) => actual.unityInventory(${JSON.stringify(repository)}, command);
+        export const webSearchInventory = (_, command) => actual.webSearchInventory(${JSON.stringify(repository)}, command);`,
+      ),
     };
     const auth = path.join(root, "auth");
     if (prerequisite) {

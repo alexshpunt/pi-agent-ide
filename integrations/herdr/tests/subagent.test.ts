@@ -279,7 +279,7 @@ describe("subagent", () => {
     h.watcher.restore({
       cwd: "/repo",
       ui: { setStatus() {} },
-      sessionManager: { getBranch: () => branch },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
     } as never);
     expect(h.watcher.count).toBe(1);
     await until(() => h.sent.length === 1);

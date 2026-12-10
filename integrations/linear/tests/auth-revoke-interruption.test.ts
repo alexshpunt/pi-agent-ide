@@ -21,7 +21,9 @@ async function fixture() {
   const store = path.join(root, "connection.json");
   const marker = path.join(root, "dispatched");
   const entry = path.join(root, "cli.mjs");
-  const source = pathToFileURL(path.resolve("packages/linear-axi/src/managed-connection.ts")).href;
+  const source = pathToFileURL(
+    path.join(path.dirname(import.meta.dirname), "packages/linear-axi/src/managed-connection.ts"),
+  ).href;
   // Keep the backend in its own TypeScript project, just like the real child process.
   const { ManagedConnection } = (await import(source)) as {
     ManagedConnection: new (options: { env: NodeJS.ProcessEnv; fetchImpl: typeof fetch }) => {

@@ -85,12 +85,16 @@ test("retains failures while every integration shard runs on its own runner", ()
   const unit = find("validate", "Run unit tests");
   const upload = find("validate", "Upload unit test report");
   const report = find("validate", "Report unit tests");
-  expect(upload.index).toBe(unit.index + 1);
+  expect(upload.index).toBeGreaterThan(unit.index);
   expect(upload.step.if).toBe(
     "needs.plan.outputs.full == 'true' && (always() && hashFiles('.agents/tmp/test-results/unit.xml') != '')",
   );
   expect(upload.step.with?.path).toBe(".agents/tmp/test-results/unit.xml");
   expect(report.index).toBeGreaterThan(upload.index);
+  const unity = find("validate", "Run Unity node tests");
+  expect(unity.step.run).toBe("pnpm --filter pi-agent-unity test:node");
+  expect(unity.step["continue-on-error"]).not.toBe(true);
+  expect(unity.step.if).toContain("always()");
   const benchmarkUnitStep = job("validate").steps.find(
     (step) => step.run === "pnpm test:benchmarks",
   );

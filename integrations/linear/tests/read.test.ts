@@ -173,7 +173,7 @@ test("checks document workspace and UUID or slug before returning content", () =
     "LINEAR_IDENTITY_MISMATCH",
   );
   expect(() =>
-    decodeDocument(output, `linear://example/document/${id.replace("1ee82829", "00000000")}`),
+    decodeDocument(output, `linear://example/document/${id.replace("71000000", "72000000")}`),
   ).toThrow("LINEAR_IDENTITY_MISMATCH");
 });
 
