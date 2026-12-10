@@ -72,6 +72,8 @@ The `outline-search-edit` case follows a continuation to a second outline page a
 
 The direct `read-overview-search-large` case follows overview selections from a source above the isolated-parser threshold. The scripted `ast-overflow-memory` regression checks that a large C++ overview works with jiti debug logging and does not retain the parser's linear memory. The new paid route remains unverified.
 
+The direct-only `read-resource-truncation-recovery` case follows bounded raw byte windows for an oversized provider page before following its displayed original continuation. A scripted real-Pi fixture checks this route separately. The paid route remains unverified.
+
 The `copy-destination-recovery` and `move-destination-recovery` cases retry with a destination anchor printed in the refusal, from an ambiguous match's context or a near match for misspelled text. Move also requires a refusal for an explicitly empty `at`. The revised direct and Codemode paid routes remain unverified until paid execution.
 
 The `lsp-overload-rename` case covers exact selection and bare name-capture UUID reuse in a quiet workspace. The `lsp-rename-window` tests use real clangd to cover stale plans, a stalled refresh, and a peer sync that makes clangd refuse the rename. The tests also check that exhausted recovery reports `SOURCE_CHANGED` without writing, and that it does not invalidate the capture. The paid case does not exercise contention.

@@ -1378,6 +1378,29 @@ add(
   { answer: "OLD" },
 );
 
+add(
+  "read-resource-truncation-recovery",
+  ["read.resource-truncation-recovery"],
+  "Read fixture:large-page. Its oversized line is hidden; use the raw path printed in the result and read every remaining byte in successive windows of 4096 bytes, beginning at the printed offset. Then follow the Next address printed in the page tail and report the value from that next page. Do not edit files.",
+  [
+    { tool: "read", args: { path: "fixture:large-page" }, contains: "fixture:large-next" },
+    ...Array.from({ length: 13 }, (_, index) => ({
+      tool: "read",
+      args: { path: /^raw:/u, offset: 6 + 4096 * index, limit: 4096 },
+      reuse: { from: 0, field: "path", kind: "text" },
+      after: [index],
+    })),
+    {
+      tool: "read",
+      args: { path: "fixture:large-next" },
+      reuse: { from: 0, field: "path", kind: "text" },
+      after: [13],
+      contains: "following-page-value",
+    },
+  ],
+  { modes: ["direct"], setup: "semantic-write", answer: "following-page-value" },
+);
+
 for (const mode of both)
   add(
     `read-error-${mode}`,
