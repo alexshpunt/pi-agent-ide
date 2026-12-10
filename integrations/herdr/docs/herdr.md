@@ -78,7 +78,7 @@ A bare terminal ID can also be a machine name. If both exist, the write is refus
 
 Calling it right after a write to an idle agent waits for that agent's reply. A stop does not always mean the assignment is finished.
 
-By default the call waits. A new message to you during the wait moves it to the background. With `background: true` the call returns at once. A background result arrives as a message and wakes you when you are idle. Stopping your turn does not cancel background waits; reloading Pi, switching sessions or moving in the session tree does.
+By default the call waits. A new message to you during the wait moves it to the background. With `background: true` the call returns at once. A background result arrives as a message and wakes you when you are idle. Stopping your turn or reloading Pi does not cancel background waits; switching sessions or moving in the session tree does.
 
 ## Replicas
 
