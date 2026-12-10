@@ -50,6 +50,23 @@ export async function recordAgent(
   }
 }
 
+async function localMachine(): Promise<string> {
+  const { stdout } = await exec("hc", ["server", "status", "--json"], { timeout: 5000 });
+  const status: unknown = JSON.parse(stdout);
+  if (!status || typeof status !== "object" || !("core" in status))
+    throw new Error("Core status has no machine");
+  const core = status.core;
+  if (
+    !core ||
+    typeof core !== "object" ||
+    !("name" in core) ||
+    typeof core.name !== "string" ||
+    !core.name
+  )
+    throw new Error("Core status has no machine name");
+  return core.name;
+}
+
 /** Apply the Core label and, when the App identifies this session, record its address on the task. */
 export async function publishBinding(
   pi: Pick<ExtensionAPI, "events">,
@@ -73,20 +90,24 @@ export async function publishBinding(
   }
   if (!identifier) return notes;
   try {
-    let bridge: { origin?: () => Promise<{ terminal?: string; machine?: string }> } | undefined;
+    let bridge:
+      | { origin?: () => Promise<{ terminal?: string; machine?: string | null }> }
+      | undefined;
     pi.events.emit("herdr:bridge", {
       provide: (value: typeof bridge) => {
         bridge = value;
       },
     });
     const origin = await bridge?.origin?.();
-    if (!origin?.terminal || !origin.machine) {
+    if (!origin?.terminal) {
       notes.push("Agent address was not recorded: Herdr origin is unavailable.");
     } else {
+      // App uses a bare terminal and a null machine for its local Core.
+      const machine = origin.machine || (await localMachine());
       await recordAgent(state, call, identifier, {
         session,
         terminal: origin.terminal,
-        machine: origin.machine,
+        machine,
         time: new Date().toISOString(),
       });
     }

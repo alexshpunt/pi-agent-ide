@@ -45,6 +45,35 @@ describe("bound agents", () => {
     expect((await local.state.readSection("APP-1", "agents"))?.body).toContain("herdr:host/t4");
   });
 
+  it("records a local App origin whose machine field is null", async () => {
+    const { folder, dispose } = await temporaryFolder("binding-local-app");
+    disposers.push(dispose);
+    await writeFile(
+      path.join(folder, "hc"),
+      '#!/bin/sh\nif [ "$1" = server ]; then printf \'%s\\n\' \'{"core":{"name":"workstation"}}\'; fi\n',
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", folder);
+    vi.stubEnv("HC_TERMINAL_ID", "t4");
+    const events = createEventBus();
+    events.on("herdr:bridge", (event: unknown) => {
+      (event as { provide: (bridge: unknown) => void }).provide({
+        origin: () => Promise.resolve({ terminal: "t4", machine: null }),
+      });
+    });
+    const local = createLocalProviders({ folder: path.join(folder, "data"), taskPrefix: "APP" });
+    const state = new TaskState(
+      () => Promise.resolve({ key: "local", ...local }),
+      () => "test",
+    );
+    expect(await publishBinding({ events }, state, { cwd: folder }, "session-1", "APP-1")).toEqual(
+      [],
+    );
+    expect((await local.state.readSection("APP-1", "agents"))?.body).toContain(
+      "session session-1 | terminal: herdr:t4 | machine: workstation",
+    );
+  });
+
   it("does not authorize a whole-section overwrite after a background agent update", async () => {
     const { folder, dispose } = await temporaryFolder("binding-observation");
     disposers.push(dispose);
