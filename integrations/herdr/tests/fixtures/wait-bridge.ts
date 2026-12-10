@@ -6,7 +6,11 @@ import herdr from '../../src/index.ts';
 export default async function fixture(pi: ExtensionAPI) {
   const initial = { t7: 'working', t8: 'done', t9: 'done', t10: 'working' } as Record<string, string>;
   let statuses = { ...initial };
-  pi.on('session_start', event => { statuses = { ...initial }; if (event.reason === 'reload' && process.env.HERDR_WAIT_RELOAD_FIXTURE === 'during') statuses.t7 = 'done'; });
+  pi.on('session_start', event => {
+    statuses = { ...initial };
+    const state = (globalThis as Record<symbol, unknown>)[Symbol.for('herdr.wait.reload.fixture')] as { reloads: number } | undefined;
+    if (event.reason === 'reload' && (process.env.HERDR_WAIT_RELOAD_FIXTURE === 'during' || (state?.reloads ?? 0) > 0)) statuses.t7 = 'done';
+  });
   pi.events.on('herdr:bridge', (request: unknown) => {
     (request as { provide(api: unknown): void }).provide({ version: 1,
       async command(name: string, args: Record<string, unknown>) {
@@ -27,6 +31,8 @@ export default async function fixture(pi: ExtensionAPI) {
     parameters: Type.Object({ terminal: Type.Optional(Type.String()), status: Type.Optional(Type.String()), steer: Type.Optional(Type.String()), pending: Type.Optional(Type.Boolean()) }),
     async execute(_id, args) {
       if (args.pending) {
+        const state = (globalThis as Record<symbol, unknown>)[Symbol.for('herdr.wait.reload.fixture')] as { reloads: number } | undefined;
+        if ((state?.reloads ?? 0) > 1) await new Promise(resolve => setTimeout(resolve, 5000));
         const items: unknown[] = [];
         pi.events.emit('agent:pending-work', { version: 1, add: (item: unknown) => items.push(item) });
         return { content: [{ type: 'text', text: JSON.stringify(items) }], details: { items, statuses } };
@@ -42,6 +48,9 @@ export default async function fixture(pi: ExtensionAPI) {
     },
   });
   if (process.env.HERDR_WAIT_RELOAD_FIXTURE) {
+    const key = Symbol.for('herdr.wait.reload.fixture');
+    const globals = globalThis as Record<symbol, unknown>;
+    const state = (globals[key] ??= { reloads: 0, delivered: false, repeated: false }) as { reloads: number; delivered: boolean; repeated: boolean };
     let reload: (() => Promise<void>) | undefined;
     pi.registerCommand('wait-fixture-reload', {
       description: 'Reload after starting a background wait',
@@ -50,14 +59,27 @@ export default async function fixture(pi: ExtensionAPI) {
         pi.sendUserMessage('Start the background wait');
       },
     });
+    pi.registerCommand('wait-fixture-repeat', {
+      description: 'Reload after the result is delivered',
+      handler: async (_args, ctx) => { await ctx.reload(); },
+    });
+    pi.on('message_end', event => {
+      if (event.message.role === 'custom' && event.message.customType === 'herdr-agents-wait') state.delivered = true;
+    });
     pi.on('agent_settled', () => {
-      if (!reload) return;
-      const change = reload;
-      reload = undefined;
-      setTimeout(() => { void change(); }, 20);
+      if (reload) {
+        const change = reload;
+        reload = undefined;
+        setTimeout(() => { void change(); }, 20);
+      } else if (state.reloads === 1 && state.delivered && !state.repeated) {
+        state.repeated = true;
+        setTimeout(() => pi.sendUserMessage('/wait-fixture-repeat', { expandPromptTemplates: true }), 20);
+      }
     });
     pi.on('session_start', event => {
-      if (event.reason === 'reload') pi.sendUserMessage('Finish the fixture agent');
+      if (event.reason !== 'reload') return;
+      state.reloads++;
+      pi.sendUserMessage(state.reloads === 1 ? 'Finish the fixture agent' : 'Check for duplicate results');
     });
   }
   await herdr(pi);
