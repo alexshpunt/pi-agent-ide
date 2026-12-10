@@ -3,7 +3,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { NativeRegistry } from "#src/native-search.ts";
 import { describe, expect, it, vi } from "vitest";
 import { selectNativeSearch } from "#src/native-search.ts";
-import { expectNativePromptContract } from "./support/native-prompt-contract.js";
+import { expectNativePromptContract } from "./support/native-prompt-contract.ts";
 
 const model = {
   provider: "openai-codex",

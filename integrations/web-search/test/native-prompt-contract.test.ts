@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { describe, expect, it } from "vitest";
 
-import { nativePromptContractViolations } from "./support/native-prompt-contract.js";
+import { nativePromptContractViolations } from "./support/native-prompt-contract.ts";
 
 const query = "native semantic contract";
 
