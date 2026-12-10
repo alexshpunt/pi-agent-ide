@@ -59,9 +59,16 @@ export default async function fixture(pi: ExtensionAPI) {
         pi.sendUserMessage('Start the background wait');
       },
     });
+    pi.on('session_before_compact', event => ({ compaction: {
+      summary: 'Fixture summary', firstKeptEntryId: event.preparation.firstKeptEntryId,
+      tokensBefore: event.preparation.tokensBefore,
+    } }));
     pi.registerCommand('wait-fixture-repeat', {
       description: 'Reload after the result is delivered',
-      handler: async (_args, ctx) => { await ctx.reload(); },
+      handler: async (_args, ctx) => {
+        await new Promise<void>((resolve, reject) => ctx.compact({ onComplete: () => resolve(), onError: reject }));
+        await ctx.reload();
+      },
     });
     pi.on('message_end', event => {
       if (event.message.role === 'custom' && event.message.customType === 'herdr-agents-wait') state.delivered = true;

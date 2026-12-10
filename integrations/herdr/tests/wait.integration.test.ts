@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   assistantMessage,
@@ -124,6 +124,11 @@ test.each(["after", "during"])(
     const ide = await currentIde();
     await mkdir(path.join(root, ".tmp"), { recursive: true });
     const cwd = await mkdtemp(path.join(root, ".tmp", "herdr-wait-reload-"));
+    await mkdir(path.join(cwd, ".pi"));
+    await writeFile(
+      path.join(cwd, ".pi", "settings.json"),
+      JSON.stringify({ compaction: { keepRecentTokens: 0 } }),
+    );
     try {
       const result = await new PiIntegrationTest({
         testName: `herdr-wait-reload-${mode}`,
@@ -163,6 +168,7 @@ test.each(["after", "during"])(
       });
       const snapshot = result.traceEvents.findLast((event) => event.type === "session_snapshot");
       const branch = snapshot?.branch as { type: string; customType?: string; content?: unknown }[];
+      expect(branch.some((entry) => entry.type === "compaction")).toBe(true);
       const messages = branch.filter(
         (entry) => entry.type === "custom_message" && entry.customType === "herdr-agents-wait",
       );
