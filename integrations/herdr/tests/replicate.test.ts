@@ -1071,6 +1071,80 @@ describe("replica watcher", () => {
     }
   });
 
+  it.each([false, true])(
+    "observes three levels when the idle owner has an unrelated wake source: %s",
+    async (liveWake) => {
+      const helper: Fake = {
+        terminal: "t10",
+        status: "working",
+        reply: "helper result",
+        listed: true,
+        answers: true,
+        pending: [],
+      };
+      const ownerWatcher = harness(helper, "owner-session", async () => 3000, 100);
+      const shellStartedAt = Date.now() - 10_000;
+      const pending = () => {
+        const items: NonNullable<Fake["pending"]> = [];
+        ownerWatcher.listeners.get("agent:pending-work")?.({
+          version: 1,
+          add: (item: NonNullable<Fake["pending"]>[number]) => items.push(item),
+        });
+        if (liveWake)
+          items.push({
+            kind: "shell",
+            summary: "background job",
+            state: "running",
+            wakes: true,
+            startedAt: shellStartedAt,
+          });
+        return items;
+      };
+      const owner: Fake = {
+        terminal: "t9",
+        status: "working",
+        reply: "owner waiting",
+        listed: true,
+        answers: true,
+        pendingSnapshot: pending,
+      };
+      const topWatcher = harness(owner, "top-session", async () => 3000, 100);
+      try {
+        ownerWatcher.watcher.follow(
+          { terminal: "t10", name: "stuck-helper", restored: false },
+          "/repo",
+        );
+        topWatcher.watcher.follow({ terminal: "t9", name: "idle-owner", restored: false }, "/repo");
+        await settle();
+        helper.status = "done";
+        answer(helper, "helper result");
+        await until(() => ownerWatcher.sent.length >= 1 && pending()[0]?.wakes === false);
+        owner.status = "done";
+        answer(owner, "owner waiting");
+        await until(() => topWatcher.sent.length >= 2 && ownerWatcher.sent.length >= 2);
+        const [stop, reminder] = topWatcher.sent;
+        expect(stop.details.reminded).toBe(false);
+        expect(reminder.details.reminded).toBe(true);
+        expect(stop.options).toEqual(
+          liveWake ? { triggerTurn: false } : { triggerTurn: true, deliverAs: "steer" },
+        );
+        expect(reminder.options).toEqual(
+          liveWake ? { triggerTurn: false } : { triggerTurn: true, deliverAs: "steer" },
+        );
+        expect(stop.content).toContain("idle-owner");
+        expect(stop.content).toContain("stuck-helper");
+        expect(stop.content).toMatch(/stuck-helper[^\n]*herdr:t10[^\n]*idle[^\n]*\d+[sm]/u);
+        expect(reminder.content).toContain("herdr:t9");
+        expect(ownerWatcher.sent[1].details.reminded).toBe(true);
+        await settle();
+        expect(topWatcher.sent).toHaveLength(2);
+      } finally {
+        topWatcher.watcher.stopAll();
+        ownerWatcher.watcher.stopAll();
+      }
+    },
+  );
+
   it("does not redeliver an idle manager as its sleeping helper ages, but reports real changes", async () => {
     let now = 1_000_000_000_000;
     const child = {
