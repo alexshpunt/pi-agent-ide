@@ -146,7 +146,18 @@ test.each(["after", "during"])(
         environment: { HERDR_WAIT_RELOAD_FIXTURE: mode },
         timeoutMs: 90000,
         conversation: [
-          calls(["search-reload", "tool_search", { query: "wait_for_agents" }]),
+          assistantMessage(
+            [
+              text("fixture ".repeat(12000), once),
+              toolCall({
+                id: "search-reload",
+                name: "tool_search",
+                arguments: { query: "wait_for_agents" },
+                ...once,
+              }),
+            ],
+            { stopReason: "toolUse" },
+          ),
           calls(["background-reload", "wait_for_agents", { path: "herdr:t7", background: true }]),
           assistantMessage([text("Waiting.", once)]),
           calls(["pending-reload", "herdr_wait_fixture", { pending: true }]),
