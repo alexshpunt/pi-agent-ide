@@ -249,7 +249,7 @@ export async function runAxi(
   const javascript = /\.[cm]?js$/u.test(executable);
   const epoch = currentLinearAuthEpoch();
   const connectionId = currentLinearConnectionId();
-  const environment = { ...process.env };
+  const environment: NodeJS.ProcessEnv = { ...process.env, LINEAR_USAGE_SOURCE: "pi-agent-linear" };
   delete environment.LINEAR_AXI_AUTH_EPOCH;
   delete environment.LINEAR_AXI_CONNECTION_ID;
   if (epoch !== undefined) environment.LINEAR_AXI_AUTH_EPOCH = epoch;

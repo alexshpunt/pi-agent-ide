@@ -32,6 +32,10 @@ import { apiCommand } from "./commands/api.ts";
 import { RawGraphqlInputError } from "./native-raw-graphql.ts";
 import { LinearStorageClient } from "./storage.ts";
 import { DESCRIPTION } from "./skill.ts";
+import { usageFetch } from "./usage-fetch.ts";
+import { readLinearUsage, reserveLinearUsageProbe } from "./usage-log.ts";
+import { join } from "node:path";
+import { piAgentDir } from "./config.ts";
 
 import { isUnknownArray, type MainContext, type Renderable, type Runtime } from "./types.ts";
 import { valueText } from "./lib/value-text.ts";
@@ -46,6 +50,14 @@ const COMMANDS: Readonly<Record<string, Command | undefined>> = {
       (args: string[], runtime: Runtime) => listResourceCommand(command, args, runtime),
     ]),
   ),
+  usage: async (args, runtime) => {
+    if (args.length > 0) throw usage("usage takes no arguments", ["Run `linear-axi usage`"]);
+    return JSON.stringify(
+      readLinearUsage({ directory: join(piAgentDir(runtime.env), "linear-usage") }),
+      null,
+      2,
+    );
+  },
   init: initCommand,
   search: searchCommand,
   resources: resourceCommand,
@@ -211,7 +223,49 @@ export function formatError(error: unknown): { output: string; exitCode: number 
 export async function makeRuntime(context: MainContext): Promise<Runtime> {
   const env = await loadDotEnv(context.env, context.cwd);
   const url = await resolveMcpUrl(env);
-  const connection = new NamedConnections({ env: { ...env, LINEAR_AXI_MCP_URL: url } });
+  let connection: NamedConnections;
+  const observedFetch = usageFetch({
+    env,
+    mcpUrl: url,
+    identity: async () => (await connection.status()).identity?.id,
+    probe: async (identity) => {
+      const status = await connection.status();
+      if (
+        !status.capabilities.native ||
+        !(await reserveLinearUsageProbe({
+          identity,
+          directory: join(piAgentDir(env), "linear-usage"),
+        }))
+      )
+        return;
+      const authorization = await tokenProvider.getAuthorization();
+      const probeFetch = usageFetch({
+        env: { ...env, LINEAR_USAGE_SOURCE: "linear-usage-probe" },
+        mcpUrl: url,
+        identity: async () => identity,
+      });
+      const sendProbe: typeof fetch = preflightCache
+        ? (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+            preflightCache.fetch(input, init, probeFetch)
+        : probeFetch;
+      const response = await sendProbe(
+        env.LINEAR_AXI_GRAPHQL_URL ?? "https://api.linear.app/graphql",
+        {
+          method: "POST",
+          headers: { authorization, "content-type": "application/json" },
+          body: JSON.stringify({
+            query: "query LinearUsageProbe { rateLimitStatus { __typename } }",
+          }),
+          signal: AbortSignal.timeout(3000),
+        },
+      );
+      await response.body?.cancel();
+    },
+  });
+  connection = new NamedConnections({
+    env: { ...env, LINEAR_AXI_MCP_URL: url },
+    fetchImpl: observedFetch,
+  });
   const preflightCache = context.client
     ? undefined
     : new LinearPreflightCache({
@@ -225,9 +279,10 @@ export async function makeRuntime(context: MainContext): Promise<Runtime> {
         },
       });
   const tokenProvider = new LinearAppTokenProvider({ env, connection });
-  const fetchImpl: typeof fetch | undefined = preflightCache
-    ? (input: Parameters<typeof fetch>[0], init?: RequestInit) => preflightCache.fetch(input, init)
-    : undefined;
+  const fetchImpl: typeof fetch = preflightCache
+    ? (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+        preflightCache.fetch(input, init, observedFetch)
+    : observedFetch;
   const graphql = new LinearGraphqlClient({
     endpoint: env.LINEAR_AXI_GRAPHQL_URL,
     tokenProvider,
@@ -269,6 +324,7 @@ export async function makeRuntime(context: MainContext): Promise<Runtime> {
         authStorePath: env.LINEAR_AXI_AUTH_FILE,
         connection,
         preflightCache,
+        fetchImpl: observedFetch,
       }),
     searchClient: graphql,
     storageClient: storage,
