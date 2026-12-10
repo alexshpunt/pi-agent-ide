@@ -6,7 +6,7 @@ import herdr from '../../src/index.ts';
 export default async function fixture(pi: ExtensionAPI) {
   const initial = { t7: 'working', t8: 'done', t9: 'done', t10: 'working' } as Record<string, string>;
   let statuses = { ...initial };
-  pi.on('session_start', () => { statuses = { ...initial }; });
+  pi.on('session_start', event => { statuses = { ...initial }; if (event.reason === 'reload' && process.env.HERDR_WAIT_RELOAD_FIXTURE === 'during') statuses.t7 = 'done'; });
   pi.events.on('herdr:bridge', (request: unknown) => {
     (request as { provide(api: unknown): void }).provide({ version: 1,
       async command(name: string, args: Record<string, unknown>) {

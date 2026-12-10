@@ -153,8 +153,41 @@ it("retries a queued result after reload, but never repeats an admitted result",
   const delivered = queued[0];
   pi.emit("message_end", { message: { role: "custom", ...delivered } });
   entries.push({ type: "custom_message", ...delivered, id: String(entries.length) });
+  pi.emit("session_compact", {});
   pi.emit("session_shutdown", { reason: "reload" });
   queued.length = 0;
+  pi = runtime();
+  pi.emit("session_start", { reason: "reload" });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(queued).toHaveLength(0);
+  agent.status = "working";
+  await pi.execute(
+    "wait-tree",
+    { path: "herdr:t7", background: true },
+    new AbortController().signal,
+    undefined,
+    ctx,
+  );
+  pi.emit("session_tree", {});
+  agent.status = "done";
+  pi.emit("session_shutdown", { reason: "reload" });
+  pi = runtime();
+  pi.emit("session_start", { reason: "reload" });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(queued).toHaveLength(0);
+  agent.status = "working";
+  await pi.execute(
+    "wait-resume",
+    { path: "herdr:t7", background: true },
+    new AbortController().signal,
+    undefined,
+    ctx,
+  );
+  pi.emit("session_shutdown", { reason: "resume" });
+  agent.status = "done";
+  pi = runtime();
+  pi.emit("session_start", { reason: "resume" });
+  pi.emit("session_shutdown", { reason: "reload" });
   pi = runtime();
   pi.emit("session_start", { reason: "reload" });
   await new Promise((resolve) => setTimeout(resolve, 30));
