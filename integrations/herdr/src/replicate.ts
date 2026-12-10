@@ -3,6 +3,7 @@ import { setImmediate, setTimeout, clearTimeout } from "node:timers";
 import { rm } from "node:fs/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { hiddenNotice } from "./hidden-notice.ts";
 import { Type } from "typebox";
 import { enterStatus, helperPendingItem, publishPending } from "./pending.ts";
 import {
@@ -49,7 +50,6 @@ import {
   watchChangeOf,
   type OwnershipEpoch,
   type OwnershipReport,
-  type TransferEvent,
   type WatchChange,
 } from "./ownership-events.ts";
 export const REPLICA_MESSAGE = STOP_MESSAGE;
@@ -1032,7 +1032,7 @@ export class ReplicaWatcher {
             return false;
           // A positively identified old App cannot commit an ownership transfer.
           this.pi.sendMessage<ReplicaMessageDetails>(
-            { customType: REPLICA_MESSAGE, content, display: true, details: data },
+            { customType: REPLICA_MESSAGE, content, display: false, details: data },
             wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false },
           );
           if (details.signature !== undefined) this.recordAdmittedStop(epoch, details.signature);
@@ -1773,54 +1773,12 @@ export function registerReplicate(
     baseline: (epoch) => watcher.transferBaseline(epoch),
     observed: (epoch, signature) => watcher.recordAdmittedStop(epoch, signature),
   });
-  pi.registerMessageRenderer<TransferEvent>(TRANSFER_MESSAGE, (message, options, theme) => {
-    const details = message.details;
-    const title = theme.fg("toolTitle", theme.bold("Herdr ownership"));
-    const text = typeof message.content === "string" ? message.content : "";
-    const action = details?.superseded
-      ? "earlier transfer"
-      : details?.kind === "gain"
-        ? "helper gained"
-        : details?.kind === "loss"
-          ? "helper lost"
-          : "owner changed";
-    const address = details?.target.terminal ?? "";
-    return new Text(
-      options.expanded ? `${title}\n${text}` : `${title} · ${action} · herdr:${oneLine(address)}`,
-      1,
-      0,
-    );
-  });
+  pi.registerMessageRenderer(TRANSFER_MESSAGE, hiddenNotice);
   pi.events.on("herdr:recovery-persisted", (event: unknown) => {
     const ctx = record(event)?.ctx as ExtensionContext | undefined;
     if (ctx) watcher.reconcile(ctx);
   });
-  pi.registerMessageRenderer<ReplicaMessageDetails>(REPLICA_MESSAGE, (message, options, theme) => {
-    const details = message.details;
-    const text =
-      typeof message.content === "string"
-        ? message.content
-        : message.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
-    const failed = details?.status === "failed";
-    const kind = titleOf(details?.kind);
-    const title = failed
-      ? theme.fg("error", `${kind} watch failed`)
-      : theme.fg(
-          "toolTitle",
-          theme.bold(
-            `${kind} ${details?.wakeFailure ? "wake failed" : details?.final ? "exited" : details?.reminded ? "idle reminder" : "stopped"}`,
-          ),
-        );
-    const reason = exitReason(details?.exit);
-    const who = details
-      ? `${oneLine(details.name)} · herdr:${oneLine(details.currentTerminal ?? details.terminal)}${reason ? ` · ${reason}` : details.final || failed ? "" : ` · ${details.status}`}${details.quiet ? " · quiet" : ""}`
-      : "";
-    return new Text(
-      options.expanded ? `${title} · ${who}\n${text}` : `${title} · ${theme.fg("muted", who)}`,
-      1,
-      0,
-    );
-  });
+  pi.registerMessageRenderer(REPLICA_MESSAGE, hiddenNotice);
   pi.registerTool({
     name: "tame",
     label: "Tame",

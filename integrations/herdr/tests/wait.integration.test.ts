@@ -86,12 +86,20 @@ test("wait_for_agents waits in the foreground, in the background and after a new
     });
 
     const snapshot = result.traceEvents.findLast((event) => event.type === "session_snapshot");
-    const branch = snapshot?.branch as { type: string; customType?: string; content?: unknown }[];
+    const branch = snapshot?.branch as {
+      type: string;
+      customType?: string;
+      content?: unknown;
+      display?: boolean;
+    }[];
     const messages = branch
       .filter(
         (entry) => entry.type === "custom_message" && entry.customType === "herdr-agents-wait",
       )
-      .map((entry) => String(entry.content));
+      .map((entry) => {
+        expect(entry.display).toBe(false);
+        return String(entry.content);
+      });
     expect(messages).toHaveLength(2);
     expect(messages[0]).toContain("herdr:t7");
     expect(messages[0]).toContain("reply-of-t7 (done)");

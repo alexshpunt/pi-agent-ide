@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { hiddenNotice } from "./hidden-notice.ts";
 import { Type } from "typebox";
 import { publishPending } from "./pending.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
@@ -382,25 +383,7 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
     if (!event.streamingBehavior) return;
     for (const wait of waits.values()) wait.release?.();
   });
-  pi.registerMessageRenderer<WaitDetails>(WAIT_MESSAGE, (message, options, theme) => {
-    const details = message.details;
-    const text =
-      typeof message.content === "string"
-        ? message.content
-        : message.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
-    const title =
-      details?.status === "failed"
-        ? theme.fg("error", "Herdr agent wait failed")
-        : theme.fg("toolTitle", theme.bold("Herdr agents stopped"));
-    const agents = details?.agents.join(", ") ?? "";
-    return new Text(
-      options.expanded
-        ? `${title} · ${agents}\n${text}`
-        : `${title} · ${theme.fg("muted", agents)}`,
-      1,
-      0,
-    );
-  });
+  pi.registerMessageRenderer(WAIT_MESSAGE, hiddenNotice);
 
   const receipt = (requestId: string, sources: string[], text: string) => ({
     content: [{ type: "text" as const, text }],
@@ -480,7 +463,7 @@ export function registerWaitForAgents(pi: ExtensionAPI, waiter: AgentWaiter): vo
               content: result.failed
                 ? `wait_for_agents failed for ${sources.join(", ")}: ${result.text}`
                 : hcTag(result.from, result.text),
-              display: true,
+              display: false,
               details,
             },
             { triggerTurn: true, deliverAs: "steer" },
