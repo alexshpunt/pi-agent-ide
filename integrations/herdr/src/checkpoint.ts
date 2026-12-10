@@ -8,14 +8,26 @@ import {
 } from "./ownership-events.ts";
 import { snapshotRecovery } from "./recovery.ts";
 import { snapshotWait } from "./wait.ts";
-import type { ReplicaWatcher } from "./replicate.ts";
+import {
+  HELPER_ACTIVE,
+  HELPER_IDENTITY,
+  HELPER_WAKE_RESET,
+  REPLICA_CLOSED,
+  type ReplicaWatcher,
+} from "./replicate.ts";
 
 /** Commit a checkpoint synchronously: pi-compact does not wait for event handlers. */
 export function registerCheckpoint(pi: ExtensionAPI, watcher: ReplicaWatcher): void {
   pi.events.on("pi-compact:prepare-checkpoints", (event: unknown) => {
-    const ctx = record(event)?.ctx as ExtensionContext | undefined;
+    const request = record(event);
+    const ctx = request?.ctx as ExtensionContext | undefined;
     if (!ctx?.sessionManager) return;
+    // Older pi-compact retains other branches, whose session-wide replay still needs these records.
+    const archivesBranches = request?.archivesOtherBranches === true;
     const types = [STOP_MESSAGE, TRANSFER_MESSAGE];
+    if (archivesBranches) {
+      types.push(TRANSFER_ENTRY, HELPER_ACTIVE, HELPER_WAKE_RESET, HELPER_IDENTITY, REPLICA_CLOSED);
+    }
     // A transfer is session-wide: its reports can still affect a different branch.
     // A branch-local checkpoint cannot replace those reports on that other branch.
     const transferred = new Set<string>();
@@ -30,7 +42,11 @@ export function registerCheckpoint(pi: ExtensionAPI, watcher: ReplicaWatcher): v
         !types.includes(entry.customType)
       )
         return [];
-      if (entry.type === "custom_message" && entry.customType === STOP_MESSAGE) {
+      if (
+        !archivesBranches &&
+        entry.type === "custom_message" &&
+        entry.customType === STOP_MESSAGE
+      ) {
         const details = record(entry.details);
         if (
           record(details?.ownershipEpoch) &&

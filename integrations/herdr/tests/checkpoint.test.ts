@@ -18,7 +18,15 @@ function setup(
   };
   const ctx = { sessionManager: { getBranch: () => branch, getEntries: () => entries } };
   registerCheckpoint(pi as never, { snapshot } as never);
-  return { request: () => handler({ ctx, compactionId: "compact" }), written };
+  return {
+    request: (capability = false) =>
+      handler({
+        ctx,
+        compactionId: "compact",
+        ...(capability ? { archivesOtherBranches: true } : {}),
+      }),
+    written,
+  };
 }
 
 describe("Herdr checkpoint writer", () => {
@@ -81,6 +89,32 @@ describe("Herdr checkpoint writer", () => {
     const fixture = setup(branch, undefined, [transfer, ...branch]);
     fixture.request();
     expect(fixture.written[0]).toMatchObject({ data: { covers: ["ordinary-stop"] } });
+  });
+
+  it("folds session-wide records only when branch archival is guaranteed", () => {
+    const branch = [
+      {
+        id: "transfer",
+        type: "custom",
+        customType: "herdr-ownership-transfer",
+        data: { target: { terminal: "helper" } },
+      },
+      {
+        id: "stop",
+        type: "custom_message",
+        customType: "herdr-replica",
+        details: { terminal: "helper", ownershipEpoch: { revision: 1 } },
+      },
+      ...[
+        "herdr-helper-active",
+        "herdr-helper-wake-reset",
+        "herdr-helper-identity",
+        "herdr-replica-closed",
+      ].map((customType, index) => ({ id: `event-${index}`, type: "custom", customType })),
+    ];
+    const fixture = setup(branch);
+    fixture.request(true);
+    expect(fixture.written[0]).toMatchObject({ data: { covers: branch.map((entry) => entry.id) } });
   });
 
   it("does not commit partial state when snapshot construction fails", () => {
