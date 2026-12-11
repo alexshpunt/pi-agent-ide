@@ -39,6 +39,8 @@ test("includes elapsed time and latest output for a running session", () => {
     status: "running",
     elapsedMs: 123000,
     output: `${"old line\n".repeat(100)}\u001b[31mlatest-line-827\u001b[0m\n`,
+    cwd: "/work/project",
+    startedAt: 1700000000000,
     origin: { sessionId: "current" },
   };
   const provider = terminalProcessProvider({ list: () => [snapshot] } as never);
@@ -46,6 +48,8 @@ test("includes elapsed time and latest output for a running session", () => {
   if (!item) throw new Error("Missing active terminal");
   expect(item.source).toBe(snapshot.source);
   expect(item.description).toBe(snapshot.command);
+  expect(item.cwd).toBe(snapshot.cwd);
+  expect(item.startedAt).toBe(snapshot.startedAt);
   expect(item.recoveryDetail).toContain("123");
   expect(item.recoveryDetail).toContain("latest-line-827");
   expect(item.recoveryDetail).not.toContain("\u001b");

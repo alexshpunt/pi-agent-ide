@@ -438,7 +438,8 @@ describe("recovery lifecycle", () => {
           hooks.set(name, handler);
         },
         events: {
-          emit(_name: string, request: { provide(provider: unknown): void }) {
+          emit(name: string, request: { provide(provider: unknown): void }) {
+            if (name !== "agent-ide:recovery-providers") return;
             request.provide({ id: "herdr", list: () => new Promise(() => {}) });
           },
         },
@@ -466,7 +467,8 @@ describe("recovery lifecycle", () => {
         hooks.set(name, handler);
       },
       events: {
-        emit(_name: string, request: { provide(provider: unknown): void }) {
+        emit(name: string, request: { provide(provider: unknown): void }) {
+          if (name !== "agent-ide:recovery-providers") return;
           request.provide({ id: "fixture", list: async () => ["herdr:host/t987"] });
         },
       },
@@ -491,6 +493,124 @@ describe("recovery lifecycle", () => {
     expect(result.message.content).toContain("shell:live-fixture");
     expect(result.message.content).toContain("herdr:host/t987");
     expect(await hooks.get("before_agent_start")?.({}, context)).toBeUndefined();
+  });
+});
+
+describe("agent-ide:processes event", () => {
+  function host() {
+    const published: unknown[] = [];
+    const pi = {
+      on: () => undefined,
+      events: {
+        emit: (name: string, payload: unknown) => {
+          if (name === "agent-ide:processes") published.push(payload);
+        },
+      },
+    };
+    return { pi, published };
+  }
+  type Item = Omit<ReturnType<typeof process>, "status"> & {
+    cwd?: string;
+    startedAt?: number;
+    status: "running" | "stopping";
+  };
+  function changing(initial: Item[]) {
+    let items = initial;
+    const listeners = new Set<() => void>();
+    return {
+      provider: {
+        id: "terminal",
+        list: () => items,
+        onDidChange: (listener: () => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+      set(next: Item[]) {
+        items = next;
+        for (const listener of listeners) listener();
+      },
+    };
+  }
+
+  test("publishes the list when a session starts, changes and ends, with no UI loaded", () => {
+    const { pi, published } = host();
+    const source = changing([]);
+    agentIdeProcessRegistry(pi as never).add(source.provider);
+    published.length = 0;
+
+    source.set([
+      {
+        ...process("shell:watch", "terminal"),
+        cwd: "/work",
+        startedAt: 1700000000000,
+        description: "make watch",
+      },
+    ]);
+    source.set([
+      { ...process("shell:watch", "terminal"), description: "make watch", status: "stopping" },
+    ]);
+    source.set([]);
+
+    expect(published).toEqual([
+      {
+        version: 1,
+        processes: [
+          {
+            address: "shell:watch",
+            kind: "terminal",
+            title: "terminal",
+            description: "make watch",
+            status: "running",
+            cwd: "/work",
+            startedAt: 1700000000000,
+          },
+        ],
+      },
+      {
+        version: 1,
+        processes: [
+          {
+            address: "shell:watch",
+            kind: "terminal",
+            title: "terminal",
+            description: "make watch",
+            status: "stopping",
+          },
+        ],
+      },
+      { version: 1, processes: [] },
+    ]);
+  });
+
+  test("skips changes that leave the published data the same", () => {
+    const { pi, published } = host();
+    const source = changing([process("shell:one", "terminal")]);
+    agentIdeProcessRegistry(pi as never).add(source.provider);
+    published.length = 0;
+
+    source.set([process("shell:one", "terminal")]);
+
+    expect(published).toEqual([]);
+  });
+
+  test("keeps the payload bounded", () => {
+    const { pi, published } = host();
+    const source = changing([]);
+    agentIdeProcessRegistry(pi as never).add(source.provider);
+    published.length = 0;
+
+    source.set(
+      Array.from({ length: 80 }, (_, index) => ({
+        ...process(`shell:p${index}`, "terminal"),
+        description: "x".repeat(5000),
+      })),
+    );
+
+    const payload = published[0] as { processes: { address: string; description: string }[] };
+    expect(payload.processes).toHaveLength(50);
+    expect(payload.processes[0]?.address).toBe("shell:p0");
+    expect(payload.processes[0]?.description.length).toBeLessThanOrEqual(300);
   });
 });
 
