@@ -44,29 +44,6 @@ export function userActionText(name: string, { action, turn, text, address }: Us
 }
 
 /**
- * Whether the owner's turn starts at once. A stop leaves the agent idle, and only its owner can act
- * on that. A send or a kill is information the owner reads at its next turn.
- */
-export const wakesOwner = (action: UserAction["action"]): boolean => action === "stop";
-
-/**
- * The one place a user-action notice reaches the owner: the path a helper's `write` to its owner's
- * `herdr:` address uses, so it carries the helper's sender tag.
- *
- * TODO(LPT-2662 follow-up): `agent.send` always wakes an idle owner. A send or a kill must not
- * (`wake` false); route those through a non-waking owner notice once the App offers one, and this
- * call is the only line that changes.
- */
-async function deliverToOwner(
-  service: HerdrService,
-  owner: string,
-  text: string,
-  _wake: boolean,
-): Promise<void> {
-  await service.send(owner, text);
-}
-
-/**
  * Tell this agent's owner what the user did in the mini GUI. Notices go out one at a time in the
  * order the events came, so the owner reads them in that order. With no owner, a notice is dropped
  * with a log line; a failed delivery is logged and never thrown at the emitter.
@@ -85,7 +62,9 @@ export function registerUserActions(
     }
     const text = userActionText(await service.selfName(), action);
     try {
-      await deliverToOwner(service, owner, text, wakesOwner(action.action));
+      // The path a helper's `write` to its owner's herdr: address uses, so the message carries the
+      // helper's sender tag and starts a turn of the owner.
+      await service.send(owner, text);
     } catch (error) {
       log(
         `Herdr: could not tell ${owner} about the user's ${action.action}: ${error instanceof Error ? error.message : String(error)}`,

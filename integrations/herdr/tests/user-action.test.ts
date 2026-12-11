@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { HerdrService } from "#herdr/service.ts";
-import {
-  parseUserAction,
-  registerUserActions,
-  userActionText,
-  wakesOwner,
-} from "#herdr/user-action.ts";
+import { parseUserAction, registerUserActions, userActionText } from "#herdr/user-action.ts";
 
 function setup(owner: { terminal: string; session: string } | null) {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
@@ -131,12 +126,6 @@ describe("user action payloads", () => {
     expect(parseUserAction({ version: 1, action: "send", text: "  " })).toBeUndefined();
     expect(parseUserAction({ version: 1, action: "kill" })).toBeUndefined();
     expect(parseUserAction({ version: 2, action: "stop" })).toBeUndefined();
-  });
-
-  it("wakes the owner for a stop only", () => {
-    expect(wakesOwner("stop")).toBe(true);
-    expect(wakesOwner("send")).toBe(false);
-    expect(wakesOwner("kill")).toBe(false);
   });
 
   it("bounds the text of a send", () => {
