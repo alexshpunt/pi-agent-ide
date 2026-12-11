@@ -111,6 +111,8 @@ export interface DebugSession {
   readonly source: string;
   readonly options: DebugSessionOptions;
   readonly breakpoints: Map<string, DebugBreakpoint>;
+  /** Creation time in milliseconds since the epoch. */
+  readonly startedAt: number;
   readonly ownerKey?: string;
   remote?: { readonly target: string; readonly pid: number; readonly identity?: string };
   status: DebugSessionStatus;
@@ -136,6 +138,8 @@ export interface DebugSessionSnapshot {
   readonly id: string;
   readonly source: string;
   readonly options: DebugSessionOptions;
+  /** Creation time in milliseconds since the epoch. */
+  readonly startedAt: number;
   readonly status: DebugSessionStatus;
   readonly breakpoints: readonly DebugBreakpoint[];
   readonly stop?: DebugStop;
@@ -218,6 +222,7 @@ export class DebugSessionManager {
       ...(owner === undefined ? {} : { ownerKey: owner.key }),
       ...(vscode === undefined ? {} : { vscode }),
       breakpoints: new Map(),
+      startedAt: Date.now(),
       status: "configured",
       stopGeneration: 0,
     };
@@ -243,6 +248,7 @@ export class DebugSessionManager {
       id: session.id,
       source: session.source,
       options: session.options,
+      startedAt: session.startedAt,
       status: session.status,
       ...(session.remote === undefined ? {} : { remote: session.remote }),
       breakpoints: [...session.breakpoints.values()].map((breakpoint) => ({ ...breakpoint })),

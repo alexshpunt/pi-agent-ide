@@ -24,6 +24,8 @@ export function terminalProcessProvider(manager: TerminalSessionManager): AgentI
             kind: "terminal",
             title: snapshot.shell.toLocaleLowerCase(),
             description: snapshot.command,
+            cwd: snapshot.cwd,
+            startedAt: snapshot.startedAt,
             recoveryDetail: terminalRecoveryDetail(snapshot),
             ...(snapshot.origin === undefined ? {} : { sessionId: snapshot.origin.sessionId }),
             status: snapshot.status === "stopping" ? ("stopping" as const) : ("running" as const),

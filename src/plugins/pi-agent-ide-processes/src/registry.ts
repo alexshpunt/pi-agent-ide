@@ -23,6 +23,10 @@ export interface AgentIdeProcess {
   };
   /** True only when Agent IDE created and controls this process. */
   readonly owned?: boolean;
+  /** Working directory the process runs in; omitted when unknown. */
+  readonly cwd?: string;
+  /** Start time in milliseconds since the epoch; omitted when unknown. */
+  readonly startedAt?: number;
   /** Pi session that started this process; omitted when unknown. */
   readonly sessionId?: string;
   /** A short current snapshot for recovery after compaction or reload. */
@@ -173,6 +177,7 @@ export function agentIdeProcessRegistry(pi: ExtensionAPI): AgentIdeProcessRegist
     const created = new AgentIdeProcessRegistry();
     registry = created;
     registries.set(runtime, created);
+    publishProcesses(pi, created);
     let recoverOnNextTurn = false;
     const notice = async (sessionId: string | undefined) => {
       const providers = new Map<string, RecoveryProvider>();
@@ -206,6 +211,70 @@ export function agentIdeProcessRegistry(pi: ExtensionAPI): AgentIdeProcessRegist
     });
   }
   return registry;
+}
+
+/** Event-bus name of the published process list. */
+export const PROCESSES_EVENT = "agent-ide:processes";
+
+/** Most entries one `agent-ide:processes` payload carries. */
+export const MAX_PUBLISHED_PROCESSES = 50;
+
+const MAX_PUBLISHED_TEXT = 300;
+
+/** One process in the `agent-ide:processes` payload. */
+export interface PublishedProcess {
+  /** Resource address, such as `shell:<name>` or `debug:<id>`. */
+  readonly address: string;
+  readonly kind: string;
+  readonly title: string;
+  /** The command or program the process runs. */
+  readonly description: string;
+  readonly status: AgentIdeProcessStatus;
+  readonly cwd?: string;
+  /** Start time in milliseconds since the epoch. */
+  readonly startedAt?: number;
+}
+
+/** Payload of the `agent-ide:processes` event: the full current list, bounded. */
+export interface PublishedProcesses {
+  readonly version: 1;
+  readonly processes: readonly PublishedProcess[];
+}
+
+/** Build the bounded, serializable snapshot of the registry's processes. */
+export function publishedProcesses(registry: AgentIdeProcessRegistry): PublishedProcesses {
+  return {
+    version: 1,
+    processes: registry
+      .list()
+      .slice(0, MAX_PUBLISHED_PROCESSES)
+      .map((process) => ({
+        address: process.source,
+        kind: process.kind,
+        title: clip(process.title),
+        description: clip(process.description),
+        status: process.status,
+        ...(process.cwd === undefined ? {} : { cwd: clip(process.cwd) }),
+        ...(process.startedAt === undefined ? {} : { startedAt: process.startedAt }),
+      })),
+  };
+}
+
+/** Emit the process list on the event bus on every change, whether or not any UI is loaded. */
+function publishProcesses(pi: ExtensionAPI, registry: AgentIdeProcessRegistry): void {
+  let last: string | undefined;
+  registry.onDidChange(() => {
+    const payload = publishedProcesses(registry);
+    // Providers notify on output changes too; subscribers need only changes to this data.
+    const key = JSON.stringify(payload);
+    if (key === last) return;
+    last = key;
+    pi.events.emit(PROCESSES_EVENT, payload);
+  });
+}
+
+function clip(value: string): string {
+  return value.length <= MAX_PUBLISHED_TEXT ? value : `${value.slice(0, MAX_PUBLISHED_TEXT - 1)}…`;
 }
 
 async function boundedProviderList(
