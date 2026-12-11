@@ -438,6 +438,7 @@ describe("recovery lifecycle", () => {
           hooks.set(name, handler);
         },
         events: {
+          on: () => () => undefined,
           emit(name: string, request: { provide(provider: unknown): void }) {
             if (name !== "agent-ide:recovery-providers") return;
             request.provide({ id: "herdr", list: () => new Promise(() => {}) });
@@ -467,6 +468,7 @@ describe("recovery lifecycle", () => {
         hooks.set(name, handler);
       },
       events: {
+        on: () => () => undefined,
         emit(name: string, request: { provide(provider: unknown): void }) {
           if (name !== "agent-ide:recovery-providers") return;
           request.provide({ id: "fixture", list: async () => ["herdr:host/t987"] });
@@ -502,6 +504,7 @@ describe("agent-ide:processes event", () => {
     const pi = {
       on: () => undefined,
       events: {
+        on: () => () => undefined,
         emit: (name: string, payload: unknown) => {
           if (name === "agent-ide:processes") published.push(payload);
         },
@@ -611,6 +614,84 @@ describe("agent-ide:processes event", () => {
     expect(payload.processes).toHaveLength(50);
     expect(payload.processes[0]?.address).toBe("shell:p0");
     expect(payload.processes[0]?.description.length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe("agent-ide:kill event", () => {
+  function bus() {
+    const listeners = new Map<string, ((payload: unknown) => void)[]>();
+    const results: unknown[] = [];
+    const events = {
+      on: (name: string, listener: (payload: unknown) => void) => {
+        listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+        return () => undefined;
+      },
+      emit: (name: string, payload: unknown) => {
+        if (name === "agent-ide:kill-result") results.push(payload);
+        for (const listener of listeners.get(name) ?? []) listener(payload);
+      },
+    };
+    const pi = { on: () => undefined, events };
+    return { pi, events, results };
+  }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  test("ends the named process and answers with a result", async () => {
+    const { pi, events, results } = bus();
+    const stop = vi.fn(async () => undefined);
+    agentIdeProcessRegistry(pi as never).add({
+      id: "terminal",
+      list: () => [{ ...process("shell:watch", "terminal"), stop }],
+      onDidChange: () => () => undefined,
+    });
+
+    events.emit("agent-ide:kill", { version: 1, address: "shell:watch" });
+    await settled();
+
+    expect(stop).toHaveBeenCalledOnce();
+    expect(results).toEqual([{ version: 1, address: "shell:watch", outcome: "stopped" }]);
+  });
+
+  test("answers an unknown or already ended address without throwing", async () => {
+    const { pi, events, results } = bus();
+    agentIdeProcessRegistry(pi as never).add({
+      id: "terminal",
+      list: () => [],
+      onDidChange: () => () => undefined,
+    });
+
+    expect(() =>
+      events.emit("agent-ide:kill", { version: 1, address: "shell:gone" }),
+    ).not.toThrow();
+    await settled();
+
+    expect(results).toEqual([{ version: 1, address: "shell:gone", outcome: "unknown" }]);
+  });
+
+  test("answers a failing stop with the failure, and ignores a malformed request", async () => {
+    const { pi, events, results } = bus();
+    agentIdeProcessRegistry(pi as never).add({
+      id: "debugger",
+      list: () => [
+        {
+          ...process("debug:one", "debugger"),
+          stop: async () => {
+            throw new Error("adapter refused");
+          },
+        },
+      ],
+      onDidChange: () => () => undefined,
+    });
+
+    events.emit("agent-ide:kill", { version: 1, address: "debug:one" });
+    events.emit("agent-ide:kill", { version: 2, address: "debug:one" });
+    events.emit("agent-ide:kill", { address: 7 });
+    events.emit("agent-ide:kill", null);
+    await settled();
+
+    expect(results).toEqual([
+      { version: 1, address: "debug:one", outcome: "failed", message: "adapter refused" },
+    ]);
   });
 });
 
