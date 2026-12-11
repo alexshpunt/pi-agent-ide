@@ -178,6 +178,7 @@ export function agentIdeProcessRegistry(pi: ExtensionAPI): AgentIdeProcessRegist
     registry = created;
     registries.set(runtime, created);
     publishProcesses(pi, created);
+    listenForKill(pi, created);
     let recoverOnNextTurn = false;
     const notice = async (sessionId: string | undefined) => {
       const providers = new Map<string, RecoveryProvider>();
@@ -270,6 +271,68 @@ function publishProcesses(pi: ExtensionAPI, registry: AgentIdeProcessRegistry): 
     if (key === last) return;
     last = key;
     pi.events.emit(PROCESSES_EVENT, payload);
+  });
+}
+
+/** Event-bus name of a request to end one held process from outside the model's turn. */
+export const KILL_EVENT = "agent-ide:kill";
+
+/** Event-bus name of the answer to each `agent-ide:kill` request. */
+export const KILL_RESULT_EVENT = "agent-ide:kill-result";
+
+/** Payload of the `agent-ide:kill` event. */
+export interface KillRequest {
+  readonly version: 1;
+  /** Resource address of the process, such as `shell:<name>` or `debug:<id>`. */
+  readonly address: string;
+}
+
+/**
+ * Payload of the `agent-ide:kill-result` event. `stopped`: the process ended. `unknown`: no such
+ * process is held, or it already ended. `failed`: the process is held but did not end; `message`
+ * says why.
+ */
+export interface KillResult {
+  readonly version: 1;
+  readonly address: string;
+  readonly outcome: "stopped" | "unknown" | "failed";
+  readonly message?: string;
+}
+
+/**
+ * End the process an `agent-ide:kill` event names and answer with `agent-ide:kill-result`. A bad
+ * payload, an unknown address and a failing `stop()` all become a result, never an exception on the
+ * emitter's stack.
+ */
+function listenForKill(pi: ExtensionAPI, registry: AgentIdeProcessRegistry): void {
+  pi.events.on(KILL_EVENT, (payload: unknown) => {
+    const request = payload as Partial<KillRequest> | null | undefined;
+    if (
+      request === null ||
+      typeof request !== "object" ||
+      request.version !== 1 ||
+      typeof request.address !== "string"
+    )
+      return;
+    const address = request.address;
+    const reply = (result: Omit<KillResult, "version" | "address">) =>
+      pi.events.emit(KILL_RESULT_EVENT, { version: 1, address, ...result });
+    const process = registry.list().find((candidate) => candidate.source === address);
+    if (process === undefined) {
+      reply({ outcome: "unknown" });
+      return;
+    }
+    // Ending a process is asynchronous; the result follows once `stop()` settles.
+    void Promise.resolve()
+      .then(() => process.stop())
+      .then(
+        () => reply({ outcome: "stopped" }),
+        (error: unknown) =>
+          reply({
+            outcome: "failed",
+            message: clip(error instanceof Error ? error.message : String(error)),
+          }),
+      );
   });
 }
 

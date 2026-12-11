@@ -41,6 +41,7 @@ import { registerPark } from "./park.ts";
 import { parkedAddress } from "./parked.ts";
 import { registerRecovery } from "./recovery.ts";
 import { registerCheckpoint } from "./checkpoint.ts";
+import { registerUserActions } from "./user-action.ts";
 
 /**
  * Delete refusals whose text is the instruction: an agent sees only a thrown error's code, so these
@@ -88,6 +89,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
     owner = "stopped";
   });
   const service = new HerdrService(pi, () => owner);
+  registerUserActions(pi, service);
   registerRecovery(pi);
   registerAgentIdeSettings(pi, "pi-agent-herdr", [
     {

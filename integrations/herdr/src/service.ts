@@ -209,7 +209,7 @@ export class HerdrService {
   private readonly replicaPins = new Map<string, Map<string, string>>();
   /** Per owner session: the terminals it parked, by terminal as the App named it. */
   private readonly parkedTerminals = new Map<string, Map<string, ParkedMark>>();
-  private self: { terminal: string; sender: string; at: number } | undefined;
+  private self: { terminal: string; sender: string; name?: string; at: number } | undefined;
   constructor(
     private pi: Pick<ExtensionAPI, "events">,
     private owner: () => string,
@@ -248,13 +248,19 @@ export class HerdrService {
       if (!own && origin?.terminal) return origin.terminal;
       if (own) {
         const sender = senderOf(own.terminal, own.name);
-        this.self = { terminal: id, sender, at: Date.now() };
+        this.self = { terminal: id, sender, name: oneLine(own.name ?? ""), at: Date.now() };
         return sender;
       }
     } catch {
       /* Tag with the terminal id alone; the receiver can still tell who wrote. */
     }
     return id;
+  }
+  /** This agent's own name as Herdr lists it, or its sender line when it has no distinct name. */
+  async selfName(): Promise<string> {
+    const sender = await this.sender();
+    const name = this.self && this.self.sender === sender ? this.self.name : undefined;
+    return name || sender || "this agent";
   }
   /** `text` tagged with this agent as its sender. */
   async tagged(text: string): Promise<string> {
@@ -843,6 +849,43 @@ export class HerdrService {
     }
     return this.cursors.identity(owner, terminal);
   }
+  /**
+   * The recorded owner of this agent, proven by the App for this Pi's own identity: its terminal and
+   * Pi session. Undefined without a Herdr bridge, an origin for this session or an owner.
+   */
+  private async ownerHolder(
+    source: string,
+  ): Promise<{ terminal: string; session: string } | undefined> {
+    const session = this.owner();
+    let bridge: Bridge | undefined;
+    this.pi.events.emit("herdr:bridge", {
+      provide: (value: Bridge) => {
+        bridge = value;
+      },
+    });
+    const origin = await bridge?.origin?.();
+    if (!origin || origin.session !== session || !Number.isSafeInteger(origin.pid) || !origin.pid)
+      return;
+    const ownership = await this.command<{
+      owner?: { terminal?: string; session?: string } | null;
+    } | null>(
+      "agent.ownership",
+      { action: "read", terminal: origin.terminal, expected: { pid: origin.pid, session } },
+      source,
+    );
+    const holder = ownership?.owner;
+    if (!holder?.terminal || !holder.session) return;
+    return { terminal: holder.terminal, session: holder.session };
+  }
+  /** The `herdr:` address of this agent's recorded owner, or undefined when it has none. */
+  async ownerAddress(): Promise<string | undefined> {
+    try {
+      const holder = await this.ownerHolder("herdr:");
+      return holder && `herdr:${holder.terminal}`;
+    } catch {
+      return undefined;
+    }
+  }
   /** A helper may message its current owner without granting authority to delete it. */
   private async ownerIdentity(
     source: string,
@@ -850,24 +893,8 @@ export class HerdrService {
   ): Promise<{ pid: number; session: string } | undefined> {
     const session = this.owner();
     try {
-      let bridge: Bridge | undefined;
-      this.pi.events.emit("herdr:bridge", {
-        provide: (value: Bridge) => {
-          bridge = value;
-        },
-      });
-      const origin = await bridge?.origin?.();
-      if (!origin || origin.session !== session || !Number.isSafeInteger(origin.pid) || !origin.pid)
-        return;
-      const ownership = await this.command<{
-        owner?: { terminal?: string; session?: string } | null;
-      } | null>(
-        "agent.ownership",
-        { action: "read", terminal: origin.terminal, expected: { pid: origin.pid, session } },
-        source,
-      );
-      const holder = ownership?.owner;
-      if (!holder?.terminal || !holder.session || !sameTerminal(holder.terminal, terminal)) return;
+      const holder = await this.ownerHolder(source);
+      if (!holder || !sameTerminal(holder.terminal, terminal)) return;
       const target = await this.inspect(source);
       if (session !== this.owner() || target.session !== holder.session) return;
       return { pid: target.pid, session: target.session };
