@@ -13,33 +13,41 @@ let bin: string;
 
 /** A stand-in worker speaking the backend's protocol; the first argument picks its behavior. */
 const worker = String.raw`
-import { writeFileSync } from "node:fs";
+import { appendFileSync, unlinkSync } from "node:fs";
+import { createServer } from "node:net";
 import { createInterface } from "node:readline";
-writeFileSync("worker-started", "started");
-const requests = new Map();
-const reply = (value) => process.stdout.write(JSON.stringify(value) + "\n");
-createInterface({ input: process.stdin }).on("line", (line) => {
-  const request = JSON.parse(line);
-  if (request.cancel) {
-    writeFileSync(requests.get(request.id).env.CANCEL_FILE, "cancelled");
-    return;
-  }
-  requests.set(request.id, request);
-  const [command, action] = request.args;
-  if (command === "echo")
-    reply({ id: request.id, exitCode: 0, stdout: JSON.stringify({
-      pid: process.pid, cwd: request.cwd, mark: request.env.LINEAR_TEST_MARK,
-      maxBytes: request.maxBytes,
-    }) });
-  else if (command === "fail")
-    reply({ id: request.id, exitCode: 1,
-      stdout: "error: LINEAR_OPERATION_CONNECT_FAILED\neffect: not-applied\n" });
-  else if (command === "crash") process.exit(3);
-  else if (command === "big") reply({ id: request.id, overflow: true });
-  else if (command === "auth" && action === "epoch")
-    reply({ id: request.id, exitCode: 0, stdout: JSON.stringify({ state: "legacy", epoch: "worker" }) + "\n" });
-  else if (command !== "hang") reply({ id: request.id, unsupported: true });
-});
+const endpoint = process.argv[3];
+appendFileSync(new URL("./worker-started", import.meta.url), process.pid + "\n");
+const serve = (socket) => {
+  const requests = new Map();
+  const reply = (value) => socket.write(JSON.stringify(value) + "\n");
+  socket.on("error", () => {});
+  createInterface({ input: socket }).on("line", (line) => {
+    const request = JSON.parse(line);
+    if (request.cancel) {
+      appendFileSync(requests.get(request.id).env.CANCEL_FILE, "cancelled");
+      return;
+    }
+    requests.set(request.id, request);
+    const [command, action] = request.args;
+    if (command === "echo")
+      reply({ id: request.id, exitCode: 0, stdout: JSON.stringify({
+        pid: process.pid, cwd: request.cwd, mark: request.env.LINEAR_TEST_MARK,
+        maxBytes: request.maxBytes,
+      }) });
+    else if (command === "fail")
+      reply({ id: request.id, exitCode: 1,
+        stdout: "error: LINEAR_OPERATION_CONNECT_FAILED\neffect: not-applied\n" });
+    else if (command === "crash") process.exit(3);
+    else if (command === "big") reply({ id: request.id, overflow: true });
+    else if (command === "auth" && action === "epoch")
+      reply({ id: request.id, exitCode: 0, stdout: JSON.stringify({ state: "legacy", epoch: "worker" }) + "\n" });
+    else if (command !== "hang") reply({ id: request.id, unsupported: true });
+  });
+};
+// A leftover socket file of a worker that crashed is replaced.
+try { unlinkSync(endpoint); } catch {}
+createServer(serve).listen(endpoint);
 `;
 
 beforeEach(async () => {
@@ -55,9 +63,24 @@ beforeEach(async () => {
   await writeFile(path.join(cwd, "dist", "worker.js"), worker);
   await writeFile(path.join(cwd, ".pi", "linear.json"), JSON.stringify({ axiPath: bin }));
 });
+/** Process ids of every stand-in worker started for the current test, oldest first. */
+const startedWorkers = async (): Promise<number[]> =>
+  (await readFile(path.join(cwd, "dist", "worker-started"), "utf8").catch(() => ""))
+    .split("\n")
+    .filter(Boolean)
+    .map(Number);
+
 afterEach(async () => {
   stopAxiWorkers();
   vi.unstubAllEnvs();
+  // Workers belong to the machine, not to the test's Pi: end the ones this test started.
+  for (const pid of await startedWorkers()) {
+    try {
+      process.kill(pid);
+    } catch {
+      /* Already gone. */
+    }
+  }
   await rm(cwd, { recursive: true, force: true });
 });
 
@@ -120,10 +143,24 @@ test("arguments the worker does not run start the CLI as a separate process", as
 test("a leading flag or no arguments start the CLI without starting the worker", async () => {
   expect(await runAxi(cwd, ["--help"])).toBe("spawned\n");
   expect(await runAxi(cwd, [])).toBe("spawned\n");
-  await expect(readFile(path.join(cwd, "worker-started"), "utf8")).rejects.toThrow(/ENOENT/u);
+  expect(await startedWorkers()).toEqual([]);
   // The marker proves the stand-in worker would record a start: a command it runs does.
-  await echo();
-  expect(await readFile(path.join(cwd, "worker-started"), "utf8")).toBe("started");
+  const { pid } = await echo();
+  expect(await startedWorkers()).toEqual([pid]);
+});
+
+test("commands that arrive together start one worker", async () => {
+  const results = await Promise.all([echo(), echo(), echo(), echo()]);
+  expect(new Set(results.map((result) => result.pid)).size).toBe(1);
+  expect(await startedWorkers()).toEqual([results[0].pid]);
+});
+
+test("a Pi that drops its connection finds the same worker still running", async () => {
+  const first = await echo();
+  stopAxiWorkers();
+  const second = await echo();
+  expect(second.pid).toBe(first.pid);
+  expect(await startedWorkers()).toEqual([first.pid]);
 });
 
 test("a rebuilt worker script takes over from the next command", async () => {

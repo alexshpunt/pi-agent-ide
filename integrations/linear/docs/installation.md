@@ -215,9 +215,9 @@ These files store the backend path only. Keep credentials out of them. Remove an
 
 ### Backend worker
 
-When the backend is a JavaScript entry point with a `worker.js` next to it, as in the installed package, Pi keeps one long-lived worker process per backend and project directory. Ordinary commands and auth status reads run in that worker, so they don't pay the backend's module loading on every call. Each command still gets its own environment, timeout and cancellation. Sign-in, commands with secret input and backends without `worker.js`, such as a native executable, start a separate backend process for each command.
+When the backend is a JavaScript entry point with a `worker.js` next to it, as in the installed package, one long-lived worker process per machine and backend build serves every Pi you run. A Pi starts it only when none is running and talks to it over a socket that only your user can reach: a Unix socket in a private directory, or on Windows a named pipe whose name only your user's processes can compute. Ordinary commands and auth status reads run in that worker, so they don't pay the backend's module loading on every call, and one worker's memory serves all your Pis instead of one copy each. Each command still gets its own working directory, environment, timeout and cancellation, and a Pi that exits or fails never affects another Pi's commands. Sign-in, commands with secret input and backends without `worker.js`, such as a native executable, start a separate backend process for each command.
 
-The worker stops after five idle minutes and when Pi exits. After you rebuild the backend, the next command starts a new worker. A worker that exits while a command runs fails that command with `LINEAR_AXI_FAILED`; a mutation that was already sent keeps an unknown effect and is not resent.
+The worker stops after five minutes in which no Pi used it. After you rebuild the backend, the next command goes to a new worker of that build; the older one is not reused and stops on its own. A worker that exits while a command runs fails that command with `LINEAR_AXI_FAILED`; a mutation that was already sent keeps an unknown effect and is not resent.
 
 ## If tools are missing
 
