@@ -19,12 +19,16 @@
  * A connection that closes cancels the commands it started and nothing else. The worker exits
  * once no connection is open, no command runs and `--idle-ms` (default five minutes) has
  * passed since the last activity.
+ *
+ * Started without `--listen`, the worker serves its one client over stdin and stdout, as
+ * clients of the previous release start it, and exits when stdin closes and its commands have
+ * finished. A Pi that is already running keeps working after the backend is rebuilt.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { unlinkSync } from "node:fs";
-import { connect, createServer, type Server, type Socket } from "node:net";
+import { connect, createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
+import { Readable, type Writable } from "node:stream";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { isWorkerCommand, runCommand } from "./cli.ts";
@@ -39,10 +43,13 @@ interface WorkerRequest {
   readonly maxBytes?: unknown;
 }
 
-/** One client: its commands in flight and the socket their replies go to. */
+/** One client: its commands in flight and the stream their replies go to. */
 interface Client {
-  readonly socket: Socket;
+  readonly output: Writable;
   readonly running: Map<number, AbortController>;
+  /** A stdio client is the worker's only one: the worker leaves with it. */
+  readonly stdio: boolean;
+  closed: boolean;
 }
 
 const DEFAULT_IDLE_MS = 5 * 60_000;
@@ -68,7 +75,8 @@ globalThis.fetch = (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
 
 function reply(client: Client, value: Record<string, unknown>): void {
   // A client that is gone has nobody to read its answer.
-  if (!client.socket.destroyed) client.socket.write(JSON.stringify(value) + "\n");
+  if (!client.output.destroyed && !client.output.writableEnded)
+    client.output.write(JSON.stringify(value) + "\n");
 }
 
 function environment(value: unknown): NodeJS.ProcessEnv | undefined {
@@ -78,6 +86,15 @@ function environment(value: unknown): NodeJS.ProcessEnv | undefined {
   if (!entries.every((entry): entry is [string, string] => typeof entry[1] === "string"))
     return undefined;
   return Object.fromEntries(entries);
+}
+
+/** The only client of a stdio worker is gone and its commands are done: leave. */
+function finishStdio(client: Client): void {
+  if (!client.stdio || !client.closed || client.running.size > 0) return;
+  // The SDK records each command's error exit code globally; the worker itself succeeded.
+  process.exitCode = 0;
+  // Open handles of finished commands must not keep an abandoned worker alive.
+  process.stdout.end(() => process.exit());
 }
 
 async function execute(client: Client, request: WorkerRequest): Promise<void> {
@@ -122,25 +139,34 @@ async function execute(client: Client, request: WorkerRequest): Promise<void> {
     client.running.delete(request.id);
     commands -= 1;
     lastActivity = Date.now();
-    // The SDK records each command's error exit code globally; the worker itself succeeded.
-    process.exitCode = 0;
+    finishStdio(client);
   }
 }
 
-function serve(socket: Socket): void {
-  const client: Client = { socket, running: new Map() };
+/**
+ * Serve one client over `input` and `output`. A client that disconnects or breaks loses its
+ * own commands, never another client's; `drop` ends its connection.
+ */
+function serveClient(input: Readable, output: Writable, drop: () => void, stdio = false): void {
+  const client: Client = { output, running: new Map(), stdio, closed: false };
   clients += 1;
   lastActivity = Date.now();
-  // A client that disconnects or breaks loses its own commands, never another client's.
-  socket.on("error", () => socket.destroy());
-  socket.on("close", () => {
-    for (const controller of client.running.values())
-      controller.abort(new Error("LINEAR_AXI_CANCELLED"));
+  const gone = () => {
+    if (client.closed) return;
+    client.closed = true;
     clients -= 1;
     lastActivity = Date.now();
-  });
-  const input = createInterface({ input: socket, crlfDelay: Infinity });
-  input.on("line", (line) => {
+    // A stdio client closes its input to say it is done; its commands still finish.
+    if (!stdio)
+      for (const controller of client.running.values())
+        controller.abort(new Error("LINEAR_AXI_CANCELLED"));
+    finishStdio(client);
+  };
+  input.on("error", drop);
+  input.on("close", gone);
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  lines.on("close", gone);
+  lines.on("line", (line) => {
     lastActivity = Date.now();
     let value: unknown;
     try {
@@ -155,7 +181,7 @@ function serve(socket: Socket): void {
       client.running.get(id)?.abort(new Error("LINEAR_AXI_CANCELLED"));
       return;
     }
-    execute(client, { id, args, cwd, env, maxBytes }).catch(() => socket.destroy());
+    execute(client, { id, args, cwd, env, maxBytes }).catch(drop);
   });
 }
 
@@ -186,11 +212,8 @@ function listen(server: Server, endpoint: string): Promise<void> {
   });
 }
 
-async function main(): Promise<void> {
-  const endpoint = option("--listen");
-  const idleMs = Number(option("--idle-ms") ?? DEFAULT_IDLE_MS);
-  if (!endpoint || !(idleMs > 0)) process.exit(2);
-  const server = createServer(serve);
+async function serveEndpoint(endpoint: string, idleMs: number): Promise<void> {
+  const server = createServer((socket) => serveClient(socket, socket, () => socket.destroy()));
   try {
     await listen(server, endpoint);
   } catch (error) {
@@ -216,4 +239,8 @@ async function main(): Promise<void> {
   );
 }
 
-void main();
+const endpoint = option("--listen");
+const idleMs = Number(option("--idle-ms") ?? DEFAULT_IDLE_MS);
+if (!(idleMs > 0)) process.exit(2);
+if (endpoint) void serveEndpoint(endpoint, idleMs);
+else serveClient(process.stdin, process.stdout, () => process.exit(1), true);

@@ -228,6 +228,23 @@ void test("the worker exits once it is idle and no client is connected", async (
   assert.equal(await worker.exited, 0);
 });
 
+void test("started without an endpoint it serves one client over stdio, as the previous release's clients expect", async (t) => {
+  const env = await isolatedEnv(t);
+  const child = spawn(process.execPath, [workerPath], { stdio: ["pipe", "pipe", "ignore"] });
+  t.after(() => void child.kill());
+  const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+  const lines = createInterface({ input: child.stdout });
+  const answer = new Promise<Record<string, unknown>>((resolve) =>
+    lines.once("line", (line) => resolve(jsonRecord(line))),
+  );
+  child.stdin.write(
+    JSON.stringify({ id: 1, args: ["auth", "epoch", "--json"], cwd: process.cwd(), env }) + "\n",
+  );
+  assert.equal((await answer).exitCode, 0);
+  child.stdin.end();
+  assert.equal(await exited, 0);
+});
+
 void test("a worker that finds a live one on its endpoint leaves it serving", async (t) => {
   const env = await isolatedEnv(t);
   const first = await startWorker(t);

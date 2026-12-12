@@ -46,6 +46,11 @@ interface WorkerScript {
 const CONNECTION_IDLE_MS = 60_000;
 const STARTUP_MS = 10_000;
 const RETRY_MS = 50;
+/** How long a worker that exited can still have a winner answering on the endpoint. */
+const EXIT_GRACE_MS = 1000;
+/** After a start that failed, commands skip the worker for this long and run on their own. */
+const UNAVAILABLE_MS = 60_000;
+const unavailable = new Map<string, number>();
 const connections = new Map<string, Connection>();
 const starting = new Map<string, Promise<Connection | undefined>>();
 
@@ -57,10 +62,12 @@ class Connection {
   private idle?: NodeJS.Timeout;
   private stopped = false;
 
-  constructor(
-    private readonly endpoint: string,
-    private readonly socket: Socket,
-  ) {
+  private readonly endpoint: string;
+  private readonly socket: Socket;
+
+  constructor(endpoint: string, socket: Socket) {
+    this.endpoint = endpoint;
+    this.socket = socket;
     socket.setEncoding("utf8");
     socket.on("data", (chunk: string) => this.receive(chunk));
     socket.on("error", () => this.fail());
@@ -232,13 +239,15 @@ async function reachWorker(endpoint: string, script: WorkerScript): Promise<Sock
     detached: true,
     windowsHide: true,
   });
-  const start = { refused: false };
-  child.on("error", () => (start.refused = true));
-  // Exit 0 means another Pi's worker won the start and is answering.
-  child.on("exit", (code) => (start.refused ||= code !== 0));
+  // A worker that exits right away either lost the start to another Pi's worker, which is
+  // answering already, or cannot run here, such as a backend of another protocol version.
+  const start: { endedAt?: number } = {};
+  child.on("error", () => (start.endedAt ??= Date.now()));
+  child.on("exit", () => (start.endedAt ??= Date.now()));
   child.unref();
   const deadline = Date.now() + STARTUP_MS;
-  while (!start.refused && Date.now() < deadline) {
+  while (Date.now() < deadline) {
+    if (start.endedAt !== undefined && Date.now() - start.endedAt > EXIT_GRACE_MS) break;
     await sleep(RETRY_MS);
     const socket = await tryConnect(endpoint);
     if (socket) return socket;
@@ -263,12 +272,17 @@ async function connection(
 ): Promise<Connection | undefined> {
   const existing = connections.get(endpoint);
   if (existing?.usable) return existing;
+  const failedAt = unavailable.get(endpoint);
+  if (failedAt !== undefined && Date.now() - failedAt < UNAVAILABLE_MS) return undefined;
   // Commands of one Pi that arrive together start the worker once.
   let attempt = starting.get(endpoint);
   if (!attempt) {
     attempt = reachWorker(endpoint, script)
       .then((socket) => {
-        if (!socket) return undefined;
+        if (!socket) {
+          unavailable.set(endpoint, Date.now());
+          return undefined;
+        }
         const opened = new Connection(endpoint, socket);
         connections.set(endpoint, opened);
         return opened;
@@ -309,5 +323,6 @@ export async function runAxiWorker(
 
 /** Close this Pi's connections; used by tests and on shutdown. The shared worker keeps running. */
 export function stopAxiWorkers(): void {
+  unavailable.clear();
   for (const worker of [...connections.values()]) worker.close();
 }

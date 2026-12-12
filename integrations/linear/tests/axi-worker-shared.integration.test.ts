@@ -51,19 +51,24 @@ function pi(options: PiOptions = {}) {
     abortAfterMs: options.abortAfterMs,
   };
   const child = spawn(process.execPath, [clientScript, JSON.stringify(request)], {
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, XDG_RUNTIME_DIR: runtimeDirectory },
   });
   children.add(child);
   let text = "";
+  let errors = "";
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => (text += chunk));
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => (errors += chunk));
   const exited = new Promise<void>((resolve) => child.on("exit", () => resolve()));
   return {
     child,
     exited,
     async outcome(): Promise<Outcome> {
       await exited;
+      // A stand-in that crashed before it printed explains itself on stderr.
+      assert(text.trim() !== "" || child.killed, `the stand-in Pi printed nothing: ${errors}`);
       const record = jsonRecord(text.trim().split("\n").at(-1) ?? "{}");
       const output = record.output;
       return {

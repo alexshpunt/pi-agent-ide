@@ -171,6 +171,17 @@ test("a rebuilt worker script takes over from the next command", async () => {
   expect(after.pid).not.toBe(before.pid);
 });
 
+test("a worker script that cannot serve falls back to the CLI and is not retried at once", async () => {
+  // A backend of an older protocol reads stdin, finds it closed and exits without listening.
+  await writeFile(path.join(cwd, "dist", "worker.js"), "process.exit(0);\n");
+  const started = Date.now();
+  expect(await runAxi(cwd, ["echo"])).toBe("spawned\n");
+  expect(Date.now() - started).toBeLessThan(5000);
+  const retried = Date.now();
+  expect(await runAxi(cwd, ["echo"])).toBe("spawned\n");
+  expect(Date.now() - retried).toBeLessThan(500);
+});
+
 test("a backend without a worker script runs every command as its own process", async () => {
   await rm(path.join(cwd, "dist", "worker.js"));
   expect(await runAxi(cwd, ["echo"])).toBe("spawned\n");
