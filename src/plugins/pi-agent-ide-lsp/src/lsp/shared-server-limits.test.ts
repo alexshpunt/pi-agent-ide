@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { URI } from "vscode-uri";
@@ -223,6 +223,43 @@ test("under memory pressure idle servers stop least recently used first, and bus
   expect(alive(busy.pid)).toBe(true);
   await working;
 });
+
+test.runIf(process.platform === "linux" && os.release().toLowerCase().includes("microsoft"))(
+  "an idle shared server yields when Windows is low, even while Linux has memory",
+  async () => {
+    const { session, project } = await machine();
+    const root = await project();
+    const sample = path.join(root, "windows-memory.json");
+    const previous = process.env.PI_WINDOWS_MEMORY_FILE;
+    process.env.PI_WINDOWS_MEMORY_FILE = sample;
+    let client: LspClient;
+    try {
+      client = await start(
+        root,
+        session(),
+        limits({
+          maxInstances: 0,
+          lowAvailableBytes: 1024 * 1024,
+          pressureIdleMs: 0,
+        }),
+      );
+    } finally {
+      if (previous === undefined) delete process.env.PI_WINDOWS_MEMORY_FILE;
+      else process.env.PI_WINDOWS_MEMORY_FILE = previous;
+    }
+    const pid = client.pid;
+    await sleep(350);
+    expect(alive(pid)).toBe(true);
+    await writeFile(
+      sample,
+      JSON.stringify({ timestamp_ms: Date.now() - 30_000, available_bytes: 0 }),
+    );
+    await sleep(350);
+    expect(alive(pid)).toBe(true);
+    await writeFile(sample, JSON.stringify({ timestamp_ms: Date.now(), available_bytes: 0 }));
+    await until(() => !alive(pid), 2_000);
+  },
+);
 
 test("a limit of 0 means no limit", async () => {
   const { session, project } = await machine();

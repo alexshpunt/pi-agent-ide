@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 
 import {
   availableMemoryBytes,
+  parseWindowsMemorySample,
+  combineAvailableMemory,
   parseMeminfoAvailable,
   parseProcStatus,
   parsePsTable,
@@ -14,6 +16,34 @@ test("reads available memory from /proc/meminfo", () => {
     parseMeminfoAvailable("MemTotal:  32768000 kB\nMemFree:  100 kB\nMemAvailable:    2048 kB\n"),
   ).toBe(2048 * 1024);
   expect(parseMeminfoAvailable("MemTotal: 1 kB\n")).toBeUndefined();
+});
+
+test("accepts only fresh, valid Windows memory samples", () => {
+  const now = 100_000;
+  const sample = (timestamp: unknown, available: unknown) =>
+    JSON.stringify({ timestamp_ms: timestamp, available_bytes: available });
+  expect(parseWindowsMemorySample(sample(now, 0), now)).toBe(0);
+  expect(parseWindowsMemorySample(sample(now - 15_000, 2048), now)).toBe(2048);
+  for (const invalid of [
+    "not json",
+    "{}",
+    sample(now + 1, 100),
+    sample(now - 15_001, 100),
+    sample(now, -1),
+    sample(now, 1.5),
+    sample(now, "100"),
+    sample(1.5, 100),
+    sample(now, Number.MAX_SAFE_INTEGER + 1),
+  ])
+    expect(parseWindowsMemorySample(invalid, now)).toBeUndefined();
+});
+
+test("either system's low memory can trigger pressure; unknown readings do not hide the other", () => {
+  expect(combineAvailableMemory(100, 25)).toBe(25);
+  expect(combineAvailableMemory(25, 100)).toBe(25);
+  expect(combineAvailableMemory(100, undefined)).toBe(100);
+  expect(combineAvailableMemory(undefined, 25)).toBe(25);
+  expect(combineAvailableMemory(undefined, undefined)).toBeUndefined();
 });
 
 test("reads pid, parent and resident size from /proc/<pid>/status", () => {

@@ -30,20 +30,67 @@ export async function processTreeRss(pid) {
   }
 }
 
+/** The shared Windows sample is fresh for three writer intervals. */
+const WINDOWS_SAMPLE_MAX_AGE_MS = 15_000;
+const WINDOWS_MEMORY_FILE = "/var/lib/pi-windows-memory/windows-memory.json";
+
 /**
- * Memory that programs can still allocate without the system swapping: the page cache counts as
- * available. Undefined where the platform gives no such figure.
+ * Memory that programs can still allocate without swapping. On WSL, either the Linux or the
+ * Windows reading can be the limiting one. Missing readings do not hide known readings.
  * @returns {Promise<number | undefined>}
  */
 export async function availableMemoryBytes() {
+  if (process.platform === "win32") return os.freemem();
+  if (process.platform !== "linux") return undefined;
+
+  const linux = await readFile("/proc/meminfo", "utf8")
+    .then(parseMeminfoAvailable)
+    .catch(() => undefined);
+  if (!os.release().toLowerCase().includes("microsoft")) return linux;
+
+  const windows = await readFile(process.env.PI_WINDOWS_MEMORY_FILE || WINDOWS_MEMORY_FILE, "utf8")
+    .then((text) => parseWindowsMemorySample(text, Date.now()))
+    .catch(() => undefined);
+  return combineAvailableMemory(linux, windows);
+}
+
+/**
+ * @param {string} text Windows writer JSON.
+ * @param {number} now Epoch milliseconds.
+ * @returns {number | undefined}
+ */
+export function parseWindowsMemorySample(text, now) {
   try {
-    if (process.platform === "linux")
-      return parseMeminfoAvailable(await readFile("/proc/meminfo", "utf8"));
-    if (process.platform === "win32") return os.freemem();
+    /** @type {unknown} */
+    const sample = JSON.parse(text.replace(/^\uFEFF/u, ""));
+    if (typeof sample !== "object" || sample === null || Array.isArray(sample)) return undefined;
+    const { timestamp_ms: timestamp, available_bytes: available } =
+      /** @type {Record<string, unknown>} */ (sample);
+    if (
+      typeof timestamp !== "number" ||
+      !Number.isSafeInteger(timestamp) ||
+      typeof available !== "number" ||
+      !Number.isSafeInteger(available) ||
+      available < 0 ||
+      now - timestamp < 0 ||
+      now - timestamp > WINDOWS_SAMPLE_MAX_AGE_MS
+    )
+      return undefined;
+    return available;
   } catch {
-    // Report no figure.
+    return undefined;
   }
-  return undefined;
+}
+
+/**
+ * @param {number | undefined} linux
+ * @param {number | undefined} windows
+ * @returns {number | undefined}
+ */
+export function combineAvailableMemory(linux, windows) {
+  if (linux === undefined) return windows;
+  if (windows === undefined) return linux;
+  return Math.min(linux, windows);
 }
 
 /**

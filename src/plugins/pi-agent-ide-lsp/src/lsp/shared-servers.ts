@@ -401,6 +401,7 @@ const HOST_ENVIRONMENT = [
   "TMPDIR",
   "TMP",
   "TEMP",
+  "PI_WINDOWS_MEMORY_FILE",
   "SystemRoot",
   "LANG",
 ];

@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { lspIdleTimeoutMs } from "./idle-timeout.ts";
 
 test.each([
-  ["", 600_000],
+  ["", 90_000],
   ["10", 600_000],
   ["2.5", 150_000],
   [" 30 ", 1_800_000],
