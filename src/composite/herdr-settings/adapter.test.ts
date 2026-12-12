@@ -369,7 +369,7 @@ test("a saved value Agent IDE would reject is shown as the default and can be re
   const { values } = await read(f, "global");
   expect(values["ui.read"]).toMatchObject({ value: "compact", overridden: true });
   expect(values["ui.read"]?.note).toBeTruthy();
-  expect(values["lsp.idle-timeout"]).toMatchObject({ value: 10, overridden: true });
+  expect(values["lsp.idle-timeout"]).toMatchObject({ value: 1.5, overridden: true });
   await reset(f, "global", "ui.read");
   expect((await f.json("global"))?.preferences).toEqual({ "lsp.idle-timeout": "soon" });
 });

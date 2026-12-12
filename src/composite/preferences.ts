@@ -92,10 +92,10 @@ export const AGENT_IDE_PREFERENCES: readonly AgentIdePreference[] = [
     id: "lsp.idle-timeout",
     name: "Language server idle timeout",
     description:
-      "Minutes without requests before a language server stops; the next request starts it again. Use a positive number.",
-    default: "10",
+      "Minutes before an idle session releases a language server. A shared server can linger for the same time after its last session releases it. Use a positive number.",
+    default: "1.5",
     group: "features",
-    placeholder: "10",
+    placeholder: "1.5",
   },
   {
     kind: "text",
