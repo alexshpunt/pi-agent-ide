@@ -217,6 +217,9 @@ export function agentIdeProcessRegistry(pi: ExtensionAPI): AgentIdeProcessRegist
 /** Event-bus name of the published process list. */
 export const PROCESSES_EVENT = "agent-ide:processes";
 
+/** Request the current snapshot, including when it has not changed. Payload: `{ version: 1 }`. */
+export const PROCESSES_REQUEST_EVENT = "agent-ide:processes:request";
+
 /** Most entries one `agent-ide:processes` payload carries. */
 export const MAX_PUBLISHED_PROCESSES = 50;
 
@@ -264,13 +267,18 @@ export function publishedProcesses(registry: AgentIdeProcessRegistry): Published
 /** Emit the process list on the event bus on every change, whether or not any UI is loaded. */
 function publishProcesses(pi: ExtensionAPI, registry: AgentIdeProcessRegistry): void {
   let last: string | undefined;
-  registry.onDidChange(() => {
+  const publish = (force: boolean) => {
     const payload = publishedProcesses(registry);
     // Providers notify on output changes too; subscribers need only changes to this data.
     const key = JSON.stringify(payload);
-    if (key === last) return;
+    if (!force && key === last) return;
     last = key;
     pi.events.emit(PROCESSES_EVENT, payload);
+  };
+  registry.onDidChange(() => publish(false));
+  pi.events.on(PROCESSES_REQUEST_EVENT, (payload: unknown) => {
+    if (payload === null || typeof payload !== "object" || !("version" in payload)) return;
+    if (payload.version === 1) publish(true);
   });
 }
 
