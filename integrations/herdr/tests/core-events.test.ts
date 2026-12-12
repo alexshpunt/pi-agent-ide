@@ -162,6 +162,32 @@ it("stops polling an unchanged local idle helper and rechecks immediately when s
   }
 });
 
+it("continues polling a working local helper at the normal cadence with a healthy stream", async () => {
+  const fake = await core();
+  const h = waitHarness(fake.endpoint);
+  const waiter = new AgentWaiter(h.service, async () => 3000);
+  const target = { source: "herdr:local/t7", terminal: "local/t7", listed: "local/t7" };
+  const initial = await h.waiter.settle([target], new AbortController().signal);
+  const value = initial.observations[0].value;
+  if (!value) throw new Error("fixture inspection missing");
+  h.service.render(value, 3000);
+  const next = fake.subscription();
+  const controller = new AbortController();
+  const follow = waiter.settle([target], controller.signal, { after: initial.signature });
+  try {
+    const socket = await next;
+    snapshot(socket);
+    await h.service.send(target.source, "fixture message");
+    const before = h.polls();
+    await new Promise((resolve) => setTimeout(resolve, 4_500));
+    expect(h.polls() - before).toBeGreaterThanOrEqual(2);
+  } finally {
+    controller.abort(new Error("test complete"));
+    await expect(follow).rejects.toThrow("test complete");
+    await fake.close();
+  }
+}, 8_000);
+
 it("keeps polling idle helpers not verifiably visible in the local Core", async () => {
   const fake = await core();
   const h = waitHarness(fake.endpoint, "remote/t7");
