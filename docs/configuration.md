@@ -268,18 +268,21 @@ Memory: on a large workspace (herdr-app, about 5.4 GiB per server) no further ru
 
 Language servers can hold gigabytes each, and the Pi sessions of one machine share them. The shared server host enforces these limits for all sessions of the machine and user, with these IDE settings:
 
-| Setting                           | Default | Meaning                                                                                                                                                               |
-| --------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lsp.rust-analyzer.max-instances` | `2`     | Most rust-analyzer servers running at once on the machine, across all Pi sessions. `0` means no limit.                                                                |
-| `lsp.rust-analyzer.idle-timeout`  | `5`     | Minutes without requests, in total, before rust-analyzer stops. It replaces `lsp.idle-timeout` for rust-analyzer; other servers keep `lsp.idle-timeout` (10 minutes). |
-| `lsp.low-memory-threshold`        | `3`     | Gigabytes of available system memory below which idle language servers stop, least recently used first. `0` turns it off.                                             |
-| `lsp.restart-above-memory`        | `8`     | Gigabytes of resident memory, including child processes, above which a language server is stopped and started again by the next request. `0` turns it off.            |
+| Setting                           | Default | Meaning                                                                                                                                                                     |
+| --------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lsp.rust-analyzer.max-instances` | `2`     | Most rust-analyzer servers running at once on the machine, across all Pi sessions. `0` means no limit.                                                                      |
+| `lsp.idle-timeout`                | `1.5`   | Minutes before a session releases an idle server. The shared host can linger for the same time after the last session releases it, so the default total is about 3 minutes. |
+| `lsp.rust-analyzer.idle-timeout`  | `5`     | Total idle minutes before rust-analyzer stops, replacing `lsp.idle-timeout` for that server.                                                                                |
+| `lsp.low-memory-threshold`        | `3`     | Gigabytes of available system memory below which idle language servers stop, least recently used first. `0` turns it off.                                                   |
+| `lsp.restart-above-memory`        | `8`     | Gigabytes of resident memory, including child processes, above which a language server is stopped and started again by the next request. `0` turns it off.                  |
 
 Each server project is a separate rust-analyzer. When a third project needs one, the host stops the least recently used server that no request is using; the stopped project starts again with its next request. If every server is busy, the request waits up to 10 seconds for one to free up and tells the agent that it waited; after that it fails with a message that names the busy projects. A server that the host stopped because it exceeded the memory limit, or that was stopped to stay within the limits, is reported in the result of the request that starts it again.
 
 All crates of one Cargo workspace use one rust-analyzer, rooted at the workspace root: a crate that the root's `[workspace]` lists as a member does not start a server of its own. Worktrees of one repository are separate projects with separate servers, because their files differ.
 
 The memory figure counts the server process and everything it started. On Windows only the server process itself is counted. Without a way to read available memory, such as on macOS, the low-memory threshold does nothing. Changing a setting takes effect for servers that start afterwards; run `/reload` in running sessions to apply it to new connections.
+
+On WSL, shared hosts also check the Windows available-memory sample at `/var/lib/pi-windows-memory/windows-memory.json`. Infrastructure supplies this path; set `PI_WINDOWS_MEMORY_FILE` before starting Pi to use another file. The JSON contains integer `timestamp_ms` (Unix milliseconds) and `available_bytes`. A missing, malformed, future-dated, or more than 15 seconds old sample is unknown, and the Linux check continues on its own. If either known reading falls below the threshold, idle servers yield memory.
 
 ### Files without a language extension
 
