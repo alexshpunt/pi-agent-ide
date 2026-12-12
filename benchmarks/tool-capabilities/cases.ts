@@ -4813,7 +4813,7 @@ add(
 add(
   "shell-screen",
   ["shell.image", "shell.sequence"],
-  'Run Bash with command printf SCREEN-MARKER and background false. Read its returned shell resource with views ["image"], then with views ["sequence:duration=1,interval=0.25"]. The sequence must contain at least two frames. Report the printed marker. Do not edit files.',
+  'Run Bash with command printf "SCROLLBACK-MARKER\\n"; seq 1 200; printf SCREEN-MARKER and background false. Read its returned shell resource with views ["image"], then with views ["sequence:duration=1,interval=0.25"]. The sequence must contain at least two frames. Search the same finished session for SCROLLBACK-MARKER. Report both markers. Do not edit files.',
   [
     { tool: "bash", args: { command: /SCREEN-MARKER/ } },
     {
@@ -4829,6 +4829,12 @@ add(
       reuse: reuse(0, "path", "shell"),
       image: 2,
       scriptResult: { type: "images" },
+    },
+    {
+      tool: "search",
+      args: { query: "SCROLLBACK-MARKER" },
+      reuse: reuse(0, "path", "shell"),
+      contains: "SCROLLBACK-MARKER",
     },
   ],
   { answer: "SCREEN-MARKER" },

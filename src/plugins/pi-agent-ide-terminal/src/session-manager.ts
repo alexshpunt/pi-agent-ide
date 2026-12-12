@@ -47,6 +47,22 @@ export function terminalNameSyntaxProblem(name: string): string | undefined {
   return undefined;
 }
 
+/** Drop inaccessible scrollback only after all queued screen writes have been parsed. */
+export function compactFinishedScreen(session: TerminalSession): void {
+  session.screenReady = session.screenReady.then(() => {
+    session.screen.options.scrollback = 0;
+  });
+}
+/** Attach to new or retained managers without changing their class identity across reloads. */
+export function compactFinishedScreens(manager: TerminalSessionManager): () => void {
+  const unsubscribe = manager.onDidComplete(compactFinishedScreen);
+  for (const snapshot of manager.list()) {
+    if (snapshot.status === "running" || snapshot.status === "stopping") continue;
+    const session = manager.getById(snapshot.id);
+    if (session !== undefined) compactFinishedScreen(session);
+  }
+  return unsubscribe;
+}
 type SessionListener = (session: TerminalSession) => void;
 
 /** Owns live PTYs, bounded output, virtual screens, and process-tree termination. */

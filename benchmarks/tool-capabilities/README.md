@@ -120,6 +120,8 @@ A runner status is an observation, not a diagnosis. Inspect the prompt, argument
 
 An ambiguous case or an overstrict validator is a false failure in the bench, not model noncompliance. Correct it under the current task's authorization and rerun the affected routes. Preserve the original attempt and source revision; never rewrite its status into a pass. Authentication, prerequisites, quota, infrastructure, cancellation and timeout without enough evidence remain unverified rather than being forced into one of the three causes.
 
+The `shell-screen` case checks image and sequence reads of a finished session and searches its retained output beyond the final viewport. The revised direct and Codemode routes remain unverified until paid execution.
+
 ## Paid runs
 
 Requirements: Linux or WSL, Node 24, Git, Bubblewrap with user namespaces enabled, installed Pi with native Codemode and tool discovery, and provider credentials. The free inventory prefers the globally installed Pi; without one it uses the checkout's SDK. `--pi /absolute/path/to/pi` selects an installed runtime explicitly. Paid runs need Pi and its dependencies inside the read-only system toolchain mounts (`/usr`, `/opt`, or the local bin/lib directories under the user home).

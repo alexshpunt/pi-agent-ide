@@ -12,7 +12,10 @@ import { terminalProcessProvider } from "#src/plugins/pi-agent-ide-terminal/src/
 import { terminalPendingWork } from "#src/plugins/pi-agent-ide-terminal/src/pending.ts";
 import { registerTerminalResources } from "#src/plugins/pi-agent-ide-terminal/src/resources.ts";
 import { registerTerminalSearch } from "#src/plugins/pi-agent-ide-terminal/src/search.ts";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
+import {
+  compactFinishedScreens,
+  TerminalSessionManager,
+} from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
 import { observeQueuedSteering } from "#src/plugins/pi-agent-ide-terminal/src/steering.ts";
 import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
 import { registerTerminalTools } from "#src/plugins/pi-agent-ide-terminal/src/tools.ts";
@@ -51,6 +54,8 @@ export default async function registerTerminal(
   ]);
   const manager =
     takeReloadResource("terminal", TerminalSessionManager) ?? new TerminalSessionManager();
+  // A retained manager can have the previous implementation across /reload.
+  const removeScreenCompaction = compactFinishedScreens(manager);
   const profile = resolveShellProfile();
   const targets = new SshBackendRegistry(
     await readSshTargets(resolveSshConfigPaths(resolvePiAgentIdeExtensionsConfigPaths())),
@@ -148,6 +153,7 @@ export default async function registerTerminal(
   pi.on("agent_settled", (_event, context) => ui.onAgentSettled(context));
   pi.on("session_shutdown", async (event) => {
     removePendingPublisher();
+    removeScreenCompaction();
     bridge?.dispose();
     removeSteeringObserver();
     ui.dispose();
