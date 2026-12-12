@@ -39,6 +39,8 @@ const serve = (socket) => {
       reply({ id: request.id, exitCode: 1,
         stdout: "error: LINEAR_OPERATION_CONNECT_FAILED\neffect: not-applied\n" });
     else if (command === "crash") process.exit(3);
+    else if (command === "hang" && request.env.HANG_FILE)
+      appendFileSync(request.env.HANG_FILE, "received");
     else if (command === "big") reply({ id: request.id, overflow: true });
     else if (command === "auth" && action === "epoch")
       reply({ id: request.id, exitCode: 0, stdout: JSON.stringify({ state: "legacy", epoch: "worker" }) + "\n" });
@@ -131,6 +133,22 @@ test("a worker that exits fails its command and the next command starts a new wo
   const after = await echo();
   expect(after.pid).not.toBe(before.pid);
 });
+
+test.skipIf(process.platform === "win32")(
+  "a killed worker fails its active command and the next command starts another",
+  async () => {
+    const before = await echo();
+    const marker = path.join(cwd, "hang-received");
+    vi.stubEnv("HANG_FILE", marker);
+    const running = runAxi(cwd, ["hang"]);
+    const failure = expect(running).rejects.toThrow(/^LINEAR_AXI_FAILED$/u);
+    await vi.waitFor(async () => expect(await readFile(marker, "utf8")).toBe("received"));
+    process.kill(before.pid as number, "SIGKILL");
+    await failure;
+    const after = await echo();
+    expect(after.pid).not.toBe(before.pid);
+  },
+);
 
 test("output the worker refuses as too large is a generic failure", async () => {
   await expect(runAxi(cwd, ["big"])).rejects.toThrow(/^LINEAR_AXI_FAILED$/u);

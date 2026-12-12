@@ -65,6 +65,7 @@ async function startWorker(
     });
     const connection = {
       received,
+      closed: new Promise<void>((resolve) => socket.once("close", resolve)),
       send(message: Record<string, unknown>) {
         socket.write(JSON.stringify(message) + "\n");
       },
@@ -261,7 +262,13 @@ void test("a worker that finds a live one on its endpoint leaves it serving", as
 void test("a worker replaces the leftover socket of one that died", async (t) => {
   const env = await isolatedEnv(t);
   const dead = await startWorker(t);
-  await dead.client();
+  const oldClient = await dead.client();
+  const oldReply = oldClient.reply(1);
+  oldClient.send({ id: 1, args: ["auth", "epoch", "--json"], cwd: process.cwd(), env });
+  assert.equal((await oldReply).exitCode, 0);
+  // The crash leaves the endpoint behind, not an intentionally reset client connection.
+  oldClient.end();
+  await oldClient.closed;
   dead.child.kill("SIGKILL");
   await dead.exited;
   const replacement = await startWorker(t, { endpoint: dead.endpoint });
