@@ -2535,6 +2535,7 @@ describe("replica watcher", () => {
         : path.join(dir, "core.sock");
     const server = createServer();
     const sockets: Socket[] = [];
+    let subscriptions = 0;
     server.on("connection", (socket) => {
       sockets.push(socket);
       socket.once("data", (bytes) => {
@@ -2543,6 +2544,7 @@ describe("replica watcher", () => {
         socket.write(
           `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: [{ address: "t9" }] } })}\n`,
         );
+        subscriptions++;
       });
     });
     server.listen(endpoint);
@@ -2561,7 +2563,7 @@ describe("replica watcher", () => {
       old.watcher.follow({ terminal: replica.terminal, name: "r", restored: false }, "/repo");
       await settle();
       replica.status = "done";
-      await until(() => old.sent.length === 1 && sockets.length === 1);
+      await until(() => old.sent.length === 1 && subscriptions === 1);
       const closed = once(sockets[0], "close");
       old.watcher.dispose();
       await closed;
@@ -2591,7 +2593,7 @@ describe("replica watcher", () => {
         ui: { setStatus() {} },
         sessionManager: { getBranch: () => branch, getEntries: () => branch },
       } as never);
-      await until(() => sockets.length === 2);
+      await until(() => subscriptions === 2);
       await settle();
       expect(reloaded.sent).toHaveLength(0);
       const oldCalls = old.calls.length;
