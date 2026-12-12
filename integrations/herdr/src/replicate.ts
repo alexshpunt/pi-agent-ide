@@ -183,6 +183,31 @@ function sameStopAfterRestart(previous: string | undefined, current: string): bo
   }
 }
 
+/** Pending-work snapshots can change without another stop. */
+function sameStop(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    const left: unknown = JSON.parse(a);
+    const right: unknown = JSON.parse(b);
+    if (
+      !Array.isArray(left) ||
+      !Array.isArray(right) ||
+      left.length !== 1 ||
+      right.length !== 1 ||
+      !Array.isArray(left[0]) ||
+      !Array.isArray(right[0]) ||
+      left[0].length < 10 ||
+      right[0].length < 10
+    )
+      return false;
+    left[0][8] = right[0][8] = null;
+    left[0][9] = right[0][9] = null;
+    return JSON.stringify(left) === JSON.stringify(right);
+  } catch {
+    return false;
+  }
+}
+
 /** A stop follows the helper across watch keys; its payload still identifies the same observation. */
 function stopDigest(value: string | undefined): string | undefined {
   if (!value) return undefined;
@@ -1265,6 +1290,8 @@ export class ReplicaWatcher {
     let transferBaseline = replica.transferBaseline;
     let idleSince = replica.idleSince;
     let reminded = replica.reminded ?? false;
+    let nextReminder: number | undefined;
+    let reminderStatus = false;
     let reportedError = replica.reportedError;
     let wakeFailure = replica.wakeFailure;
     const activityRecord = () => ({
@@ -1286,11 +1313,20 @@ export class ReplicaWatcher {
     try {
       for (;;) {
         const reminderDelay = await this.reminderMs(cwd);
-        const { observations, signature: current } = await this.waiter.settle([target], signal, {
+        const {
+          observations,
+          signature: current,
+          eventDriven,
+        } = await this.waiter.settle([target], signal, {
           after,
+          same: sameStop,
           onStatus: (terminal, status) => {
             if (signal.aborted || owner !== this.owner()) return;
-            if (status === "asleep" || status === "waking") idleSince = undefined;
+            reminderStatus = status === "idle" || status === "error";
+            if (status === "asleep" || status === "waking") {
+              idleSince = undefined;
+              nextReminder = undefined;
+            }
             if (status === "waking" || status === "working") resetWakeFailure();
             if (status === "working") {
               transferBaseline = undefined;
@@ -1302,6 +1338,7 @@ export class ReplicaWatcher {
                   this.pi.appendEntry(HELPER_ACTIVE, activityRecord());
               }
               idleSince = undefined;
+              nextReminder = undefined;
               reminded = false;
             }
             const follow = this.follows.get(terminal);
@@ -1321,10 +1358,23 @@ export class ReplicaWatcher {
             const value = observations[0].value;
             if (!value || (statusOf(value) !== "idle" && statusOf(value) !== "error")) return false;
             idleSince ??= Date.now();
-            return (
-              activity.resumed ||
-              (!reminded && reminderDelay > 0 && Date.now() - idleSince >= reminderDelay)
-            );
+            if (activity.resumed) return true;
+            if (
+              reminded ||
+              reminderDelay <= 0 ||
+              Date.now() < (nextReminder ?? idleSince + reminderDelay)
+            )
+              return false;
+            if (value.inspection.pending?.some((item) => item.wakes === true)) {
+              nextReminder = Date.now() + reminderDelay;
+              return false;
+            }
+            return true;
+          },
+          alarm: () => {
+            if (!reminderStatus || reminded || reminderDelay <= 0 || idleSince === undefined)
+              return undefined;
+            return (nextReminder ??= idleSince + reminderDelay);
           },
           beforePoll: async (agents) => {
             if (
@@ -1340,6 +1390,7 @@ export class ReplicaWatcher {
             return value?.state !== "asleep" || (!!failure && failure !== wakeFailure);
           },
         });
+        const equivalent = eventDriven ? sameStop : (a: string, b: string) => a === b;
         signal.throwIfAborted();
         if (transferBaseline !== undefined && stopDigest(current) === transferBaseline) {
           after = current;
@@ -1383,12 +1434,16 @@ export class ReplicaWatcher {
           activity.resumed = false;
           continue;
         }
-        if (after !== undefined && current !== after) {
+        if (after !== undefined && !equivalent(current, after)) {
           idleSince = undefined;
+          nextReminder = undefined;
           reminded = false;
         }
         const reminder =
-          current === after && (status === "idle" || status === "error") && !activity.resumed;
+          after !== undefined &&
+          equivalent(current, after) &&
+          (status === "idle" || status === "error") &&
+          !activity.resumed;
         if (status === "idle" || status === "error") idleSince ??= Date.now();
         const final = status === "exited";
         const source = target.source;
@@ -1505,7 +1560,7 @@ export class ReplicaWatcher {
         activity.resumed = false;
         if (
           (!wasResumed || activity.moved) &&
-          ((activity.moved && current === after && !reminder) ||
+          ((activity.moved && after !== undefined && equivalent(current, after) && !reminder) ||
             sameStopAfterRestart(after, current))
         ) {
           after = current;
