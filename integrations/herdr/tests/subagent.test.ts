@@ -158,7 +158,7 @@ describe("subagent", () => {
         if (headless) expect(h.tool.description.toLowerCase()).toContain("headless");
         for (const askUser of [undefined, false, true]) {
           await h.run({ name: "worker", task: "Do the task", profile: "feature", askUser });
-          expect(h.calls.filter(([name]) => name === "agent.subagent").at(-1)?.[1].askUser).toBe(
+          expect(h.calls.findLast(([name]) => name === "agent.subagent")?.[1].askUser).toBe(
             !headless && askUser === true,
           );
         }

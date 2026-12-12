@@ -24,6 +24,8 @@ function bridge(replies: Record<string, Handler>) {
   };
   return { events, calls };
 }
+// Repeated inspections must describe the same reply, not create a new event each poll.
+const replyAt = new Date(Date.now() + 86_400_000).toISOString();
 const inspection = (terminal: string, reply = "reply") => ({
   terminal,
   name: "peer",
@@ -34,7 +36,7 @@ const inspection = (terminal: string, reply = "reply") => ({
     busy: false,
     failed: false,
     omitted: { calls: 0, reasoning: 0 },
-    events: [{ kind: "reply", at: new Date(Date.now() + 5).toISOString(), text: reply }],
+    events: [{ kind: "reply", at: replyAt, text: reply }],
   },
 });
 const self = { terminal: "laptop/t3", name: "conductor", state: "live", status: "working" };

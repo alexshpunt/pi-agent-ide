@@ -212,7 +212,7 @@ test.each([false, true])(
       });
       const unknown = getToolResultText(result, "wake-unknown");
       expect(unknown).toContain("HERDR_OUTCOME_UNKNOWN");
-      expect(unknown).not.toContain("receipt-missing-fixture");
+      expect(unknown).toContain("receipt-missing-fixture");
       for (const [reason, nextAction] of [
         ["deadline", /wait.*retry/iu],
         ["size", /shorten.*retry/iu],

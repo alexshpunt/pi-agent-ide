@@ -52,6 +52,7 @@ async function fixture() {
   });
   await file("packages/linear-axi/dist/bin.js", "console.log('usage: linear-axi');\n");
   await file("packages/linear-axi/dist/worker.js", "export {};\n");
+  await file("packages/linear-axi/dist/usage-log.js", "export {};\n");
   await file("packages/linear-axi/dist/old-build.js", "export {};\n");
   await file("packages/linear-axi/LICENSE", "MIT License\nOriginal backend notice\n");
   await file("packages/linear-axi/README.md", "# Bundled AXI backend\n");
