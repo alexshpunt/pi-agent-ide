@@ -234,6 +234,7 @@ export default async function fixture(pi: ExtensionAPI) {
         }
         if (name === "agent.subagent") {
           if (args.profile !== "research") throw Error("Unknown profile");
+          if (typeof args.askUser !== "boolean") throw Error("Missing askUser permission");
           launched = true;
           owners.set("fixture/t9", ownerSession);
           await record(`subagent:${String(args.name)}:${args.profile}`);

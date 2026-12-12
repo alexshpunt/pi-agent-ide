@@ -80,11 +80,13 @@ export function registerSubagent(
   watcher: ReplicaWatcher,
   owner: () => string,
 ): void {
+  const headless = process.env.HERDR_HEADLESS === "1";
   pi.registerTool({
     name: "subagent",
     label: "Sub-agent",
     description:
-      "Use subagent to delegate one assignment whose result you need to a fresh agent in its own Herdr space. It starts without your conversation, with the workflow profile you choose. Each time it stops, its timeline arrives here as a message until you close it.",
+      "Use subagent to delegate one assignment whose result you need to a fresh agent in its own Herdr space. It starts without your conversation, with the workflow profile you choose. Each time it stops, its timeline arrives here as a message until you close it." +
+      (headless ? " Helpers are headless and cannot ask the user." : ""),
     promptSnippet: "Delegate work whose result you need to a fresh agent you follow.",
     promptGuidelines: [
       "Use subagent for work whose result you need, including a whole task with an issue ID, when the worker does not need your context. Use replicate when it does. Use agent only when the user explicitly asks for a separate, independent agent.",
@@ -155,12 +157,16 @@ export function registerSubagent(
               "Startup fallback provider/model override. Null disables fallback; omit to use the profile.",
           }),
         ),
-        askUser: Type.Optional(
-          Type.Boolean({
-            description:
-              "true lets the sub-agent ask the user with ask_user for decisions only the user can make, such as accepting a task; its other questions still come to you. Default: false.",
-          }),
-        ),
+        ...(!headless
+          ? {
+              askUser: Type.Optional(
+                Type.Boolean({
+                  description:
+                    "true lets the sub-agent ask the user with ask_user for decisions only the user can make, such as accepting a task; its other questions still come to you. Default: false.",
+                }),
+              ),
+            }
+          : {}),
       },
       { additionalProperties: false },
     ),
@@ -181,6 +187,7 @@ export function registerSubagent(
         );
       if (!params.task.trim())
         throw failure("HERDR_INVALID_TASK", "herdr:", "Describe the sub-agent's task.");
+      const askUser = !headless && params.askUser === true;
       const folder = params.folder ?? ctx.cwd;
       if (!path.isAbsolute(folder) && !/^[A-Za-z]:[\\/]/u.test(folder))
         throw failure(
@@ -203,17 +210,13 @@ export function registerSubagent(
             name: params.name,
             folder,
             profile: params.profile,
+            askUser,
             ...(params.machine !== undefined ? { machine: params.machine } : {}),
             ...(params.model !== undefined ? { model: params.model } : {}),
             ...(params.thinking !== undefined ? { thinking: params.thinking } : {}),
             ...(params.fallbackModel !== undefined ? { fallbackModel: params.fallbackModel } : {}),
             task: await watcher.service.tagged(
-              subagentAssignment(
-                params.name,
-                params.task,
-                overlaps(folder, ctx.cwd),
-                params.askUser === true,
-              ),
+              subagentAssignment(params.name, params.task, overlaps(folder, ctx.cwd), askUser),
             ),
           },
           "herdr:",
@@ -279,7 +282,7 @@ export function registerSubagent(
         folder,
         outcome,
         herdrReceipts: receipts,
-        ...(params.askUser === true ? { askUser: true as const } : {}),
+        ...(askUser ? { askUser: true as const } : {}),
         ...(typeof receipt.model === "string" ? { model: receipt.model } : {}),
         ...(typeof receipt.space === "string" ? { space: receipt.space } : {}),
         ...(typeof receipt.tab === "string" ? { tab: receipt.tab } : {}),
@@ -297,10 +300,9 @@ export function registerSubagent(
       const model = details.model ? ` on ${details.model}` : "";
       const waiting =
         outcome === "started" ? "" : ` Its startup is ${outcome}; you hear when it stops.`;
-      const asks =
-        params.askUser === true
-          ? " It may ask the user for decisions only the user can make; while it waits for the answer, you get a stop notice with status waiting."
-          : "";
+      const asks = askUser
+        ? " It may ask the user for decisions only the user can make; while it waits for the answer, you get a stop notice with status waiting."
+        : "";
       return {
         content: [
           {
