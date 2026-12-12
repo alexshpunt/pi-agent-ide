@@ -4,7 +4,7 @@ import { AxiError as SdkAxiError, exitCodeForError, runAxiCli } from "axi-sdk-js
 import { usage } from "./args.ts";
 import { loadDotEnv, resolveMcpUrl } from "./config.ts";
 import { renderToon } from "./format.ts";
-import { LinearMcpClient } from "./mcp.ts";
+import { defaultAuthStorePath, LinearMcpClient } from "./mcp.ts";
 import { NamedConnections } from "./named-connections.ts";
 import { LinearPreflightCache } from "./preflight-cache.ts";
 import { rateLimitInfoFromError } from "./rate-limit.ts";
@@ -324,7 +324,7 @@ export async function makeRuntime(context: MainContext): Promise<Runtime> {
       new LinearMcpClient({
         url,
         token: env.LINEAR_AXI_MCP_TOKEN ?? env.LINEAR_MCP_TOKEN,
-        authStorePath: env.LINEAR_AXI_AUTH_FILE,
+        authStorePath: env.LINEAR_AXI_AUTH_FILE ?? defaultAuthStorePath(env),
         connection,
         preflightCache,
         fetchImpl: observedFetch,

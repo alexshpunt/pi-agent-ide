@@ -1,16 +1,20 @@
-import { spawn, type ChildProcessByStdio } from "node:child_process";
-import type { Readable, Writable } from "node:stream";
-import { Socket } from "node:net";
+import { spawn } from "node:child_process";
+import { connect, type Socket } from "node:net";
 import { stat } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { workerEndpoint } from "./axi-worker-endpoint.ts";
 
 /**
- * Client for the backend's long-lived `worker.js`, which runs AXI commands in one process.
+ * Client for the backend's shared `worker.js`, which runs AXI commands in one process.
  *
  * Starting `linear-axi` costs about a second of module loading per command, and one typed
- * Write runs several commands. A worker per backend script and working directory keeps the
- * modules loaded. Backends without a worker script, such as test doubles, keep the
- * one-process-per-command path: every function here returns `undefined` for them.
+ * Write runs several commands. One worker per machine and backend version keeps the modules
+ * loaded for every Pi: a Pi connects to the worker's private local socket and starts the
+ * worker only when none answers. The worker outlives the Pi that started it and exits on its
+ * own when no one has used it for a while. Backends without a worker script, such as test
+ * doubles, keep the one-process-per-command path: every function here returns `undefined`
+ * for them.
  */
 
 /** Output of one command that ran to completion in the worker. */
@@ -33,38 +37,46 @@ interface Pending {
   readonly reject: (error: unknown) => void;
 }
 
-const IDLE_MS = 5 * 60_000;
-const workers = new Map<string, AxiWorker>();
+interface WorkerScript {
+  readonly path: string;
+  readonly version: string;
+}
 
-class AxiWorker {
-  private readonly child: ChildProcessByStdio<Writable, Readable, null>;
+/** A Pi drops its connection after this long without commands; the worker outlives it. */
+const CONNECTION_IDLE_MS = 60_000;
+const STARTUP_MS = 10_000;
+const RETRY_MS = 50;
+/** How long a worker that exited can still have a winner answering on the endpoint. */
+const EXIT_GRACE_MS = 1000;
+/** After a start that failed, commands skip the worker for this long and run on their own. */
+const UNAVAILABLE_MS = 60_000;
+const unavailable = new Map<string, number>();
+const connections = new Map<string, Connection>();
+const starting = new Map<string, Promise<Connection | undefined>>();
+
+/** This Pi's connection to the machine's worker; request ids belong to it. */
+class Connection {
   private readonly pending = new Map<number, Pending>();
   private next = 1;
   private buffer = "";
   private idle?: NodeJS.Timeout;
   private stopped = false;
 
-  constructor(
-    private readonly key: string,
-    readonly version: string,
-    script: string,
-    cwd: string,
-  ) {
-    const environment = { ...process.env };
-    delete environment.LINEAR_AXI_AUTH_EPOCH;
-    delete environment.LINEAR_AXI_CONNECTION_ID;
-    // stderr is discarded like the one-shot path: it may contain a credential.
-    this.child = spawn(process.execPath, [script], {
-      cwd,
-      env: environment,
-      stdio: ["pipe", "pipe", "ignore"],
-    });
-    this.child.stdout.setEncoding("utf8");
-    this.child.stdout.on("data", (chunk: string) => this.receive(chunk));
-    this.child.stdin.on("error", () => this.fail());
-    this.child.on("error", () => this.fail());
-    this.child.on("exit", () => this.fail());
+  private readonly endpoint: string;
+  private readonly socket: Socket;
+
+  constructor(endpoint: string, socket: Socket) {
+    this.endpoint = endpoint;
+    this.socket = socket;
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => this.receive(chunk));
+    socket.on("error", () => this.fail());
+    socket.on("close", () => this.fail());
     this.release();
+  }
+
+  get usable(): boolean {
+    return !this.stopped;
   }
 
   run(
@@ -106,17 +118,15 @@ class AxiWorker {
     });
   }
 
-  /** Let the worker finish what it has and exit; later commands start a new one. */
-  retire(): void {
-    if (workers.get(this.key) === this) workers.delete(this.key);
-    clearTimeout(this.idle);
-    this.stopped = true;
-    this.child.stdin.end();
+  /** Close this Pi's side; the worker stays for the others and drops what this Pi started. */
+  close(): void {
+    this.drop();
+    this.socket.destroy();
   }
 
   private send(message: Record<string, unknown>): void {
     if (this.stopped) return;
-    this.child.stdin.write(JSON.stringify(message) + "\n");
+    this.socket.write(JSON.stringify(message) + "\n");
   }
 
   private receive(chunk: string): void {
@@ -158,39 +168,37 @@ class AxiWorker {
     }
   }
 
-  /** A worker that exits or breaks the protocol fails every command it still owed. */
-  private fail(kill = false): void {
-    if (workers.get(this.key) === this) workers.delete(this.key);
-    clearTimeout(this.idle);
-    this.stopped = true;
-    if (kill) this.child.kill();
+  /** A worker that goes away or breaks the protocol fails every command it still owed. */
+  private fail(destroy = false): void {
+    this.drop();
+    if (destroy) this.socket.destroy();
     for (const pending of [...this.pending.values()])
       pending.reject(new Error("LINEAR_AXI_FAILED"));
+  }
+
+  private drop(): void {
+    if (connections.get(this.endpoint) === this) connections.delete(this.endpoint);
+    clearTimeout(this.idle);
+    this.stopped = true;
   }
 
   /** Keep Pi's event loop alive only while a command is in flight. */
   private hold(): void {
     clearTimeout(this.idle);
-    this.child.ref();
-    const { stdout } = this.child;
-    if (stdout instanceof Socket) stdout.ref();
+    this.socket.ref();
   }
 
   private release(): void {
     if (this.pending.size > 0 || this.stopped) return;
-    this.child.unref();
-    const { stdout } = this.child;
-    if (stdout instanceof Socket) stdout.unref();
+    this.socket.unref();
     clearTimeout(this.idle);
-    this.idle = setTimeout(() => this.retire(), IDLE_MS);
+    this.idle = setTimeout(() => this.close(), CONNECTION_IDLE_MS);
     this.idle.unref();
   }
 }
 
 /** The backend's worker script and its build version, when the backend ships one. */
-async function workerScript(
-  executable: string,
-): Promise<{ readonly path: string; readonly version: string } | undefined> {
+async function workerScript(executable: string): Promise<WorkerScript | undefined> {
   if (!/\.[cm]?js$/u.test(executable)) return undefined;
   const script = path.join(path.dirname(executable), "worker.js");
   try {
@@ -201,11 +209,96 @@ async function workerScript(
   }
 }
 
+function tryConnect(endpoint: string): Promise<Socket | undefined> {
+  return new Promise((resolve) => {
+    const socket = connect(endpoint);
+    socket.once("connect", () => resolve(socket));
+    socket.once("error", () => {
+      socket.destroy();
+      resolve(undefined);
+    });
+  });
+}
+
 /**
- * Run one AXI command in the backend's worker. Resolves `undefined` when the backend has no
- * worker or the worker does not run these arguments; the caller then starts the CLI itself.
- * Rejects with `LINEAR_AXI_TIMEOUT`, the abort reason, `AXI_WORKER_OUTPUT_TOO_LARGE`, or
- * `LINEAR_AXI_FAILED` when the worker exits before it answers.
+ * A socket to the worker of this endpoint, starting the worker when none answers. Resolves
+ * `undefined` when none came up in time or the worker's process refused to run.
+ */
+async function reachWorker(endpoint: string, script: WorkerScript): Promise<Socket | undefined> {
+  const first = await tryConnect(endpoint);
+  if (first) return first;
+  const environment = { ...process.env };
+  delete environment.LINEAR_AXI_AUTH_EPOCH;
+  delete environment.LINEAR_AXI_CONNECTION_ID;
+  // The worker belongs to the machine, not to this Pi: its own session, no inherited pipes.
+  // stderr is discarded like the one-shot path: it may contain a credential.
+  const child = spawn(process.execPath, [script.path, "--listen", endpoint], {
+    cwd: path.dirname(script.path),
+    env: environment,
+    stdio: "ignore",
+    detached: true,
+    windowsHide: true,
+  });
+  // A worker that exits right away either lost the start to another Pi's worker, which is
+  // answering already, or cannot run here, such as a backend of another protocol version.
+  const start: { endedAt?: number } = {};
+  child.on("error", () => (start.endedAt ??= Date.now()));
+  child.on("exit", () => (start.endedAt ??= Date.now()));
+  child.unref();
+  const deadline = Date.now() + STARTUP_MS;
+  while (Date.now() < deadline) {
+    if (start.endedAt !== undefined && Date.now() - start.endedAt > EXIT_GRACE_MS) break;
+    await sleep(RETRY_MS);
+    const socket = await tryConnect(endpoint);
+    if (socket) return socket;
+  }
+  return undefined;
+}
+
+/** The caller's own abort ends its wait, not the start that other commands wait for too. */
+function unlessAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+async function connection(
+  endpoint: string,
+  script: WorkerScript,
+  signal: AbortSignal | undefined,
+): Promise<Connection | undefined> {
+  const existing = connections.get(endpoint);
+  if (existing?.usable) return existing;
+  const failedAt = unavailable.get(endpoint);
+  if (failedAt !== undefined && Date.now() - failedAt < UNAVAILABLE_MS) return undefined;
+  // Commands of one Pi that arrive together start the worker once.
+  let attempt = starting.get(endpoint);
+  if (!attempt) {
+    attempt = reachWorker(endpoint, script)
+      .then((socket) => {
+        if (!socket) {
+          unavailable.set(endpoint, Date.now());
+          return undefined;
+        }
+        const opened = new Connection(endpoint, socket);
+        connections.set(endpoint, opened);
+        return opened;
+      })
+      .finally(() => starting.delete(endpoint));
+    starting.set(endpoint, attempt);
+  }
+  return unlessAborted(attempt, signal);
+}
+
+/**
+ * Run one AXI command in the machine's worker. Resolves `undefined` when the backend has no
+ * worker, none can be reached or the worker does not run these arguments; the caller then
+ * starts the CLI itself. Rejects with `LINEAR_AXI_TIMEOUT`, the abort reason,
+ * `AXI_WORKER_OUTPUT_TOO_LARGE`, or `LINEAR_AXI_FAILED` when the worker goes away before it
+ * answers.
  */
 export async function runAxiWorker(
   executable: string,
@@ -217,25 +310,19 @@ export async function runAxiWorker(
   const script = await workerScript(executable);
   if (!script) return undefined;
   options.signal?.throwIfAborted();
-  // One worker per working directory keeps paths relative to it resolving as they would in
-  // a CLI started there.
-  const key = `${script.path}\0${path.resolve(cwd)}`;
-  let worker = workers.get(key);
-  if (worker && worker.version !== script.version) {
-    // A rebuilt backend takes effect for the next command, as it would for a new process.
-    worker.retire();
-    worker = undefined;
-  }
-  if (!worker) {
-    worker = new AxiWorker(key, script.version, script.path, cwd);
-    workers.set(key, worker);
-  }
+  // A rebuilt backend has another version, so its commands go to a worker of that build.
+  const endpoint = await workerEndpoint(script);
+  if (!endpoint) return undefined;
+  const worker = await connection(endpoint, script, options.signal);
+  if (!worker) return undefined;
+  // The worker runs the command with this call's directory and environment, not its own.
   const output: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) if (value !== undefined) output[name] = value;
   return worker.run(args, cwd, output, options);
 }
 
-/** Stop every worker; used by tests and on shutdown. */
+/** Close this Pi's connections; used by tests and on shutdown. The shared worker keeps running. */
 export function stopAxiWorkers(): void {
-  for (const worker of [...workers.values()]) worker.retire();
+  unavailable.clear();
+  for (const worker of [...connections.values()]) worker.close();
 }
