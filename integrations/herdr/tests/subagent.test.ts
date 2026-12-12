@@ -44,6 +44,8 @@ function harness(replies: Partial<Record<string, (args: Record<string, unknown>)
   const sent: { content: string; details: ReplicaMessageDetails }[] = [];
   let tool:
     | {
+        parameters: { properties: Record<string, unknown> };
+        description: string;
         execute(
           id: string,
           params: Record<string, unknown>,
@@ -73,7 +75,8 @@ function harness(replies: Partial<Record<string, (args: Record<string, unknown>)
     if (!tool) throw new Error("Subagent tool was not registered");
     return tool.execute(id, params, undefined, undefined, ctx);
   };
-  return { service, watcher, sent, calls, run };
+  if (!tool) throw new Error("Subagent tool was not registered");
+  return { service, watcher, sent, calls, run, tool };
 }
 const live = (terminal: string, status = "working") => ({
   agents: [{ terminal, name: "research", state: "live", status }],
@@ -140,6 +143,32 @@ describe("workflow profiles", () => {
 });
 
 describe("subagent", () => {
+  it("offers askUser only to visible parents and sends an explicit permission", async () => {
+    const previous = process.env.HERDR_HEADLESS;
+    try {
+      for (const headless of [false, true]) {
+        if (headless) process.env.HERDR_HEADLESS = "1";
+        else delete process.env.HERDR_HEADLESS;
+        const h = harness({
+          "agent.subagent": () => ({ outcome: "started", terminal: "t5" }),
+          "agent.list": () => live("t5"),
+          "agent.inspect": () => timeline("t5", "x"),
+        });
+        expect("askUser" in h.tool.parameters.properties).toBe(!headless);
+        if (headless) expect(h.tool.description.toLowerCase()).toContain("headless");
+        for (const askUser of [undefined, false, true]) {
+          await h.run({ name: "worker", task: "Do the task", profile: "feature", askUser });
+          expect(h.calls.filter(([name]) => name === "agent.subagent").at(-1)?.[1].askUser).toBe(
+            !headless && askUser === true,
+          );
+        }
+        h.watcher.stopAll();
+      }
+    } finally {
+      if (previous === undefined) delete process.env.HERDR_HEADLESS;
+      else process.env.HERDR_HEADLESS = previous;
+    }
+  });
   it("starts a fresh agent with the chosen profile next to the caller and follows it until it stops", async () => {
     let reply = "thinking";
     let at = new Date().toISOString();
