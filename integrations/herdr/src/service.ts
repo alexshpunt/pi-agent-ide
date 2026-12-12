@@ -358,7 +358,7 @@ export class HerdrService {
             "HERDR_OUTCOME_UNKNOWN",
             source,
             name === "agent.send"
-              ? `Delivery is unknown. Inspect ${source} before resending; do not retry without checking.`
+              ? `Delivery is unknown.${detail} Inspect ${source} before resending; do not retry without checking.`
               : `The request's outcome is unknown. Inspect its effects before retrying a mutation.${detail}`,
             "unknown",
           );

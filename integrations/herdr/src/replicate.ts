@@ -604,7 +604,8 @@ export class ReplicaWatcher {
   reconcile(ctx: ExtensionContext): void {
     this.context = ctx;
     const state = this.replay(ctx);
-    for (const parked of state.parked) this.service.markParked(parked.terminal, parked);
+    for (const parked of state.parked)
+      this.service.markParked(parked.terminal, { bookmark: parked.bookmark, name: parked.name });
     for (const bookmark of state.unparked) this.service.unmarkParked(bookmark);
     for (const replica of state.replicas)
       if (!this.followed.has(replica.terminal)) this.follow(replica, ctx.cwd);
