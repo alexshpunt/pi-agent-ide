@@ -69,6 +69,8 @@ test("memory:// reads, edits, searches and commits through the configured store"
       }),
     );
     const fileTool = path.join(store, "toys", "kite.md");
+    await mkdir(path.join(cwd, "source"));
+    await writeFile(path.join(cwd, "source", "kite.md"), "not a memory record");
     const result = await new PiIntegrationTest({
       testName: "agent-data-memory",
       artifactsDir: testArtifactsDir(import.meta.filename),
@@ -76,7 +78,7 @@ test("memory:// reads, edits, searches and commits through the configured store"
       isolateUserResources: false,
       environment: { PI_CODING_AGENT_DIR: agentDir },
       extensions: [ide.extension, extension],
-      tools: ["read", "search", "write", "replace", "insert", "delete", "move"],
+      tools: ["read", "search", "write", "replace", "insert", "delete", "move", "copy"],
       timeoutMs: 90000,
       conversation: [
         call("index", "read", { path: "memory://" }),
@@ -101,6 +103,8 @@ test("memory:// reads, edits, searches and commits through the configured store"
         call("move", "move", { path: "memory://toys/ball", target: "memory://toys/red-ball" }),
         call("file-write", "write", { path: fileTool, content: "direct" }),
         call("file-delete", "delete", { path: fileTool }),
+        call("directory-copy-allowed", "copy", { path: "source", target: "copied" }),
+        call("directory-copy-denied", "copy", { path: "source", target: path.join(store, "toys") }),
         call("delete", "delete", { path: "memory://toys/red-ball" }),
         assistantMessage([
           text("Done.", { chunks: { kind: "fixed", size: Number.MAX_SAFE_INTEGER } }),
@@ -140,6 +144,9 @@ test("memory:// reads, edits, searches and commits through the configured store"
       expect(getToolExecution(result, id).isError, id).toBe(true);
       expect(JSON.stringify(getToolExecution(result, id))).toContain("memory://toys/kite");
     }
+    expect(getToolExecution(result, "directory-copy-allowed").isError).toBe(false);
+    expect(await readFile(path.join(cwd, "copied", "kite.md"), "utf8")).toBe("not a memory record");
+    expect(getToolExecution(result, "directory-copy-denied").isError).toBe(true);
     // The file tools changed nothing, and every successful change is one commit.
     expect(await readFile(fileTool, "utf8")).toContain("garage");
     const subjects = git(data, "log", "--format=%s").trim().split("\n");
@@ -156,4 +163,4 @@ test("memory:// reads, edits, searches and commits through the configured store"
     await rm(data, { recursive: true, force: true });
     await rm(agentDir, { recursive: true, force: true });
   }
-});
+}, 120000);
