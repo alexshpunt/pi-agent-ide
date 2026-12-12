@@ -210,6 +210,34 @@ export class HerdrService {
   /** Per owner session: the terminals it parked, by terminal as the App named it. */
   private readonly parkedTerminals = new Map<string, Map<string, ParkedMark>>();
   private self: { terminal: string; sender: string; name?: string; at: number } | undefined;
+  private readonly activityListeners = new Set<(terminal: string) => void>();
+
+  onSend(listener: (terminal: string) => void): () => void {
+    this.activityListeners.add(listener);
+    return () => this.activityListeners.delete(listener);
+  }
+
+  /** Only the local machine's App address can safely be mapped to this Core's terminal IDs. */
+  async localCoreTarget(
+    listed: string,
+  ): Promise<{ endpoint: string; terminal: string } | undefined> {
+    const endpoint = this.env.HC_TERMINAL_SOCKET;
+    const self = this.env.HC_TERMINAL_ID;
+    if (!endpoint || !self) return undefined;
+    let bridge: Bridge | undefined;
+    this.pi.events.emit("herdr:bridge", {
+      provide: (value: Bridge) => {
+        bridge = value;
+      },
+    });
+    const origin = await bridge?.origin?.().catch(() => undefined);
+    if (!origin?.terminal.endsWith(`/${self}`)) return undefined;
+    const machine = origin.terminal.slice(0, -self.length);
+    if (!listed.startsWith(machine)) return undefined;
+    const terminal = listed.slice(machine.length);
+    if (!terminal || terminal.includes("/")) return undefined;
+    return { endpoint, terminal };
+  }
   constructor(
     private pi: Pick<ExtensionAPI, "events">,
     private owner: () => string,
@@ -956,6 +984,7 @@ export class HerdrService {
         ...identity,
         replyHash: this.cursors.replyHash(owner, resolved.terminal),
       });
+      for (const listener of this.activityListeners) listener(resolved.terminal);
     } catch (error) {
       if (error instanceof ResourceError) throw error;
       // An untyped transport error may arrive after delivery, even if its text resembles a refusal.
@@ -1168,6 +1197,7 @@ export class HerdrService {
           session: identity.session,
           replyHash: replyHashOf(identity),
         });
+        for (const listener of this.activityListeners) listener(agent.terminal);
         results.push({ terminal: agent.terminal, outcome: "delivered" });
       } catch (error) {
         // Only a typed not-applied result proves that delivery was refused. An untyped

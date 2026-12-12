@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { hiddenNotice } from "./hidden-notice.ts";
+import { CoreEvents } from "./core-events.ts";
 import { branchState, secondaryState, stringArray } from "./checkpoint-secondary.ts";
 import { Type } from "typebox";
 import { publishPending } from "./pending.ts";
@@ -211,35 +212,68 @@ export class AgentWaiter {
     } = {},
   ): Promise<{ observations: Observation[]; signature: string }> {
     let failures = 0;
+    let stream: CoreEvents | undefined;
+    let active = true;
+    const listed = targets[0]?.listed;
+    const unsubscribe = this.service.onSend((terminal) => {
+      if (terminal === targets[0]?.listed) stream?.wake();
+    });
+    if (after !== undefined && targets.length === 1) {
+      void this.service
+        .localCoreTarget(listed)
+        .then((core) => {
+          if (active && core && targets[0].listed === listed) {
+            stream = new CoreEvents(core.endpoint, core.terminal);
+          }
+        })
+        .catch(() => {});
+    }
     // A reloading Pi looks idle for a moment; only a stopped state seen on two polls in a row ends the wait.
     let previous: string | undefined;
-    for (;;) {
-      signal.throwIfAborted();
-      try {
-        const observations = await this.observe(targets, onStatus, beforePoll);
-        failures = 0;
-        const current =
-          observations && (!accept || accept(observations)) ? signature(observations) : undefined;
-        if (
-          observations &&
-          current &&
-          current === previous &&
-          (current !== after || repeat?.(observations, current))
-        )
-          return { observations, signature: current };
-        previous = current;
-      } catch (error) {
-        previous = undefined;
+    try {
+      for (;;) {
         signal.throwIfAborted();
-        if (error instanceof ResourceError && error.code === "HERDR_UNAVAILABLE") throw error;
-        if (++failures >= this.timing.maxFailures)
-          throw failure(
-            "HERDR_WAIT_FAILED",
-            targets[0].source,
-            `Herdr did not answer for ${Math.round((failures * this.timing.pollMs) / 1000)} seconds: ${messageOf(error)}`,
-          );
+        const version = stream?.version;
+        let unchanged = false;
+        try {
+          const observations = await this.observe(targets, onStatus, beforePoll);
+          failures = 0;
+          const current =
+            observations && (!accept || accept(observations)) ? signature(observations) : undefined;
+          if (
+            observations &&
+            current &&
+            current === previous &&
+            (version === undefined || version === stream?.version) &&
+            (current !== after || repeat?.(observations, current))
+          )
+            return { observations, signature: current };
+          unchanged = !!current && current === previous && current === after;
+          previous = current;
+        } catch (error) {
+          previous = undefined;
+          signal.throwIfAborted();
+          if (error instanceof ResourceError && error.code === "HERDR_UNAVAILABLE") throw error;
+          if (++failures >= this.timing.maxFailures)
+            throw failure(
+              "HERDR_WAIT_FAILED",
+              targets[0].source,
+              `Herdr did not answer for ${Math.round((failures * this.timing.pollMs) / 1000)} seconds: ${messageOf(error)}`,
+            );
+        }
+        if (stream && targets[0].listed !== listed) {
+          stream.close();
+          stream = undefined;
+        }
+        if (stream && version !== undefined) {
+          const delay = unchanged && stream.visible ? 30_000 : this.timing.pollMs;
+          await stream.wait(version, delay, signal);
+        } else await sleep(this.timing.pollMs, signal);
       }
-      await sleep(this.timing.pollMs, signal);
+    } finally {
+      active = false;
+      unsubscribe();
+      stream?.close();
     }
   }
 

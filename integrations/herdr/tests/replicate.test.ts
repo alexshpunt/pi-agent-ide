@@ -1,3 +1,8 @@
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   HELPER_IDENTITY,
@@ -72,6 +77,7 @@ function harness(
   budget = async () => 3000,
   reminderMs = 300_000,
   helpers = [primary],
+  coreEndpoint?: string,
 ) {
   const sent: { content: string; details: ReplicaMessageDetails; options: unknown }[] = [];
   const entries: { customType: string; data: unknown }[] = [];
@@ -82,6 +88,9 @@ function harness(
       if (primary.bridgeUnavailable) return;
       request.provide({
         version: 1,
+        async origin() {
+          return { terminal: "local/t1", pid: 10, session: owner };
+        },
         ...(primary.ownershipReport && { ownershipReport: primary.ownershipReport }),
         async command(name: string, args: Record<string, unknown>) {
           commands.push(name);
@@ -215,7 +224,10 @@ function harness(
       });
     },
   };
-  const service = new HerdrService({ events } as never, () => owner);
+  const service = new HerdrService({ events } as never, () => owner, {
+    HC_TERMINAL_ID: "t1",
+    HC_TERMINAL_SOCKET: coreEndpoint,
+  });
   const waiter = new AgentWaiter(service, budget, {
     pollMs: 1,
     sendGraceMs: 5000,
@@ -2462,7 +2474,8 @@ describe("replica watcher", () => {
     replica.status = "done";
     await until(() => h.sent.length === 1);
     expect(h.sent[0].content).toContain("reported");
-    h.watcher.stopAll();
+    h.watcher.dispose();
+    const reloaded = harness(replica);
     const reported = h.sent[0].details.signature;
     const result = (owner: string, terminal: string) => ({
       type: "message",
@@ -2496,17 +2509,114 @@ describe("replica watcher", () => {
       ui: { setStatus() {} },
       sessionManager: { getBranch: () => branch, getEntries: () => branch },
     };
-    h.watcher.restore(ctx as never);
-    expect(h.watcher.count).toBe(1);
+    reloaded.watcher.restore(ctx as never);
+    expect(reloaded.watcher.count).toBe(1);
     await settle();
+    const oldCalls = h.calls.length;
+    await settle();
+    expect(h.calls).toHaveLength(oldCalls);
     expect(h.sent).toHaveLength(1);
+    expect(reloaded.sent).toHaveLength(0);
     answer(replica, "new-after-reload");
-    await until(() => h.sent.length === 2);
-    expect(h.sent[1].content).toContain("new-after-reload");
+    await until(() => reloaded.sent.length === 1);
+    expect(reloaded.sent[0].content).toContain("new-after-reload");
+    expect(h.sent).toHaveLength(1);
     // The restored owner can still write without a manual read of the helper.
-    await expect(h.service.send("herdr:t9", "continue")).resolves.toBeUndefined();
+    await expect(reloaded.service.send("herdr:t9", "continue")).resolves.toBeUndefined();
     expect(replica.ownedBy).toBe("owner");
-    h.watcher.stopAll();
+    reloaded.watcher.dispose();
+  });
+
+  it("closes the old Core subscription and restores one follower on reload", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "herdr-reload-"));
+    const endpoint =
+      process.platform === "win32"
+        ? `\\\\.\\pipe\\herdr-reload-${path.basename(dir)}`
+        : path.join(dir, "core.sock");
+    const server = createServer();
+    const sockets: Socket[] = [];
+    let subscriptions = 0;
+    server.on("connection", (socket) => {
+      sockets.push(socket);
+      socket.once("data", (bytes) => {
+        const request: unknown = JSON.parse(bytes.toString());
+        expect(request).toMatchObject({ method: "events.subscribe", params: { terminal: "t9" } });
+        socket.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: [{ address: "t9" }] } })}\n`,
+        );
+        subscriptions++;
+      });
+    });
+    server.listen(endpoint);
+    await once(server, "listening");
+    const replica: Fake = {
+      terminal: "local/t9",
+      status: "working",
+      reply: "before-reload",
+      listed: true,
+      answers: true,
+      ownedBy: "owner",
+    };
+    const old = harness(replica, "owner", undefined, 300_000, [replica], endpoint);
+    const reloaded = harness(replica, "owner", undefined, 300_000, [replica], endpoint);
+    try {
+      old.watcher.follow({ terminal: replica.terminal, name: "r", restored: false }, "/repo");
+      await settle();
+      replica.status = "done";
+      await until(() => old.sent.length === 1 && subscriptions === 1);
+      const closed = once(sockets[0], "close");
+      old.watcher.dispose();
+      await closed;
+      const branch = [
+        {
+          type: "message",
+          message: {
+            role: "toolResult",
+            toolName: "replicate",
+            isError: false,
+            details: { terminal: replica.terminal, name: "r", owner: "owner", since: 0 },
+          },
+        },
+        {
+          type: "custom_message",
+          customType: REPLICA_MESSAGE,
+          details: {
+            terminal: replica.terminal,
+            owner: "owner",
+            signature: old.sent[0].details.signature,
+            final: false,
+          },
+        },
+      ];
+      reloaded.watcher.restore({
+        cwd: "/repo",
+        ui: { setStatus() {} },
+        sessionManager: { getBranch: () => branch, getEntries: () => branch },
+      } as never);
+      await until(() => subscriptions === 2);
+      await settle();
+      expect(reloaded.sent).toHaveLength(0);
+      const oldCalls = old.calls.length;
+      answer(replica, "after-reload");
+      const reloadedClosed = once(sockets[1], "close");
+      sockets[1].write(
+        `${JSON.stringify({ jsonrpc: "2.0", method: "event", params: { seq: 2, terminal: "t9", type: "status", data: {} } })}\n`,
+      );
+      await until(() => reloaded.sent.length === 1);
+      expect(reloaded.sent[0].content).toContain("after-reload");
+      expect(old.sent).toHaveLength(1);
+      expect(old.calls).toHaveLength(oldCalls);
+      await reloadedClosed;
+      reloaded.watcher.dispose();
+    } finally {
+      old.watcher.dispose();
+      reloaded.watcher.dispose();
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("keeps both acknowledged stops across reload when a parallel launch delays a tool result", async () => {
