@@ -108,6 +108,18 @@ async function until(condition: () => boolean | Promise<boolean>, timeoutMs = 80
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+test("a server stops when its workspace disappears even while a session is attached", async () => {
+  const { session, project } = await machine();
+  const root = await project();
+  const client = await start(root, session(), limits());
+  const pid = client.pid;
+  expect(alive(pid)).toBe(true);
+
+  await rm(root, { recursive: true });
+
+  await until(() => !alive(pid));
+}, 12_000);
+
 test("two sessions never run more servers than the maximum; the least recently used idle one makes room", async () => {
   const { session, project } = await machine();
   const [first, second] = [session(), session()];
