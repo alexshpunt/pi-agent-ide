@@ -201,42 +201,44 @@ export class AgentWaiter {
       after,
       onStatus,
       repeat,
+      same,
+      alarm,
       beforePoll,
       accept,
     }: {
       after?: string;
       onStatus?: (terminal: string, status: Status) => void;
       repeat?: (observations: Observation[], signature: string) => boolean;
+      same?: (current: string, previous: string) => boolean;
+      /** Absolute time of the next reminder check, or undefined when no alarm is armed. */
+      alarm?: () => number | undefined;
       beforePoll?: (agents: Agent[]) => Promise<void>;
       accept?: (observations: Observation[]) => boolean;
     } = {},
-  ): Promise<{ observations: Observation[]; signature: string }> {
+  ): Promise<{ observations: Observation[]; signature: string; eventDriven: boolean }> {
     let failures = 0;
-    let stream: CoreEvents | undefined;
-    let active = true;
+    let sendDeadline: number | undefined;
     const listed = targets[0]?.listed;
+    const core =
+      targets.length === 1
+        ? await this.service.localCoreTarget(listed).catch(() => undefined)
+        : undefined;
+    let stream = core ? new CoreEvents(core.endpoint, core.terminal) : undefined;
     const unsubscribe = this.service.onSend((terminal) => {
       if (terminal === targets[0]?.listed) stream?.wake();
     });
-    if (after !== undefined && targets.length === 1) {
-      void this.service
-        .localCoreTarget(listed)
-        .then((core) => {
-          if (active && core && targets[0].listed === listed) {
-            stream = new CoreEvents(core.endpoint, core.terminal);
-          }
-        })
-        .catch(() => {});
-    }
-    // A reloading Pi looks idle for a moment; only a stopped state seen on two polls in a row ends the wait.
+    // Confirm a stopped observation with a second read, without a periodic timer.
     let previous: string | undefined;
     try {
       for (;;) {
         signal.throwIfAborted();
         const version = stream?.version;
-        let unchanged = false;
+        let confirm = false;
         try {
-          const observations = await this.observe(targets, onStatus, beforePoll);
+          sendDeadline = undefined;
+          const observations = await this.observe(targets, onStatus, beforePoll, (deadline) => {
+            sendDeadline = deadline;
+          });
           failures = 0;
           const current =
             observations && (!accept || accept(observations)) ? signature(observations) : undefined;
@@ -245,10 +247,12 @@ export class AgentWaiter {
             current &&
             current === previous &&
             (version === undefined || version === stream?.version) &&
-            (current !== after || repeat?.(observations, current))
+            (after === undefined ||
+              !(stream?.visible && same ? same(current, after) : current === after) ||
+              repeat?.(observations, current))
           )
-            return { observations, signature: current };
-          unchanged = !!current && current === previous && current === after;
+            return { observations, signature: current, eventDriven: stream?.visible ?? false };
+          confirm = !!stream?.visible && !!current && current !== previous;
           previous = current;
         } catch (error) {
           previous = undefined;
@@ -265,13 +269,21 @@ export class AgentWaiter {
           stream.close();
           stream = undefined;
         }
+        if (confirm) continue;
         if (stream && version !== undefined) {
-          const delay = unchanged && stream.visible ? 30_000 : this.timing.pollMs;
+          // A pending send cannot be reported until its grace ends; an already due
+          // reminder must not spin while that acknowledgement is outstanding.
+          const deadline = sendDeadline ?? alarm?.();
+          const delay =
+            failures || !stream.visible
+              ? this.timing.pollMs
+              : deadline === undefined
+                ? undefined
+                : Math.max(0, deadline - Date.now());
           await stream.wait(version, delay, signal);
         } else await sleep(this.timing.pollMs, signal);
       }
     } finally {
-      active = false;
       unsubscribe();
       stream?.close();
     }
@@ -282,6 +294,7 @@ export class AgentWaiter {
     targets: Target[],
     onStatus?: (terminal: string, status: Status) => void,
     beforePoll?: (agents: Agent[]) => Promise<void>,
+    onSendPending?: (deadline: number) => void,
   ): Promise<Observation[] | undefined> {
     const agents = await this.service.list();
     await beforePoll?.(agents);
@@ -316,14 +329,18 @@ export class AgentWaiter {
       if (status === "working") this.service.acknowledge(target.terminal);
       if (status === "working" || status === "waking") return undefined;
       if (
-        (status === "idle" ||
-          status === "error" ||
-          status === "stopped by user" ||
-          status === "interrupted" ||
-          status === "interrupted by shutdown") &&
-        this.service.sendPending(value, this.timing.sendGraceMs)
-      )
-        return undefined;
+        status === "idle" ||
+        status === "error" ||
+        status === "stopped by user" ||
+        status === "interrupted" ||
+        status === "interrupted by shutdown"
+      ) {
+        const deadline = this.service.sendPendingUntil(value, this.timing.sendGraceMs);
+        if (deadline !== undefined) {
+          onSendPending?.(deadline);
+          return undefined;
+        }
+      }
     }
     return observations;
   }

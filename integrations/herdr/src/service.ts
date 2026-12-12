@@ -677,11 +677,11 @@ export class HerdrService {
     if (owner === this.owner() && !value.exit) this.cursors.record(owner, value);
     return rendered;
   }
-  /** True while a message this session sent may not have reached the idle agent yet. */
-  sendPending(value: Inspection, graceMs: number, now = Date.now()): boolean {
+  /** Deadline while a message this session sent may not have reached the idle agent yet. */
+  sendPendingUntil(value: Inspection, graceMs: number, now = Date.now()): number | undefined {
     const key = `${this.owner()}\0${value.terminal}`,
       sent = this.sends.get(key);
-    if (!sent) return false;
+    if (!sent) return undefined;
     if (
       now - sent.at > graceMs ||
       sent.pid !== value.pid ||
@@ -689,9 +689,9 @@ export class HerdrService {
       replyHashOf(value) !== sent.replyHash
     ) {
       this.sends.delete(key);
-      return false;
+      return undefined;
     }
-    return true;
+    return sent.at + graceMs + 1;
   }
   /** Replicas this session started; it may message and close them without reading them first. */
   adopt(terminal: string): void {

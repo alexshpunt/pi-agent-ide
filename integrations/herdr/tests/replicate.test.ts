@@ -1335,24 +1335,27 @@ describe("replica watcher", () => {
         await until(() => ownerWatcher.sent.length >= 1 && pending()[0]?.wakes === false);
         owner.status = "done";
         answer(owner, "owner waiting");
-        await until(() => topWatcher.sent.length >= 2 && ownerWatcher.sent.length >= 2);
+        await until(
+          () => topWatcher.sent.length >= (liveWake ? 1 : 2) && ownerWatcher.sent.length >= 2,
+        );
         const [stop, reminder] = topWatcher.sent;
         expect(stop.details.reminded).toBe(false);
-        expect(reminder.details.reminded).toBe(true);
+        if (liveWake) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          expect(topWatcher.sent).toHaveLength(1);
+        } else expect(reminder.details.reminded).toBe(true);
         expect(stop.options).toEqual(
           liveWake ? { triggerTurn: false } : { triggerTurn: true, deliverAs: "steer" },
         );
-        expect(reminder.options).toEqual(
-          liveWake ? { triggerTurn: false } : { triggerTurn: true, deliverAs: "steer" },
-        );
+        if (!liveWake) expect(reminder.options).toEqual({ triggerTurn: true, deliverAs: "steer" });
         expect(stop.content).toContain("idle-owner");
         const helperLine = stop.content.split("\n").find((line) => line.includes("stuck-helper"));
         expect(helperLine).toContain("herdr:t10");
         expect(helperLine).toMatch(/\d+\s*(?:s|m|seconds?|minutes?)\b/u);
-        expect(reminder.content).toContain("herdr:t9");
+        if (!liveWake) expect(reminder.content).toContain("herdr:t9");
         expect(ownerWatcher.sent[1].details.reminded).toBe(true);
         await settle();
-        expect(topWatcher.sent).toHaveLength(2);
+        expect(topWatcher.sent).toHaveLength(liveWake ? 1 : 2);
       } finally {
         topWatcher.watcher.stopAll();
         ownerWatcher.watcher.stopAll();
@@ -2527,6 +2530,65 @@ describe("replica watcher", () => {
     reloaded.watcher.dispose();
   });
 
+  it("suppresses a local reminder during active work and sends one reminder after it ends", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "herdr-reminder-"));
+    const endpoint =
+      process.platform === "win32"
+        ? `\\\\.\\pipe\\herdr-reminder-${path.basename(dir)}`
+        : path.join(dir, "core.sock");
+    const server = createServer();
+    const sockets: Socket[] = [];
+    server.on("connection", (socket) => {
+      // Disposal can close the subscriber before it consumes the snapshot.
+      socket.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ECONNRESET" && error.code !== "EPIPE") throw error;
+      });
+      sockets.push(socket);
+      socket.once("data", () =>
+        socket.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: [{ address: "t9", state: "live", status: { state: "working" } }] } })}\n`,
+        ),
+      );
+    });
+    server.listen(endpoint);
+    await once(server, "listening");
+    const replica: Fake = {
+      terminal: "local/t9",
+      status: "done",
+      reply: "result",
+      listed: true,
+      answers: true,
+      pending: [
+        {
+          kind: "shell",
+          summary: "background job",
+          state: "running",
+          wakes: true,
+          startedAt: Date.now(),
+        },
+      ],
+    };
+    const h = harness(replica, "owner", async () => 3000, 100, [replica], endpoint);
+    try {
+      h.watcher.follow({ terminal: replica.terminal, name: "r", restored: false }, "/repo");
+      await until(() => h.sent.length === 1);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(h.sent).toHaveLength(1);
+      replica.pending = [];
+      await until(() => h.sent.length === 2);
+      expect(h.sent.map((message) => message.details.reminded)).toEqual([false, true]);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(h.sent).toHaveLength(2);
+    } finally {
+      h.watcher.dispose();
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("closes the old Core subscription and restores one follower on reload", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "herdr-reload-"));
     const endpoint =
@@ -2537,12 +2599,16 @@ describe("replica watcher", () => {
     const sockets: Socket[] = [];
     let subscriptions = 0;
     server.on("connection", (socket) => {
+      // A follower can close before receiving the snapshot during reload.
+      socket.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ECONNRESET" && error.code !== "EPIPE") throw error;
+      });
       sockets.push(socket);
       socket.once("data", (bytes) => {
         const request: unknown = JSON.parse(bytes.toString());
         expect(request).toMatchObject({ method: "events.subscribe", params: { terminal: "t9" } });
         socket.write(
-          `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: [{ address: "t9" }] } })}\n`,
+          `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: [{ address: "t9", state: "live", status: { state: "working" } }] } })}\n`,
         );
         subscriptions++;
       });
@@ -2561,10 +2627,13 @@ describe("replica watcher", () => {
     const reloaded = harness(replica, "owner", undefined, 300_000, [replica], endpoint);
     try {
       old.watcher.follow({ terminal: replica.terminal, name: "r", restored: false }, "/repo");
-      await settle();
+      await until(() => subscriptions === 1);
       replica.status = "done";
-      await until(() => old.sent.length === 1 && subscriptions === 1);
-      const closed = once(sockets[0], "close");
+      sockets[0].write(
+        `${JSON.stringify({ jsonrpc: "2.0", method: "event", params: { seq: 2, terminal: "t9", type: "status", data: { status: { state: "done" } } } })}\n`,
+      );
+      await until(() => old.sent.length === 1 && subscriptions === 2);
+      const closed = new Promise<void>((resolve) => sockets[1].once("close", resolve));
       old.watcher.dispose();
       await closed;
       const branch = [
@@ -2593,14 +2662,14 @@ describe("replica watcher", () => {
         ui: { setStatus() {} },
         sessionManager: { getBranch: () => branch, getEntries: () => branch },
       } as never);
-      await until(() => subscriptions === 2);
+      await until(() => subscriptions === 3);
       await settle();
       expect(reloaded.sent).toHaveLength(0);
       const oldCalls = old.calls.length;
       answer(replica, "after-reload");
-      const reloadedClosed = once(sockets[1], "close");
-      sockets[1].write(
-        `${JSON.stringify({ jsonrpc: "2.0", method: "event", params: { seq: 2, terminal: "t9", type: "status", data: {} } })}\n`,
+      const reloadedClosed = new Promise<void>((resolve) => sockets[2].once("close", resolve));
+      sockets[2].write(
+        `${JSON.stringify({ jsonrpc: "2.0", method: "event", params: { seq: 2, terminal: "t9", type: "status", data: { status: { state: "done" } } } })}\n`,
       );
       await until(() => reloaded.sent.length === 1);
       expect(reloaded.sent[0].content).toContain("after-reload");

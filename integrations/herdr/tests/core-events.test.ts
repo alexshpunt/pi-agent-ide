@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CoreEvents } from "#herdr/core-events.ts";
 import { HerdrService } from "#herdr/service.ts";
-import { AgentWaiter } from "#herdr/wait.ts";
+import { AgentWaiter, signature } from "#herdr/wait.ts";
 
 /** A private plain-mode Core endpoint; each accepted connection receives one subscription. */
 async function core() {
@@ -51,26 +51,40 @@ const snapshot = (socket: Socket, terminals = ["t7"], seq = 1) =>
   send(socket, {
     jsonrpc: "2.0",
     id: 1,
-    result: { seq, terminals: terminals.map((address) => ({ address })) },
+    result: {
+      seq,
+      terminals: terminals.map((address) => ({
+        address,
+        state: "live",
+        status: { state: "working" },
+      })),
+    },
   });
 const event = (socket: Socket, type: string, seq: number) =>
   send(socket, {
     jsonrpc: "2.0",
     method: "event",
-    params: { seq, terminal: "t7", type, data: {} },
+    params: { seq, terminal: "t7", type, data: { status: { state: "working" } } },
   });
 const missed = (socket: Socket, terminals: string[], seq: number) =>
   send(socket, {
     jsonrpc: "2.0",
     method: "missed",
-    params: { seq, terminals: terminals.map((address) => ({ address })) },
+    params: {
+      seq,
+      terminals: terminals.map((address) => ({
+        address,
+        state: "live",
+        status: { state: "working" },
+      })),
+    },
   });
 
 // A real socket uses the event loop; a generous ceiling only bounds a broken test.
 const changed = (events: CoreEvents, version: number) =>
   events.wait(version, 1_000, new AbortController().signal);
 
-function waitHarness(endpoint?: string, terminal = "local/t7") {
+function waitHarness(endpoint?: string, terminal = "local/t7", sendStarts = true) {
   let polls = 0;
   let status = "idle";
   const events = {
@@ -100,7 +114,7 @@ function waitHarness(endpoint?: string, terminal = "local/t7") {
               },
             };
           if (name === "agent.send") {
-            status = "working";
+            if (sendStarts) status = "working";
             return { outcome: "submitted" };
           }
           throw new Error(`unexpected command ${name}`);
@@ -114,19 +128,25 @@ function waitHarness(endpoint?: string, terminal = "local/t7") {
   });
   const waiter = new AgentWaiter(service, async () => 3000, {
     pollMs: 20,
-    sendGraceMs: 1000,
+    sendGraceMs: 150,
     maxFailures: 3,
   });
-  return { service, waiter, polls: () => polls };
+  return {
+    service,
+    waiter,
+    polls: () => polls,
+    setStatus: (value: string) => {
+      status = value;
+    },
+  };
 }
 
 it("stops polling an unchanged local idle helper and rechecks immediately when sent a message", async () => {
   const fake = await core();
   const h = waitHarness(fake.endpoint);
   const target = { source: "herdr:local/t7", terminal: "local/t7", listed: "local/t7" };
-  const initial = await h.waiter.settle([target], new AbortController().signal);
-  const value = initial.observations[0].value;
-  if (!value) throw new Error("fixture inspection missing");
+  const value = await h.service.inspect(target.source);
+  const initial = { signature: signature([{ target, value }]) };
   h.service.render(value, 3000);
   const next = fake.subscription();
   const controller = new AbortController();
@@ -162,31 +182,114 @@ it("stops polling an unchanged local idle helper and rechecks immediately when s
   }
 });
 
-it("continues polling a working local helper at the normal cadence with a healthy stream", async () => {
+it("does not poll a working local helper between Core events", async () => {
   const fake = await core();
   const h = waitHarness(fake.endpoint);
-  const waiter = new AgentWaiter(h.service, async () => 3000);
   const target = { source: "herdr:local/t7", terminal: "local/t7", listed: "local/t7" };
-  const initial = await h.waiter.settle([target], new AbortController().signal);
-  const value = initial.observations[0].value;
-  if (!value) throw new Error("fixture inspection missing");
+  const value = await h.service.inspect(target.source);
   h.service.render(value, 3000);
+  const initial = { signature: signature([{ target, value }]) };
   const next = fake.subscription();
   const controller = new AbortController();
-  const follow = waiter.settle([target], controller.signal, { after: initial.signature });
+  const follow = h.waiter.settle([target], controller.signal, { after: initial.signature });
   try {
     const socket = await next;
     snapshot(socket);
     await h.service.send(target.source, "fixture message");
+    await new Promise((resolve) => setTimeout(resolve, 100));
     const before = h.polls();
-    await new Promise((resolve) => setTimeout(resolve, 4_500));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(h.polls()).toBe(before);
+  } finally {
+    controller.abort(new Error("test complete"));
+    await expect(follow).rejects.toThrow("test complete");
+    await fake.close();
+  }
+});
+
+it("keeps polling a local helper whose Core snapshot has no program status", async () => {
+  const fake = await core();
+  const h = waitHarness(fake.endpoint);
+  const target = { source: "herdr:local/t7", terminal: "local/t7", listed: "local/t7" };
+  const value = await h.service.inspect(target.source);
+  const initial = signature([{ target, value }]);
+  const next = fake.subscription();
+  const controller = new AbortController();
+  const follow = h.waiter.settle([target], controller.signal, { after: initial });
+  try {
+    const socket = await next;
+    send(socket, {
+      jsonrpc: "2.0",
+      id: 1,
+      result: { seq: 1, terminals: [{ address: "t7", status: null }] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const before = h.polls();
+    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(h.polls() - before).toBeGreaterThanOrEqual(2);
   } finally {
     controller.abort(new Error("test complete"));
     await expect(follow).rejects.toThrow("test complete");
     await fake.close();
   }
-}, 8_000);
+});
+
+it("compares complete stop signatures when a local helper has no status reporter", async () => {
+  const fake = await core();
+  const h = waitHarness(fake.endpoint);
+  const target = { source: "herdr:local/t7", terminal: "local/t7", listed: "local/t7" };
+  h.setStatus("working");
+  const next = fake.subscription();
+  const controller = new AbortController();
+  const follow = h.waiter.settle([target], controller.signal, {
+    after: "different",
+    same: () => true,
+  });
+  try {
+    const socket = await next;
+    send(socket, {
+      jsonrpc: "2.0",
+      id: 1,
+      result: { seq: 1, terminals: [{ address: "t7", state: "live", status: null }] },
+    });
+    h.setStatus("idle");
+    const result = await Promise.race([
+      follow,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("fallback did not report changed stop")), 1000),
+      ),
+    ]);
+    expect(result.eventDriven).toBe(false);
+  } finally {
+    controller.abort();
+    await fake.close();
+  }
+});
+
+it("rechecks when an unacknowledged send's grace expires without a Core event", async () => {
+  const fake = await core();
+  const h = waitHarness(fake.endpoint, "local/t7", false);
+  const target = { source: "herdr:local/t7", terminal: "local/t7", listed: "local/t7" };
+  const value = await h.service.inspect(target.source);
+  h.service.render(value, 3000);
+  await h.service.send(target.source, "fixture message");
+  const next = fake.subscription();
+  const controller = new AbortController();
+  const follow = h.waiter.settle([target], controller.signal);
+  try {
+    snapshot(await next);
+    const result = await Promise.race([
+      follow,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("grace did not expire")), 1000),
+      ),
+    ]);
+    expect(result.observations[0].value?.terminal).toBe(target.terminal);
+  } finally {
+    controller.abort();
+    await fake.close();
+  }
+});
 
 it("keeps polling idle helpers not verifiably visible in the local Core", async () => {
   const fake = await core();
@@ -236,6 +339,38 @@ describe("Core event wakeups", () => {
       missed(socket, ["t7"], 5);
       await changed(events, version);
       expect(events.visible).toBe(true);
+    } finally {
+      events.close();
+      await fake.close();
+    }
+  });
+
+  it("switches between polling and event following as the reported status appears or clears", async () => {
+    const fake = await core();
+    const next = fake.subscription();
+    const events = new CoreEvents(fake.endpoint, "t7");
+    try {
+      const socket = await next;
+      let version = events.version;
+      send(socket, {
+        jsonrpc: "2.0",
+        id: 1,
+        result: { seq: 1, terminals: [{ address: "t7", status: null }] },
+      });
+      await changed(events, version);
+      expect(events.visible).toBe(false);
+      version = events.version;
+      event(socket, "status", 2);
+      await changed(events, version);
+      expect(events.visible).toBe(true);
+      version = events.version;
+      send(socket, {
+        jsonrpc: "2.0",
+        method: "event",
+        params: { seq: 3, terminal: "t7", type: "status", data: { status: null } },
+      });
+      await changed(events, version);
+      expect(events.visible).toBe(false);
     } finally {
       events.close();
       await fake.close();

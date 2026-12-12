@@ -1,9 +1,22 @@
 import { createConnection, type Socket } from "node:net";
 
-function hasTerminal(items: unknown[], terminal: string): boolean {
-  return items.some(
-    (item) =>
-      item !== null && typeof item === "object" && "address" in item && item.address === terminal,
+import { debuglog } from "node:util";
+
+const debug = debuglog("herdr");
+
+function hasReportedStatus(items: unknown[], terminal: string): boolean {
+  return items.some((item) => {
+    if (!item || typeof item !== "object" || !("address" in item) || item.address !== terminal)
+      return false;
+    return (
+      "state" in item && item.state === "live" && "status" in item && reportedStatus(item.status)
+    );
+  });
+}
+
+function reportedStatus(status: unknown): boolean {
+  return (
+    !!status && typeof status === "object" && "state" in status && typeof status.state === "string"
   );
 }
 
@@ -13,6 +26,7 @@ export class CoreEvents {
   private retry?: ReturnType<typeof setTimeout>;
   private buffer = "";
   private ready = false;
+  private present = false;
   private closed = false;
   private listeners = new Set<() => void>();
   private revision = 0;
@@ -38,7 +52,7 @@ export class CoreEvents {
     for (const listener of this.listeners) listener();
   }
 
-  async wait(version: number, ms: number, signal: AbortSignal): Promise<void> {
+  async wait(version: number, ms: number | undefined, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     if (version !== this.revision) return;
     await new Promise<void>((resolve, reject) => {
@@ -51,7 +65,7 @@ export class CoreEvents {
       };
       const changed = () => finish();
       const aborted = () => finish(signal.reason);
-      const timer = setTimeout(changed, ms);
+      const timer = ms === undefined ? undefined : setTimeout(changed, ms);
       this.listeners.add(changed);
       signal.addEventListener("abort", aborted, { once: true });
       if (signal.aborted) aborted();
@@ -64,6 +78,19 @@ export class CoreEvents {
     if (this.retry) clearTimeout(this.retry);
     this.socket?.destroy();
     this.wake();
+  }
+
+  private snapshot(terminals: unknown[]): void {
+    this.present = terminals.some(
+      (item) =>
+        item !== null &&
+        typeof item === "object" &&
+        "address" in item &&
+        item.address === this.terminal,
+    );
+    this.ready = hasReportedStatus(terminals, this.terminal);
+    if (this.present && !this.ready)
+      debug("%s has no reported program status; polling", this.terminal);
   }
 
   private connect(): void {
@@ -103,6 +130,7 @@ export class CoreEvents {
               terminals?: { address?: string }[];
               type?: string;
               terminal?: string;
+              data?: { status?: unknown };
             };
           };
           if (message.id === 1) {
@@ -115,7 +143,7 @@ export class CoreEvents {
             )
               return socket.destroy();
             this.sequence = result.seq;
-            this.ready = hasTerminal(result.terminals, this.terminal);
+            this.snapshot(result.terminals);
             this.wake();
           } else if (message.method === "missed") {
             const params = message.params;
@@ -129,7 +157,7 @@ export class CoreEvents {
               return socket.destroy();
             if (params.seq < this.sequence) continue;
             this.sequence = params.seq;
-            this.ready = hasTerminal(params.terminals, this.terminal);
+            this.snapshot(params.terminals);
             this.wake();
           } else if (message.method === "event") {
             const params = message.params;
@@ -144,8 +172,23 @@ export class CoreEvents {
             if (params.seq <= this.sequence) continue;
             this.sequence = params.seq;
             if (params.terminal !== this.terminal) continue;
-            if (params.type === "removed") this.ready = false;
-            if (params.type === "created") this.ready = true;
+            if (params.type === "removed") {
+              this.present = false;
+              this.ready = false;
+            } else if (params.type === "created") {
+              this.present = true;
+              this.ready = false;
+            } else if (params.type === "status" && this.present) {
+              this.ready = reportedStatus(params.data?.status);
+              if (!this.ready) debug("%s has no reported program status; polling", this.terminal);
+            } else if (
+              params.type === "slept" ||
+              params.type === "waking" ||
+              params.type === "woke" ||
+              params.type === "finished"
+            ) {
+              this.ready = false;
+            }
             if (params.type !== "foreground" && params.type !== "size") this.wake();
           }
         } catch {
