@@ -34,20 +34,23 @@ test.runIf(process.platform !== "win32")(
         path.join(root, "src/plugins/pi-agent-ide-terminal/index.ts"),
         path.join(root, "tests/integration/fixtures/processes-event-observer.ts"),
       ],
-      tools: ["bash"],
+      tools: ["bash", "request_processes"],
       conversation: [
         assistantMessage(
           [
             toolCall({
               id: "start",
               name: "bash",
-              arguments: { command: "sleep 0.5", background: true, name: "watcher" },
+              arguments: { command: "sleep 3", background: true, name: "watcher" },
             }),
           ],
           { stopReason: "toolUse" },
         ),
+        assistantMessage([toolCall({ id: "request", name: "request_processes", arguments: {} })], {
+          stopReason: "toolUse",
+        }),
         assistantMessage(
-          [toolCall({ id: "wait", name: "bash", arguments: { command: "sleep 2" } })],
+          [toolCall({ id: "wait", name: "bash", arguments: { command: "sleep 4" } })],
           { stopReason: "toolUse" },
         ),
         assistantMessage([text("Done")]),
@@ -82,6 +85,12 @@ test.runIf(process.platform !== "win32")(
     });
     expect(running?.processes[0]?.cwd).toBeTypeOf("string");
     expect(running?.processes[0]?.startedAt).toBeTypeOf("number");
+    expect(getToolExecution(result, "request").isError).toBe(false);
+    const lateEvents = (await readFile(path.join(workspace, "late-process-events.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown);
+    expect(lateEvents[0]).toEqual(running);
     expect(events.at(-1)?.processes).toEqual([]);
   },
   60_000,

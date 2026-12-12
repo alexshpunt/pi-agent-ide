@@ -501,12 +501,17 @@ describe("recovery lifecycle", () => {
 describe("agent-ide:processes event", () => {
   function host() {
     const published: unknown[] = [];
+    const listeners = new Map<string, ((payload: unknown) => void)[]>();
     const pi = {
       on: () => undefined,
       events: {
-        on: () => () => undefined,
+        on: (name: string, listener: (payload: unknown) => void) => {
+          listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+          return () => undefined;
+        },
         emit: (name: string, payload: unknown) => {
           if (name === "agent-ide:processes") published.push(payload);
+          for (const listener of listeners.get(name) ?? []) listener(payload);
         },
       },
     };
@@ -595,6 +600,27 @@ describe("agent-ide:processes event", () => {
     source.set([process("shell:one", "terminal")]);
 
     expect(published).toEqual([]);
+  });
+
+  test("replays current snapshots on valid requests without disturbing change deduplication", () => {
+    const { pi, published } = host();
+    const registry = agentIdeProcessRegistry(pi as never);
+    pi.events.emit("agent-ide:processes:request", { version: 1 });
+    expect(published).toEqual([{ version: 1, processes: [] }]);
+
+    const source = changing([process("shell:one", "terminal")]);
+    registry.add(source.provider);
+    const snapshot = published.at(-1);
+    published.length = 0;
+    pi.events.emit("agent-ide:processes:request", { version: 1 });
+    pi.events.emit("agent-ide:processes:request", { version: 1 });
+    source.set([process("shell:one", "terminal")]);
+    for (const invalid of [null, {}, { version: 2 }, "request"]) {
+      pi.events.emit("agent-ide:processes:request", invalid);
+    }
+    expect(published).toEqual([snapshot, snapshot]);
+    source.set([]);
+    expect(published.at(-1)).toEqual({ version: 1, processes: [] });
   });
 
   test("keeps the payload bounded", () => {
