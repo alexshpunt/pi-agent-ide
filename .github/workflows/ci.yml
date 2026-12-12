@@ -267,6 +267,9 @@ jobs:
           color: ${{ steps.unit-report.outputs.failed == '0' && 'brightgreen' || 'red' }}
           isError: ${{ steps.unit-report.outputs.failed != '0' }}
 
+  # The develop ruleset requires these exact GitHub Actions check names:
+  # Integration shard 1/4, Integration shard 2/4, Integration shard 3/4, Integration shard 4/4.
+  # Coordinate ruleset changes before renaming this job or changing the matrix.
   integration:
     name: Integration shard ${{ matrix.shard }}/4
     needs: plan
