@@ -322,10 +322,7 @@ export class LinearOAuthProvider implements OAuthClientProvider {
   }
 }
 
-function defaultAuthStorePath(): string {
-  return join(
-    process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"),
-    "linear-axi",
-    "oauth.json",
-  );
+/** The OAuth store of the environment a command runs with, not of the process that hosts it. */
+export function defaultAuthStorePath(env: NodeJS.ProcessEnv = process.env): string {
+  return join(env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "linear-axi", "oauth.json");
 }
