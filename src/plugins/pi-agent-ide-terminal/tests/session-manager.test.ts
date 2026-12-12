@@ -4,6 +4,7 @@ import { loadImage } from "@napi-rs/canvas";
 
 import { renderTerminalScreen } from "#src/plugins/pi-agent-ide-terminal/src/screen-image.ts";
 import {
+  compactFinishedScreens,
   encodeTerminalKeys,
   TerminalSessionManager,
 } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
@@ -26,6 +27,90 @@ test("encodes named modifier chords and Unix caret controls", () => {
   );
 });
 describe.runIf(process.platform !== "win32")("terminal session manager", () => {
+  test("keeps the output and styled viewport of old and new finished sessions without scrollback", async () => {
+    const manager = createManager();
+    compactFinishedScreens(manager);
+    const sessions = [];
+    for (const label of ["older", "newer"]) {
+      const session = manager.start({
+        command: `seq 1 200; printf '\\033[31m${label}\\033[0m'`,
+        background: false,
+        cwd: process.cwd(),
+        shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
+        cols: 40,
+        rows: 5,
+      });
+      await manager.wait(session.source);
+      await session.screenReady;
+      sessions.push({ session, label });
+    }
+
+    for (const { session, label } of sessions) {
+      expect(manager.snapshot(session).output).toContain("1\r\n2\r\n");
+      expect(manager.snapshot(session).output).toContain(label);
+      const lines = await manager.screenLines(session.source);
+      expect(lines.at(-1)).toBe(label);
+      const buffer = session.screen.buffer.active;
+      expect(buffer.length).toBe(session.rows);
+      expect(buffer.cursorY).toBe(session.rows - 1);
+      expect(buffer.cursorX).toBe(label.length);
+      expect(
+        buffer
+          .getLine(buffer.baseY + buffer.cursorY)
+          ?.getCell(0)
+          ?.getFgColor(),
+      ).toBe(1);
+    }
+  });
+
+  test("compacts sessions retained by a manager attached after completion and those finishing later", async () => {
+    const manager = createManager();
+    const start = (command: string) =>
+      manager.start({
+        command,
+        background: true,
+        cwd: process.cwd(),
+        shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
+        cols: 40,
+        rows: 5,
+      });
+    const old = start("seq 1 200; printf OLD");
+    await manager.wait(old.source);
+    await old.screenReady;
+    expect(old.screen.buffer.normal.length).toBeGreaterThan(old.rows);
+    const live = start("seq 1 200; IFS= read -r answer; printf LIVE");
+    const unsubscribe = compactFinishedScreens(manager);
+    await old.screenReady;
+    expect(old.screen.buffer.normal.length).toBe(old.rows);
+    expect((await manager.screenLines(old.source)).at(-1)).toBe("OLD");
+    await manager.write(live.source, "\n");
+    await manager.wait(live.source);
+    await live.screenReady;
+    expect(live.screen.buffer.normal.length).toBe(live.rows);
+    expect((await manager.screenLines(live.source)).at(-1)).toBe("LIVE");
+    expect(manager.snapshot(old).output).toContain("1\r\n2\r\n");
+    expect(manager.snapshot(live).output).toContain("1\r\n2\r\n");
+    unsubscribe();
+  });
+  test("compacts the normal scrollback when a finished session is on the alternate screen", async () => {
+    const manager = createManager();
+    compactFinishedScreens(manager);
+    const session = manager.start({
+      command: "seq 1 200; printf '\\033[?1049h\\033[Halternate'",
+      background: false,
+      cwd: process.cwd(),
+      shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
+      cols: 40,
+      rows: 5,
+    });
+    await manager.wait(session.source);
+    await session.screenReady;
+
+    expect(session.screen.buffer.active.type).toBe("alternate");
+    expect(session.screen.buffer.normal.length).toBe(session.rows);
+    expect((await manager.screenLines(session.source))[0]).toBe("alternate");
+    expect(manager.snapshot(session).output).toContain("1\r\n2\r\n");
+  });
   test("runs a real command and keeps its final session state", async () => {
     const manager = createManager();
     const session = manager.start({
