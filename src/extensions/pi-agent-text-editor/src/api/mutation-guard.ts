@@ -25,6 +25,17 @@ export interface TextMutationPlan {
   readonly resources: readonly TextMutationPlanResource[];
 }
 
+/** The identity and existence state of one planned file mutation, without file contents. */
+export type TextMutationPathPlanResource = Pick<
+  TextMutationPlanResource,
+  "source" | "existed" | "deleted"
+>;
+
+/** A complete directory mutation plan for policies that only inspect file paths and state. */
+export interface TextMutationPathPlan {
+  readonly resources: readonly TextMutationPathPlanResource[];
+}
+
 export interface TextMutationGuardRejection {
   readonly code: string;
   readonly reason: string;
@@ -46,6 +57,15 @@ export interface TextMutationGuardContext {
 
 export interface TextMutationGuardRegistration {
   readonly id: string;
+  /**
+   * Optional equivalent policy for directory transfers, when only paths and existence matter.
+   * It must return the same decision as guard for the same complete plan. When every guard
+   * supplies this callback, the editor avoids retaining file contents in the plan.
+   */
+  readonly directoryGuard?: (
+    plan: TextMutationPathPlan,
+    context: TextMutationGuardContext,
+  ) => TextMutationGuardOutcome | Promise<TextMutationGuardOutcome>;
   readonly guard: (
     plan: TextMutationPlan,
     context: TextMutationGuardContext,

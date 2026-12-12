@@ -173,6 +173,7 @@ export async function installMemoryResources(
   ]);
 
   await connectBeforeEditHook(pi, {
+    pathsOnly: true,
     id: "pi-agent-data-memory-files",
     run(event) {
       const root = getMemory()?.root;

@@ -2809,7 +2809,12 @@ function createPluginContributionController(
     addMutationGuard(registration): void {
       assertAvailable();
 
-      if (registration.id.trim().length === 0 || typeof registration.guard !== "function") {
+      if (
+        registration.id.trim().length === 0 ||
+        typeof registration.guard !== "function" ||
+        (registration.directoryGuard !== undefined &&
+          typeof registration.directoryGuard !== "function")
+      ) {
         throw new TypeError(`Plugin ${pluginId} provided an invalid mutation guard`);
       }
 
