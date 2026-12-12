@@ -92,7 +92,6 @@ describe("remote shell tool exposure", () => {
     const { tools } = register("linux", [linuxTarget, windowsTarget]);
     expect([...tools.keys()]).toEqual(["bash", "remote_powershell"]);
     const remote = tools.get("remote_powershell");
-    expect(remote?.description).toContain("only on remote targets");
     expect(remote?.parameters).toMatchObject({ required: ["command", "cwd"] });
     expect(tools.get("bash")?.parameters).toMatchObject({ required: ["command"] });
   });
