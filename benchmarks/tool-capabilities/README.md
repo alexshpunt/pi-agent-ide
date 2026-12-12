@@ -84,6 +84,8 @@ The scripted `lsp-selector-retry` integration tests cover exact C++ `calls` and 
 
 Shared-server tests cover another retry trigger: when one session syncs newer disk text, a session whose older text will not get diagnostics is told to resync rather than wait for the old report. The quiet paid case does not cover shared-server diagnostics.
 
+Shared-host lifecycle checks cover servers of deleted worktrees: the focused shared-server test and `lsp-deleted-worktree.integration.test.ts` check the process exits even while a session remains attached. The existing paid LSP cases do not remove a workspace or verify idle cleanup; their routes remain unverified for this behavior.
+
 The `replace-anchored-display` case checks that Replace refuses a stale displayed prefix, accepts a current prefix with only part of the line, and uses literal file bytes when the same selector also matches the anchored view. It checks the resulting file bytes on both routes. Direct and Codemode paid routes remain unverified.
 
 The `search-highlight-selectors` case passes Search's `⟦ ⟧` marks in literal selectors for Replace, Insert, Delete, Copy and Move. It checks the fallback receipt, strict literal precedence when the file contains the marks, refusal for ambiguous or missing text, and final bytes. Direct and Codemode paid routes remain unverified.

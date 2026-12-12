@@ -598,10 +598,23 @@ async function answerPeer(socket, control) {
   );
 }
 
-/** Stop the server when it holds too much memory, or when the machine runs out of it. */
+/** Stop servers of removed workspaces, oversized servers and idle servers under pressure. */
 async function monitorServer() {
   try {
     if (running === undefined || stopping) return;
+    const rootMissing = await stat(serverRoot).then(
+      (root) => !root.isDirectory(),
+      (error) => {
+        const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+        return code === "ENOENT" || code === "ENOTDIR";
+      },
+    );
+    if (rootMissing) {
+      await stop(0, { reason: "workspace-removed", class: serverClass });
+      return;
+    }
+    // eslint-disable-next-line typescript/no-unnecessary-condition -- a stop can happen while awaiting
+    if (stopping) return;
     const serverPid = running.process.pid;
     const rssBytes = serverPid === undefined ? undefined : await processTreeRss(serverPid);
     lastRss = rssBytes;
