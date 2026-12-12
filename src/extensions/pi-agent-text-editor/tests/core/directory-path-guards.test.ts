@@ -110,7 +110,7 @@ test("mixed guards receive the full content plan in registration order", async (
         {
           id: "content",
           guard: (plan) => {
-            events.push(plan.resources[0]!.after.content);
+            events.push(plan.resources[0]?.after.content ?? "");
             return { kind: "accepted" };
           },
         },
