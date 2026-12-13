@@ -130,6 +130,28 @@ if (issue) text(issue.text);
 
 In standalone mode, discover the GitHub tools and use `tools.github_read` for the same call. Read the returned body or action link separately rather than assuming the card includes it.
 
+## GitHub event broker
+
+The broker is an independent user service. It reads the receiver URL and consumer token from the owner-only `~/.config/agent-infrastructure/worker.json` and authenticates GitHub requests with the configured PiClanker App. State and the local Unix socket live under `~/.local/state/pi-agent-github/`. It discovers repository bindings in main checkouts through their `.linear-project` files. Start or reconnect performs a single GraphQL head query and reads active workflows and their latest eligible push runs from the Actions API. An incomplete scan is not treated as proof of a complete green state.
+
+Link the unit from a verified checkout, then set `PI_GITHUB_BROKER_ROOT` to the checkout path and `PI_GITHUB_BROKER_WORKSPACE` to the GitHub owner and Linear workspace used for route discovery in a user-service drop-in:
+
+```sh
+systemctl --user link /path/to/pi-agent-ide/integrations/github/systemd/pi-github-broker.service
+systemctl --user edit pi-github-broker.service
+# Add under [Service]:
+# Environment=PI_GITHUB_BROKER_ROOT=/path/to/pi-agent-ide
+# Environment=PI_GITHUB_BROKER_WORKSPACE=OWNER
+systemctl --user enable --now pi-github-broker.service
+journalctl --user -u pi-github-broker.service -f
+```
+
+A Pi started in a folder whose `.linear-project` has `"listen":"ci"` subscribes to its `project` and optional `projects` array. The channel can instead be an array, for example `"listen":["ci","alarms"]`; `alarms` subscribes independently of project. Messages are persisted before acknowledgement, so an absent manager receives pending events on reconnect.
+
+### Local client protocol
+
+Connect to `~/.local/state/pi-agent-github/broker.sock` (or `PI_GITHUB_BROKER_SOCKET` for the Pi listener). Frames are UTF-8 newline-delimited JSON. A client sends `{"type":"subscribe","projects":["PROJECT_ID"],"events":["push"]}`; either list may be omitted. The broker sends `{"type":"ci","id":"…","project":"PROJECT_ID","message":"…"}` and retains it until `{"type":"ack","id":"…"}`. The reserved project `:alarms` receives availability alarms. Push subscribers receive `{"type":"push","seq":…, "repository":"owner/name", "defaultBranch":"…", "payload":…}`. Push delivery is live-only; clients should handle reconnects. Protocol kinds are namespaced so other broker sources can be added without changing framing.
+
 ## Limits
 
 - The selected credentials' repository access and permissions bound every operation. Authentication failures stop native access.

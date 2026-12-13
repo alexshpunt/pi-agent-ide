@@ -1,0 +1,14 @@
+[Unit]
+Description=Pi GitHub event broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env node --experimental-transform-types ${PI_GITHUB_BROKER_ROOT}/integrations/github/src/broker/main.ts
+Restart=always
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target
