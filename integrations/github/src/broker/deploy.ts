@@ -105,6 +105,7 @@ export async function deployEvent(
   const after = typeof payload.after === "string" ? payload.after : "unknown";
   const before = typeof payload.before === "string" ? payload.before : undefined;
   const failures: string[] = [];
+  const outputs: string[] = [];
   try {
     const entries = await lookup(event.repository);
     // Attach the rejection handler immediately while cached parts deploy in parallel.
@@ -135,7 +136,7 @@ export async function deployEvent(
           }
           if (response.failed && deployed.status !== "skipped" && deployed.status !== "failed")
             throw new Error(`Dev deploy exited unsuccessfully despite ${deployed.status}`);
-          if (deployed.status === "skipped" || deployed.status === "failed")
+          if (deployed.status === "skipped" || deployed.status === "failed") {
             failures.push(
               [
                 `Part: ${entry.part}`,
@@ -143,12 +144,18 @@ export async function deployEvent(
                 deployed.sha && `Deploy commit: ${deployed.sha}`,
                 deployed.from && `Previous commit: ${deployed.from}`,
                 deployed.step && `Step: ${deployed.step}`,
-                deployed.reason && `Reason: ${deployed.reason}`,
-                deployed.output && `Output:\n${deployed.output.slice(0, MAX_OUTPUT)}`,
+                deployed.reason && `Reason: ${deployed.reason.replace(/\s+/g, " ")}`,
               ]
                 .filter(Boolean)
-                .join("\n"),
+                .join(" | "),
             );
+            if (deployed.output) {
+              const truncated = deployed.output.length > 4_000;
+              outputs.push(
+                `Output for ${entry.part}:${truncated ? " [truncated]" : ""}\n${deployed.output.slice(-4_000)}`,
+              );
+            }
+          }
         } catch (error) {
           if (signal.aborted) throw error;
           failures.push(
@@ -183,7 +190,9 @@ export async function deployEvent(
       );
     }
   }
-  return [...context, ...failures].join("\n").slice(0, 100_000);
+  const report = [...failures, ...context, ...outputs].join("\n");
+  const marker = "\n[Report truncated]";
+  return report.length > 100_000 ? report.slice(0, 100_000 - marker.length) + marker : report;
 }
 
 /** Process each repository in order while allowing unrelated repositories to proceed during a retry. */

@@ -110,6 +110,33 @@ for (const status of ["skipped", "failed"]) {
     }
   });
 }
+it("retains every failing part and its output tail when diagnostics are large", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "broker-dev-deploy-"));
+  const executable = join(dir, "instance");
+  try {
+    await writeFile(
+      executable,
+      `#!/usr/bin/env node\nconst args = process.argv.slice(2);\nconst parts = ['part-a', 'part-b', 'part-c', 'part-d'];\nconsole.log(JSON.stringify(args.includes('--list') ? parts.map(part => ({part, repository:'acme/repo', checkout:'/fixture', branch:'develop'})) : [{part:args[2], status:'failed', sha:'commit-' + args[2], step:'step-' + args[2], reason:'reason-' + args[2], output:'x'.repeat(40000) + 'tail-' + args[2]}]));\nif (!args.includes('--list')) process.exitCode = 1;\n`,
+    );
+    await chmod(executable, 0o700);
+    const message = await deployEvent(event, executable, client, new AbortController().signal);
+    expect(message).toBeDefined();
+    expect(message?.length).toBeLessThanOrEqual(100_000);
+    for (const part of ["part-a", "part-b", "part-c", "part-d"]) {
+      for (const value of [
+        part,
+        `commit-${part}`,
+        `step-${part}`,
+        `reason-${part}`,
+        `tail-${part}`,
+      ])
+        expect(message).toContain(value);
+    }
+    expect(message).toMatch(/truncat/i);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 it("retries a transient Pierdr install lock once before reporting failure", async () => {
   const dir = await mkdtemp(join(tmpdir(), "broker-dev-deploy-"));
   const executable = join(dir, "instance");
