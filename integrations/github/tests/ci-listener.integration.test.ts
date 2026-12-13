@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { createServer } from "node:net";
+import { fileURLToPath } from "node:url";
 import {
   assistantMessage,
   getToolExecution,
@@ -54,6 +56,101 @@ server.listen(socketPath, () => process.stdout.write('ready\n'));
 `;
 
 test.runIf(process.platform !== "win32")(
+  "a no-session RPC startup probe does not consume pending alarms",
+  async () => {
+    const dir = await mkdtemp(path.join("/tmp", "ci-probe-"));
+    const socketPath = path.join(dir, "broker.sock");
+    let subscriptions = 0;
+    const sockets = new Set<import("node:net").Socket>();
+    const server = createServer((socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+      socket.on("data", () => {
+        subscriptions++;
+        socket.write(
+          `${JSON.stringify({ type: "ci", id: "pending", project: ":alarms", message: "fixture alarm" })}\n`,
+        );
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    const extension = path.join(dir, "listener.ts");
+    const listener = path.join(githubPackageRoot, "src/broker/listener.ts");
+    await writeFile(path.join(dir, ".linear-project"), JSON.stringify({ listen: ["alarms"] }));
+    const loaded = path.join(dir, "listener-loaded");
+    await writeFile(
+      extension,
+      `import { writeFileSync } from "node:fs"; import { connectCiListener } from ${JSON.stringify(listener)}; export default (pi) => { writeFileSync(${JSON.stringify(loaded)}, "loaded"); connectCiListener(pi); };\n`,
+    );
+    const cli = path.join(
+      path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))),
+      "bundle/cli.js",
+    );
+    const child = spawn(
+      process.execPath,
+      [
+        cli,
+        "--mode",
+        "rpc",
+        "--no-session",
+        "--no-extensions",
+        "--extension",
+        extension,
+        "--no-mcp",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+      ],
+      {
+        cwd: dir,
+        env: {
+          ...process.env,
+          PI_CODING_AGENT_DIR: path.join(dir, "agent"),
+          PI_GITHUB_BROKER_SOCKET: socketPath,
+          PI_HERDR_RPC_OWNER: String(process.pid),
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    try {
+      child.stdin.write(`${JSON.stringify({ id: "probe", type: "get_state" })}\n`);
+      let output = "";
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("RPC probe did not become ready")), 15_000);
+        child.once("exit", (code) =>
+          reject(new Error(`RPC probe exited before readiness: ${code}`)),
+        );
+        child.stdout.on("data", (chunk) => {
+          output += chunk.toString();
+          for (const line of output.split("\n").slice(0, -1)) {
+            const message = JSON.parse(line) as { id?: string; type?: string; success?: boolean };
+            if (message.id === "probe" && message.type === "response" && message.success) {
+              clearTimeout(timer);
+              resolve();
+              return;
+            }
+          }
+        });
+      });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(await readFile(loaded, "utf8")).toBe("loaded");
+      expect(subscriptions).toBe(0);
+      expect(
+        output
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line).type),
+      ).toEqual(["response"]);
+    } finally {
+      child.kill();
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+  20_000,
+);
+
+test.runIf(process.platform !== "win32")(
   "real Pi defers busy CI delivery and ACK until the message is persisted",
   async () => {
     const tmp = path.join(githubPackageRoot, ".tmp");
@@ -68,6 +165,11 @@ test.runIf(process.platform !== "win32")(
       path.join(cwd, ".linear-project"),
       JSON.stringify({ project: "project-1", listen: ["ci"] }),
     );
+    const ownerExtension = path.join(cwd, "herdr-owner.ts");
+    await writeFile(
+      ownerExtension,
+      `export default () => { process.env.PI_HERDR_RPC_OWNER = String(process.ppid); };\n`,
+    );
     const child = spawn(process.execPath, ["-e", broker, socket, cwd, sessions], {
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -81,7 +183,7 @@ test.runIf(process.platform !== "win32")(
         transport: "rpc",
         isolateUserResources: true,
         environment: { PI_GITHUB_BROKER_SOCKET: socket },
-        extensions: [ide.extension, path.join(githubPackageRoot, "src/index.ts")],
+        extensions: [ownerExtension, ide.extension, path.join(githubPackageRoot, "src/index.ts")],
         tools: ["bash"],
         timeoutMs: 30_000,
         conversation: [
