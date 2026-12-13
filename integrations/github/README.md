@@ -147,6 +147,7 @@ journalctl --user -u pi-github-broker.service -f
 ```
 
 A Pi started in a folder whose `.linear-project` has `"listen":"ci"` subscribes to its `project` and optional `projects` array. The channel can instead be an array, for example `"listen":["ci","alarms"]`; `alarms` subscribes independently of project. Messages are persisted before acknowledgement, so an absent manager receives pending events on reconnect.
+
 If a red notification has no project listener for two minutes, the broker queues one notice on the `alarms` channel without removing the original. A green transition before that deadline cancels the notice, while both CI messages remain available to the project listener.
 
 ### Local client protocol
