@@ -9,6 +9,11 @@ export interface PendingCi {
   id: string;
   project: string;
   message: string;
+  kind?: "red" | "green";
+  repository?: string;
+  unheardSince?: number;
+  unheardNotified?: boolean;
+  unheardCancelled?: boolean;
 }
 
 export interface BranchRecord {

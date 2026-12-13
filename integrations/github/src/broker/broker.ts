@@ -13,6 +13,7 @@ import {
 } from "./github.ts";
 import { discoverRoutes, type RepositoryRoute } from "./routes.ts";
 import { BrokerStore, type BranchRecord, type BrokerState, type PendingCi } from "./store.ts";
+import { advanceUnheard, cancelUnheard, migratePending } from "./unheard.ts";
 import {
   createBrokerSocket,
   runEventStream,
@@ -68,8 +69,14 @@ function validRun(value: unknown): value is ApiRun {
   );
 }
 
-function withPending(state: BrokerState, project: string, message: string): PendingCi {
-  const pending: PendingCi = { type: "ci", id: randomUUID(), project, message };
+function withPending(
+  state: BrokerState,
+  project: string,
+  message: string,
+  ci?: { kind: "red" | "green"; repository: string },
+): PendingCi {
+  if (ci?.kind === "green") cancelUnheard(state, project, ci.repository);
+  const pending: PendingCi = { type: "ci", id: randomUUID(), project, message, ...ci };
   state.pending.push(pending);
   return pending;
 }
@@ -78,6 +85,7 @@ function withPending(state: BrokerState, project: string, message: string): Pend
 export async function runBroker(options: BrokerOptions): Promise<void> {
   const store = new BrokerStore(options.stateFile);
   await store.load();
+  if (migratePending(store.state)) await store.save(store.state);
   let socket: BrokerSocket;
   let queue = Promise.resolve();
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -192,6 +200,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
               )
             : [],
         ),
+        { kind: transition.kind, repository: keyOf(route) },
       );
     branch.state = result.state;
     branch.head = head;
@@ -244,6 +253,26 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
         await store.save(state);
       }),
   });
+
+  let checkingUnheard = false;
+  const unheardTimer = setInterval(() => {
+    if (checkingUnheard) return;
+    checkingUnheard = true;
+    void serial(async () => {
+      const state = clone();
+      const { changed, notices } = advanceUnheard(state, (project) =>
+        socket.hasCiListener(project),
+      );
+      if (!changed) return;
+      await store.save(state);
+      for (const notice of notices) socket.sendCi(notice.project, notice);
+    })
+      .catch((error: unknown) => console.error("CI broker unheard-red check failed", error))
+      .finally(() => {
+        checkingUnheard = false;
+      });
+  }, 1000);
+  unheardTimer.unref();
 
   const alarm = (back: boolean, error?: Error) =>
     void serial(async () => {
@@ -359,6 +388,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
                 state,
                 route.project,
                 await message(route, branch, run, result.transition, details),
+                { kind: result.transition.kind, repository: keyOf(route) },
               );
             branch.state = result.state;
             branch.head = sha;
@@ -372,6 +402,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
         }),
     });
   } finally {
+    clearInterval(unheardTimer);
     await queue;
     await socket.close();
   }
