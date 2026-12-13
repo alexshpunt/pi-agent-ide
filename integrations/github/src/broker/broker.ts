@@ -1,0 +1,378 @@
+import { randomUUID } from "node:crypto";
+import { emptyCiState, reconcileCiState, type CiRun, type CiTransition } from "./ci-state.ts";
+import {
+  compareCi,
+  failedJobs,
+  failureLogs,
+  listRuns,
+  reconcileCi,
+  type CiFailure,
+  type CiGithubClient,
+  type CiRepository,
+  type CiRun as ApiRun,
+} from "./github.ts";
+import { discoverRoutes, type RepositoryRoute } from "./routes.ts";
+import { BrokerStore, type BranchRecord, type BrokerState, type PendingCi } from "./store.ts";
+import {
+  createBrokerSocket,
+  runEventStream,
+  type BrokerClient,
+  type BrokerSocket,
+  type GithubEvent,
+} from "./transport.ts";
+
+export interface BrokerOptions {
+  client: CiGithubClient;
+  roots: string[];
+  workspace: string;
+  stateFile: string;
+  socketPath: string;
+  url: string;
+  token: string;
+  signal: AbortSignal;
+}
+
+const failures = new Set(["failure", "timed_out", "startup_failure"]);
+const alarmProject = ":alarms";
+const keyOf = (repo: CiRepository) => `${repo.owner}/${repo.name}`.toLowerCase();
+const object = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+
+function normalRun(run: ApiRun, details: CiFailure[]): CiRun {
+  return {
+    workflowId: String(run.workflow_id),
+    runId: run.id,
+    runAttempt: run.run_attempt,
+    createdAt: run.created_at,
+    event: run.event,
+    status: run.status,
+    conclusion: run.conclusion,
+    headSha: run.head_sha,
+    jobs: details.map(({ job }) => ({ name: job.name, conclusion: job.conclusion })),
+  };
+}
+
+function validRun(value: unknown): value is ApiRun {
+  if (!object(value)) return false;
+  return (
+    Number.isSafeInteger(value.id) &&
+    Number.isSafeInteger(value.run_attempt) &&
+    Number.isSafeInteger(value.workflow_id) &&
+    typeof value.created_at === "string" &&
+    typeof value.head_sha === "string" &&
+    typeof value.head_branch === "string" &&
+    typeof value.event === "string" &&
+    typeof value.status === "string" &&
+    (typeof value.conclusion === "string" || value.conclusion === null) &&
+    typeof value.html_url === "string"
+  );
+}
+
+function withPending(state: BrokerState, project: string, message: string): PendingCi {
+  const pending: PendingCi = { type: "ci", id: randomUUID(), project, message };
+  state.pending.push(pending);
+  return pending;
+}
+
+/** Runs one serialized broker: durable state and pending notifications commit before cursor advancement. */
+export async function runBroker(options: BrokerOptions): Promise<void> {
+  const store = new BrokerStore(options.stateFile);
+  await store.load();
+  let socket: BrokerSocket;
+  let queue = Promise.resolve();
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const result = queue.then(fn);
+    queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
+  const clone = () => structuredClone(store.state);
+  const routes = () => discoverRoutes(options.roots, options.workspace);
+  const commit = async (state: BrokerState, pending?: PendingCi) => {
+    await store.save(state);
+    if (pending) socket.sendCi(pending.project, pending);
+  };
+  const detailsFor = async (repo: CiRepository, run: ApiRun): Promise<CiFailure[]> =>
+    failures.has(run.conclusion ?? "")
+      ? failedJobs(options.client, repo, run.id, run.run_attempt, options.signal)
+      : [];
+
+  async function message(
+    route: RepositoryRoute,
+    branch: BranchRecord,
+    run: ApiRun,
+    transition: CiTransition,
+    details: CiFailure[],
+  ): Promise<string> {
+    const name = `${route.owner}/${route.name}`;
+    const changes =
+      branch.lastGreen && branch.lastGreen !== run.head_sha
+        ? await compareCi(options.client, route, branch.lastGreen, run.head_sha, options.signal)
+        : [];
+    const lines = [
+      `CI ${transition.kind === "red" ? "red" : "green again"}: ${name} ${branch.branch}`,
+      `Head: ${run.head_sha}`,
+      `Run: ${run.name ?? "workflow"} ${run.html_url}`,
+    ];
+    if (transition.kind === "red") {
+      for (const { job, errors } of details.filter(
+        ({ job }) => !job.name.toLowerCase().includes("non-blocking"),
+      )) {
+        lines.push(`Failed: job "${job.name}"`);
+        for (const step of job.steps ?? [])
+          if (failures.has(step.conclusion ?? "")) lines.push(`  Step: ${step.name}`);
+        for (const error of errors) lines.push(`  ${error}`);
+      }
+      if (!details.length)
+        for (const failure of transition.newFailures) lines.push(`Failed: ${failure.name}`);
+    }
+    lines.push(
+      branch.lastGreen ? `Since last green (${branch.lastGreen}):` : "Last green is unknown:",
+    );
+    for (const change of changes) {
+      if (!change.pullRequests.length)
+        lines.push(`  Commit ${change.commit.sha} ${change.commit.commit.message.split("\n")[0]}`);
+      for (const pr of change.pullRequests)
+        lines.push(`  PR #${pr.number} ${change.taskIds.join(", ")} ${pr.title}`);
+    }
+    return lines.join("\n");
+  }
+
+  async function applyRuns(
+    state: BrokerState,
+    route: RepositoryRoute,
+    branchName: string,
+    head: string,
+    runs: ApiRun[],
+    complete: boolean,
+    replaceSnapshot = false,
+  ): Promise<PendingCi | undefined> {
+    const key = keyOf(route);
+    const old = state.branches[key];
+    const branch: BranchRecord =
+      old?.branch === branchName
+        ? old
+        : { branch: branchName, head, state: emptyCiState(), complete: false };
+    const normalized: CiRun[] = [];
+    const detailMap = new Map<number, CiFailure[]>();
+    for (const run of runs) {
+      const details = await detailsFor(route, run);
+      detailMap.set(run.id, details);
+      normalized.push(normalRun(run, details));
+    }
+    const result = reconcileCiState(branch.state, normalized, replaceSnapshot && complete);
+    // An incomplete initial page cannot prove that all workflows are green.
+    if (!complete && !branch.complete && result.state.status === "green") {
+      result.state.status = "unknown";
+      result.transition = null;
+    }
+    const transition = result.transition;
+    const representative =
+      runs.find((run) =>
+        transition?.newFailures.some((f) => f.workflowId === String(run.workflow_id)),
+      ) ?? runs.at(-1);
+    let pending: PendingCi | undefined;
+    if (transition && representative)
+      pending = withPending(
+        state,
+        route.project,
+        await message(
+          route,
+          branch,
+          representative,
+          transition,
+          transition.kind === "red"
+            ? await failureLogs(
+                options.client,
+                route,
+                detailMap.get(representative.id) ?? [],
+                options.signal,
+              )
+            : [],
+        ),
+      );
+    branch.state = result.state;
+    branch.head = head;
+    branch.complete ||= complete;
+    if (result.state.status === "green" && complete) branch.lastGreen = head;
+    state.branches[key] = branch;
+    return pending;
+  }
+
+  async function reconcile(): Promise<void> {
+    const currentRoutes = await routes();
+    const snapshots = await reconcileCi(options.client, currentRoutes, options.signal);
+    console.log(`CI broker reconciliation: one GraphQL query, ${snapshots.length} repositories`);
+    const state = clone();
+    const outgoing: PendingCi[] = [];
+    for (const snapshot of snapshots) {
+      const route = currentRoutes.find(
+        (candidate) => keyOf(candidate) === keyOf(snapshot.repository),
+      );
+      if (!route) continue;
+      const page = await listRuns(options.client, route, snapshot.branch, options.signal);
+      const pending = await applyRuns(
+        state,
+        route,
+        snapshot.branch,
+        snapshot.head,
+        page.runs,
+        !page.truncated,
+        true,
+      );
+      if (pending) outgoing.push(pending);
+      if (page.truncated)
+        console.warn(`CI broker reconciliation incomplete: ${route.owner}/${route.name}`);
+    }
+    await store.save(state);
+    for (const pending of outgoing) socket.sendCi(pending.project, pending);
+  }
+
+  socket = await createBrokerSocket({
+    path: options.socketPath,
+    onSubscribe: (client: BrokerClient, projects: string[]) =>
+      serial(async () => {
+        for (const event of store.state.pending)
+          if (projects.includes(event.project)) client.send(event);
+      }),
+    onAck: (_client: BrokerClient, id: string) =>
+      serial(async () => {
+        const state = clone();
+        state.pending = state.pending.filter((event) => event.id !== id);
+        await store.save(state);
+      }),
+  });
+
+  const alarm = (back: boolean, error?: Error) =>
+    void serial(async () => {
+      const state = clone();
+      if (back) state.pending = state.pending.filter((event) => event.project !== alarmProject);
+      const pending = withPending(
+        state,
+        alarmProject,
+        back
+          ? `VPS receiver connected again at ${new Date().toISOString()}`
+          : `VPS receiver unreachable at ${new Date().toISOString()}: ${error?.message ?? "no heartbeat"}`,
+      );
+      await commit(state, pending);
+    }).catch((error: unknown) => console.error("CI broker alarm failed", error));
+
+  try {
+    await runEventStream({
+      url: options.url,
+      token: options.token,
+      signal: options.signal,
+      getLastSeq: () => store.state.seq,
+      onConnected: () => serial(reconcile),
+      onReset: () => serial(reconcile),
+      onDown: (error) => alarm(false, error),
+      onRecovery: () => alarm(true),
+      onEvent: (event: GithubEvent) =>
+        serial(async () => {
+          if (store.state.seq !== undefined && event.seq <= store.state.seq) return;
+          const state = clone();
+          const route = (await routes()).find(
+            (item) => keyOf(item) === event.repository.toLowerCase(),
+          );
+          let pending: PendingCi | undefined;
+          if (
+            route &&
+            event.event === "workflow_run" &&
+            object(event.payload) &&
+            event.payload.action === "completed" &&
+            validRun(event.payload.workflow_run)
+          ) {
+            const run = event.payload.workflow_run;
+            if (
+              run.head_branch === event.defaultBranch &&
+              run.event === "push" &&
+              run.status === "completed" &&
+              (run.conclusion === "success" || failures.has(run.conclusion ?? ""))
+            ) {
+              const previous = state.branches[keyOf(route)];
+              pending = await applyRuns(
+                state,
+                route,
+                event.defaultBranch,
+                run.head_sha,
+                [run],
+                previous?.complete ?? false,
+              );
+            }
+          }
+          if (
+            route &&
+            event.event === "receiver_deploy" &&
+            object(event.payload) &&
+            typeof event.payload.sha === "string" &&
+            ["succeeded", "failed", "rolled_back"].includes(String(event.payload.status))
+          ) {
+            const payload = event.payload;
+            const sha = payload.sha as string;
+            const branch = state.branches[keyOf(route)] ?? {
+              branch: event.defaultBranch,
+              head: sha,
+              state: emptyCiState(),
+              complete: false,
+            };
+            if (!branch.lastGreen && typeof payload.previousSha === "string")
+              branch.lastGreen = payload.previousSha;
+            const failed = payload.status !== "succeeded";
+            const run: ApiRun = {
+              id: event.seq,
+              run_attempt: 1,
+              workflow_id: -1,
+              name: "Receiver deploy",
+              head_sha: sha,
+              head_branch: event.defaultBranch,
+              event: "push",
+              status: "completed",
+              conclusion: failed ? "failure" : "success",
+              created_at: event.receivedAt,
+              updated_at: event.receivedAt,
+              html_url: `https://github.com/${event.repository}/commit/${sha}`,
+            };
+            const details: CiFailure[] = failed
+              ? [
+                  {
+                    job: {
+                      id: 0,
+                      name: "receiver deploy",
+                      conclusion: "failure",
+                      steps: [
+                        {
+                          name: typeof payload.phase === "string" ? payload.phase : "deploy",
+                          conclusion: "failure",
+                          number: 1,
+                        },
+                      ],
+                    },
+                    errors: typeof payload.error === "string" ? [payload.error] : [],
+                  },
+                ]
+              : [];
+            const result = reconcileCiState(branch.state, [normalRun(run, details)]);
+            if (result.transition)
+              pending = withPending(
+                state,
+                route.project,
+                await message(route, branch, run, result.transition, details),
+              );
+            branch.state = result.state;
+            branch.head = sha;
+            if (result.state.status === "green" && branch.complete) branch.lastGreen = sha;
+            state.branches[keyOf(route)] = branch;
+          }
+          state.seq = event.seq;
+          await commit(state, pending);
+          if (event.event === "push") socket.broadcastPush({ type: "push", ...event });
+          console.log(`CI broker last event seq ${event.seq}`);
+        }),
+    });
+  } finally {
+    await queue;
+    await socket.close();
+  }
+}
