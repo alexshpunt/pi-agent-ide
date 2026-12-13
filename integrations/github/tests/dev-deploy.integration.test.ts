@@ -41,6 +41,11 @@ test.runIf(process.platform !== "win32")(
       `#!/usr/bin/env node\nconst args = process.argv.slice(2);\nconsole.log(JSON.stringify(args.includes('--list') ? [{part:'part1',repository:'acme/repo',checkout:'/fixture',branch:'develop'}] : [{part:'part1',status:'failed',from:'old',sha:'new',step:'step-fixture',output:'output-fixture'}]));\nif (!args.includes('--list')) process.exitCode = 1;\n`,
     );
     await chmod(executable, 0o700);
+    const ownerExtension = path.join(repo, "herdr-owner.ts");
+    await writeFile(
+      ownerExtension,
+      `export default () => { process.env.PI_HERDR_RPC_OWNER = String(process.ppid); };\n`,
+    );
     const child = spawn(
       process.execPath,
       [
@@ -73,7 +78,7 @@ test.runIf(process.platform !== "win32")(
         transport: "rpc",
         isolateUserResources: true,
         environment: { PI_GITHUB_BROKER_SOCKET: socket },
-        extensions: [ide.extension, path.join(githubPackageRoot, "src/index.ts")],
+        extensions: [ownerExtension, ide.extension, path.join(githubPackageRoot, "src/index.ts")],
         tools: ["bash"],
         timeoutMs: 30_000,
         conversation: [
