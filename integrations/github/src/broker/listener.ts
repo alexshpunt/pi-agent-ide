@@ -3,6 +3,7 @@ import { createConnection, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { readNearestLinearProject } from "pi-agent-ide/api/linear-project";
 
 const RECONNECT_DELAY_MS = 1_000;
 const MAX_FRAME_LENGTH = 1024 * 1024;
@@ -13,7 +14,9 @@ type CiEvent = { type: "ci"; id: string; project: string; message: string };
 async function projectsIn(cwd: string): Promise<string[]> {
   let value: unknown;
   try {
-    value = JSON.parse(await readFile(join(cwd, ".linear-project"), "utf8"));
+    const binding = await readNearestLinearProject(cwd);
+    if (!binding) return [];
+    value = JSON.parse(binding.contents);
   } catch {
     return [];
   }
