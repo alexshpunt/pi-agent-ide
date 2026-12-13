@@ -48,6 +48,9 @@ test("branch updates cover the PR diff and remote update and require the checked
     writeFileSync(join(dir, "untracked.ts"), "untracked");
     assert.throws(() => filesForPush(update(head)));
     assert.deepEqual(filesForPush(update(zero, old)), []);
+    unlinkSync(join(dir, "untracked.ts"));
+    git("update-ref", "-d", "refs/remotes/origin/develop");
+    assert.throws(() => filesForPush(update(head)), /git fetch origin develop/);
   } finally {
     process.chdir(previous);
     rmSync(dir, { recursive: true, force: true });

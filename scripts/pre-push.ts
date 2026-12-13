@@ -45,7 +45,17 @@ function changedFiles(updates: BranchUpdate[]): string[] {
     );
   }
 
-  const base = git("merge-base", "HEAD", "refs/remotes/origin/develop");
+  let base: string;
+  try {
+    base = execFileSync("git", ["merge-base", "HEAD", "refs/remotes/origin/develop"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trimEnd();
+  } catch {
+    throw new Error(
+      "Cannot find a merge base with origin/develop; run `git fetch origin develop` and push again.",
+    );
+  }
   const bases = new Set([
     base,
     ...updates.map(({ remoteOid }) => remoteOid).filter((oid) => !/^0+$/.test(oid)),
