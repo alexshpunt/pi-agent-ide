@@ -2,6 +2,14 @@ import { randomUUID } from "node:crypto";
 import type { BrokerState, PendingCi } from "./store.ts";
 
 const UNHEARD_AFTER_MS = 120_000;
+/** Clear receiver availability notices without deleting other alarm types. */
+export function clearReceiverAlarms(state: BrokerState): void {
+  state.pending = state.pending.filter(
+    (event) =>
+      event.project !== ":alarms" ||
+      (event.alarmSource !== "receiver" && !event.message.startsWith("VPS receiver ")),
+  );
+}
 /** Tag notifications persisted before unheard-red tracking was introduced. */
 export function migratePending(state: BrokerState): boolean {
   let changed = false;

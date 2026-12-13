@@ -13,7 +13,7 @@ import {
 } from "./github.ts";
 import { discoverRoutes, type RepositoryRoute } from "./routes.ts";
 import { BrokerStore, type BranchRecord, type BrokerState, type PendingCi } from "./store.ts";
-import { advanceUnheard, cancelUnheard, migratePending } from "./unheard.ts";
+import { advanceUnheard, cancelUnheard, clearReceiverAlarms, migratePending } from "./unheard.ts";
 import {
   createBrokerSocket,
   runEventStream,
@@ -277,7 +277,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
   const alarm = (back: boolean, error?: Error) =>
     void serial(async () => {
       const state = clone();
-      if (back) state.pending = state.pending.filter((event) => event.project !== alarmProject);
+      if (back) clearReceiverAlarms(state);
       const pending = withPending(
         state,
         alarmProject,
@@ -285,6 +285,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
           ? `VPS receiver connected again at ${new Date().toISOString()}`
           : `VPS receiver unreachable at ${new Date().toISOString()}: ${error?.message ?? "no heartbeat"}`,
       );
+      pending.alarmSource = "receiver";
       await commit(state, pending);
     }).catch((error: unknown) => console.error("CI broker alarm failed", error));
 

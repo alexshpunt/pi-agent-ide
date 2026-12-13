@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { advanceUnheard, cancelUnheard, migratePending } from "#github/broker/unheard.ts";
+import {
+  advanceUnheard,
+  cancelUnheard,
+  clearReceiverAlarms,
+  migratePending,
+} from "#github/broker/unheard.ts";
 import type { BrokerState, PendingCi } from "#github/broker/store.ts";
 
 function state(): BrokerState {
@@ -58,6 +63,22 @@ describe("unheard CI red", () => {
     vi.setSystemTime(120_000);
     expect(advanceUnheard(data, () => false).notices).toHaveLength(0);
     expect(data.pending.map((event) => event.id)).toEqual(["red-1"]);
+  });
+
+  it("keeps unheard-red alarms when receiver connectivity recovers", () => {
+    const data = state();
+    data.pending.push(
+      { type: "ci", id: "notice", project: ":alarms", message: "fixture unheard red" },
+      {
+        type: "ci",
+        id: "down",
+        project: ":alarms",
+        message: "fixture outage",
+        alarmSource: "receiver",
+      },
+    );
+    clearReceiverAlarms(data);
+    expect(data.pending.map((event) => event.id)).toEqual(["red-1", "notice"]);
   });
 
   it("migrates existing pending reds and respects a later pending green", () => {

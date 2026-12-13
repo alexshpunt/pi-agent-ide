@@ -14,6 +14,7 @@ export interface PendingCi {
   unheardSince?: number;
   unheardNotified?: boolean;
   unheardCancelled?: boolean;
+  alarmSource?: "receiver";
 }
 
 export interface BranchRecord {
