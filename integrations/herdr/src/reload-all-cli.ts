@@ -20,7 +20,9 @@ async function request(socket: string): Promise<Result> {
   return await new Promise((resolve, reject) => {
     const client = createConnection(socket);
     let input = "";
-    client.setTimeout(60_000, () => client.destroy(new Error("request timed out")));
+    client.setTimeout(85_000, () =>
+      client.destroy(new Error("request timed out; reload outcome unknown")),
+    );
     client.on("connect", () => client.write("reload\n"));
     client.on("error", reject);
     client.on("data", (chunk) => {

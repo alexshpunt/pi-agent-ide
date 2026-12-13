@@ -5,6 +5,37 @@ import { registerReloadAll } from "../../src/reload-all.ts";
 
 export default function fixture(pi: ExtensionAPI): void {
   registerReloadAll(pi);
+  // Contract stub: scheduling and the startup gate belong to pi-reload-self, not the transport.
+  const shared = globalThis as typeof globalThis & { fixtureReloadId?: string };
+  let context: import("@earendil-works/pi-coding-agent").ExtensionContext;
+  let pending: string | undefined;
+  let prompts = 0;
+  let reply: ((value: { status: "reloading" | "pending" | "blocked"; diagnostics?: string[] }) => void) | undefined;
+  const dispatch = () => pi.sendUserMessage("/fixture-reload", { expandPromptTemplates: true });
+  pi.events.on("pi-reload-self:request", (data: unknown) => {
+    if (process.env.RELOAD_MODE === "unavailable") return;
+    const request = data as { requestId: string; accept(): void; reply: NonNullable<typeof reply> };
+    request.accept();
+    if (process.env.RELOAD_MODE === "blocked") { request.reply({ status: "blocked", diagnostics: ["fixture startup failure"] }); return; }
+    pending = request.requestId;
+    if (!context.isIdle() || prompts) { request.reply({ status: "pending" }); return; }
+    reply = request.reply;
+    dispatch();
+  });
+  pi.registerCommand("fixture-reload", { description: "Fixture safe reload", async handler(_args, ctx) {
+    if (!pending) return;
+    if (!ctx.isIdle() || prompts) { reply?.({ status: "pending" }); reply = undefined; return; }
+    shared.fixtureReloadId = pending; pending = undefined;
+    reply?.({ status: "reloading" }); reply = undefined;
+    await ctx.reload();
+  } });
+  pi.on("session_start", (_event, ctx) => {
+    context = ctx;
+    if (shared.fixtureReloadId) { pi.events.emit("pi-reload-self:outcome", { requestId: shared.fixtureReloadId, status: "reloaded" }); delete shared.fixtureReloadId; }
+  });
+  pi.on("agent_settled", (_event, ctx) => { if (pending && ctx.isIdle() && !prompts) dispatch(); });
+  pi.on("ui_prompt_start", () => { prompts++; });
+  pi.on("ui_prompt_end", (_event, ctx) => { prompts--; if (pending && ctx.isIdle() && !prompts) setImmediate(dispatch); });
   pi.registerCommand("fixture-ask", { description: "Fixture", async handler(_args, ctx) { await ctx.ui.input("Fixture prompt"); } });
   pi.on("session_start", async () => { await appendFile(process.env.RELOAD_MARKER!, "start\n"); });
   pi.registerProvider("reload-fixture", {

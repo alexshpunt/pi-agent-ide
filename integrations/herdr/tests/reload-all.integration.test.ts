@@ -44,7 +44,7 @@ test("reloads idle Pi and defers busy Pi until complete, reporting unreachable a
     await mkdir(bin);
     const hc = path.join(bin, "hc");
     const list = JSON.stringify({
-      terminals: ["idle", "busy", "failed", "old"].map((id) => ({
+      terminals: ["idle", "busy", "failed", "old", "blocked", "unavailable"].map((id) => ({
         address: `test/${id}`,
         name: id,
         state: "live",
@@ -65,7 +65,11 @@ test("reloads idle Pi and defers busy Pi until complete, reporting unreachable a
       const child = spawn(
         process.execPath,
         [pi, "--mode", "rpc", "--no-extensions", "-e", fixture, "--model", "reload-fixture/model"],
-        { cwd: dir, env: { ...common, HC_TERMINAL_ID: id, RELOAD_MARKER: marker }, stdio: "pipe" },
+        {
+          cwd: dir,
+          env: { ...common, HC_TERMINAL_ID: id, RELOAD_MARKER: marker, RELOAD_MODE: id },
+          stdio: "pipe",
+        },
       );
       children.push(child);
       child.stderr.on("data", (data) => {
@@ -78,10 +82,18 @@ test("reloads idle Pi and defers busy Pi until complete, reporting unreachable a
       idleOutput += String(data);
     });
     const busy = start("busy", busyMarker);
+    const blockedMarker = path.join(dir, "blocked");
+    const unavailableMarker = path.join(dir, "unavailable");
+    start("blocked", blockedMarker);
+    start("unavailable", unavailableMarker);
     busy.stdout.on("data", (data) => {
       busyOutput += String(data);
     });
-    await waitFor(async () => (await lines(idleMarker)) === 1 && (await lines(busyMarker)) === 1);
+    await waitFor(async () =>
+      (
+        await Promise.all([idleMarker, busyMarker, blockedMarker, unavailableMarker].map(lines))
+      ).every((n) => n === 1),
+    );
     const failedName = `${process.pid}-1234567890abcdef`;
     await writeFile(
       path.join(dir, `pi-herdr-reload-${process.getuid?.()}`, `${failedName}.json`),
@@ -98,9 +110,14 @@ test("reloads idle Pi and defers busy Pi until complete, reporting unreachable a
       }),
     );
     expect(result.code).toBe(1);
-    expect(result.stdout).toMatch(/Reloaded: 1; pending: 1; failed: 1; not reachable: 1/);
+    expect(result.stdout).toMatch(/Reloaded: 1; pending: 1; failed: 3; not reachable: 1/);
     expect(result.stdout).toContain("test/failed");
     expect(result.stdout).toContain("test/old");
+    expect(result.stdout).toContain("test/blocked");
+    expect(result.stdout).toContain("fixture startup failure");
+    expect(result.stdout).toContain("test/unavailable");
+    expect(await lines(blockedMarker)).toBe(1);
+    expect(await lines(unavailableMarker)).toBe(1);
     expect(await lines(idleMarker)).toBe(2);
     expect(await lines(busyMarker)).toBe(1);
     await writeFile(gate, "go");
@@ -124,7 +141,7 @@ test("reloads idle Pi and defers busy Pi until complete, reporting unreachable a
       (value) => value.stdout,
       (error: Error & { stdout: string }) => error.stdout,
     );
-    expect(second).toMatch(/Reloaded: 1; pending: 1; failed: 1; not reachable: 1/);
+    expect(second).toMatch(/Reloaded: 1; pending: 1; failed: 3; not reachable: 1/);
     expect(await lines(idleMarker)).toBe(2);
     idle.stdin.write(
       JSON.stringify({ type: "extension_ui_response", id: request?.id, value: "answer" }) + "\n",
