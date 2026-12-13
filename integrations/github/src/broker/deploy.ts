@@ -99,51 +99,69 @@ export async function deployEvent(
   signal: AbortSignal,
   lookup: (repository: string) => Promise<InventoryEntry[]> = () =>
     loadInventory(executable, signal),
+  refreshInventory?: () => Promise<InventoryEntry[]>,
 ): Promise<string | undefined> {
   const payload = record(event.payload) ? event.payload : {};
   const after = typeof payload.after === "string" ? payload.after : "unknown";
   const before = typeof payload.before === "string" ? payload.before : undefined;
   const failures: string[] = [];
   try {
-    const entries = (await lookup(event.repository)).filter(
-      (entry) =>
-        entry.repository.toLowerCase() === event.repository.toLowerCase() &&
-        entry.branch === event.defaultBranch,
+    const entries = await lookup(event.repository);
+    // Attach the rejection handler immediately while cached parts deploy in parallel.
+    const refreshed = refreshInventory?.().then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
     );
-    for (const entry of entries) {
-      try {
-        let response = await command(executable, [entry.part], signal);
-        let deployed = result(JSON.parse(response.stdout) as unknown, entry.part);
+    const seen = new Set<string>();
+    const deployEntries = async (inventory: InventoryEntry[]) => {
+      for (const entry of inventory) {
         if (
-          deployed.status === "failed" &&
-          deployed.reason?.startsWith("Pierdr install is locked at ")
-        ) {
-          await delay(60_000, undefined, { signal });
-          response = await command(executable, [entry.part], signal);
-          deployed = result(JSON.parse(response.stdout) as unknown, entry.part);
-        }
-        if (response.failed && deployed.status !== "skipped" && deployed.status !== "failed")
-          throw new Error(`Dev deploy exited unsuccessfully despite ${deployed.status}`);
-        if (deployed.status === "skipped" || deployed.status === "failed")
+          entry.repository.toLowerCase() !== event.repository.toLowerCase() ||
+          entry.branch !== event.defaultBranch ||
+          seen.has(entry.part)
+        )
+          continue;
+        seen.add(entry.part);
+        try {
+          let response = await command(executable, [entry.part], signal);
+          let deployed = result(JSON.parse(response.stdout) as unknown, entry.part);
+          if (
+            deployed.status === "failed" &&
+            deployed.reason?.startsWith("Pierdr install is locked at ")
+          ) {
+            await delay(60_000, undefined, { signal });
+            response = await command(executable, [entry.part], signal);
+            deployed = result(JSON.parse(response.stdout) as unknown, entry.part);
+          }
+          if (response.failed && deployed.status !== "skipped" && deployed.status !== "failed")
+            throw new Error(`Dev deploy exited unsuccessfully despite ${deployed.status}`);
+          if (deployed.status === "skipped" || deployed.status === "failed")
+            failures.push(
+              [
+                `Part: ${entry.part}`,
+                `Status: ${deployed.status}`,
+                deployed.sha && `Deploy commit: ${deployed.sha}`,
+                deployed.from && `Previous commit: ${deployed.from}`,
+                deployed.step && `Step: ${deployed.step}`,
+                deployed.reason && `Reason: ${deployed.reason}`,
+                deployed.output && `Output:\n${deployed.output.slice(0, MAX_OUTPUT)}`,
+              ]
+                .filter(Boolean)
+                .join("\n"),
+            );
+        } catch (error) {
+          if (signal.aborted) throw error;
           failures.push(
-            [
-              `Part: ${entry.part}`,
-              `Status: ${deployed.status}`,
-              deployed.sha && `Deploy commit: ${deployed.sha}`,
-              deployed.from && `Previous commit: ${deployed.from}`,
-              deployed.step && `Step: ${deployed.step}`,
-              deployed.reason && `Reason: ${deployed.reason}`,
-              deployed.output && `Output:\n${deployed.output.slice(0, MAX_OUTPUT)}`,
-            ]
-              .filter(Boolean)
-              .join("\n"),
+            `Part: ${entry.part}\nError: ${error instanceof Error ? error.message : String(error)}`,
           );
-      } catch (error) {
-        if (signal.aborted) throw error;
-        failures.push(
-          `Part: ${entry.part}\nError: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        }
       }
+    };
+    await deployEntries(entries);
+    if (refreshed) {
+      const result = await refreshed;
+      if ("error" in result) throw result.error;
+      await deployEntries(result.value);
     }
   } catch (error) {
     if (signal.aborted) throw error;
@@ -190,16 +208,7 @@ export async function runDeployClient(options: {
     }
     return loading;
   };
-  const lookup = async (repository: string) => {
-    const hadCache = cached !== undefined;
-    let entries = cached ?? (await refresh());
-    if (
-      hadCache &&
-      !entries.some((entry) => entry.repository.toLowerCase() === repository.toLowerCase())
-    )
-      entries = await refresh();
-    return entries;
-  };
+  const lookup = async () => cached ?? (await refresh());
   void refresh().catch(() => {});
   while (!options.signal.aborted) {
     await new Promise<void>((resolve) => {
@@ -251,6 +260,7 @@ export async function runDeployClient(options: {
                 options.client,
                 options.signal,
                 lookup,
+                refresh,
               );
               if (!socket.destroyed)
                 socket.write(

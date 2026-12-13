@@ -7,15 +7,16 @@ import { expect, it, vi } from "vitest";
 import { runDeployClient } from "#github/broker/deploy.ts";
 import type { CiGithubClient } from "#github/broker/github.ts";
 
-it("warms inventory once, reuses it for known repositories, and refreshes on a repository miss", async () => {
+it("deploys cached parts promptly and newly discovered parts before acknowledging the push", async () => {
   const dir = await mkdtemp(join(tmpdir(), "deploy-cache-"));
   const socketPath = join(dir, "socket");
   const executable = join(dir, "instance");
   const calls = join(dir, "inventory-calls");
   const deployed = join(dir, "deploy-calls");
+  const release = join(dir, "release-refresh");
   await writeFile(
     executable,
-    `#!/usr/bin/env node\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nif (args.includes('--list')) {\n fs.appendFileSync(${JSON.stringify(calls)}, 'list\\n');\n const count = fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').length;\n console.log(JSON.stringify([{part:'first',repository:'acme/first',checkout:'/first',branch:'develop'}, ...(count > 1 ? [{part:'second',repository:'acme/second',checkout:'/second',branch:'develop'}] : [])]));\n} else { fs.appendFileSync(${JSON.stringify(deployed)}, args[2] + '\\n'); console.log(JSON.stringify([{part:args[2],status:'installed',from:'old',sha:'new'}])); }\n`,
+    `#!/usr/bin/env node\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nif (args.includes('--list')) {\n fs.appendFileSync(${JSON.stringify(calls)}, 'list\\n');\n const count = fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').length;\n const output = () => console.log(JSON.stringify([{part:'first',repository:'acme/first',checkout:'/first',branch:'develop'}, ...(count > 1 ? [{part:'second',repository:'acme/first',checkout:'/second',branch:'develop'}] : [])]));\n if (count > 1) { const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(release)})) { clearInterval(timer); output(); } }, 20); } else output();\n} else { fs.appendFileSync(${JSON.stringify(deployed)}, args[2] + '\\n'); console.log(JSON.stringify([{part:args[2],status:'installed',from:'old',sha:'new'}])); }\n`,
   );
   await chmod(executable, 0o700);
   let connection: Socket | undefined;
@@ -63,14 +64,13 @@ it("warms inventory once, reuses it for known repositories, and refreshes on a r
       );
     send(1, "acme/first");
     send(1, "acme/first");
-    send(2, "ACME/FIRST");
-    await vi.waitFor(() => expect(results).toEqual([1, 2]));
-    expect(await readFile(calls, "utf8")).toBe("list\n");
-    send(3, "acme/second");
-    await vi.waitFor(() => expect(results).toEqual([1, 2, 3]));
+    await vi.waitFor(async () => expect(await readFile(deployed, "utf8")).toBe("first\n"));
+    expect(results).toEqual([]);
+    await writeFile(release, "");
+    await vi.waitFor(() => expect(results).toEqual([1]), { timeout: 5000 });
     expect(await readFile(calls, "utf8")).toBe("list\nlist\n");
-    expect(messages).toEqual([undefined, undefined, undefined]);
-    expect(await readFile(deployed, "utf8")).toBe("first\nfirst\nsecond\n");
+    expect(messages).toEqual([undefined]);
+    expect(await readFile(deployed, "utf8")).toBe("first\nsecond\n");
   } finally {
     abort.abort();
     await worker;
