@@ -57,10 +57,14 @@ async function setup(binding: unknown) {
     if (!result) throw new Error(`Missing handler: ${name}`);
     return result;
   };
-  const start = () =>
+  const start = (mode = "tui", persisted = true) =>
     handler("session_start")(
       undefined as never,
-      { cwd: dir, sessionManager: { getSessionFile: () => sessionFile } } as never,
+      {
+        cwd: dir,
+        mode,
+        sessionManager: { getSessionFile: () => (persisted ? sessionFile : undefined) },
+      } as never,
     );
   const stop = () => handler("session_shutdown")(undefined as never, {} as never);
   const persist = async (id: string) => {
@@ -145,6 +149,44 @@ it("ignores malformed events and events for other projects", async () => {
   await vi.waitFor(() => expect(test.received).toContainEqual({ type: "ack", id: "ok" }));
   expect(test.received).not.toContainEqual({ type: "ack", id: "other" });
   await test.stop();
+});
+
+it.each([
+  ["tui", false],
+  ["rpc", false],
+  ["print", true],
+  ["json", true],
+  ["rpc", true],
+])("does not subscribe for ineligible %s sessions (persisted: %s)", async (mode, persisted) => {
+  const previous = process.env.PI_HERDR_RPC_OWNER;
+  process.env.PI_HERDR_RPC_OWNER = String(process.ppid + 1);
+  try {
+    const test = await setup({ listen: ["alarms"] });
+    await test.start(mode, persisted);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(test.client()).toBeUndefined();
+    expect(test.sendMessage).not.toHaveBeenCalled();
+    await test.stop();
+  } finally {
+    if (previous === undefined) delete process.env.PI_HERDR_RPC_OWNER;
+    else process.env.PI_HERDR_RPC_OWNER = previous;
+  }
+});
+
+it("subscribes for a persisted Herdr RPC session", async () => {
+  const previous = process.env.PI_HERDR_RPC_OWNER;
+  process.env.PI_HERDR_RPC_OWNER = String(process.ppid);
+  try {
+    const test = await setup({ listen: ["alarms"] });
+    await test.start("rpc");
+    await vi.waitFor(() =>
+      expect(test.received).toEqual([{ type: "subscribe", projects: [":alarms"] }]),
+    );
+    await test.stop();
+  } finally {
+    if (previous === undefined) delete process.env.PI_HERDR_RPC_OWNER;
+    else process.env.PI_HERDR_RPC_OWNER = previous;
+  }
 });
 
 it("does not listen in an ordinary project folder", async () => {
