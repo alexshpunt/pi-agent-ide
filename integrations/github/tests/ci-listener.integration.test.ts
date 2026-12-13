@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import {
   assistantMessage,
@@ -61,7 +61,7 @@ test.runIf(process.platform !== "win32")(
     const dir = await mkdtemp(path.join("/tmp", "ci-probe-"));
     const socketPath = path.join(dir, "broker.sock");
     let subscriptions = 0;
-    const sockets = new Set<import("node:net").Socket>();
+    const sockets = new Set<Socket>();
     const server = createServer((socket) => {
       sockets.add(socket);
       socket.on("close", () => sockets.delete(socket));
@@ -119,7 +119,7 @@ test.runIf(process.platform !== "win32")(
         child.once("exit", (code) =>
           reject(new Error(`RPC probe exited before readiness: ${code}`)),
         );
-        child.stdout.on("data", (chunk) => {
+        child.stdout.on("data", (chunk: Buffer) => {
           output += chunk.toString();
           for (const line of output.split("\n").slice(0, -1)) {
             const message = JSON.parse(line) as { id?: string; type?: string; success?: boolean };
@@ -138,7 +138,7 @@ test.runIf(process.platform !== "win32")(
         output
           .trim()
           .split("\n")
-          .map((line) => JSON.parse(line).type),
+          .map((line) => (JSON.parse(line) as { type: string }).type),
       ).toEqual(["response"]);
     } finally {
       child.kill();

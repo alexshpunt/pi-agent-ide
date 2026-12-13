@@ -3,8 +3,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { connectCiListener } from "../src/broker/listener.ts";
+import { connectCiListener } from "#github/broker/listener.ts";
 
 const dirs: string[] = [];
 const servers: Server[] = [];
@@ -50,8 +49,8 @@ async function setup(binding: unknown) {
   const pi = {
     on: (name: string, handler: (...args: never[]) => unknown) => handlers.set(name, handler),
     sendMessage,
-  } as unknown as ExtensionAPI;
-  connectCiListener(pi);
+  };
+  connectCiListener(pi as never);
   const handler = (name: string) => {
     const result = handlers.get(name);
     if (!result) throw new Error(`Missing handler: ${name}`);
