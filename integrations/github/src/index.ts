@@ -19,6 +19,7 @@ import {
   ResourceError,
   type ResourceResolver,
 } from "pi-agent-ide/api/resource";
+import { connectCiListener } from "./broker/listener.ts";
 import { GithubApiResources, isGithubApiResource } from "./api.ts";
 import { GithubContext } from "./context.ts";
 import { textLineAnchors, withTextSourceLine } from "pi-agent-ide/api/text";
@@ -497,6 +498,7 @@ async function connectGithubProvider(
 
 /** Authentication and selected identity are local and owned by this Pi session. */
 export default async function githubExtension(pi: ExtensionAPI): Promise<void> {
+  connectCiListener(pi);
   const connections = new GithubConnections();
   const clientFor = (cwd: string) => connections.clientFor(cwd);
   registerGithubAuthCommands(pi, connections);

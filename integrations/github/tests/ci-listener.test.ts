@@ -1,0 +1,168 @@
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { connectCiListener } from "../src/broker/listener.ts";
+
+const dirs: string[] = [];
+const servers: Server[] = [];
+const sockets: Socket[] = [];
+const oldSocket = process.env.PI_GITHUB_BROKER_SOCKET;
+
+afterEach(async () => {
+  for (const socket of sockets.splice(0)) socket.destroy();
+  await Promise.all(
+    servers
+      .splice(0)
+      .map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+  );
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  if (oldSocket === undefined) delete process.env.PI_GITHUB_BROKER_SOCKET;
+  else process.env.PI_GITHUB_BROKER_SOCKET = oldSocket;
+});
+
+async function setup(binding: unknown) {
+  const dir = await mkdtemp(join(tmpdir(), "ci-listener-"));
+  dirs.push(dir);
+  await writeFile(join(dir, ".linear-project"), JSON.stringify(binding));
+  const socketPath = join(dir, "broker.sock");
+  const sessionFile = join(dir, "session.jsonl");
+  process.env.PI_GITHUB_BROKER_SOCKET = socketPath;
+  const received: unknown[] = [];
+  let client: Socket | undefined;
+  const server = createServer((socket) => {
+    sockets.push(socket);
+    client = socket;
+    let buffer = "";
+    socket.on("data", (data) => {
+      buffer += data.toString();
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) received.push(JSON.parse(line));
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+  const handlers = new Map<string, (...args: never[]) => unknown>();
+  const sendMessage = vi.fn();
+  const pi = {
+    on: (name: string, handler: (...args: never[]) => unknown) => handlers.set(name, handler),
+    sendMessage,
+  } as unknown as ExtensionAPI;
+  connectCiListener(pi);
+  const handler = (name: string) => {
+    const result = handlers.get(name);
+    if (!result) throw new Error(`Missing handler: ${name}`);
+    return result;
+  };
+  const start = () =>
+    handler("session_start")(
+      undefined as never,
+      { cwd: dir, sessionManager: { getSessionFile: () => sessionFile } } as never,
+    );
+  const stop = () => handler("session_shutdown")(undefined as never, {} as never);
+  const persist = async (id: string) => {
+    await appendFile(
+      sessionFile,
+      `${JSON.stringify({ type: "custom_message", customType: "github-ci-broker", details: { id } })}\n`,
+    );
+    await handler("message_end")(undefined as never, {} as never);
+  };
+  const deliver = (id: string, project = "p1") =>
+    client?.write(
+      `${JSON.stringify({ type: "ci", id, project, message: "fixture-ci-message" })}\n`,
+    );
+  const clientSocket = () => client;
+  return { start, stop, received, sendMessage, client: clientSocket, deliver, persist };
+}
+
+it("acknowledges a follow-up only after it is present in the session file", async () => {
+  const test = await setup({ listen: "ci", project: "p1", projects: ["p2", "p1"] });
+  await test.start();
+  await vi.waitFor(() =>
+    expect(test.received).toEqual([{ type: "subscribe", projects: ["p1", "p2"] }]),
+  );
+  test.deliver("event-1");
+  await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(1));
+  expect(test.received).not.toContainEqual({ type: "ack", id: "event-1" });
+  expect(test.sendMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ content: "fixture-ci-message", details: { id: "event-1" } }),
+    { triggerTurn: true, deliverAs: "followUp" },
+  );
+  await test.persist("event-1");
+  await vi.waitFor(() => expect(test.received).toContainEqual({ type: "ack", id: "event-1" }));
+  await test.stop();
+});
+
+it("deduplicates persisted deliveries after reconnect", async () => {
+  const test = await setup({ listen: "ci", project: "p1" });
+  await test.start();
+  await vi.waitFor(() => expect(test.received).toHaveLength(1));
+  test.deliver("event-1");
+  await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(1));
+  test.client()?.destroy();
+  await test.persist("event-1");
+  await vi.waitFor(
+    () =>
+      expect(
+        test.received.filter((v) => (v as { type: string }).type === "subscribe"),
+      ).toHaveLength(2),
+    { timeout: 3000 },
+  );
+  test.deliver("event-1");
+  await vi.waitFor(() => expect(test.received).toContainEqual({ type: "ack", id: "event-1" }));
+  expect(test.sendMessage).toHaveBeenCalledTimes(1);
+  await test.stop();
+});
+
+it("subscribes to alarms without a project binding", async () => {
+  const test = await setup({ listen: ["alarms"] });
+  await test.start();
+  await vi.waitFor(() =>
+    expect(test.received).toEqual([{ type: "subscribe", projects: [":alarms"] }]),
+  );
+  test.deliver("alarm-1", ":alarms");
+  await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(1));
+  await test.persist("alarm-1");
+  await vi.waitFor(() => expect(test.received).toContainEqual({ type: "ack", id: "alarm-1" }));
+  await test.stop();
+});
+
+it("ignores malformed events and events for other projects", async () => {
+  const test = await setup({ listen: "ci", project: "p1" });
+  await test.start();
+  await vi.waitFor(() => expect(test.received).toHaveLength(1));
+  test
+    .client()
+    ?.write(
+      `not-json\n${JSON.stringify({ type: "ci", id: "other", project: "p2", message: "wrong" })}\n`,
+    );
+  test.deliver("ok");
+  await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(1));
+  await test.persist("ok");
+  await vi.waitFor(() => expect(test.received).toContainEqual({ type: "ack", id: "ok" }));
+  expect(test.received).not.toContainEqual({ type: "ack", id: "other" });
+  await test.stop();
+});
+
+it("does not listen in an ordinary project folder", async () => {
+  const test = await setup({ project: "p1" });
+  await test.start();
+  expect(test.client()).toBeUndefined();
+  await test.stop();
+});
+
+it("does not acknowledge an event that Pi rejects", async () => {
+  const test = await setup({ listen: "ci", project: "p1" });
+  test.sendMessage.mockImplementation(() => {
+    throw new Error("not queued");
+  });
+  await test.start();
+  await vi.waitFor(() => expect(test.client()).toBeDefined());
+  test.deliver("event-2");
+  await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalled());
+  expect(test.received).not.toContainEqual({ type: "ack", id: "event-2" });
+  await test.stop();
+});
