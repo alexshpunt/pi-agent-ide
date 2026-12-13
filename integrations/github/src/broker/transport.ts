@@ -166,15 +166,17 @@ export async function runEventStream(options: StreamOptions): Promise<void> {
         if (!response.ok) throw new Error(`GitHub stream returned HTTP ${response.status}`);
         if (!response.headers.get("content-type")?.toLowerCase().startsWith("text/event-stream"))
           throw new Error("GitHub stream has an invalid content type");
-        await options.onConnected();
-        await consumeStream(response, options, () => {
+        const touch = () => {
           lastActivity = Date.now();
           attempt = 0;
           if (status.down) {
             status.down = false;
             options.onRecovery();
           }
-        });
+        };
+        touch();
+        await options.onConnected();
+        await consumeStream(response, options, touch);
       } catch (error) {
         if (isAborted(options.signal)) break;
         lastError = error instanceof Error ? error : new Error(String(error));

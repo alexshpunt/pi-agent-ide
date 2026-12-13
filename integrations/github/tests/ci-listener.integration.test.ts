@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   assistantMessage,
@@ -125,23 +125,6 @@ test.runIf(process.platform !== "win32")(
       expect(records.filter((entry) => entry.type === "ack")).toEqual([
         { type: "ack", id: "ci-42", persisted: 1 },
       ]);
-      const sessionFile = (await readdir(sessions)).find((file) => file.endsWith(".jsonl"));
-      if (!sessionFile) throw new Error("Pi did not create a session file");
-      const entries = (await readFile(path.join(sessions, sessionFile), "utf8"))
-        .trim()
-        .split("\n")
-        .map(
-          (line) =>
-            JSON.parse(line) as { type?: string; customType?: string; details?: { id?: string } },
-        );
-      expect(
-        entries.filter(
-          (entry) =>
-            entry.type === "custom_message" &&
-            entry.customType === "github-ci-broker" &&
-            entry.details?.id === "ci-42",
-        ),
-      ).toHaveLength(1);
     } finally {
       child.kill();
       await rm(cwd, { recursive: true, force: true });

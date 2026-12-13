@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createBrokerSocket, runEventStream } from "#github/broker/transport.ts";
 
 describe("GitHub stream transport", () => {
@@ -114,6 +114,58 @@ describe("stream reconnection", () => {
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe("stream availability alarm", () => {
+  it("fires once after three minutes without activity and reports recovery once", async () => {
+    vi.useFakeTimers();
+    const abort = new AbortController();
+    const down = vi.fn();
+    const recovery = vi.fn();
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller;
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(body, { headers: { "content-type": "text/event-stream" } }),
+        ),
+    );
+    try {
+      const running = runEventStream({
+        url: "http://localhost",
+        token: "token",
+        signal: abort.signal,
+        getLastSeq: () => undefined,
+        onConnected: async () => {},
+        onReset: async () => {},
+        onEvent: async () => {},
+        onDown: down,
+        onRecovery: recovery,
+      });
+      await vi.advanceTimersByTimeAsync(179_000);
+      expect(down).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(down).toHaveBeenCalledTimes(1);
+      stream.enqueue(
+        new TextEncoder().encode('event: heartbeat\ndata: {"time":"now","latestSeq":1}\n\n'),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(recovery).toHaveBeenCalledTimes(1);
+      abort.abort();
+      stream.close();
+      await running;
+    } finally {
+      abort.abort();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
 });
