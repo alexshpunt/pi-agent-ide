@@ -148,6 +148,8 @@ journalctl --user -u pi-github-broker.service -f
 
 A Pi started in a folder whose `.linear-project` has `"listen":"ci"` subscribes to its `project` and optional `projects` array. The channel can instead be an array, for example `"listen":["ci","alarms"]`; `alarms` subscribes independently of project. Messages are persisted before acknowledgement, so an absent manager receives pending events on reconnect.
 
+If a red notification has no project listener for two minutes, the broker queues one notice on the `alarms` channel without removing the original. A green transition before that deadline cancels the notice, while both CI messages remain available to the project listener.
+
 ### Local client protocol
 
 Connect to `~/.local/state/pi-agent-github/broker.sock` (or `PI_GITHUB_BROKER_SOCKET` for the Pi listener). Frames are UTF-8 newline-delimited JSON. A client sends `{"type":"subscribe","projects":["PROJECT_ID"],"events":["push"]}`; either list may be omitted. The broker sends `{"type":"ci","id":"…","project":"PROJECT_ID","message":"…"}` and retains it until `{"type":"ack","id":"…"}`. The reserved project `:alarms` receives availability alarms. Push subscribers receive `{"type":"push","seq":…, "repository":"owner/name", "defaultBranch":"…", "payload":…}`. Push delivery is live-only; clients should handle reconnects. Protocol kinds are namespaced so other broker sources can be added without changing framing.

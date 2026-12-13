@@ -210,6 +210,7 @@ export interface BrokerSocketOptions {
 export interface BrokerSocket {
   sendCi(project: string, message: unknown): void;
   broadcastPush(message: unknown): void;
+  hasCiListener(project: string): boolean;
   close(): Promise<void>;
 }
 
@@ -298,6 +299,9 @@ export async function createBrokerSocket(options: BrokerSocketOptions): Promise<
     sendCi(project, message) {
       for (const { client, projects } of clients.values())
         if (projects.has(project)) client.send(message);
+    },
+    hasCiListener(project) {
+      return [...clients.values()].some(({ projects }) => projects.has(project));
     },
     broadcastPush(message) {
       for (const { client, push } of clients.values()) if (push) client.send(message);
