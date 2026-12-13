@@ -120,7 +120,7 @@ it("retains one red across duplicate events and delivers it when a project liste
     token: "token",
     signal: abort.signal,
   });
-  const send = (seq: number) => {
+  const send = (seq: number, run = red) => {
     const event = {
       seq,
       delivery: `d${seq}`,
@@ -128,7 +128,7 @@ it("retains one red across duplicate events and delivers it when a project liste
       receivedAt: "2026-01-02T00:00:00Z",
       repository: "acme/repo",
       defaultBranch: "develop",
-      payload: { action: "completed", workflow_run: red },
+      payload: { action: "completed", workflow_run: run },
     };
     response?.write(`id: ${seq}\nevent: github\ndata: ${JSON.stringify(event)}\n\n`);
   };
@@ -165,6 +165,14 @@ it("retains one red across duplicate events and delivers it when a project liste
         const data = JSON.parse(await readFile(stateFile, "utf8")) as BrokerState;
         expect(data.pending).toHaveLength(0);
       });
+      const next = new Promise<string>((resolve) =>
+        socket.once("data", (value: Buffer) => resolve(value.toString())),
+      );
+      send(3, { ...green, id: 3, head_sha: "fixed", created_at: "2026-01-03T00:00:00Z" });
+      const restored = JSON.parse((await next).trim()) as { message: string; id: string };
+      expect(restored.message).toContain("LPT-42");
+      expect(restored.message).toContain("green");
+      socket.write(JSON.stringify({ type: "ack", id: restored.id }) + "\n");
     } finally {
       socket.destroy();
     }
