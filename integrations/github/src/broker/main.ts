@@ -74,6 +74,8 @@ async function main(): Promise<void> {
       process.env.PI_GITHUB_BROKER_RECEIVER_CONFIG ||
         path.join(home, ".config/agent-infrastructure/worker.json"),
     );
+    const workspace = process.env.PI_GITHUB_BROKER_WORKSPACE?.trim();
+    if (!workspace) throw new Error("PI_GITHUB_BROKER_WORKSPACE is required");
     const credentials = new GithubAppAuth(await loadGithubConfig(process.cwd()));
     const controller = new AbortController();
     const stop = () => controller.abort();
@@ -82,7 +84,7 @@ async function main(): Promise<void> {
     try {
       await runBroker({
         client: new GithubClient(credentials),
-        workspace: "alexshpunt",
+        workspace,
         roots: [
           path.join(home, "dev"),
           path.join(home, "dev/pi"),

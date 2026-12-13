@@ -134,10 +134,14 @@ In standalone mode, discover the GitHub tools and use `tools.github_read` for th
 
 The broker is an independent user service. It reads the receiver URL and consumer token from the owner-only `~/.config/agent-infrastructure/worker.json` and authenticates GitHub requests with the configured PiClanker App. State and the local Unix socket live under `~/.local/state/pi-agent-github/`. It discovers repository bindings in main checkouts through their `.linear-project` files. Start or reconnect performs a single GraphQL head query and reads active workflows and their latest eligible push runs from the Actions API. An incomplete scan is not treated as proof of a complete green state.
 
-Install the service from a verified checkout at `~/dev/pi/pi-agent-ide`:
+Link the unit from a verified checkout, then set `PI_GITHUB_BROKER_ROOT` to the checkout path and `PI_GITHUB_BROKER_WORKSPACE` to the GitHub owner and Linear workspace used for route discovery in a user-service drop-in:
 
 ```sh
-systemctl --user link ~/dev/pi/pi-agent-ide/integrations/github/systemd/pi-github-broker.service
+systemctl --user link /path/to/pi-agent-ide/integrations/github/systemd/pi-github-broker.service
+systemctl --user edit pi-github-broker.service
+# Add under [Service]:
+# Environment=PI_GITHUB_BROKER_ROOT=/path/to/pi-agent-ide
+# Environment=PI_GITHUB_BROKER_WORKSPACE=OWNER
 systemctl --user enable --now pi-github-broker.service
 journalctl --user -u pi-github-broker.service -f
 ```
