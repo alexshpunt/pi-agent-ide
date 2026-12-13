@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { mkdir, open, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { CiState } from "./ci-state.ts";
+import type { GithubEvent } from "./transport.ts";
 
 export interface PendingCi {
   type: "ci";
@@ -10,6 +11,7 @@ export interface PendingCi {
   project: string;
   message: string;
   kind?: "red" | "green";
+  source?: "deploy";
   repository?: string;
   unheardSince?: number;
   unheardNotified?: boolean;
@@ -30,6 +32,7 @@ export interface BrokerState {
   seq?: number;
   branches: Partial<Record<string, BranchRecord>>;
   pending: PendingCi[];
+  deploys?: GithubEvent[];
 }
 
 /** An atomic state file commits the stream cursor together with derived state and pending messages. */

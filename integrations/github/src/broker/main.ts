@@ -7,6 +7,7 @@ import { GithubAppAuth } from "#github/auth.ts";
 import { GithubClient } from "#github/client.ts";
 import { loadGithubConfig } from "#github/config.ts";
 import { runBroker } from "./broker.ts";
+import { runDeployClient } from "./deploy.ts";
 
 async function workerConfig(
   filePath: string,
@@ -82,23 +83,33 @@ async function main(): Promise<void> {
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
     try {
-      await runBroker({
-        client: new GithubClient(credentials),
-        workspace,
-        roots: [
-          path.join(home, "dev"),
-          path.join(home, "dev/pi"),
-          path.join(home, "dev/herdr"),
-          path.join(home, "dev/benchmarks"),
-          path.join(home, ".pi"),
-        ],
-        stateFile: path.join(stateDir, "state.json"),
-        socketPath,
-        url: config.receiverUrl,
-        token: config.consumerToken,
-        signal: controller.signal,
-      });
+      const client = new GithubClient(credentials);
+      await Promise.all([
+        runBroker({
+          client,
+          workspace,
+          roots: [
+            path.join(home, "dev"),
+            path.join(home, "dev/pi"),
+            path.join(home, "dev/herdr"),
+            path.join(home, "dev/benchmarks"),
+            path.join(home, ".pi"),
+          ],
+          stateFile: path.join(stateDir, "state.json"),
+          socketPath,
+          url: config.receiverUrl,
+          token: config.consumerToken,
+          signal: controller.signal,
+        }),
+        runDeployClient({
+          socketPath,
+          executable: path.join(home, "dev/herdr/herdr-app-plugins/tools/instance/instance"),
+          client,
+          signal: controller.signal,
+        }),
+      ]);
     } finally {
+      controller.abort();
       credentials.clear();
       process.off("SIGINT", stop);
       process.off("SIGTERM", stop);
