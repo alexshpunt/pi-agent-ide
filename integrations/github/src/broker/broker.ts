@@ -241,10 +241,41 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
 
   socket = await createBrokerSocket({
     path: options.socketPath,
-    onSubscribe: (client: BrokerClient, projects: string[]) =>
+    onSubscribe: (client: BrokerClient, projects: string[], deploy: boolean) =>
       serial(async () => {
         for (const event of store.state.pending)
           if (projects.includes(event.project)) client.send(event);
+        if (deploy)
+          for (const event of store.state.deploys ?? []) client.send({ type: "deploy", ...event });
+      }),
+    onDeployResult: (client, seq, message) =>
+      serial(async () => {
+        const event = store.state.deploys?.find((item) => item.seq === seq);
+        if (event) {
+          const state = clone();
+          state.deploys = state.deploys?.filter((item) => item.seq !== seq);
+          const route =
+            message === undefined
+              ? undefined
+              : (await routes()).find((item) => keyOf(item) === event.repository.toLowerCase());
+          const pending =
+            message === undefined
+              ? undefined
+              : withPending(
+                  state,
+                  route?.project ?? alarmProject,
+                  message,
+                  route
+                    ? {
+                        kind: "red",
+                        repository: event.repository.toLowerCase(),
+                      }
+                    : undefined,
+                );
+          if (pending) pending.source = "deploy";
+          await commit(state, pending);
+        }
+        client.send({ type: "deploy-result-ack", seq });
       }),
     onAck: (_client: BrokerClient, id: string) =>
       serial(async () => {
@@ -396,8 +427,22 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
             if (result.state.status === "green" && branch.complete) branch.lastGreen = sha;
             state.branches[keyOf(route)] = branch;
           }
+          let deployEvent: GithubEvent | undefined;
+          if (
+            event.event === "push" &&
+            object(event.payload) &&
+            event.payload.ref === `refs/heads/${event.defaultBranch}` &&
+            event.payload.deleted !== true
+          ) {
+            deployEvent = {
+              ...event,
+              payload: { before: event.payload.before, after: event.payload.after },
+            };
+            (state.deploys ??= []).push(deployEvent);
+          }
           state.seq = event.seq;
           await commit(state, pending);
+          if (deployEvent) socket.sendDeploy({ type: "deploy", ...deployEvent });
           if (event.event === "push") socket.broadcastPush({ type: "push", ...event });
           console.log(`CI broker last event seq ${event.seq}`);
         }),

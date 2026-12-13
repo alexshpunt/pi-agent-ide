@@ -40,7 +40,7 @@ function sequence(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-function parseEvent(value: unknown): GithubEvent {
+export function parseEvent(value: unknown): GithubEvent {
   if (
     !record(value) ||
     !sequence(value.seq) ||
@@ -203,27 +203,32 @@ export interface BrokerClient {
 
 export interface BrokerSocketOptions {
   path: string;
-  onSubscribe(client: BrokerClient, projects: string[]): void | Promise<void>;
+  onSubscribe(client: BrokerClient, projects: string[], deploy: boolean): void | Promise<void>;
   onAck(client: BrokerClient, id: string): void | Promise<void>;
+  onDeployResult?(client: BrokerClient, seq: number, message?: string): void | Promise<void>;
 }
 
 export interface BrokerSocket {
   sendCi(project: string, message: unknown): void;
   broadcastPush(message: unknown): void;
+  sendDeploy(message: unknown): void;
   hasCiListener(project: string): boolean;
   close(): Promise<void>;
 }
 
 /** Local newline-delimited JSON API. Clients subscribe with {type:'subscribe', projects:[...]}, then acknowledge CI messages by ID. */
 export async function createBrokerSocket(options: BrokerSocketOptions): Promise<BrokerSocket> {
-  const clients = new Map<Socket, { client: BrokerClient; projects: Set<string>; push: boolean }>();
+  const clients = new Map<
+    Socket,
+    { client: BrokerClient; projects: Set<string>; push: boolean; deploy: boolean }
+  >();
   const server: Server = createServer((socket) => {
     const client: BrokerClient = {
       send: (message) => {
         if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`);
       },
     };
-    const state = { client, projects: new Set<string>(), push: false };
+    const state = { client, projects: new Set<string>(), push: false, deploy: false };
     clients.set(socket, state);
     let buffer = "";
     let queue = Promise.resolve();
@@ -249,11 +254,21 @@ export async function createBrokerSocket(options: BrokerSocketOptions): Promise<
                   message.projects.every((p: unknown) => typeof p === "string"))) &&
               (message.events === undefined ||
                 (Array.isArray(message.events) &&
-                  message.events.every((event: unknown) => event === "push")))
+                  message.events.every((event: unknown) => event === "push" || event === "deploy")))
             ) {
               state.projects = new Set(message.projects ?? []);
               state.push = Array.isArray(message.events) && message.events.includes("push");
-              await options.onSubscribe(client, [...state.projects]);
+              state.deploy = Array.isArray(message.events) && message.events.includes("deploy");
+              await options.onSubscribe(client, [...state.projects], state.deploy);
+            } else if (
+              message.type === "deploy-result" &&
+              state.deploy &&
+              sequence(message.seq) &&
+              (message.message === undefined ||
+                (typeof message.message === "string" && message.message.length <= 100_000)) &&
+              options.onDeployResult
+            ) {
+              await options.onDeployResult(client, message.seq, message.message);
             } else if (message.type === "ack" && typeof message.id === "string") {
               await options.onAck(client, message.id);
             } else throw new Error("Invalid client message");
@@ -305,6 +320,9 @@ export async function createBrokerSocket(options: BrokerSocketOptions): Promise<
     },
     broadcastPush(message) {
       for (const { client, push } of clients.values()) if (push) client.send(message);
+    },
+    sendDeploy(message) {
+      for (const { client, deploy } of clients.values()) if (deploy) client.send(message);
     },
     async close() {
       for (const socket of clients.keys()) socket.destroy();

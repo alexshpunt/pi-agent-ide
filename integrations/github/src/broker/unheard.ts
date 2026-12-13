@@ -59,7 +59,7 @@ export function advanceUnheard(
         type: "ci",
         id: randomUUID(),
         project: ":alarms",
-        message: `red CI in ${event.repository} (${event.project}), no listener connected`,
+        message: `${event.source === "deploy" ? "failed deploy" : "red CI"} in ${event.repository} (${event.project}), no listener connected`,
       });
     }
   }
@@ -70,7 +70,12 @@ export function advanceUnheard(
 /** A recovery cancels unheard alarms for earlier red events, not their delivery. */
 export function cancelUnheard(state: BrokerState, project: string, repository: string): void {
   for (const event of state.pending) {
-    if (event.kind === "red" && event.project === project && event.repository === repository)
+    if (
+      event.kind === "red" &&
+      event.source !== "deploy" &&
+      event.project === project &&
+      event.repository === repository
+    )
       event.unheardCancelled = true;
   }
 }

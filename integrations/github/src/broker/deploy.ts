@@ -1,0 +1,278 @@
+import { execFile } from "node:child_process";
+import { createConnection } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+import { compareCi, type CiGithubClient } from "./github.ts";
+import { parseEvent, type GithubEvent } from "./transport.ts";
+
+const exec = promisify(execFile);
+const MAX_OUTPUT = 32_000;
+type InventoryEntry = { part: string; repository: string; checkout: string; branch: string };
+type DeployResult = {
+  part: string;
+  status: "installed" | "already-installed" | "held" | "skipped" | "failed";
+  from?: string | null;
+  sha?: string | null;
+  reason?: string;
+  step?: string;
+  output?: string;
+};
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+async function command(
+  executable: string,
+  args: string[],
+  signal: AbortSignal,
+): Promise<{ stdout: string; failed: boolean }> {
+  try {
+    const { stdout } = await exec(executable, ["dev", "deploy", ...args, "--json"], {
+      signal,
+      maxBuffer: 1024 * 1024,
+    });
+    return { stdout, failed: false };
+  } catch (error) {
+    // Failed and skipped results can be delivered in JSON with a nonzero exit code.
+    if (
+      !signal.aborted &&
+      record(error) &&
+      typeof error.code === "number" &&
+      typeof error.stdout === "string" &&
+      error.stdout.trim()
+    )
+      return { stdout: error.stdout, failed: true };
+    throw error;
+  }
+}
+
+function inventory(value: unknown): InventoryEntry[] {
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (item) =>
+        record(item) &&
+        typeof item.part === "string" &&
+        typeof item.repository === "string" &&
+        typeof item.checkout === "string" &&
+        typeof item.branch === "string",
+    )
+  )
+    throw new Error("Invalid dev deploy inventory");
+  return value as InventoryEntry[];
+}
+
+async function loadInventory(executable: string, signal: AbortSignal): Promise<InventoryEntry[]> {
+  const listed = await command(executable, ["--list"], signal);
+  if (listed.failed)
+    throw new Error(
+      `Dev deploy inventory exited unsuccessfully: ${listed.stdout.slice(0, MAX_OUTPUT)}`,
+    );
+  return inventory(JSON.parse(listed.stdout) as unknown);
+}
+
+function result(value: unknown, part: string): DeployResult {
+  if (!Array.isArray(value) || value.length !== 1)
+    throw new Error(`Invalid dev deploy result for ${part}`);
+  value = value[0];
+  if (
+    !record(value) ||
+    value.part !== part ||
+    typeof value.status !== "string" ||
+    !["installed", "already-installed", "held", "skipped", "failed"].includes(value.status) ||
+    [value.from, value.sha].some(
+      (item) => item !== undefined && item !== null && typeof item !== "string",
+    ) ||
+    [value.reason, value.step, value.output].some(
+      (item) => item !== undefined && typeof item !== "string",
+    )
+  )
+    throw new Error(`Invalid dev deploy result for ${part}`);
+  return value as DeployResult;
+}
+
+/** Execute the deploys for a default-branch event; return a manager notification only on failure. */
+export async function deployEvent(
+  event: GithubEvent,
+  executable: string,
+  client: CiGithubClient,
+  signal: AbortSignal,
+  lookup: (repository: string) => Promise<InventoryEntry[]> = () =>
+    loadInventory(executable, signal),
+): Promise<string | undefined> {
+  const payload = record(event.payload) ? event.payload : {};
+  const after = typeof payload.after === "string" ? payload.after : "unknown";
+  const before = typeof payload.before === "string" ? payload.before : undefined;
+  const failures: string[] = [];
+  try {
+    const entries = (await lookup(event.repository)).filter(
+      (entry) =>
+        entry.repository.toLowerCase() === event.repository.toLowerCase() &&
+        entry.branch === event.defaultBranch,
+    );
+    for (const entry of entries) {
+      try {
+        let response = await command(executable, [entry.part], signal);
+        let deployed = result(JSON.parse(response.stdout) as unknown, entry.part);
+        if (
+          deployed.status === "failed" &&
+          deployed.reason?.startsWith("Pierdr install is locked at ")
+        ) {
+          await delay(60_000, undefined, { signal });
+          response = await command(executable, [entry.part], signal);
+          deployed = result(JSON.parse(response.stdout) as unknown, entry.part);
+        }
+        if (response.failed && deployed.status !== "skipped" && deployed.status !== "failed")
+          throw new Error(`Dev deploy exited unsuccessfully despite ${deployed.status}`);
+        if (deployed.status === "skipped" || deployed.status === "failed")
+          failures.push(
+            [
+              `Part: ${entry.part}`,
+              `Status: ${deployed.status}`,
+              deployed.sha && `Deploy commit: ${deployed.sha}`,
+              deployed.from && `Previous commit: ${deployed.from}`,
+              deployed.step && `Step: ${deployed.step}`,
+              deployed.reason && `Reason: ${deployed.reason}`,
+              deployed.output && `Output:\n${deployed.output.slice(0, MAX_OUTPUT)}`,
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          );
+      } catch (error) {
+        if (signal.aborted) throw error;
+        failures.push(
+          `Part: ${entry.part}\nError: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  } catch (error) {
+    if (signal.aborted) throw error;
+    failures.push(`Inventory error: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!failures.length) return undefined;
+  const context = [`Deploy failed: ${event.repository} ${event.defaultBranch}`, `Commit: ${after}`];
+  if (before && after !== "unknown") {
+    try {
+      const [owner, name] = event.repository.split("/");
+      for (const change of await compareCi(client, { owner, name }, before, after, signal)) {
+        for (const pr of change.pullRequests)
+          context.push(`PR #${pr.number} ${pr.html_url} ${change.taskIds.join(", ")} ${pr.title}`);
+      }
+    } catch (error) {
+      if (signal.aborted) throw error;
+      context.push(
+        `PR/task lookup failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  return [...context, ...failures].join("\n").slice(0, 100_000);
+}
+
+/** Process each repository in order while allowing unrelated repositories to proceed during a retry. */
+export async function runDeployClient(options: {
+  socketPath: string;
+  executable: string;
+  client: CiGithubClient;
+  signal: AbortSignal;
+}): Promise<void> {
+  let cached: InventoryEntry[] | undefined;
+  let loading: Promise<InventoryEntry[]> | undefined;
+  const refresh = () => {
+    if (!loading) {
+      loading = loadInventory(options.executable, options.signal)
+        .then((entries) => {
+          cached = entries;
+          return entries;
+        })
+        .finally(() => {
+          loading = undefined;
+        });
+    }
+    return loading;
+  };
+  const lookup = async (repository: string) => {
+    const hadCache = cached !== undefined;
+    let entries = cached ?? (await refresh());
+    if (
+      hadCache &&
+      !entries.some((entry) => entry.repository.toLowerCase() === repository.toLowerCase())
+    )
+      entries = await refresh();
+    return entries;
+  };
+  void refresh().catch(() => {});
+  while (!options.signal.aborted) {
+    await new Promise<void>((resolve) => {
+      const socket = createConnection(options.socketPath);
+      let buffer = "";
+      const pending = new Map<string, Promise<void>>();
+      const received = new Set<number>();
+      const abort = () => socket.destroy();
+      options.signal.addEventListener("abort", abort, { once: true });
+      socket.setEncoding("utf8");
+      socket.on("connect", () =>
+        socket.write(`${JSON.stringify({ type: "subscribe", events: ["deploy"] })}\n`),
+      );
+      socket.on("data", (chunk: string) => {
+        buffer += chunk;
+        if (buffer.length > 16 * 1024 * 1024) return socket.destroy();
+        let end: number;
+        while ((end = buffer.indexOf("\n")) !== -1) {
+          const line = buffer.slice(0, end);
+          buffer = buffer.slice(end + 1);
+          let value: unknown;
+          try {
+            value = JSON.parse(line) as unknown;
+          } catch {
+            socket.destroy();
+            return;
+          }
+          if (!record(value)) continue;
+          if (value.type === "deploy-result-ack" && typeof value.seq === "number") {
+            received.delete(value.seq);
+            continue;
+          }
+          if (value.type !== "deploy") continue;
+          let event: GithubEvent;
+          try {
+            event = parseEvent(value);
+          } catch {
+            socket.destroy();
+            return;
+          }
+          const key = event.repository.toLowerCase();
+          if (received.has(event.seq)) continue;
+          received.add(event.seq);
+          const work = (pending.get(key) ?? Promise.resolve())
+            .then(async () => {
+              const message = await deployEvent(
+                event,
+                options.executable,
+                options.client,
+                options.signal,
+                lookup,
+              );
+              if (!socket.destroyed)
+                socket.write(
+                  `${JSON.stringify({ type: "deploy-result", seq: event.seq, message })}\n`,
+                );
+            })
+            .catch((error: unknown) => {
+              if (!options.signal.aborted) console.error("Deploy client failed", error);
+              socket.destroy();
+            });
+          pending.set(key, work);
+          void work.then(() => {
+            if (pending.get(key) === work) pending.delete(key);
+          });
+        }
+      });
+      socket.on("error", () => {});
+      socket.on("close", () => {
+        options.signal.removeEventListener("abort", abort);
+        void Promise.all(pending.values()).then(() => resolve());
+      });
+    });
+    await delay(1_000, undefined, { signal: options.signal }).catch(() => {});
+  }
+}
