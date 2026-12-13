@@ -1,6 +1,11 @@
-import { readFile, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import {
+  canonicalProjectPath as canonical,
+  LinearProjectReadError,
+  readNearestLinearProject,
+} from "pi-agent-ide/api/linear-project";
 import { AgentDataError } from "#agent-data/errors.ts";
 import { TASK_PREFIX } from "#agent-data/identifiers.ts";
 import { DOMAINS, type Domain } from "#agent-data/providers.ts";
@@ -87,19 +92,6 @@ function noOtherKeys(
 ): void {
   const unknown = Object.keys(value).find((key) => !allowed.includes(key));
   if (unknown !== undefined) throw bad(`${label} has an unknown key "${unknown}".`);
-}
-
-async function canonical(target: string): Promise<string> {
-  const resolved = path.resolve(target);
-  const missing: string[] = [];
-  for (let current = resolved; ; current = path.dirname(current)) {
-    try {
-      return path.join(await realpath(current), ...missing.reverse());
-    } catch {
-      if (path.dirname(current) === current) return resolved;
-      missing.push(path.basename(current));
-    }
-  }
 }
 
 function inside(child: string, parent: string): boolean {
@@ -246,35 +238,33 @@ export async function resolveConfig(
   const project = candidates.find((candidate) => keys.has(candidate));
   if (project === undefined) {
     if (!linearProjectTasks) return UNCONFIGURED;
-    for (const ancestor of ancestors(directory)) {
-      const file = path.join(ancestor, ".linear-project");
-      let contents: string;
-      try {
-        contents = await readFile(file, "utf8");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-        throw bad(`Cannot read ${file}.`);
-      }
-      let binding: Record<string, unknown>;
-      try {
-        binding = record(JSON.parse(contents), file);
-      } catch {
-        throw bad(`${file} must contain a workspace and project.`);
-      }
-      if (
-        typeof binding.workspace !== "string" ||
-        !LINEAR_WORKSPACE.test(binding.workspace) ||
-        typeof binding.project !== "string" ||
-        !binding.project.trim()
-      )
-        throw bad(`${file} must contain a workspace and project.`);
-      return {
-        ...UNCONFIGURED,
-        providers: { ...UNCONFIGURED.providers, tasks: "linear" },
-        linearProject: { workspace: binding.workspace, project: binding.project.trim() },
-      };
+    let found: Awaited<ReturnType<typeof readNearestLinearProject>>;
+    try {
+      found = await readNearestLinearProject(directory);
+    } catch (error) {
+      if (error instanceof LinearProjectReadError) throw bad(`Cannot read ${error.file}.`);
+      throw error;
     }
-    return UNCONFIGURED;
+    if (!found) return UNCONFIGURED;
+    const { file, contents } = found;
+    let binding: Record<string, unknown>;
+    try {
+      binding = record(JSON.parse(contents), file);
+    } catch {
+      throw bad(`${file} must contain a workspace and project.`);
+    }
+    if (
+      typeof binding.workspace !== "string" ||
+      !LINEAR_WORKSPACE.test(binding.workspace) ||
+      typeof binding.project !== "string" ||
+      !binding.project.trim()
+    )
+      throw bad(`${file} must contain a workspace and project.`);
+    return {
+      ...UNCONFIGURED,
+      providers: { ...UNCONFIGURED.providers, tasks: "linear" },
+      linearProject: { workspace: binding.workspace, project: binding.project.trim() },
+    };
   }
   const key = keys.get(project) ?? project;
   const label = `projects[${JSON.stringify(key)}]`;

@@ -1,4 +1,4 @@
-import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,11 +56,11 @@ async function setup(binding: unknown) {
     if (!result) throw new Error(`Missing handler: ${name}`);
     return result;
   };
-  const start = (mode = "tui", persisted = true) =>
+  const start = (mode = "tui", persisted = true, cwd = dir) =>
     handler("session_start")(
       undefined as never,
       {
-        cwd: dir,
+        cwd,
         mode,
         sessionManager: { getSessionFile: () => (persisted ? sessionFile : undefined) },
       } as never,
@@ -78,8 +78,55 @@ async function setup(binding: unknown) {
       `${JSON.stringify({ type: "ci", id, project, message: "fixture-ci-message" })}\n`,
     );
   const clientSocket = () => client;
-  return { start, stop, received, sendMessage, client: clientSocket, deliver, persist };
+  return { dir, start, stop, received, sendMessage, client: clientSocket, deliver, persist };
 }
+
+it("subscribes from a nested directory using the nearest binding", async () => {
+  const test = await setup({ listen: "ci", project: "outer" });
+  const inner = join(test.dir, "inner");
+  const cwd = join(inner, "nested");
+  await mkdir(cwd, { recursive: true });
+  await writeFile(
+    join(inner, ".linear-project"),
+    JSON.stringify({ listen: "ci", project: "inner" }),
+  );
+  await test.start("tui", true, cwd);
+  await vi.waitFor(() =>
+    expect(test.received).toEqual([{ type: "subscribe", projects: ["inner"] }]),
+  );
+  await test.stop();
+});
+
+it.skipIf(process.platform === "win32")(
+  "uses the physical ancestors of a symlinked cwd",
+  async () => {
+    const test = await setup({ listen: "ci", project: "lexical" });
+    const physical = join(test.dir, "physical");
+    const actual = join(physical, "actual");
+    const link = join(test.dir, "link");
+    await mkdir(actual, { recursive: true });
+    await writeFile(
+      join(physical, ".linear-project"),
+      JSON.stringify({ listen: "ci", project: "physical" }),
+    );
+    await symlink(actual, link, "dir");
+    await test.start("tui", true, link);
+    await vi.waitFor(() =>
+      expect(test.received).toEqual([{ type: "subscribe", projects: ["physical"] }]),
+    );
+    await test.stop();
+  },
+);
+it("does not fall back past a nearer binding without a subscription", async () => {
+  const test = await setup({ listen: "ci", project: "outer" });
+  const inner = join(test.dir, "inner");
+  const cwd = join(inner, "nested");
+  await mkdir(cwd, { recursive: true });
+  await writeFile(join(inner, ".linear-project"), JSON.stringify({ project: "inner" }));
+  await test.start("tui", true, cwd);
+  expect(test.received).toEqual([]);
+  await test.stop();
+});
 
 it("acknowledges a follow-up only after it is present in the session file", async () => {
   const test = await setup({ listen: "ci", project: "p1", projects: ["p2", "p1"] });
