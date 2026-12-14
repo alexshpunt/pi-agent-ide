@@ -2049,7 +2049,7 @@ export function registerReplicate(
         answer: `You are the replica "${params.name}" that this call created. Your assignment is the next message.`,
       });
       const thinking = pi.getThinkingLevel();
-      let launched: { terminal?: unknown; space?: unknown; tab?: unknown };
+      let launched: { outcome?: unknown; terminal?: unknown; space?: unknown; tab?: unknown };
       const receipts: RecoveryReceipt[] = [];
       try {
         launched = await waiter.service.command(
@@ -2097,6 +2097,15 @@ export function registerReplicate(
           "Herdr did not return the replica's terminal. Read herdr: before replicating again.",
           "unknown",
         );
+      if (launched.outcome === "unknown") {
+        const source = `herdr:${launched.terminal}`;
+        throw failure(
+          "HERDR_OUTCOME_UNKNOWN",
+          source,
+          `The replica's startup in ${source} is unconfirmed. Read it and use tame to follow it; do not start a duplicate.`,
+          "unknown",
+        );
+      }
       const details: ReplicaDetails = {
         terminal: launched.terminal,
         name: params.name,
