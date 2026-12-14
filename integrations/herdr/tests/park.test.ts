@@ -438,6 +438,19 @@ describe("restore", () => {
     h.watcher.stopAll();
   });
 
+  it("exposes the terminal for an unconfirmed restore without following it", async () => {
+    const h = harness({
+      ...listed(),
+      "agent.restore": () => ({ outcome: "unknown", terminal: "laptop/t12" }),
+    });
+    await expect(h.run("restore", { bookmark: BOOKMARK })).rejects.toMatchObject({
+      code: "HERDR_OUTCOME_UNKNOWN",
+      effect: "unknown",
+      source: "herdr:laptop/t12",
+    });
+    expect(h.watcher.count).toBe(0);
+  });
+
   it("reuses the request key when a restore is repeated after an interruption", async () => {
     let attempts = 0;
     const h = harness({

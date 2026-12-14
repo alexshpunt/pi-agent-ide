@@ -248,6 +248,15 @@ export function registerPark(pi: ExtensionAPI, watcher: ReplicaWatcher, owner: (
       }
       const result = object(reply);
       const terminal = text(result?.terminal);
+      if (result?.outcome === "unknown" && terminal) {
+        const target = `herdr:${terminal}`;
+        throw failure(
+          "HERDR_OUTCOME_UNKNOWN",
+          target,
+          `The restore in ${target} is unconfirmed. Read it and use tame to follow it; do not retry before checking.`,
+          "unknown",
+        );
+      }
       if (result?.outcome !== "restored" || !terminal)
         throw failure(
           "HERDR_INVALID_REPLY",
