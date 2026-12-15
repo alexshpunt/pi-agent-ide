@@ -86,14 +86,14 @@ test("core shell keeps output, labels, resize, input and completion on the Pi se
     command,
     background: false,
   });
-  stream.paint(Buffer.from("paint"));
-  stream.data(Buffer.from("live\r\n"));
+  await stream.paint(Buffer.from("paint"));
+  await stream.data(Buffer.from("live\r\n"));
   await session.screenReady;
   expect(session.output).toContain("live");
   expect(session.output).not.toContain("paint");
   expect(manager.screenTail(session).join(" ")).toContain("paintlive");
   stream.resize(30, 4);
-  stream.paint(Buffer.from("\u001b[2J\u001b[Hnew"));
+  await stream.paint(Buffer.from("\u001b[2J\u001b[Hnew"));
   await session.screenReady;
   expect(session.cols).toBe(30);
   expect(session.rows).toBe(4);
