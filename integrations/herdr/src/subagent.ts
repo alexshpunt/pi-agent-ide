@@ -7,6 +7,7 @@ import { failure, type RecoveryReceipt } from "./service.ts";
 import { oneLine } from "./timeline.ts";
 import {
   ASSIGNMENT_MARKER,
+  helperPlacement,
   launchedHelperGuidance,
   steerHelperGuidance,
 } from "./helper-guidance.ts";
@@ -85,7 +86,7 @@ export function registerSubagent(
     name: "subagent",
     label: "Sub-agent",
     description:
-      "Use subagent to delegate one assignment whose result you need to a fresh agent in its own Herdr space. It starts without your conversation, with the workflow profile you choose. Each time it stops, its timeline arrives here as a message until you close it." +
+      "Use subagent to delegate one assignment whose result you need to a fresh agent. It opens in the user's Herdr App, in its own space or without a tab under its owner in the sidebar. It starts without your conversation, with the workflow profile you choose. Each time it stops, its timeline arrives here as a message until you close it." +
       (headless ? " Helpers are headless and cannot ask the user." : ""),
     promptSnippet: "Delegate work whose result you need to a fresh agent you follow.",
     promptGuidelines: [
@@ -102,7 +103,7 @@ export function registerSubagent(
         name: Type.String({
           pattern: namePattern.source,
           description:
-            "A task-specific name in lowercase kebab-case, such as research-gpui-tooltips. It names the sub-agent's tab.",
+            "A task-specific name in lowercase kebab-case, such as research-gpui-tooltips. It names the sub-agent.",
         }),
         task: Type.String({
           minLength: 1,
@@ -307,7 +308,7 @@ export function registerSubagent(
         content: [
           {
             type: "text",
-            text: `Sub-agent ${params.name} started in ${source}${model} (profile ${params.profile}), its own Herdr space, working in ${folder}.${waiting}${asks} Each time it stops, its timeline arrives here as a message. ${steerHelperGuidance} ${launchedHelperGuidance}`,
+            text: `Sub-agent ${params.name} started in ${source}${model} (profile ${params.profile}), ${helperPlacement(details)}, working in ${folder}.${waiting}${asks} Each time it stops, its timeline arrives here as a message. ${steerHelperGuidance} ${launchedHelperGuidance}`,
           },
         ],
         details,
