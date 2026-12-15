@@ -15,102 +15,107 @@ afterEach(() => {
   else process.env.HC_TERMINAL_ID = oldParent;
 });
 
-test("core shell keeps output, labels, resize, input and completion on the Pi session", async () => {
-  process.env.HC_TERMINAL_ID = "t1";
-  let callbacks: HerdrCallbacks | undefined;
-  const labels: HerdrShellLabel[] = [];
-  const writes: string[] = [];
-  const coreProcess = {
-    close() {},
-    listen: (cb: HerdrCallbacks) => {
-      callbacks = cb;
-    },
-    write: (data: string) => {
-      writes.push(data);
-    },
-    updateLabel: async (label: HerdrShellLabel) => {
-      labels.push(label);
-    },
-    stop: async () => {
-      callbacks?.end(0, null, "exited");
-    },
-  };
-  let runOptions: CoreRunOptions | undefined;
-  const connection: CoreConnection = {
-    close() {},
-    async call() {
-      return {};
-    },
-    send() {},
-    onStream() {
-      return () => {};
-    },
-    onDisconnect() {
-      return () => {};
-    },
-  };
-  const backend: CoreBackend = {
-    async connect() {
-      return connection;
-    },
-    async run(_client, options) {
-      runOptions = options;
-      return coreProcess;
-    },
-  };
-  const manager = new TerminalSessionManager(() => "123456abcdef", backend);
-  const command = "echo hello";
-  const session = await manager.startCore({
-    origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "agent" },
-    command,
-    name: "old",
-    background: false,
-    cwd: "/tmp",
-    shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
-    tool: "bash",
-    cols: 40,
-    rows: 5,
-  });
-  expect(session).toBeDefined();
-  if (!session || !callbacks) throw new Error("missing stream");
-  const stream: HerdrCallbacks = callbacks;
-  expect(runOptions?.label).toMatchObject({
-    session: "123456abcdef",
-    agent: "agent",
-    tool: "bash",
-    name: "old",
-    command,
-    background: false,
-  });
-  await stream.paint(Buffer.from("paint"));
-  await stream.data(Buffer.from("live\r\n"));
-  await session.screenReady;
-  expect(session.output).toContain("live");
-  expect(session.output).not.toContain("paint");
-  expect(manager.screenTail(session).join(" ")).toContain("paintlive");
-  stream.resize(30, 4);
-  await stream.paint(Buffer.from("\u001b[2J\u001b[Hnew"));
-  await session.screenReady;
-  expect(session.cols).toBe(30);
-  expect(session.rows).toBe(4);
-  expect(manager.screenTail(session).join(" ")).toContain("new");
-  await manager.write(session.source, "input");
-  expect(writes).toEqual(["input"]);
-  manager.rename(session.source, "renamed");
-  await Promise.resolve();
-  expect(labels.at(-1)).toMatchObject({ name: "renamed" });
-  const foreground = await manager.waitForForeground(session.source, { timeoutMs: 1 });
-  expect(foreground.reason).toBe("timeout");
-  await Promise.resolve();
-  expect(labels.at(-1)).toMatchObject({ name: "renamed", background: true });
-  const lengthBeforeLoss = session.output.length;
-  stream.outputLost();
-  expect(session.output.length).toBeGreaterThan(lengthBeforeLoss);
-  stream.end(0, null, "exited");
-  expect((await manager.wait(session.source)).status).toBe("completed");
-  await manager.delete(session.source);
-  await manager.dispose();
-});
+test.each([0, 124, 137])(
+  "core shell keeps output, labels, resize, input and completion for exit %i",
+  async (exitCode) => {
+    process.env.HC_TERMINAL_ID = "t1";
+    let callbacks: HerdrCallbacks | undefined;
+    const labels: HerdrShellLabel[] = [];
+    const writes: string[] = [];
+    const coreProcess = {
+      close() {},
+      listen: (cb: HerdrCallbacks) => {
+        callbacks = cb;
+      },
+      write: (data: string) => {
+        writes.push(data);
+      },
+      updateLabel: async (label: HerdrShellLabel) => {
+        labels.push(label);
+      },
+      stop: async () => {
+        callbacks?.end(0, null, "exited");
+      },
+    };
+    let runOptions: CoreRunOptions | undefined;
+    const connection: CoreConnection = {
+      close() {},
+      async call() {
+        return {};
+      },
+      send() {},
+      onStream() {
+        return () => {};
+      },
+      onDisconnect() {
+        return () => {};
+      },
+    };
+    const backend: CoreBackend = {
+      async connect() {
+        return connection;
+      },
+      async run(_client, options) {
+        runOptions = options;
+        return coreProcess;
+      },
+    };
+    const manager = new TerminalSessionManager(() => "123456abcdef", backend);
+    const command = "echo hello";
+    const session = await manager.startCore({
+      origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "agent" },
+      command,
+      name: "old",
+      background: false,
+      cwd: "/tmp",
+      shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
+      tool: "bash",
+      cols: 40,
+      rows: 5,
+    });
+    expect(session).toBeDefined();
+    if (!session || !callbacks) throw new Error("missing stream");
+    const stream: HerdrCallbacks = callbacks;
+    expect(runOptions?.label).toMatchObject({
+      session: "123456abcdef",
+      agent: "agent",
+      tool: "bash",
+      name: "old",
+      command,
+      background: false,
+    });
+    await stream.paint(Buffer.from("paint"));
+    await stream.data(Buffer.from("live\r\n"));
+    await session.screenReady;
+    expect(session.output).toContain("live");
+    expect(session.output).not.toContain("paint");
+    expect(manager.screenTail(session).join(" ")).toContain("paintlive");
+    stream.resize(30, 4);
+    await stream.paint(Buffer.from("\u001b[2J\u001b[Hnew"));
+    await session.screenReady;
+    expect(session.cols).toBe(30);
+    expect(session.rows).toBe(4);
+    expect(manager.screenTail(session).join(" ")).toContain("new");
+    await manager.write(session.source, "input");
+    expect(writes).toEqual(["input"]);
+    manager.rename(session.source, "renamed");
+    await Promise.resolve();
+    expect(labels.at(-1)).toMatchObject({ name: "renamed" });
+    const foreground = await manager.waitForForeground(session.source, { timeoutMs: 1 });
+    expect(foreground.reason).toBe("timeout");
+    await Promise.resolve();
+    expect(labels.at(-1)).toMatchObject({ name: "renamed", background: true });
+    const lengthBeforeLoss = session.output.length;
+    stream.outputLost();
+    expect(session.output.length).toBeGreaterThan(lengthBeforeLoss);
+    stream.end(exitCode, null, "exited");
+    const completed = await manager.wait(session.source);
+    expect(completed.status).toBe(exitCode === 0 ? "completed" : "failed");
+    expect(completed.completionReason).toBe(exitCode === 0 ? undefined : "timeout");
+    await manager.delete(session.source);
+    await manager.dispose();
+  },
+);
 
 test("uncertain run is a failed session, never a fallback", async () => {
   process.env.HC_TERMINAL_ID = "t1";

@@ -381,6 +381,7 @@ export class TerminalSessionManager {
         },
         end: (code, signal) => {
           if (code !== null) current.exitCode = code;
+          if (code === 124 || code === 137) current.completionReason = "timeout";
           if (signal !== null && signal !== 0) current.signal = signal;
           const status =
             current.status === "stopping" ? "stopped" : code === 0 ? "completed" : "failed";
