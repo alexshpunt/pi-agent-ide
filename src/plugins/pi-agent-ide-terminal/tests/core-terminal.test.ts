@@ -1,0 +1,156 @@
+import { expect, test } from "vitest";
+import {
+  HerdrTerminal,
+  type CoreConnection,
+  type HerdrCallbacks,
+} from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
+
+test("negotiates paint boundaries and separates replacement paints from live output", async () => {
+  let request: Record<string, unknown> | undefined;
+  let stream: ((kind: number, payload: Buffer) => void | Promise<void>) | undefined;
+  const connection: CoreConnection = {
+    close() {},
+    async call(method, params) {
+      if (method === "terminal.run") {
+        request = params;
+        return {
+          address: "t1",
+          channel: 4,
+          observer_input: true,
+          env_replace: true,
+          loss_notifications: true,
+          paint_end: true,
+          resize_notifications: true,
+        };
+      }
+      return {};
+    },
+    send() {},
+    onStream(_channel, handler) {
+      stream = handler;
+      return () => {};
+    },
+    onDisconnect() {
+      return () => {};
+    },
+  };
+  const terminal = await HerdrTerminal.run(connection, {
+    parent: "t0",
+    argv: ["sh"],
+    cwd: "/tmp",
+    env: {},
+    cols: 80,
+    rows: 24,
+    label: {
+      version: 1,
+      session: "session",
+      agent: "agent",
+      tool: "bash",
+      background: false,
+      started: "now",
+      command: "sh",
+      name: null,
+    },
+  });
+  expect(request?.attach).toMatchObject({
+    paint_end: true,
+    loss_notifications: true,
+    resize_notifications: true,
+  });
+  const events: string[] = [];
+  const callbacks: HerdrCallbacks = {
+    paint: (data) => {
+      events.push(`paint:${data.toString()}`);
+    },
+    data: (data) => {
+      events.push(`data:${data.toString()}`);
+    },
+    resize: (cols, rows) => {
+      events.push(`resize:${cols}x${rows}`);
+    },
+    outputLost: () => {
+      events.push("lost");
+    },
+    inputRejected() {},
+    end: (code) => {
+      events.push(`end:${code}`);
+    },
+    disconnect(error) {
+      throw error;
+    },
+  };
+  terminal.listen(callbacks);
+  if (!stream) throw new Error("Missing stream");
+  const deliver = stream;
+  await deliver(0, Buffer.from("initial"));
+  await deliver(10, Buffer.alloc(0));
+  await deliver(0, Buffer.from("before"));
+  await deliver(8, Buffer.alloc(0));
+  await deliver(3, Buffer.from([80, 0, 24, 0]));
+  await deliver(0, Buffer.from("replacement"));
+  await deliver(10, Buffer.alloc(0));
+  await deliver(0, Buffer.from("after"));
+  await deliver(2, Buffer.from(JSON.stringify({ reason: "exited", exit_code: 7, signal: null })));
+  expect(events).toEqual([
+    "paint:initial",
+    "data:before",
+    "lost",
+    "resize:80x24",
+    "paint:replacement",
+    "data:after",
+    "end:7",
+  ]);
+});
+
+test.each(["paint_end", "env_replace", "observer_input"])(
+  "rejects a run when Core does not confirm %s",
+  async (missing) => {
+    let killed = false;
+    const connection: CoreConnection = {
+      close() {},
+      async call(method) {
+        if (method === "terminal.kill") {
+          killed = true;
+          return {};
+        }
+        return {
+          address: "t1",
+          channel: 4,
+          observer_input: missing !== "observer_input",
+          env_replace: missing !== "env_replace",
+          paint_end: missing !== "paint_end",
+          loss_notifications: true,
+          resize_notifications: true,
+        };
+      },
+      send() {},
+      onStream() {
+        return () => {};
+      },
+      onDisconnect() {
+        return () => {};
+      },
+    };
+    await expect(
+      HerdrTerminal.run(connection, {
+        parent: "t0",
+        argv: ["sh"],
+        cwd: "/tmp",
+        env: {},
+        cols: 80,
+        rows: 24,
+        label: {
+          version: 1,
+          session: "session",
+          agent: "agent",
+          tool: "bash",
+          background: false,
+          started: "now",
+          command: "sh",
+          name: null,
+        },
+      }),
+    ).rejects.toBeInstanceOf(Error);
+    expect(killed).toBe(true);
+  },
+);

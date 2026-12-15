@@ -1,6 +1,10 @@
 import type { IPty } from "node-pty";
 import type { Terminal } from "@xterm/headless";
 import type { SshProcessChannel } from "#src/backend/ssh-channel.ts";
+import type {
+  HerdrShellLabel,
+  CoreProcess,
+} from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
 
 export type TerminalWaitReason = "timeout" | "interactive" | "steering";
 export type TerminalWaitOutcomeReason = TerminalWaitReason | "aborted";
@@ -42,10 +46,11 @@ export interface TerminalSession {
   readonly cwd: string;
   readonly shell: ShellProfile;
   readonly startedAt: number;
-  readonly cols: number;
-  readonly rows: number;
+  cols: number;
+  rows: number;
   readonly fullOutputPath: string;
   readonly process?: IPty;
+  readonly core?: { readonly process: CoreProcess; label: HerdrShellLabel };
   /** Remote channels never populate the native local process field. */
   readonly remote?: { readonly target: string; readonly process: SshProcessChannel };
   readonly screen: Terminal;
