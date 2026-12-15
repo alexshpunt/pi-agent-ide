@@ -40,7 +40,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
         no_notify: true,
       })) as { address: string };
       process.env.HC_TERMINAL_ID = parent.address;
-      bridge = await BridgeHarness.start({ manager });
+      bridge = await BridgeHarness.start({ manager, owner: () => "agent" });
       await bridge.ready();
       const session = await manager.startCore({
         origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "agent" },
