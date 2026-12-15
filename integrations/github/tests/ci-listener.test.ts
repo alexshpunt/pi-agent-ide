@@ -22,7 +22,7 @@ afterEach(async () => {
   else process.env.PI_GITHUB_BROKER_SOCKET = oldSocket;
 });
 
-async function setup(binding: unknown) {
+async function setup(binding: unknown, pendingEvent?: { id: string; project: string }) {
   const dir = await mkdtemp(join(tmpdir(), "ci-listener-"));
   dirs.push(dir);
   await writeFile(join(dir, ".linear-project"), JSON.stringify(binding));
@@ -30,6 +30,7 @@ async function setup(binding: unknown) {
   const sessionFile = join(dir, "session.jsonl");
   process.env.PI_GITHUB_BROKER_SOCKET = socketPath;
   const received: unknown[] = [];
+  const pending = pendingEvent ? [pendingEvent] : [];
   let client: Socket | undefined;
   const server = createServer((socket) => {
     sockets.push(socket);
@@ -39,7 +40,22 @@ async function setup(binding: unknown) {
       buffer += data.toString();
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
-      for (const line of lines) received.push(JSON.parse(line));
+      for (const line of lines) {
+        const frame = JSON.parse(line) as { type: string; projects?: string[]; id?: string };
+        received.push(frame);
+        if (frame.type === "subscribe") {
+          for (const event of pending) {
+            if (frame.projects?.includes(event.project)) {
+              socket.write(
+                `${JSON.stringify({ type: "ci", ...event, message: "fixture-ci-message" })}\n`,
+              );
+            }
+          }
+        } else if (frame.type === "ack") {
+          const index = pending.findIndex((event) => event.id === frame.id);
+          if (index !== -1) pending.splice(index, 1);
+        }
+      }
     });
   });
   servers.push(server);
@@ -104,6 +120,7 @@ async function setup(binding: unknown) {
     stop,
     received,
     sendMessage,
+    pending,
     client: clientSocket,
     deliver,
     persist,
@@ -362,26 +379,29 @@ it.each([
   const previousOwner = process.env.PI_HERDR_RPC_OWNER;
   process.env.HERDR_GUEST = "1";
   process.env.PI_HERDR_RPC_OWNER = String(process.ppid);
-  const test = await setup({ listen: channel, project: "p1" });
+  const event = { id: "pending-event", project };
+  const test = await setup({ listen: channel, project: "p1" }, event);
   try {
     await test.start(mode);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(test.client()).toBeUndefined();
     expect(test.received).toEqual([]);
     expect(test.sendMessage).not.toHaveBeenCalled();
+    expect(test.pending).toEqual([event]);
 
     delete process.env.HERDR_GUEST;
     await test.start(mode);
     await vi.waitFor(() =>
       expect(test.received).toEqual([{ type: "subscribe", projects: [project] }]),
     );
-    test.deliver("pending-event", project);
     await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(1));
+    expect(test.pending).toEqual([event]);
     expect(test.received).not.toContainEqual({ type: "ack", id: "pending-event" });
     await test.persist("pending-event");
     await vi.waitFor(() =>
       expect(test.received).toContainEqual({ type: "ack", id: "pending-event" }),
     );
+    expect(test.pending).toEqual([]);
   } finally {
     await test.stop();
     if (previousGuest === undefined) delete process.env.HERDR_GUEST;
