@@ -75,6 +75,7 @@ export interface TerminalSession {
 }
 
 export interface TerminalSessionSnapshot {
+  readonly herdrTerminal?: string;
   readonly origin?: TerminalExecutionOrigin;
   readonly id: string;
   readonly name?: string;

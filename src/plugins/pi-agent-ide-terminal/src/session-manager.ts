@@ -176,6 +176,9 @@ export class TerminalSessionManager {
       id: session.id,
       ...(session.name === undefined ? {} : { name: session.name }),
       source: session.source,
+      ...(session.core?.process.address === undefined
+        ? {}
+        : { herdrTerminal: session.core.process.address }),
       ...(session.origin === undefined ? {} : { origin: session.origin }),
       command: session.command,
       cwd: session.cwd,

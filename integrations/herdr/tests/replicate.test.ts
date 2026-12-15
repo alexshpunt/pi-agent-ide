@@ -2507,9 +2507,10 @@ describe("replica watcher", () => {
         details: { terminal: "t6", owner: "owner", final: true },
       },
     ];
+    const setStatus = vi.fn();
     const ctx = {
       cwd: "/repo",
-      ui: { setStatus() {} },
+      ui: { setStatus },
       sessionManager: { getBranch: () => branch, getEntries: () => branch },
     };
     reloaded.watcher.restore(ctx as never);
@@ -2528,6 +2529,7 @@ describe("replica watcher", () => {
     await expect(reloaded.service.send("herdr:t9", "continue")).resolves.toBeUndefined();
     expect(replica.ownedBy).toBe("owner");
     reloaded.watcher.dispose();
+    expect(setStatus.mock.calls.some(([key]) => key === "herdr-replicas")).toBe(false);
   });
 
   it("suppresses a local reminder during active work and sends one reminder after it ends", async () => {

@@ -53,6 +53,7 @@ test("negotiates paint boundaries and separates replacement paints from live out
       name: null,
     },
   });
+  expect(terminal.address).toBe("t1");
   expect(request?.attach).toMatchObject({
     paint_end: true,
     loss_notifications: true,

@@ -269,6 +269,7 @@ export function registerTerminalTools(
             return terminalResult(manager.snapshot(session));
           }
           if (session.status === "failed") return terminalResult(manager.snapshot(session));
+          onUpdate?.(terminalPreview(manager.snapshot(session), nameRejection));
           const steering = new AbortController();
           foregroundWaits.add(steering);
           let outcome;

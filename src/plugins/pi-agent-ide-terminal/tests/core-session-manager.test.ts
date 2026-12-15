@@ -359,6 +359,7 @@ test("remote Windows Core receives a native working directory", async () => {
   ]).resolve("ssh://win/C:/Users/test");
   if (!remote) throw new Error("Invalid Windows fixture");
   let received: CoreRunOptions | undefined;
+  let callbacks: HerdrCallbacks | undefined;
   const connection: CoreConnection = {
     close() {},
     async call() {
@@ -394,7 +395,18 @@ test("remote Windows Core receives a native working directory", async () => {
     },
     async run(_client, options) {
       received = options;
-      throw new Error("fixture");
+      return {
+        address: "win/t123",
+        close() {},
+        listen(value) {
+          callbacks = value;
+        },
+        write() {},
+        async stop() {
+          callbacks?.end(0, null, "exited");
+        },
+        async updateLabel() {},
+      };
     },
   });
   const { session } = await manager.startRemoteCore({
@@ -406,6 +418,7 @@ test("remote Windows Core receives a native working directory", async () => {
   });
   expect(received?.cwd).toBe("C:\\Users\\test");
   expect(session?.cwd).toBe("ssh://win/C:/Users/test");
+  expect(session && manager.snapshot(session).herdrTerminal).toBe("win/t123");
   if (session) await manager.delete(session.source);
   await manager.dispose();
 });
