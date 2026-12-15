@@ -69,6 +69,30 @@ function validRun(value: unknown): value is ApiRun {
   );
 }
 
+function queuedDelivery(event: PendingCi, now = Date.now()): PendingCi {
+  const created = event.createdAt;
+  if (
+    typeof created !== "number" ||
+    !Number.isFinite(created) ||
+    !Number.isFinite(new Date(created).getTime())
+  ) {
+    return { ...event, message: `[Queued notification; original time unknown]\n${event.message}` };
+  }
+  const elapsed = now - created;
+  if (elapsed < 60_000) return event;
+  const units: [number, string][] = [
+    [86_400_000, "day"],
+    [3_600_000, "hour"],
+    [60_000, "minute"],
+  ];
+  const [size, unit] = units.find(([size]) => elapsed >= size) ?? [60_000, "minute"];
+  const count = Math.floor(elapsed / size);
+  return {
+    ...event,
+    message: `[Queued ${count} ${unit}${count === 1 ? "" : "s"} ago, at ${new Date(created).toISOString()}]\n${event.message}`,
+  };
+}
+
 function withPending(
   state: BrokerState,
   project: string,
@@ -76,7 +100,14 @@ function withPending(
   ci?: { kind: "red" | "green"; repository: string },
 ): PendingCi {
   if (ci?.kind === "green") cancelUnheard(state, project, ci.repository);
-  const pending: PendingCi = { type: "ci", id: randomUUID(), project, message, ...ci };
+  const pending: PendingCi = {
+    type: "ci",
+    id: randomUUID(),
+    project,
+    message,
+    createdAt: Date.now(),
+    ...ci,
+  };
   state.pending.push(pending);
   return pending;
 }
@@ -244,11 +275,11 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     onSubscribe: (client: BrokerClient, projects: string[], deploy: boolean) =>
       serial(async () => {
         for (const event of store.state.pending)
-          if (projects.includes(event.project)) client.send(event);
+          if (projects.includes(event.project)) client.send(queuedDelivery(event));
         if (deploy)
           for (const event of store.state.deploys ?? []) client.send({ type: "deploy", ...event });
       }),
-    onDeployResult: (client, seq, message) =>
+    onDeployResult: (client, seq, message, alarm) =>
       serial(async () => {
         const event = store.state.deploys?.find((item) => item.seq === seq);
         if (event) {
@@ -273,7 +304,11 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
                     : undefined,
                 );
           if (pending) pending.source = "deploy";
+          const alarmPending =
+            alarm === undefined ? undefined : withPending(state, alarmProject, alarm);
+          if (alarmPending) alarmPending.source = "deploy";
           await commit(state, pending);
+          if (alarmPending) socket.sendCi(alarmPending.project, alarmPending);
         }
         client.send({ type: "deploy-result-ack", seq });
       }),

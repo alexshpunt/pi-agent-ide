@@ -23,9 +23,10 @@ it("retains a default branch push while the deploy client is offline and persist
     JSON.stringify({ workspace: "acme", project: "p1" }),
   );
   const executable = join(dir, "instance");
+  const invalidInventory = join(dir, "invalid-inventory");
   await writeFile(
     executable,
-    `#!/usr/bin/env node\nconst args = process.argv.slice(2);\nconsole.log(JSON.stringify(args.includes('--list') ? [{part:'part1',repository:'acme/repo',checkout:'/fixture',branch:'develop'}] : [{part:'part1',status:'failed',from:'old',sha:'new',step:'step-fixture',output:'output-fixture'}]));\nif (!args.includes('--list')) process.exitCode = 1;\n`,
+    `#!/usr/bin/env node\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nconst invalid = fs.existsSync(${JSON.stringify(invalidInventory)});\nif (invalid && args.includes('--list')) { console.error('inventory-fixture'); console.log('broken-fixture'); process.exitCode = 2; }\nelse { console.log(JSON.stringify(args.includes('--list') ? [{part:'part1',repository:'acme/repo',checkout:'/fixture',branch:'develop'}] : [{part:'part1',status:invalid ? 'installed' : 'failed',from:'old',sha:'new',step:'step-fixture',output:'output-fixture'}])); if (!args.includes('--list') && !invalid) process.exitCode = 1; }\n`,
   );
   await chmod(executable, 0o700);
   const stateFile = join(dir, "state.json");
@@ -138,6 +139,19 @@ it("retains a default branch push while the deploy client is offline and persist
           0,
         ),
       );
+      await writeFile(invalidInventory, "");
+      response?.write(
+        `id: 2\nevent: github\ndata: ${JSON.stringify({ ...event, seq: 2, delivery: "fixture-2" })}\n\n`,
+      );
+      await vi.waitFor(async () => {
+        const state = JSON.parse(await readFile(stateFile, "utf8")) as BrokerState;
+        expect(state.seq).toBe(2);
+        expect(state.deploys).toHaveLength(0);
+        expect(state.pending).toHaveLength(1);
+        expect(state.pending[0].project).toBe(":alarms");
+        expect(state.pending[0].message).toContain("broken-fixture");
+        expect(state.pending[0].message).toContain("inventory-fixture");
+      });
     } finally {
       listener.destroy();
     }

@@ -205,7 +205,12 @@ export interface BrokerSocketOptions {
   path: string;
   onSubscribe(client: BrokerClient, projects: string[], deploy: boolean): void | Promise<void>;
   onAck(client: BrokerClient, id: string): void | Promise<void>;
-  onDeployResult?(client: BrokerClient, seq: number, message?: string): void | Promise<void>;
+  onDeployResult?(
+    client: BrokerClient,
+    seq: number,
+    message?: string,
+    alarm?: string,
+  ): void | Promise<void>;
 }
 
 export interface BrokerSocket {
@@ -266,9 +271,11 @@ export async function createBrokerSocket(options: BrokerSocketOptions): Promise<
               sequence(message.seq) &&
               (message.message === undefined ||
                 (typeof message.message === "string" && message.message.length <= 100_000)) &&
+              (message.alarm === undefined ||
+                (typeof message.alarm === "string" && message.alarm.length <= 100_000)) &&
               options.onDeployResult
             ) {
-              await options.onDeployResult(client, message.seq, message.message);
+              await options.onDeployResult(client, message.seq, message.message, message.alarm);
             } else if (message.type === "ack" && typeof message.id === "string") {
               await options.onAck(client, message.id);
             } else throw new Error("Invalid client message");
