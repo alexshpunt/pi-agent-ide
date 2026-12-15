@@ -196,6 +196,7 @@ export function registerSubagent(
           "herdr:",
           "Give the sub-agent an absolute folder, or omit folder to use yours.",
         );
+      const guest = overlaps(folder, ctx.cwd);
       const since = Date.now();
       // One call is one launch: a retried call with the same ID reuses its receipt instead of starting a second agent.
       const requestId =
@@ -212,12 +213,13 @@ export function registerSubagent(
             folder,
             profile: params.profile,
             askUser,
+            ...(guest ? { guest: true } : {}),
             ...(params.machine !== undefined ? { machine: params.machine } : {}),
             ...(params.model !== undefined ? { model: params.model } : {}),
             ...(params.thinking !== undefined ? { thinking: params.thinking } : {}),
             ...(params.fallbackModel !== undefined ? { fallbackModel: params.fallbackModel } : {}),
             task: await watcher.service.tagged(
-              subagentAssignment(params.name, params.task, overlaps(folder, ctx.cwd), askUser),
+              subagentAssignment(params.name, params.task, guest, askUser),
             ),
           },
           "herdr:",
