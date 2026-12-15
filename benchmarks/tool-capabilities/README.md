@@ -171,7 +171,7 @@ The `debug-roundtrip` case uses CRLF source to exercise breakpoint placement thr
 
 The `compose.shell-first-use-input` and `compose.debug-first-use-controls` capabilities use fresh-session roundtrips after deferred terminal/debugger metadata becomes available. Bash activates terminal guidance on first use. Native `tool_search` activates debugger guidance from its loaded results; Codemode `searchTools` and `describeTool` do not activate it until an actual debug call. These paid routes validate the follow-up operations and reference reuse. Deterministic real-Pi cases check schema publication, composition, restoration and exclusions; a paid route does not inspect serialized schemas or prove cache savings. Unrun direct and Codemode routes remain unverified.
 
-The `shell-roundtrip` routes check that Read includes the final line from a background Bash command. The stalled-reader regression and real-Pi foreground and background runs check exit draining, complete logs and completion notices without inference. The revised paid routes remain unverified.
+The `shell-roundtrip` routes check that Read includes the final line from a background Bash command. The stalled-reader regression and real-Pi foreground and background runs check exit draining, complete logs and completion notices without inference. The Core-backed shell transport, fallback and lifecycle are checked by focused tests and opt-in real-Core integration tests; the paid cases do not provision Core and do not verify its terminal ownership or screen behavior. The revised paid routes remain unverified.
 
 ### Case prerequisites
 

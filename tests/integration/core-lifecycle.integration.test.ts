@@ -23,6 +23,7 @@ afterAll(restore);
 type TerminalRecord = {
   address: string;
   state: string;
+  parent?: string;
   labels?: Record<string, string>;
 };
 type TerminalList = { terminals: TerminalRecord[] };
@@ -135,6 +136,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       });
       expect(owned).toHaveLength(1);
       expect(owned[0]?.state).toBe("live");
+      expect(owned[0]?.parent).toBe(parent.address);
       const address = owned[0]?.address;
       expect(address).toBeTruthy();
       const deadline = Date.now() + 10_000;
