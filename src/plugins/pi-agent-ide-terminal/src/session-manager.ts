@@ -312,14 +312,15 @@ export class TerminalSessionManager {
   }): Promise<{ session?: TerminalSession; notice?: string }> {
     const target = options.remote.location.target;
     if (!globalThis.process.env.HC_TERMINAL_ID || !options.origin) return {};
+    const route = JSON.stringify([options.origin.sessionId, target]);
     const fallback = (): { notice?: string } => {
-      if (this.#remoteCoreNoticed.has(target)) return {};
-      this.#remoteCoreNoticed.add(target);
+      if (this.#remoteCoreNoticed.has(route)) return {};
+      this.#remoteCoreNoticed.add(route);
       return {
         notice: `Herdr routing is unavailable for ${target}; using SSH instead. This session will not be visible in Herdr.`,
       };
     };
-    if (this.#remoteCoreDisabled.has(target)) return fallback();
+    if (this.#remoteCoreDisabled.has(route)) return fallback();
     const client = await this.coreBackend.connect();
     if (!client) return fallback();
     let match;
@@ -339,7 +340,7 @@ export class TerminalSessionManager {
       displayCwd: options.remote.location.source,
       shell: remoteShellProfile(targetOs(options.remote.backend.target)),
       on: match.name,
-      remoteTarget: target,
+      remoteRoute: route,
       connection: client,
     });
     if (!session) return fallback();
@@ -357,7 +358,7 @@ export class TerminalSessionManager {
     readonly tool: HerdrShellLabel["tool"];
     readonly on?: string;
     readonly displayCwd?: string;
-    readonly remoteTarget?: string;
+    readonly remoteRoute?: string;
     readonly connection?: CoreConnection;
     readonly cols?: number;
     readonly rows?: number;
@@ -460,8 +461,8 @@ export class TerminalSessionManager {
       return current;
     } catch (error) {
       client.close();
-      if (options.remoteTarget !== undefined && error instanceof CoreCapabilityMismatch)
-        this.#remoteCoreDisabled.add(options.remoteTarget);
+      if (options.remoteRoute !== undefined && error instanceof CoreCapabilityMismatch)
+        this.#remoteCoreDisabled.add(options.remoteRoute);
       if (
         options.on !== undefined &&
         session === undefined &&

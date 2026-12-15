@@ -393,3 +393,68 @@ test.each(["needs_update", "uncertain", "mismatch"])(
     await manager.dispose();
   },
 );
+
+test("remote fallback notices and capability disablement are scoped to each Pi session", async () => {
+  process.env.HC_TERMINAL_ID = "t1";
+  const remote = new SshBackendRegistry([{ id: "box", host: "box", workspace: "/work" }]).resolve(
+    "ssh://box/work",
+  );
+  if (!remote) throw new Error("Invalid SSH fixture");
+  let runs = 0;
+  const connection: CoreConnection = {
+    close() {},
+    async call() {
+      return {
+        machines: [
+          {
+            name: "box",
+            target: "box",
+            via: false,
+            features: [
+              "run_attach",
+              "observer_input",
+              "loss_notifications",
+              "paint_end",
+              "resize_notifications",
+            ],
+          },
+        ],
+      };
+    },
+    send() {},
+    onStream() {
+      return () => {};
+    },
+    onDisconnect() {
+      return () => {};
+    },
+  };
+  const manager = new TerminalSessionManager(undefined, {
+    async connect() {
+      return connection;
+    },
+    async run() {
+      runs++;
+      throw new CoreCapabilityMismatch("fixture");
+    },
+  });
+  const options = {
+    origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "first" },
+    command: "true",
+    background: false,
+    remote,
+    tool: "bash" as const,
+  };
+  const first = await manager.startRemoteCore(options);
+  expect(first.session?.status).toBe("failed");
+  expect((await manager.startRemoteCore(options)).notice).toBeDefined();
+  expect((await manager.startRemoteCore(options)).notice).toBeUndefined();
+  const secondOptions = { ...options, origin: { ...options.origin, sessionId: "second" } };
+  const second = await manager.startRemoteCore(secondOptions);
+  expect(second.session?.status).toBe("failed");
+  expect(runs).toBe(2);
+  expect((await manager.startRemoteCore(secondOptions)).notice).toBeDefined();
+  if (first.session) await manager.delete(first.session.source);
+  if (second.session) await manager.delete(second.session.source);
+  await manager.dispose();
+});
