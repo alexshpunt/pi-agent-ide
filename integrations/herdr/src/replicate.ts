@@ -536,18 +536,6 @@ export class ReplicaWatcher {
   get service() {
     return this.waiter.service;
   }
-  private updateStatus(): void {
-    const kinds = [...this.follows.values()].map((follow) => follow.kind);
-    const parts = [
-      ["Replicas", kinds.filter((kind) => kind === "replica").length],
-      ["Sub-agents", kinds.filter((kind) => kind === "subagent").length],
-    ] as const;
-    const text = parts
-      .filter(([, count]) => count)
-      .map(([label, count]) => `${label}: ${count}`)
-      .join(" · ");
-    this.context?.ui.setStatus("herdr-replicas", text || undefined);
-  }
 
   /** Install a committed watch before accepting its notice, without making an App call. */
   applyTransfer(event: WatchChange): boolean {
@@ -564,7 +552,6 @@ export class ReplicaWatcher {
       if (beforeTransfer(follow.epoch, key, event)) this.stopFollow(key, follow);
     }
     if (event.kind === "gain") this.follow(transferredReplica(event), ctx.cwd, true);
-    else this.updateStatus();
     return true;
   }
 
@@ -922,7 +909,7 @@ export class ReplicaWatcher {
         revision: epoch.revision,
       });
     }
-    this.updateStatus();
+
     // A gain arrives while the App holds the fence. Register it now; read App state next tick.
     const start = () => {
       if (controller.signal.aborted) return;
@@ -934,7 +921,6 @@ export class ReplicaWatcher {
           if (this.follows.get(replica.terminal)?.controller === controller) {
             this.follows.delete(replica.terminal);
             this.service.unadopt(replica.terminal, owner, true);
-            this.updateStatus();
           }
         });
     };
@@ -1059,7 +1045,6 @@ export class ReplicaWatcher {
           owner,
           ...(original?.transferred && { ownershipEpoch: epoch }),
         });
-        this.updateStatus();
       }
     }
     return { terminal, action };
@@ -1088,7 +1073,6 @@ export class ReplicaWatcher {
       ...(follow?.transferred && { ownershipEpoch: follow.epoch }),
       ...mark,
     });
-    this.updateStatus();
   }
 
   /**
@@ -1110,7 +1094,6 @@ export class ReplicaWatcher {
 
   stopAll(): void {
     for (const [terminal, follow] of this.follows) this.stopFollow(terminal, follow);
-    this.updateStatus();
   }
 
   private async deliver(

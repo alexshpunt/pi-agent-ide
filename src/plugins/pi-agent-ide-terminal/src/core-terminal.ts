@@ -71,6 +71,7 @@ export interface CoreConnection {
 }
 
 export interface CoreProcess {
+  readonly address?: string;
   close(): void;
   listen(callbacks: HerdrCallbacks): void;
   write(data: string): void;
@@ -100,14 +101,14 @@ export class CoreCapabilityMismatch extends Error {}
 /** A dedicated connection is retained with its session across extension reloads. */
 export class HerdrTerminal {
   readonly #client: CoreConnection;
-  readonly #address: string;
+  readonly address: string;
   readonly #channel: number;
   #closed = false;
   #labels: Promise<void> = Promise.resolve();
 
   constructor(client: CoreConnection, address: string, channel: number) {
     this.#client = client;
-    this.#address = address;
+    this.address = address;
     this.#channel = channel;
   }
 
@@ -254,7 +255,7 @@ export class HerdrTerminal {
   }
 
   async stop(): Promise<void> {
-    if (!this.#closed) await this.#client.call("terminal.kill", { terminal: this.#address });
+    if (!this.#closed) await this.#client.call("terminal.kill", { terminal: this.address });
   }
 
   updateLabel(label: HerdrShellLabel): Promise<void> {
@@ -263,7 +264,7 @@ export class HerdrTerminal {
       .then(async () => {
         if (!this.#closed)
           await this.#client.call("terminal.label", {
-            terminal: this.#address,
+            terminal: this.address,
             labels: { "pi.shell": JSON.stringify(label) },
             return_record: false,
           });
