@@ -1,7 +1,9 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { runChecks } from "./pre-push-checks.ts";
+import { CHECK_THREADS, runChecks } from "./pre-push-checks.ts";
 type BranchUpdate = { localOid: string; remoteRef: string; remoteOid: string };
 
 function git(...args: string[]): string {
@@ -73,9 +75,122 @@ export function filesForPush(input: string): string[] {
   return updates.length ? changedFiles(updates) : [];
 }
 
+export function checkPush(
+  input: string,
+  host = hostname(),
+  ci = Boolean(process.env.CI),
+  wait: (ms: number) => void = (ms) => {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  },
+): void {
+  const updates = branchUpdates(input);
+  const first = updates[0];
+  if (!first) return;
+  const paths = changedFiles(updates);
+  const revision = first.localOid;
+  if (git("rev-parse", "HEAD") !== revision) throw new Error("The checked-out revision changed");
+  console.error(`pre-push: checking revision ${revision}`);
+  if (paths.length === 0) return;
+
+  if (ci || !host.toLowerCase().includes("laptop")) {
+    runChecks(paths);
+  } else {
+    const runner = path.join(homedir(), "dev/native-runner/scripts/route-check.mjs");
+    const encodedPaths = Buffer.from(JSON.stringify(paths)).toString("base64url");
+    const runRemote = () => {
+      if (!existsSync(runner)) return "unavailable";
+      const result = spawnSync(
+        process.execPath,
+        [
+          runner,
+          "--owner",
+          "pi-agent-ide-pre-push",
+          "--source",
+          process.cwd(),
+          "--revision",
+          revision,
+          "--",
+          "bash",
+          "-c",
+          'export PATH="$HOME/.local/bin:$PATH"; pnpm install --frozen-lockfile --config.optimistic-repeat-install=false && exec node --experimental-strip-types scripts/pre-push-run-checks.ts "$1"',
+          "pre-push",
+          encodedPaths,
+        ],
+        {
+          stdio: ["inherit", "pipe", "inherit"],
+          encoding: "utf8",
+          maxBuffer: 8 * 1024 * 1024,
+          env: {
+            ...process.env,
+            PI_WORKER_MEM: "4G",
+            PI_WORKER_WINDOWS_MEM: "1G",
+            PI_WORKER_DISK: "4G",
+            PI_WORKER_THREADS: String(CHECK_THREADS),
+          },
+        },
+      );
+      if (result.stdout) process.stdout.write(result.stdout);
+      if (!result.error && result.status === 0) return "passed";
+      // route-check emits these only when the remote command never started.
+      if (
+        result.status === 70 &&
+        /(?:^|\n)(?:\S+: cancelled job receipt recorded;[^\n]*\n\S+ waiting-for-[^\n]*|\S+ unreachable)\ncheck exit code: 70\s*$/.test(
+          result.stdout,
+        )
+      )
+        return "unavailable";
+      throw new Error("Required remote pre-push check failed or is unavailable", {
+        cause: result.error,
+      });
+    };
+    let remote = runRemote();
+    if (remote === "unavailable") {
+      console.error(
+        "pre-push: worker unavailable; retrying shortly before considering laptop capacity",
+      );
+      wait(30_000);
+      remote = runRemote();
+    }
+    if (remote === "unavailable") {
+      const capacity = spawnSync(
+        process.execPath,
+        [path.join(path.dirname(runner), "capacity.mjs"), "--json"],
+        {
+          encoding: "utf8",
+          timeout: 20_000,
+          maxBuffer: 8 * 1024 * 1024,
+        },
+      );
+      let laptopOk = false;
+      if (!capacity.error && capacity.status === 0) {
+        try {
+          const snapshot = JSON.parse(capacity.stdout) as { laptop?: { state?: unknown } } | null;
+          laptopOk = snapshot?.laptop?.state === "ok";
+        } catch {
+          // An invalid capacity result cannot authorize local work.
+        }
+      }
+      if (!laptopOk) throw new Error("Worker unavailable and laptop capacity is not confirmed");
+      if (
+        git("rev-parse", "HEAD") !== revision ||
+        git("status", "--porcelain", "--untracked-files=normal")
+      ) {
+        throw new Error("The checked-out revision or worktree changed while checks were running");
+      }
+      console.error("pre-push: worker unavailable; laptop capacity permits local checks");
+      runChecks(paths);
+    }
+  }
+  if (
+    git("rev-parse", "HEAD") !== revision ||
+    git("status", "--porcelain", "--untracked-files=normal")
+  ) {
+    throw new Error("The checked-out revision or worktree changed while checks were running");
+  }
+}
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    runChecks(filesForPush(readFileSync(0, "utf8")));
+    checkPush(readFileSync(0, "utf8"));
   } catch (error) {
     console.error(
       `Pre-push check failed: ${error instanceof Error ? error.message : String(error)}`,
