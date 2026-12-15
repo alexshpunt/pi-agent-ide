@@ -56,15 +56,34 @@ async function setup(binding: unknown) {
     if (!result) throw new Error(`Missing handler: ${name}`);
     return result;
   };
-  const start = (mode = "tui", persisted = true, cwd = dir) =>
-    handler("session_start")(
-      undefined as never,
+  const ready = () => handler("agent_end")(undefined as never, {} as never);
+  let idle = true;
+  let pendingMessages = false;
+  const setIdle = (value: boolean) => {
+    idle = value;
+  };
+  const setPendingMessages = (value: boolean) => {
+    pendingMessages = value;
+  };
+  const start = async (
+    mode = "tui",
+    persisted = true,
+    cwd = dir,
+    initiallyReady = true,
+    reason = "startup",
+  ) => {
+    await handler("session_start")(
+      { reason } as never,
       {
         cwd,
         mode,
+        isIdle: () => idle,
+        hasPendingMessages: () => pendingMessages,
         sessionManager: { getSessionFile: () => (persisted ? sessionFile : undefined) },
       } as never,
     );
+    if (initiallyReady) await ready();
+  };
   const stop = () => handler("session_shutdown")(undefined as never, {} as never);
   const persist = async (id: string) => {
     await appendFile(
@@ -78,7 +97,19 @@ async function setup(binding: unknown) {
       `${JSON.stringify({ type: "ci", id, project, message: "fixture-ci-message" })}\n`,
     );
   const clientSocket = () => client;
-  return { dir, start, stop, received, sendMessage, client: clientSocket, deliver, persist };
+  return {
+    dir,
+    start,
+    ready,
+    stop,
+    received,
+    sendMessage,
+    client: clientSocket,
+    deliver,
+    persist,
+    setIdle,
+    setPendingMessages,
+  };
 }
 
 it("subscribes from a nested directory using the nearest binding", async () => {
@@ -125,6 +156,110 @@ it("does not fall back past a nearer binding without a subscription", async () =
   await writeFile(join(inner, ".linear-project"), JSON.stringify({ project: "inner" }));
   await test.start("tui", true, cwd);
   expect(test.received).toEqual([]);
+  await test.stop();
+});
+
+it.each(["startup", "reload"])(
+  "wakes an idle session after the startup grace on %s",
+  async (reason) => {
+    const test = await setup({ listen: "ci", project: "p1" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await test.start("tui", true, test.dir, false, reason);
+      // Socket I/O uses real event-loop turns even while the clock is controlled.
+      for (let i = 0; i < 100 && !test.client(); i++) await new Promise(setImmediate);
+      expect(test.client()).toBeDefined();
+      test.deliver("idle-event");
+      for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+      expect(test.sendMessage).not.toHaveBeenCalled();
+      test.setPendingMessages(true);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(test.sendMessage).not.toHaveBeenCalled();
+      test.setPendingMessages(false);
+      test.setIdle(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(test.sendMessage).not.toHaveBeenCalled();
+      test.setIdle(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+      expect(test.sendMessage).toHaveBeenCalledTimes(1);
+      expect(test.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ details: { id: "idle-event" } }),
+        expect.anything(),
+      );
+    } finally {
+      await test.stop();
+      vi.useRealTimers();
+    }
+  },
+);
+it("holds startup events through reconnect, then delivers them once in order", async () => {
+  const test = await setup({ listen: "ci", project: "p1" });
+  await test.start("tui", true, test.dir, false);
+  await vi.waitFor(() => expect(test.received).toHaveLength(1));
+  test.deliver("first");
+  test.deliver("second");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(test.sendMessage).not.toHaveBeenCalled();
+  expect(test.received).toHaveLength(1);
+  test.client()?.destroy();
+  await vi.waitFor(
+    () =>
+      expect(
+        test.received.filter((v) => (v as { type: string }).type === "subscribe"),
+      ).toHaveLength(2),
+    { timeout: 3000 },
+  );
+  test.deliver("first");
+  test.deliver("second");
+  test.deliver("third");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(test.sendMessage).not.toHaveBeenCalled();
+  await test.ready();
+  await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(3));
+  expect(test.sendMessage).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ details: { id: "first" } }),
+    expect.anything(),
+  );
+  expect(test.sendMessage).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ details: { id: "second" } }),
+    expect.anything(),
+  );
+  expect(test.sendMessage).toHaveBeenNthCalledWith(
+    3,
+    expect.objectContaining({ details: { id: "third" } }),
+    expect.anything(),
+  );
+  expect(test.received.filter((v) => (v as { type: string }).type === "ack")).toEqual([]);
+  for (const id of ["first", "second", "third"]) await test.persist(id);
+  await vi.waitFor(() =>
+    expect(test.received.filter((v) => (v as { type: string }).type === "ack")).toHaveLength(3),
+  );
+  await test.stop();
+});
+
+it("does not redeliver an unpersisted follow-up after reconnect", async () => {
+  const test = await setup({ listen: "ci", project: "p1" });
+  await test.start();
+  await vi.waitFor(() => expect(test.received).toHaveLength(1));
+  test.deliver("first");
+  await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(1));
+  test.client()?.destroy();
+  await vi.waitFor(
+    () =>
+      expect(
+        test.received.filter((v) => (v as { type: string }).type === "subscribe"),
+      ).toHaveLength(2),
+    { timeout: 3000 },
+  );
+  test.deliver("first");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(test.sendMessage).toHaveBeenCalledTimes(1);
+  expect(test.received).not.toContainEqual({ type: "ack", id: "first" });
+  await test.persist("first");
+  await vi.waitFor(() => expect(test.received).toContainEqual({ type: "ack", id: "first" }));
   await test.stop();
 });
 
