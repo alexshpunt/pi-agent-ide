@@ -159,6 +159,9 @@ export async function deployEvent(
           }
           if (response.failed && deployed.status !== "skipped" && deployed.status !== "failed")
             throw new Error(`Dev deploy exited unsuccessfully despite ${deployed.status}`);
+          console.log(
+            `Deploy result ${JSON.stringify({ seq: event.seq, repository: event.repository, branch: event.defaultBranch, part: deployed.part, status: deployed.status, from: deployed.from, sha: deployed.sha, reason: deployed.reason, step: deployed.step })}`,
+          );
           if (deployed.status === "skipped" || deployed.status === "failed") {
             failures.push(
               [
@@ -181,9 +184,11 @@ export async function deployEvent(
           }
         } catch (error) {
           if (signal.aborted) throw error;
-          failures.push(
-            `Part: ${entry.part}\nError: ${error instanceof Error ? error.message : String(error)}`,
+          const reason = error instanceof Error ? error.message : String(error);
+          console.log(
+            `Deploy result ${JSON.stringify({ seq: event.seq, repository: event.repository, branch: event.defaultBranch, part: entry.part, status: "failed", reason })}`,
           );
+          failures.push(`Part: ${entry.part}\nError: ${reason}`);
         }
       }
     };
