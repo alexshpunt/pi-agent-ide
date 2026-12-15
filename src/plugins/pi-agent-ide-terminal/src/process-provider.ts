@@ -37,7 +37,9 @@ export function terminalProcessProvider(manager: TerminalSessionManager): AgentI
               // Manager publishes remote input failures on the session.
               void Promise.resolve(manager.write(snapshot.source, data)).catch(() => {});
             },
-            stop: () => manager.delete(snapshot.source),
+            stop: async () => {
+              await manager.stop(snapshot.source, "stopped", true);
+            },
           };
         }),
   };
