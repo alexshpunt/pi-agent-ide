@@ -305,8 +305,7 @@ export class TerminalSessionManager {
     readonly signal?: AbortSignal;
   }): Promise<TerminalSession | undefined> {
     const parent = globalThis.process.env.HC_TERMINAL_ID;
-    if (globalThis.process.env.PI_AGENT_IDE_CORE_TERMINALS !== "1" || !parent || !options.origin)
-      return undefined;
+    if (!parent || !options.origin) return undefined;
     const client = await this.coreBackend.connect();
     if (!client) return undefined;
     let base: TerminalSession;

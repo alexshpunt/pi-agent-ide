@@ -10,17 +10,13 @@ import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/s
 import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
 
 const oldParent = process.env.HC_TERMINAL_ID;
-const oldOptIn = process.env.PI_AGENT_IDE_CORE_TERMINALS;
 afterEach(() => {
   if (oldParent === undefined) delete process.env.HC_TERMINAL_ID;
   else process.env.HC_TERMINAL_ID = oldParent;
-  if (oldOptIn === undefined) delete process.env.PI_AGENT_IDE_CORE_TERMINALS;
-  else process.env.PI_AGENT_IDE_CORE_TERMINALS = oldOptIn;
 });
 
 test("core shell keeps output, labels, resize, input and completion on the Pi session", async () => {
   process.env.HC_TERMINAL_ID = "t1";
-  process.env.PI_AGENT_IDE_CORE_TERMINALS = "1";
   let callbacks: HerdrCallbacks | undefined;
   const labels: HerdrShellLabel[] = [];
   const writes: string[] = [];
@@ -118,7 +114,6 @@ test("core shell keeps output, labels, resize, input and completion on the Pi se
 
 test("uncertain run is a failed session, never a fallback", async () => {
   process.env.HC_TERMINAL_ID = "t1";
-  process.env.PI_AGENT_IDE_CORE_TERMINALS = "1";
   let closed = false;
   const connection: CoreConnection = {
     close() {
@@ -160,7 +155,6 @@ test("uncertain run is a failed session, never a fallback", async () => {
 
 test("unsupported core falls back before reserving a shell", async () => {
   process.env.HC_TERMINAL_ID = "t1";
-  process.env.PI_AGENT_IDE_CORE_TERMINALS = "1";
   let ran = false;
   const backend: CoreBackend = {
     async connect() {

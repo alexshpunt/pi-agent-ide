@@ -17,6 +17,7 @@ test("negotiates paint boundaries and separates replacement paints from live out
           address: "t1",
           channel: 4,
           observer_input: true,
+          env_replace: true,
           loss_notifications: true,
           paint_end: true,
           resize_notifications: true,
@@ -101,50 +102,55 @@ test("negotiates paint boundaries and separates replacement paints from live out
   ]);
 });
 
-test("rejects a run when Core does not confirm paint boundaries", async () => {
-  let killed = false;
-  const connection: CoreConnection = {
-    close() {},
-    async call(method) {
-      if (method === "terminal.kill") {
-        killed = true;
-        return {};
-      }
-      return {
-        address: "t1",
-        channel: 4,
-        observer_input: true,
-        loss_notifications: true,
-        resize_notifications: true,
-      };
-    },
-    send() {},
-    onStream() {
-      return () => {};
-    },
-    onDisconnect() {
-      return () => {};
-    },
-  };
-  await expect(
-    HerdrTerminal.run(connection, {
-      parent: "t0",
-      argv: ["sh"],
-      cwd: "/tmp",
-      env: {},
-      cols: 80,
-      rows: 24,
-      label: {
-        version: 1,
-        session: "session",
-        agent: "agent",
-        tool: "bash",
-        background: false,
-        started: "now",
-        command: "sh",
-        name: null,
+test.each(["paint_end", "env_replace", "observer_input"])(
+  "rejects a run when Core does not confirm %s",
+  async (missing) => {
+    let killed = false;
+    const connection: CoreConnection = {
+      close() {},
+      async call(method) {
+        if (method === "terminal.kill") {
+          killed = true;
+          return {};
+        }
+        return {
+          address: "t1",
+          channel: 4,
+          observer_input: missing !== "observer_input",
+          env_replace: missing !== "env_replace",
+          paint_end: missing !== "paint_end",
+          loss_notifications: true,
+          resize_notifications: true,
+        };
       },
-    }),
-  ).rejects.toBeInstanceOf(Error);
-  expect(killed).toBe(true);
-});
+      send() {},
+      onStream() {
+        return () => {};
+      },
+      onDisconnect() {
+        return () => {};
+      },
+    };
+    await expect(
+      HerdrTerminal.run(connection, {
+        parent: "t0",
+        argv: ["sh"],
+        cwd: "/tmp",
+        env: {},
+        cols: 80,
+        rows: 24,
+        label: {
+          version: 1,
+          session: "session",
+          agent: "agent",
+          tool: "bash",
+          background: false,
+          started: "now",
+          command: "sh",
+          name: null,
+        },
+      }),
+    ).rejects.toBeInstanceOf(Error);
+    expect(killed).toBe(true);
+  },
+);

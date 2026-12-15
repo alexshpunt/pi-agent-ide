@@ -23,6 +23,7 @@ const RunResult = Type.Object({
   address: Type.String({ minLength: 1 }),
   channel: Type.Integer({ minimum: 1 }),
   observer_input: Type.Literal(true),
+  env_replace: Type.Literal(true),
   loss_notifications: Type.Literal(true),
   paint_end: Type.Literal(true),
   resize_notifications: Type.Literal(true),
