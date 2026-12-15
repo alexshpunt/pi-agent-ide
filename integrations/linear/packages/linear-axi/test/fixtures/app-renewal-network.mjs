@@ -6,8 +6,9 @@ const nativeFetch = globalThis.fetch;
 globalThis.fetch = (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   if (url.origin === origin.origin) return nativeFetch(input, init);
-  if (url.href === "https://api.linear.app/graphql") {
-    const target = new URL("/graphql", origin);
+  if (url.href === "https://api.linear.app/graphql" ||
+      (url.href === "https://api.linear.app/oauth/token" && process.env.LINEAR_TEST_DEFAULT_TOKEN === "1")) {
+    const target = new URL(url.pathname, origin);
     return nativeFetch(input instanceof Request ? new Request(target, input) : target, init);
   }
   throw Object.assign(new Error("HTTP outside the isolated fixture is forbidden"), {
