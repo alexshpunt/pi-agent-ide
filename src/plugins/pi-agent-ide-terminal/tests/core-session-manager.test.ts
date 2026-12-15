@@ -120,6 +120,170 @@ test.each([0, 124, 137])(
   },
 );
 
+test.each([
+  { input: true, code: 0, signal: null, stopped: false },
+  { input: true, code: 130, signal: null, stopped: true },
+  { input: true, code: null, signal: 15, stopped: true },
+  { input: true, code: 137, signal: null, stopped: false },
+  { input: false, code: 130, signal: null, stopped: false },
+])(
+  "records external input and classifies interruption: %o",
+  async ({ input, code, signal, stopped }) => {
+    process.env.HC_TERMINAL_ID = "t1";
+    let callbacks!: HerdrCallbacks;
+    const connection: CoreConnection = {
+      close() {},
+      async call() {
+        return {};
+      },
+      send() {},
+      onStream() {
+        return () => {};
+      },
+      onDisconnect() {
+        return () => {};
+      },
+    };
+    const manager = new TerminalSessionManager(undefined, {
+      async connect() {
+        return connection;
+      },
+      async run() {
+        return {
+          close() {},
+          listen(cb) {
+            callbacks = cb;
+          },
+          write() {},
+          async updateLabel() {},
+          async stop() {
+            callbacks.end(143, null, "killed");
+          },
+        };
+      },
+    });
+    const session = await manager.startCore({
+      origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "agent" },
+      command: "fixture",
+      background: true,
+      cwd: "/tmp",
+      shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
+      tool: "bash",
+    });
+    if (!session) throw new Error("missing session");
+    let completions = 0;
+    manager.onDidComplete(() => {
+      completions++;
+    });
+    if (input) callbacks.inputElsewhere();
+    expect(manager.snapshot(session).userInput).toBe(input ? true : undefined);
+    callbacks.end(code, signal, "exited");
+    expect(manager.snapshot(session).stoppedByUser).toBe(stopped ? true : undefined);
+    expect(completions).toBe(1);
+    await manager.delete(session.source);
+    await manager.dispose();
+  },
+);
+
+test("an agent stop after user input is not attributed to the user", async () => {
+  process.env.HC_TERMINAL_ID = "t1";
+  let callbacks!: HerdrCallbacks;
+  const connection: CoreConnection = {
+    close() {},
+    async call() {
+      return {};
+    },
+    send() {},
+    onStream() {
+      return () => {};
+    },
+    onDisconnect() {
+      return () => {};
+    },
+  };
+  const manager = new TerminalSessionManager(undefined, {
+    async connect() {
+      return connection;
+    },
+    async run() {
+      return {
+        close() {},
+        listen(cb) {
+          callbacks = cb;
+        },
+        write() {},
+        async updateLabel() {},
+        async stop() {
+          callbacks.end(143, null, "killed");
+        },
+      };
+    },
+  });
+  const session = await manager.startCore({
+    origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "agent" },
+    command: "fixture",
+    background: true,
+    cwd: "/tmp",
+    shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
+    tool: "bash",
+  });
+  if (!session) throw new Error("missing session");
+  callbacks.inputElsewhere();
+  await manager.stop(session.source);
+  expect(manager.snapshot(session).stoppedByUser).toBeUndefined();
+  await manager.delete(session.source);
+  await manager.dispose();
+});
+
+test("a lost Core connection does not claim that a user stop succeeded", async () => {
+  process.env.HC_TERMINAL_ID = "t1";
+  let callbacks!: HerdrCallbacks;
+  const connection: CoreConnection = {
+    close() {},
+    async call() {
+      return {};
+    },
+    send() {},
+    onStream() {
+      return () => {};
+    },
+    onDisconnect() {
+      return () => {};
+    },
+  };
+  const manager = new TerminalSessionManager(undefined, {
+    async connect() {
+      return connection;
+    },
+    async run() {
+      return {
+        close() {},
+        listen(cb) {
+          callbacks = cb;
+        },
+        write() {},
+        async updateLabel() {},
+        async stop() {
+          callbacks.disconnect(new Error("connection lost"));
+        },
+      };
+    },
+  });
+  const session = await manager.startCore({
+    origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "agent" },
+    command: "fixture",
+    background: true,
+    cwd: "/tmp",
+    shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
+    tool: "bash",
+  });
+  if (!session) throw new Error("missing session");
+  await manager.stop(session.source, "stopped", true);
+  expect(manager.snapshot(session)).toMatchObject({ status: "lost" });
+  expect(manager.snapshot(session).stoppedByUser).toBeUndefined();
+  await manager.delete(session.source);
+  await manager.dispose();
+});
 test("uncertain run is a failed session, never a fallback", async () => {
   process.env.HC_TERMINAL_ID = "t1";
   let closed = false;
@@ -210,6 +374,7 @@ test("remote Windows Core receives a native working directory", async () => {
               "loss_notifications",
               "paint_end",
               "resize_notifications",
+              "input_notifications",
             ],
           },
         ],
@@ -271,6 +436,7 @@ test("dispose completes when an in-flight remote start safely falls back", async
               "loss_notifications",
               "paint_end",
               "resize_notifications",
+              "input_notifications",
             ],
           },
         ],
@@ -335,6 +501,7 @@ test.each(["needs_update", "uncertain", "mismatch"])(
                 "loss_notifications",
                 "paint_end",
                 "resize_notifications",
+                "input_notifications",
               ],
             },
           ],
@@ -416,6 +583,7 @@ test("remote fallback notices and capability disablement are scoped to each Pi s
               "loss_notifications",
               "paint_end",
               "resize_notifications",
+              "input_notifications",
             ],
           },
         ],

@@ -9,6 +9,7 @@ const features = [
   "loss_notifications",
   "paint_end",
   "resize_notifications",
+  "input_notifications",
 ];
 const machine = { name: "herdr-name", target: "alice@box", via: false, features };
 
@@ -38,7 +39,12 @@ describe("Herdr machine mapping", () => {
       ),
     ).toEqual({
       name: "herdr-name",
-      missingFeatures: ["observer_input", "loss_notifications", "resize_notifications"],
+      missingFeatures: [
+        "observer_input",
+        "loss_notifications",
+        "resize_notifications",
+        "input_notifications",
+      ],
     });
     expect(
       await resolveHerdrMachine(core({ machines: [{ ...machine, features: [] }] }), target),

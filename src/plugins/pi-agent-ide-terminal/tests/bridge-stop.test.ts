@@ -14,8 +14,8 @@ import { TerminalUi } from "#src/plugins/pi-agent-ide-terminal/src/ui.ts";
 
 /**
  * What the agent and the saved history see when a background terminal ends: on its own (the
- * TUI wakes the agent with a model turn) or because the user pressed Stop in a GUI (the TUI's
- * Stop never wakes the agent; the GUI keeps the log and the exit status as well).
+ * agent is notified) or because the user pressed Stop in a GUI (the agent is notified and the
+ * session keeps its output and exit status).
  */
 
 interface Wire {
@@ -124,17 +124,23 @@ afterEach(async () => {
 describe.runIf(process.platform !== "win32")(
   "how a background terminal's end reaches the agent",
   () => {
-    test("a Stop from the GUI keeps the agent asleep, keeps the log, and saves how it ended", async () => {
+    test("a Stop from the GUI wakes the agent and keeps the log", async () => {
       await until(() => records.some((r) => r.type === "snapshot"), "the snapshot");
       const session = launch("watcher", "echo started; sleep 60");
       await until(() => reported(session.id, "running"), "the running item");
 
       expect((await ask("stop", { id: session.id })).ok).toBe(true);
       await until(() => reported(session.id, "stopped"), "the stopped item");
-      // The completion notice is delayed; wait past it before asserting that it never came.
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await until(() => sendMessage.mock.calls.length > 0, "the completion message");
 
-      expect(sendMessage).not.toHaveBeenCalled();
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(sendMessage.mock.calls[0]).toMatchObject([
+        {
+          customType: "terminal-completion",
+          details: { sessions: [{ id: session.id, stoppedByUser: true }] },
+        },
+        { triggerTurn: true, deliverAs: "steer" },
+      ]);
       expect(appendEntry).toHaveBeenCalledTimes(1);
       expect(appendEntry.mock.calls[0]).toMatchObject([
         "terminal-completion-display",

@@ -150,6 +150,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
           },
           resize: () => {},
           inputRejected: () => {},
+          inputElsewhere: () => {},
           end: (code, _signal, reason) => resolve({ code, reason }),
           disconnect: reject,
         });

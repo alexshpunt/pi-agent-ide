@@ -7,6 +7,7 @@ const CLOSE = 2;
 const RESIZE = 3;
 const INPUT_REJECTED = 7;
 const OUTPUT_LOST = 8;
+const INPUT_ELSEWHERE = 9;
 const PAINT_END = 10;
 const REQUIRED_FEATURES = [
   "run_attach",
@@ -15,6 +16,7 @@ const REQUIRED_FEATURES = [
   "paint_end",
   "env_replace",
   "resize_notifications",
+  "input_notifications",
 ] as const;
 const HELLO_TIMEOUT_MS = 3_000;
 
@@ -27,6 +29,7 @@ const RunResult = Type.Object({
   loss_notifications: Type.Literal(true),
   paint_end: Type.Literal(true),
   resize_notifications: Type.Literal(true),
+  input_notifications: Type.Literal(true),
 });
 const Close = Type.Object({
   reason: Type.String(),
@@ -51,6 +54,7 @@ export interface HerdrCallbacks {
   resize(cols: number, rows: number): void;
   outputLost(): void;
   inputRejected(): void;
+  inputElsewhere(): void;
   end(code: number | null, signal: number | null, reason: string): void;
   disconnect(error: Error): void;
 }
@@ -150,6 +154,7 @@ export class HerdrTerminal {
         paint_end: true,
         resize_notifications: true,
         input_rejections: true,
+        input_notifications: true,
         cols: options.cols,
         rows: options.rows,
         caller: options.parent,
@@ -178,6 +183,7 @@ export class HerdrTerminal {
         "loss_notifications",
         "paint_end",
         "resize_notifications",
+        "input_notifications",
         ...(options.on === undefined ? ["env_replace"] : []),
       ];
       const missing = fields.filter(
@@ -219,6 +225,9 @@ export class HerdrTerminal {
         if (payload.length !== 0) throw new Error("Invalid Core loss notification");
         callbacks.outputLost();
         painting = true;
+      } else if (kind === INPUT_ELSEWHERE) {
+        if (payload.length !== 0) throw new Error("Invalid Core input notification");
+        callbacks.inputElsewhere();
       } else if (kind === INPUT_REJECTED) {
         callbacks.inputRejected();
       } else if (kind === CLOSE) {

@@ -263,7 +263,7 @@ describe("terminal completion UI", () => {
       origin: { toolCallId: "child", parentToolCallId: "launch", sessionId: "session-a" },
     });
 
-    test("keeps the agent asleep and saves only a UI entry that shows how the terminal ended", async () => {
+    test("delivers a completion notice when the user stops a background terminal", async () => {
       vi.useFakeTimers();
       try {
         const sendMessage = vi.fn();
@@ -289,12 +289,11 @@ describe("terminal completion UI", () => {
 
         expect(session.status).toBe("stopped");
         expect(session.completionDelivered).toBe(true);
-        expect(sendMessage).not.toHaveBeenCalled();
-        expect(appendEntry).toHaveBeenCalledTimes(1);
-        expect(appendEntry.mock.calls[0]).toMatchObject([
-          "terminal-completion-display",
-          { parentToolCallId: "launch", sessions: [{ id: session.id, status: "stopped" }] },
-        ]);
+        expect(sendMessage).toHaveBeenCalledTimes(1);
+        expect(sendMessage.mock.calls[0]?.[0]).toMatchObject({
+          customType: "terminal-completion",
+          details: { sessions: [{ id: session.id, status: "stopped" }] },
+        });
         ui.dispose();
       } finally {
         vi.useRealTimers();

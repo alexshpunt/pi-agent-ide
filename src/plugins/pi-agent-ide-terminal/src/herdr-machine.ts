@@ -6,6 +6,7 @@ const REQUIRED_FEATURES = [
   "loss_notifications",
   "paint_end",
   "resize_notifications",
+  "input_notifications",
 ] as const;
 
 interface MachineListClient {

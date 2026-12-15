@@ -416,6 +416,8 @@ const groups: [string[], string[]][] = [
       // Fresh-session follow-up operations exercise metadata activated by the first Bash call.
       // Schema publication and delayed-card ownership have deterministic integration coverage.
       // The shell Read verifies the final marker; deterministic tests cover exit-drain timing.
+      // External Herdr input and user stops need an independent observer; focused Core and bridge
+      // tests cover their structured completion facts, not the paid shell-roundtrip routes.
       "shell.execute",
       "shell.read",
       "shell.search",
