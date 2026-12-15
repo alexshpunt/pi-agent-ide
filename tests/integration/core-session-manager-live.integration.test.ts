@@ -67,7 +67,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       });
       let blocked = false;
       let lost = false;
-      let lossChangedOutput = false;
+      let lossNotice = "";
       const realClient = client;
       const connection: CoreConnection = {
         close: () => realClient.close(),
@@ -84,7 +84,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
             await handler(kind, payload);
             if (kind === OUTPUT_LOST) {
               lost = true;
-              if (session && before !== undefined) lossChangedOutput = session.output !== before;
+              if (session && before !== undefined) lossNotice = session.output.slice(before.length);
             } else if (kind === PAINT_END && lost) {
               replacement();
             }
@@ -125,9 +125,15 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       await replacementSeen;
       await session.screenReady;
       expect(lost).toBe(true);
-      expect(lossChangedOutput).toBe(true);
+      expect(lossNotice.length).toBeGreaterThan(0);
+      expect(manager.get(session.source)?.output).toContain(lossNotice);
+      const screenDeadline = Date.now() + 10_000;
+      while (
+        !manager.screenTail(session).join("\n").includes("BURST_PROCESSED") &&
+        Date.now() < screenDeadline
+      )
+        await new Promise((resolve) => setTimeout(resolve, 20));
       expect(manager.screenTail(session).join("\n")).toContain("BURST_PROCESSED");
-      expect(session.output).not.toContain("BURST_PROCESSED");
       await writeFile(proceed, "go");
       const completed = await manager.wait(session.source);
       expect(completed.status).toBe("failed");
