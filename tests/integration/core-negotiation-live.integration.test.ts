@@ -4,7 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import { HerdrTerminal } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
+import {
+  HerdrTerminal,
+  type CoreConnection,
+} from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
 
 const exec = promisify(execFile);
 
@@ -23,6 +26,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     Object.assign(process.env, changes);
     let started = false;
     let client: Awaited<ReturnType<typeof HerdrTerminal.connect>>;
+    let viewer: Awaited<ReturnType<typeof HerdrTerminal.connect>>;
     try {
       await exec("hc", ["server", "start"], { env: process.env });
       started = true;
@@ -34,7 +38,30 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
         no_parent: true,
         no_notify: true,
       })) as { address: string };
-      const terminal = await HerdrTerminal.run(client, {
+      const connected = client;
+      let address = "";
+      let resized = false;
+      let resolvePaint!: () => void;
+      const paintFinished = new Promise<void>((resolve) => {
+        resolvePaint = resolve;
+      });
+      const observingClient: CoreConnection = {
+        close: () => connected.close(),
+        call: async (method, params) => {
+          const result = await connected.call(method, params);
+          if (method === "terminal.run") address = (result as { address: string }).address;
+          return result;
+        },
+        send: (channel, kind, payload) => connected.send(channel, kind, payload),
+        onStream: (channel, handler) =>
+          connected.onStream(channel, (kind, payload) => {
+            const result = handler(kind, payload);
+            if (resized && kind === 10) resolvePaint();
+            return result;
+          }),
+        onDisconnect: (listener) => connected.onDisconnect(listener),
+      };
+      const terminal = await HerdrTerminal.run(observingClient, {
         parent: parent.address,
         argv: [
           "/bin/sh",
@@ -57,23 +84,52 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
         },
       });
       const chunks: Buffer[] = [];
+      const paintsAfterResize: Buffer[] = [];
+      let resolveResize!: () => void;
+      const resizeReceived = new Promise<void>((resolve) => {
+        resolveResize = resolve;
+      });
       const closed = new Promise<number | null>((resolve, reject) => {
         terminal.listen({
-          paint: () => {},
+          paint: (data) => {
+            if (resized) paintsAfterResize.push(Buffer.from(data));
+          },
           data: (data) => {
             chunks.push(Buffer.from(data));
           },
-          resize: () => {},
+          resize: (cols, rows) => {
+            if (cols === 100 && rows === 30) {
+              resized = true;
+              resolveResize();
+            }
+          },
           outputLost: () => {},
           inputRejected: () => reject(new Error("Input rejected")),
           end: (code) => resolve(code),
           disconnect: reject,
         });
       });
+      viewer = await HerdrTerminal.connect();
+      if (!viewer) throw new Error("Second viewer could not connect");
+      const attached = (await viewer.call("terminal.attach", {
+        terminal: address,
+        cols: 80,
+        rows: 24,
+        caller: parent.address,
+      })) as { channel: number };
+      viewer.onStream(attached.channel, () => {});
+      const size = Buffer.alloc(4);
+      size.writeUInt16LE(100, 0);
+      size.writeUInt16LE(30, 2);
+      viewer.send(attached.channel, 3, size);
+      await resizeReceived;
+      await paintFinished;
       terminal.write("observer-value\n");
       expect(await closed).toBe(0);
+      expect(paintsAfterResize.length).toBeGreaterThan(0);
       expect(Buffer.concat(chunks).toString()).toContain("INPUT:observer-value ENV:unset");
     } finally {
+      viewer?.close();
       client?.close();
       if (started) await exec("hc", ["server", "stop"], { env: process.env });
       for (const [key, value] of previous) {
