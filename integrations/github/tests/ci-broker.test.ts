@@ -110,6 +110,10 @@ it("retains one red across duplicate events and delivers it when a project liste
     request: async () => ({ bytes: new TextEncoder().encode("##[error]fixture failure") }),
   });
   const abort = new AbortController();
+  const logs: string[] = [];
+  const log = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+    logs.push(args.map(String).join(" "));
+  });
   const running = runBroker({
     client,
     roots: [dir],
@@ -144,6 +148,14 @@ it("retains one red across duplicate events and delivers it when a project liste
       expect(data.seq).toBe(2);
       expect(data.pending).toHaveLength(1);
     });
+    await vi.waitFor(() => {
+      const redLogs = logs.filter((line) => line.includes("head=red"));
+      expect(redLogs).toHaveLength(1);
+      expect(redLogs[0]).toContain("seq=1");
+      expect(redLogs[0]).toContain("repo=acme/repo");
+      expect(redLogs[0]).toContain("branch=develop");
+      expect(redLogs[0]).toContain("status=red");
+    });
     const socket = connect(socketPath);
     try {
       await once(socket, "connect");
@@ -172,13 +184,57 @@ it("retains one red across duplicate events and delivers it when a project liste
       const restored = JSON.parse((await next).trim()) as { message: string; id: string };
       expect(restored.message).toContain("LPT-42");
       expect(restored.message).toContain("green");
+      await vi.waitFor(() => {
+        const fixedLogs = logs.filter((line) => line.includes("head=fixed"));
+        expect(fixedLogs).toHaveLength(1);
+        expect(fixedLogs[0]).toContain("seq=3");
+        expect(fixedLogs[0]).toContain("repo=acme/repo");
+        expect(fixedLogs[0]).toContain("branch=develop");
+        expect(fixedLogs[0]).toContain("status=green");
+      });
       socket.write(JSON.stringify({ type: "ack", id: restored.id }) + "\n");
     } finally {
       socket.destroy();
     }
+    const deploy = {
+      seq: 4,
+      delivery: "d4",
+      event: "receiver_deploy",
+      receivedAt: "2026-01-03T00:00:00Z",
+      repository: "acme/repo",
+      defaultBranch: "develop",
+      payload: { sha: "deployed", status: "succeeded" },
+    };
+    response?.write(`id: 4\nevent: github\ndata: ${JSON.stringify(deploy)}\n\n`);
+    await vi.waitFor(() => {
+      const deployLogs = logs.filter((line) => line.includes("head=deployed"));
+      expect(deployLogs).toHaveLength(1);
+      expect(deployLogs[0]).toContain("seq=4");
+      expect(deployLogs[0]).toContain("repo=acme/repo");
+      expect(deployLogs[0]).toContain("branch=develop");
+      expect(deployLogs[0]).toContain("status=green");
+    });
+    const push = {
+      seq: 5,
+      delivery: "d5",
+      event: "push",
+      receivedAt: "2026-01-03T00:00:00Z",
+      repository: "acme/repo",
+      defaultBranch: "develop",
+      payload: { ref: "refs/heads/develop", before: "old-sha", after: "new-sha" },
+    };
+    response?.write(`id: 5\nevent: github\ndata: ${JSON.stringify(push)}\n\n`);
+    await vi.waitFor(() => {
+      const pushLogs = logs.filter((line) => line.includes("old-sha→new-sha"));
+      expect(pushLogs).toHaveLength(1);
+      expect(pushLogs[0]).toContain("seq=5");
+      expect(pushLogs[0]).toContain("repo=acme/repo");
+      expect(pushLogs[0]).toContain("branch=develop");
+    });
   } finally {
     abort.abort();
     await running;
+    log.mockRestore();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(dir, { recursive: true, force: true });

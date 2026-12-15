@@ -382,6 +382,9 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
               ? (await eventRoutes()).find((item) => keyOf(item) === event.repository.toLowerCase())
               : undefined;
           let pending: PendingCi | undefined;
+          const previousBranch = route
+            ? JSON.stringify(store.state.branches[keyOf(route)])
+            : undefined;
           if (
             route &&
             event.event === "workflow_run" &&
@@ -486,9 +489,20 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
           }
           state.seq = event.seq;
           await commit(state, pending);
+          const branch = route && state.branches[keyOf(route)];
+          const changed = branch && JSON.stringify(branch) !== previousBranch;
+          const details = [
+            changed &&
+              `repo=${event.repository} branch=${branch.branch} head=${branch.head} status=${branch.state.status}`,
+            deployEvent &&
+              object(deployEvent.payload) &&
+              `deploy-queued repo=${event.repository} branch=${event.defaultBranch} ${String(deployEvent.payload.before)}→${String(deployEvent.payload.after)}`,
+          ]
+            .filter(Boolean)
+            .join(" ");
+          console.log(`CI broker event seq=${event.seq}${details ? ` ${details}` : ""}`);
           if (deployEvent) socket.sendDeploy({ type: "deploy", ...deployEvent });
           if (event.event === "push") socket.broadcastPush({ type: "push", ...event });
-          console.log(`CI broker last event seq ${event.seq}`);
         }),
     });
   } finally {

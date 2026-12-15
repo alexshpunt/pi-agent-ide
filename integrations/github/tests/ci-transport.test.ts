@@ -71,6 +71,7 @@ describe("stream reconnection", () => {
   it("resumes from the latest durably processed sequence after a disconnect", async () => {
     const requests: string[] = [];
     const abort = new AbortController();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     let lastSeq = 10;
     const server = createServer((request, response) => {
       requests.push(request.url ?? "");
@@ -111,7 +112,90 @@ describe("stream reconnection", () => {
         "/github/events/stream?after=11",
       ]);
       expect(lastSeq).toBe(12);
+      const closes = log.mock.calls.map((call): unknown => call[1]);
+      expect(closes).toHaveLength(2);
+      expect(closes[0]).toMatchObject({ reason: "server-close" });
+      expect(closes[1]).toMatchObject({ reason: "shutdown" });
+      for (const close of closes) {
+        expect(typeof (close as { lifetimeMs: unknown }).lifetimeMs).toBe("number");
+      }
     } finally {
+      log.mockRestore();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe("stream close diagnostics", () => {
+  it("reports a heartbeat timeout even when the body reader loses the abort reason", async () => {
+    vi.useFakeTimers();
+    const abort = new AbortController();
+    const log = vi.spyOn(console, "error").mockImplementation(() => abort.abort());
+    vi.stubGlobal("fetch", (_url: unknown, init: RequestInit) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init.signal?.addEventListener("abort", () => controller.error(new Error("body aborted")));
+        },
+      });
+      return Promise.resolve(
+        new Response(body, { headers: { "content-type": "text/event-stream" } }),
+      );
+    });
+    try {
+      const running = runEventStream({
+        url: "http://localhost",
+        token: "token",
+        signal: abort.signal,
+        getLastSeq: () => undefined,
+        onConnected: async () => {},
+        onReset: async () => {},
+        onEvent: async () => {},
+        onDown: () => {},
+        onRecovery: () => {},
+      });
+      await vi.advanceTimersByTimeAsync(90_000);
+      await running;
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]?.[1] as unknown).toMatchObject({ reason: "heartbeat-timeout" });
+    } finally {
+      abort.abort();
+      log.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports an HTTP rejection and its status", async () => {
+    const abort = new AbortController();
+    const log = vi.spyOn(console, "error").mockImplementation(() => abort.abort());
+    const server = createServer((_request, response) => {
+      response.writeHead(503);
+      response.end();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No server address");
+    try {
+      await runEventStream({
+        url: `http://127.0.0.1:${address.port}`,
+        token: "token",
+        signal: abort.signal,
+        getLastSeq: () => undefined,
+        onConnected: async () => {},
+        onReset: async () => {},
+        onEvent: async () => {},
+        onDown: () => {},
+        onRecovery: () => {},
+      });
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]?.[1] as unknown).toMatchObject({
+        reason: "http-status",
+        httpStatus: 503,
+      });
+    } finally {
+      log.mockRestore();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

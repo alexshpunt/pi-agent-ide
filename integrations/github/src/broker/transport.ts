@@ -129,7 +129,6 @@ async function consumeStream(
         else if (field === "data") data.push(fieldValue);
       }
     }
-    throw new Error("GitHub stream closed");
   } finally {
     reader.releaseLock();
   }
@@ -143,10 +142,11 @@ export async function runEventStream(options: StreamOptions): Promise<void> {
   let attempt = 0;
   let connection: AbortController | undefined;
   let connectionStarted = 0;
+  const heartbeatTimeout = new Error("GitHub stream heartbeat timed out");
   const monitor = setInterval(() => {
     const elapsed = Date.now() - lastActivity;
     if (Date.now() - Math.max(lastActivity, connectionStarted) >= STALE_AFTER_MS)
-      connection?.abort(new Error("GitHub stream heartbeat timed out"));
+      connection?.abort(heartbeatTimeout);
     if (elapsed >= DOWN_AFTER_MS && !status.down) {
       status.down = true;
       options.onDown(lastError);
@@ -158,6 +158,11 @@ export async function runEventStream(options: StreamOptions): Promise<void> {
     while (!options.signal.aborted) {
       connection = new AbortController();
       connectionStarted = Date.now();
+      const started = performance.now();
+      let reason: "server-close" | "http-status" | "heartbeat-timeout" | "shutdown" | "error" =
+        "server-close";
+      let httpStatus: number | undefined;
+      let closeError: Error | undefined;
       const url = new URL("/github/events/stream", options.url);
       const seq = options.getLastSeq();
       if (seq !== undefined) url.searchParams.set("after", String(seq));
@@ -166,7 +171,10 @@ export async function runEventStream(options: StreamOptions): Promise<void> {
           headers: { Authorization: `Bearer ${options.token}`, Accept: "text/event-stream" },
           signal: connection.signal,
         });
-        if (!response.ok) throw new Error(`GitHub stream returned HTTP ${response.status}`);
+        if (!response.ok) {
+          httpStatus = response.status;
+          throw new Error(`GitHub stream returned HTTP ${response.status}`);
+        }
         if (!response.headers.get("content-type")?.toLowerCase().startsWith("text/event-stream"))
           throw new Error("GitHub stream has an invalid content type");
         const touch = () => {
@@ -180,10 +188,29 @@ export async function runEventStream(options: StreamOptions): Promise<void> {
         touch();
         await options.onConnected();
         await consumeStream(response, options, touch);
+        if (isAborted(options.signal)) reason = "shutdown";
+        else if (connection.signal.reason === heartbeatTimeout) {
+          reason = "heartbeat-timeout";
+          lastError = closeError = heartbeatTimeout;
+        } else lastError = new Error("GitHub stream closed");
       } catch (error) {
-        if (isAborted(options.signal)) break;
-        lastError = error instanceof Error ? error : new Error(String(error));
+        closeError = error instanceof Error ? error : new Error(String(error));
+        if (isAborted(options.signal)) {
+          reason = "shutdown";
+        } else if (connection.signal.reason === heartbeatTimeout) {
+          reason = "heartbeat-timeout";
+          closeError = heartbeatTimeout;
+        } else {
+          reason = httpStatus === undefined ? "error" : "http-status";
+        }
+        if (!isAborted(options.signal)) lastError = closeError;
       } finally {
+        console.error("CI broker receiver stream closed", {
+          reason,
+          lifetimeMs: Math.max(0, performance.now() - started),
+          ...(httpStatus === undefined ? {} : { httpStatus }),
+          ...(closeError === undefined ? {} : { error: closeError.message }),
+        });
         connection.abort();
         connection = undefined;
       }
