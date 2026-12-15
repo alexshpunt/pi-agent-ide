@@ -220,11 +220,18 @@ export function registerTerminalTools(
                 remote,
                 ...(signal === undefined ? {} : { signal }),
               })
-            : manager.start({
+            : ((await (manager as { startCore?: typeof manager.startCore }).startCore?.({
                 ...options,
                 cwd: input.cwd === undefined ? context.cwd : path.resolve(context.cwd, input.cwd),
                 shell: toolProfile,
-              });
+                tool: toolName === "powershell" ? "powershell" : "bash",
+                ...(signal === undefined ? {} : { signal }),
+              })) ??
+              manager.start({
+                ...options,
+                cwd: input.cwd === undefined ? context.cwd : path.resolve(context.cwd, input.cwd),
+                shell: toolProfile,
+              }));
           // A manager retained across reload may ignore the new launch option.
           session.origin ??= origin;
           // A concurrent start can take the name between the check and the launch.
