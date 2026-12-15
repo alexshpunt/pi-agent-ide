@@ -11,7 +11,7 @@ import {
   type ParkTarget,
   type RecoveryReceipt,
 } from "./service.ts";
-import { parkingGuidance, steerHelperGuidance } from "./helper-guidance.ts";
+import { helperPlacement, parkingGuidance, steerHelperGuidance } from "./helper-guidance.ts";
 import { selectParked, type ParkedRelation } from "./parked.ts";
 import type { HelperKind, ReplicaDetails, ReplicaWatcher } from "./replicate.ts";
 import { exitReason, oneLine, type AgentExit } from "./timeline.ts";
@@ -295,7 +295,7 @@ export function registerPark(pi: ExtensionAPI, watcher: ReplicaWatcher, owner: (
         content: [
           {
             type: "text",
-            text: `Restored ${name} (${bookmark.id}) in herdr:${terminal}, on its own session in its own Herdr space.${waiting} Each time it stops, its timeline arrives here as a message. ${steerHelperGuidance} ${parkingGuidance}`,
+            text: `Restored ${name} (${bookmark.id}) in herdr:${terminal}, on its own session, ${helperPlacement(details)}.${waiting} Each time it stops, its timeline arrives here as a message. ${steerHelperGuidance} ${parkingGuidance}`,
           },
         ],
         details,

@@ -226,6 +226,30 @@ describe("subagent", () => {
     h.watcher.stopAll();
   });
 
+  it.each([true, false])(
+    "reports only receipt placement for subagent (placement: %s)",
+    async (hasPlacement: boolean) => {
+      const placement = hasPlacement
+        ? { space: "laptop/sp-fixture", tab: "laptop/tb-fixture" }
+        : {};
+      const h = harness({
+        "agent.subagent": () => ({ outcome: "started", terminal: "laptop/t5", ...placement }),
+        "agent.list": () => live("laptop/t5"),
+        "agent.inspect": () => timeline("laptop/t5", "x"),
+      });
+      try {
+        const result = await h.run({ name: "worker", task: "Do the task", profile: "feature" });
+        expect(result.content[0].text).toContain("herdr:laptop/t5");
+        expect(result.details.space).toBe(placement.space);
+        expect(result.details.tab).toBe(placement.tab);
+        for (const value of Object.values(placement))
+          expect(result.content[0].text).toContain(value);
+      } finally {
+        h.watcher.stopAll();
+      }
+    },
+  );
+
   it("passes the selected machine and model overrides to Herdr", async () => {
     const h = harness({
       "agent.subagent": () => ({ outcome: "started", terminal: "remote/t5" }),

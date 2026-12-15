@@ -6,6 +6,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readNearestLinearProject } from "pi-agent-ide/api/linear-project";
 
 const RECONNECT_DELAY_MS = 1_000;
+// Stereo's individual startup waits are limited to 60 seconds; this is a
+// mitigation with extra margin, not proof that its history checkpoint completed.
+const STARTUP_GRACE_MS = 120_000;
+const IDLE_RECHECK_MS = 1_000;
 const MAX_FRAME_LENGTH = 1024 * 1024;
 const CI_MESSAGE_TYPE = "github-ci-broker";
 
@@ -97,14 +101,19 @@ async function persistedIds(path: string | undefined): Promise<Set<string>> {
 export function connectCiListener(pi: ExtensionAPI): void {
   let socket: Socket | undefined;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
+  let grace: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
-  let checkPersisted: (() => void) | undefined;
+  let ready = false;
+  let schedule: (() => void) | undefined;
 
   function stop(): void {
     generation++;
+    ready = false;
+    schedule = undefined;
     if (reconnect) clearTimeout(reconnect);
+    if (grace) clearTimeout(grace);
     reconnect = undefined;
-    checkPersisted = undefined;
+    grace = undefined;
     socket?.destroy();
     socket = undefined;
   }
@@ -120,37 +129,69 @@ export function connectCiListener(pi: ExtensionAPI): void {
     )
       return;
     const current = generation;
+    function checkIdle(): void {
+      if (current !== generation || ready) return;
+      if (ctx.isIdle() && !ctx.hasPendingMessages()) {
+        ready = true;
+        grace = undefined;
+        schedule?.();
+      } else {
+        grace = setTimeout(checkIdle, IDLE_RECHECK_MS);
+        grace.unref();
+      }
+    }
+    grace = setTimeout(checkIdle, STARTUP_GRACE_MS);
+    grace.unref();
     const projects = await projectsIn(ctx.cwd);
     if (current !== generation || projects.length === 0) return;
     const socketPath =
       process.env.PI_GITHUB_BROKER_SOCKET ||
       join(homedir(), ".local/state/pi-agent-github/broker.sock");
+    // Session-scoped, not connection-scoped: reconnects can replay events while
+    // Pi is still processing the follow-up from the previous connection.
+    const pending = new Map<string, { event: CiEvent; sent: boolean }>();
+    let work = Promise.resolve();
+    schedule = () => {
+      work = work
+        .then(async () => {
+          if (current !== generation) return;
+          const ids = await persistedIds(ctx.sessionManager.getSessionFile());
+          if (current !== generation) return;
+          for (const [id, item] of pending) {
+            if (ids.has(id)) {
+              if (socket && !socket.destroyed) {
+                socket.write(`${JSON.stringify({ type: "ack", id })}\n`);
+                pending.delete(id);
+              }
+            } else if (ready && !item.sent) {
+              // Pi returns before the follow-up is persisted and can fail asynchronously.
+              pi.sendMessage(
+                {
+                  customType: CI_MESSAGE_TYPE,
+                  content: item.event.message,
+                  display: true,
+                  details: { id },
+                },
+                { triggerTurn: true, deliverAs: "followUp" },
+              );
+              item.sent = true;
+            }
+          }
+        })
+        .catch(() => {
+          if (current === generation) socket?.destroy();
+        });
+    };
 
     function connect(): void {
       if (current !== generation) return;
       const connection = createConnection(socketPath);
       socket = connection;
-      const pending = new Set<string>();
-      let work = Promise.resolve();
-      const enqueue = (fn: () => Promise<void>) => {
-        work = work.then(fn).catch(() => {
-          connection.destroy();
-        });
-      };
-      const acknowledgePersisted = async () => {
-        const ids = await persistedIds(ctx.sessionManager.getSessionFile());
-        if (current !== generation || connection.destroyed) return;
-        for (const id of pending) {
-          if (!ids.has(id)) continue;
-          connection.write(`${JSON.stringify({ type: "ack", id })}\n`);
-          pending.delete(id);
-        }
-      };
-      checkPersisted = () => enqueue(acknowledgePersisted);
       connection.setEncoding("utf8");
-      connection.on("connect", () =>
-        connection.write(`${JSON.stringify({ type: "subscribe", projects })}\n`),
-      );
+      connection.on("connect", () => {
+        connection.write(`${JSON.stringify({ type: "subscribe", projects })}\n`);
+        schedule?.();
+      });
       let buffer = "";
       connection.on("data", (chunk: string) => {
         buffer += chunk;
@@ -160,42 +201,31 @@ export function connectCiListener(pi: ExtensionAPI): void {
           buffer = buffer.slice(newline + 1);
           const event = parseEvent(line);
           if (!event || !projects.includes(event.project)) continue;
-          enqueue(async () => {
-            if (current !== generation || pending.has(event.id)) return;
-            const ids = await persistedIds(ctx.sessionManager.getSessionFile());
-            if (current !== generation || connection.destroyed) return;
-            if (ids.has(event.id)) {
-              connection.write(`${JSON.stringify({ type: "ack", id: event.id })}\n`);
-              return;
-            }
-            pending.add(event.id);
-            // Pi's send API returns before the queued follow-up is persisted, and can fail asynchronously.
-            pi.sendMessage(
-              {
-                customType: CI_MESSAGE_TYPE,
-                content: event.message,
-                display: true,
-                details: { id: event.id },
-              },
-              { triggerTurn: true, deliverAs: "followUp" },
-            );
-          });
+          if (!pending.has(event.id)) pending.set(event.id, { event, sent: false });
+          schedule?.();
         }
         if (buffer.length > MAX_FRAME_LENGTH) connection.destroy();
       });
       connection.on("error", () => {});
       connection.on("close", () => {
         if (current !== generation) return;
-        checkPersisted = undefined;
+        if (socket === connection) socket = undefined;
         reconnect = setTimeout(connect, RECONNECT_DELAY_MS);
         reconnect.unref();
       });
     }
     connect();
   });
+  // A completed first task permits delivery; the grace also wakes idle managers.
+  pi.on("agent_end", async () => {
+    ready = true;
+    if (grace) clearTimeout(grace);
+    grace = undefined;
+    schedule?.();
+  });
   // Extension message_end handlers run before Pi appends the entry. Defer the file check.
   pi.on("message_end", async () => {
-    setImmediate(() => checkPersisted?.());
+    setImmediate(() => schedule?.());
   });
   pi.on("session_shutdown", async () => stop());
 }

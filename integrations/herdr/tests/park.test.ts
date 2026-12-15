@@ -414,6 +414,29 @@ describe("restore", () => {
     h.watcher.stopAll();
   });
 
+  it.each([true, false])(
+    "reports only receipt placement for restore (placement: %s)",
+    async (hasPlacement: boolean) => {
+      const placement = hasPlacement
+        ? { space: "laptop/sp-fixture", tab: "laptop/tb-fixture" }
+        : {};
+      const h = harness({
+        ...listed(),
+        "agent.restore": () => ({ outcome: "restored", terminal: "laptop/t9", ...placement }),
+      });
+      try {
+        const result = await h.run("restore", { bookmark: BOOKMARK });
+        expect(result.content[0].text).toContain("herdr:laptop/t9");
+        expect(result.details.space).toBe(placement.space);
+        expect(result.details.tab).toBe(placement.tab);
+        for (const value of Object.values(placement))
+          expect(result.content[0].text).toContain(value);
+      } finally {
+        h.watcher.stopAll();
+      }
+    },
+  );
+
   it("delivers the restored helper's stop notice", async () => {
     let reply = "restored-reply";
     let at = "2026-11-19T00:00:00Z";

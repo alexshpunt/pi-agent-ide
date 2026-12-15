@@ -1,3 +1,11 @@
+/** Describe only the placement confirmed by the App's launch receipt. */
+export function helperPlacement(placement: { space?: string; tab?: string }): string {
+  const identifiers = [placement.space, placement.tab].filter(Boolean).join(", ");
+  return identifiers
+    ? `in its own Herdr space (${identifiers})`
+    : "without a tab; the user opens it from the sidebar";
+}
+
 const standingAssignment =
   "Keep a helper open and send it new requests only if its assignment explicitly says to stay open and take them, as with a standing project manager.";
 
