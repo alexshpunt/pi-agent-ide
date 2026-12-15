@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  unlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
-import { filesForPush } from "./pre-push.ts";
+import { checkPush, filesForPush } from "./pre-push.ts";
 
 const zero = "0".repeat(40);
 
@@ -53,6 +61,76 @@ test("branch updates cover the PR diff and remote update and require the checked
     assert.throws(() => filesForPush(update(head)), /git fetch origin develop/);
   } finally {
     process.chdir(previous);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("the gate binds the remote run to the pushed revision and refuses failures and stale results", () => {
+  const previous = process.cwd();
+  const previousHome = process.env.HOME;
+  const previousMode = process.env.PRE_PUSH_FAKE_MODE;
+  const home = mkdtempSync(join(tmpdir(), "pre-push-home-"));
+  const dir = mkdtempSync(join(tmpdir(), "pre-push-repo-"));
+  const receipt = join(home, "receipt.json");
+  const runner = join(home, "dev/native-runner/scripts");
+  mkdirSync(runner, { recursive: true });
+  writeFileSync(
+    join(runner, "route-check.mjs"),
+    `
+    import { writeFileSync } from 'node:fs';
+    const args = process.argv.slice(2);
+    writeFileSync(${JSON.stringify(receipt)}, JSON.stringify(args));
+    if (process.env.PRE_PUSH_FAKE_MODE === 'stale') writeFileSync('new file.ts', 'changed during check');
+    if (process.env.PRE_PUSH_FAKE_MODE === 'fail') process.exit(1);
+  `,
+  );
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd: dir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.invalid",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.invalid",
+      },
+    }).trim();
+  try {
+    git("init");
+    writeFileSync(join(dir, "base"), "base");
+    git("add", ".");
+    git("commit", "-m", "base");
+    git("update-ref", "refs/remotes/origin/develop", git("rev-parse", "HEAD"));
+    writeFileSync(join(dir, "new file.ts"), "fixture");
+    git("add", ".");
+    git("commit", "-m", "change");
+    const head = git("rev-parse", "HEAD");
+    const update = `refs/heads/topic ${head} refs/heads/topic ${zero}\n`;
+    process.env.HOME = home;
+    process.chdir(dir);
+    checkPush(`refs/heads/topic ${zero} refs/heads/topic ${head}\n`);
+    assert.equal(existsSync(receipt), false);
+    checkPush(update);
+    const args = JSON.parse(readFileSync(receipt, "utf8")) as string[];
+    assert.equal(args[args.indexOf("--revision") + 1], head);
+    assert.deepEqual(JSON.parse(Buffer.from(args.at(-1) ?? "", "base64url").toString()), [
+      "new file.ts",
+    ]);
+    process.env.PRE_PUSH_FAKE_MODE = "fail";
+    assert.throws(() => checkPush(update));
+    process.env.PRE_PUSH_FAKE_MODE = "stale";
+    assert.throws(() => checkPush(update));
+    unlinkSync(join(runner, "route-check.mjs"));
+    git("restore", "new file.ts");
+    assert.throws(() => checkPush(update));
+  } finally {
+    process.chdir(previous);
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    if (previousMode === undefined) delete process.env.PRE_PUSH_FAKE_MODE;
+    else process.env.PRE_PUSH_FAKE_MODE = previousMode;
+    rmSync(home, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
 });
