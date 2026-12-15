@@ -55,6 +55,8 @@ export interface TerminalSession {
   readonly remote?: { readonly target: string; readonly process: SshProcessChannel };
   readonly screen: Terminal;
   status: TerminalSessionStatus;
+  userInput?: boolean;
+  stoppedByUser?: boolean;
   endedAt?: number;
   exitCode?: number;
   signal?: number;
@@ -86,6 +88,8 @@ export interface TerminalSessionSnapshot {
   readonly remote?: { readonly target: string; readonly pid: number; readonly identity?: string };
   readonly background: boolean;
   readonly status: TerminalSessionStatus;
+  readonly userInput?: boolean;
+  readonly stoppedByUser?: boolean;
   readonly waitReason?: TerminalWaitReason;
   readonly completionReason?: TerminalCompletionReason;
   readonly lastActivityAt: number;

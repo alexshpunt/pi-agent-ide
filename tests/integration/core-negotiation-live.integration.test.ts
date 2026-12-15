@@ -66,7 +66,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
         argv: [
           "/bin/sh",
           "-c",
-          'read -r value; printf \'INPUT:%s ENV:%s\' "$value" "${PI_CORE_INHERITED_TEST-unset}"',
+          'read -r value; read -r other; printf \'INPUT:%s OTHER:%s ENV:%s\' "$value" "$other" "${PI_CORE_INHERITED_TEST-unset}"',
         ],
         cwd: root,
         env: { PATH: "/usr/bin:/bin" },
@@ -89,6 +89,14 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       const resizeReceived = new Promise<void>((resolve) => {
         resolveResize = resolve;
       });
+      let resolveObserverEcho!: () => void;
+      const observerEcho = new Promise<void>((resolve) => {
+        resolveObserverEcho = resolve;
+      });
+      let resolveExternalInput!: () => void;
+      const externalInput = new Promise<void>((resolve) => {
+        resolveExternalInput = resolve;
+      });
       const closed = new Promise<number | null>((resolve, reject) => {
         terminal.listen({
           paint: (data) => {
@@ -96,6 +104,8 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
           },
           data: (data) => {
             chunks.push(Buffer.from(data));
+            if (Buffer.concat(chunks).includes(Buffer.from("observer-value")))
+              resolveObserverEcho();
           },
           resize: (cols, rows) => {
             if (cols === 100 && rows === 30) {
@@ -105,6 +115,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
           },
           outputLost: () => {},
           inputRejected: () => reject(new Error("Input rejected")),
+          inputElsewhere: resolveExternalInput,
           end: (code) => resolve(code),
           disconnect: reject,
         });
@@ -125,9 +136,14 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       await resizeReceived;
       await paintFinished;
       terminal.write("observer-value\n");
+      await observerEcho;
+      viewer.send(attached.channel, 0, Buffer.from("viewer-value\n"));
+      await externalInput;
       expect(await closed).toBe(0);
       expect(paintsAfterResize.length).toBeGreaterThan(0);
-      expect(Buffer.concat(chunks).toString()).toContain("INPUT:observer-value ENV:unset");
+      expect(Buffer.concat(chunks).toString()).toContain(
+        "INPUT:observer-value OTHER:viewer-value ENV:unset",
+      );
     } finally {
       viewer?.close();
       client?.close();

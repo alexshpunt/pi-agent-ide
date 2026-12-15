@@ -21,6 +21,7 @@ test("negotiates paint boundaries and separates replacement paints from live out
           loss_notifications: true,
           paint_end: true,
           resize_notifications: true,
+          input_notifications: true,
         };
       }
       return {};
@@ -56,6 +57,7 @@ test("negotiates paint boundaries and separates replacement paints from live out
     paint_end: true,
     loss_notifications: true,
     resize_notifications: true,
+    input_notifications: true,
   });
   const events: string[] = [];
   const callbacks: HerdrCallbacks = {
@@ -72,6 +74,9 @@ test("negotiates paint boundaries and separates replacement paints from live out
       events.push("lost");
     },
     inputRejected() {},
+    inputElsewhere() {
+      events.push("input");
+    },
     end: (code) => {
       events.push(`end:${code}`);
     },
@@ -90,6 +95,7 @@ test("negotiates paint boundaries and separates replacement paints from live out
   await deliver(0, Buffer.from("replacement"));
   await deliver(10, Buffer.alloc(0));
   await deliver(0, Buffer.from("after"));
+  await deliver(9, Buffer.alloc(0));
   await deliver(2, Buffer.from(JSON.stringify({ reason: "exited", exit_code: 7, signal: null })));
   expect(events).toEqual([
     "paint:initial",
@@ -98,11 +104,12 @@ test("negotiates paint boundaries and separates replacement paints from live out
     "resize:80x24",
     "paint:replacement",
     "data:after",
+    "input",
     "end:7",
   ]);
 });
 
-test.each(["paint_end", "env_replace", "observer_input"])(
+test.each(["paint_end", "env_replace", "observer_input", "input_notifications"])(
   "rejects a run when Core does not confirm %s",
   async (missing) => {
     let killed = false;
@@ -121,6 +128,7 @@ test.each(["paint_end", "env_replace", "observer_input"])(
           paint_end: missing !== "paint_end",
           loss_notifications: true,
           resize_notifications: true,
+          input_notifications: missing !== "input_notifications",
         };
       },
       send() {},
@@ -167,6 +175,7 @@ test("remote Core inherits its own environment rather than the local agent envir
         loss_notifications: true,
         paint_end: true,
         resize_notifications: true,
+        input_notifications: true,
       };
     },
     send() {},

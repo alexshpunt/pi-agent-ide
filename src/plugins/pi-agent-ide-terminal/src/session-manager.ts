@@ -195,6 +195,8 @@ export class TerminalSessionManager {
           }),
       background: session.background,
       status: session.status,
+      ...(session.userInput ? { userInput: true } : {}),
+      ...(session.stoppedByUser ? { stoppedByUser: true } : {}),
       ...(session.waitReason === undefined ? {} : { waitReason: session.waitReason }),
       ...(session.completionReason === undefined
         ? {}
@@ -439,6 +441,12 @@ export class TerminalSessionManager {
           decoder = new StringDecoder("utf8");
           this.#appendOutput(current, "\r\n[Core terminal output was lost]\r\n");
         },
+        inputElsewhere: () => {
+          if (isTerminalStatus(current.status)) return;
+          current.userInput = true;
+          current.lastActivityAt = Date.now();
+          this.#emitChanged(current);
+        },
         inputRejected: () => {
           current.error = "Core rejected terminal input";
           this.#emitChanged(current);
@@ -447,11 +455,24 @@ export class TerminalSessionManager {
           if (code !== null) current.exitCode = code;
           if (code === 124 || code === 137) current.completionReason = "timeout";
           if (signal !== null && signal !== 0) current.signal = signal;
+          if (
+            current.userInput &&
+            current.status !== "stopping" &&
+            ([1, 2, 15].includes(signal ?? 0) ||
+              ((signal === null || signal === 0) && [129, 130, 143].includes(code ?? 0)))
+          ) {
+            current.stoppedByUser = true;
+          }
           const status =
-            current.status === "stopping" ? "stopped" : code === 0 ? "completed" : "failed";
+            current.status === "stopping" || current.stoppedByUser
+              ? "stopped"
+              : code === 0
+                ? "completed"
+                : "failed";
           finish(status);
         },
         disconnect: (error) => {
+          if (current.status === "stopping") delete current.stoppedByUser;
           current.error = error.message;
           finish("lost");
         },
@@ -805,16 +826,19 @@ export class TerminalSessionManager {
   public async stop(
     sourceOrId: string,
     finalStatus: "stopped" | "cancelled" = "stopped",
+    byUser = false,
   ): Promise<TerminalSession> {
     const session = this.required(sourceOrId);
     if (isTerminalStatus(session.status)) return session;
     session.status = "stopping";
+    if (byUser) session.stoppedByUser = true;
     this.#emitChanged(session);
     try {
       await terminateProcessTree(session, false);
     } catch (error) {
       if (isTerminalStatus(session.status)) return session;
       session.status = "running";
+      if (byUser) delete session.stoppedByUser;
       session.error = errorMessage(error);
       this.#emitChanged(session);
       throw error;
@@ -825,6 +849,7 @@ export class TerminalSessionManager {
     ]);
     if (!graceful && session.core) {
       session.core.process.close();
+      delete session.stoppedByUser;
       session.status = "lost";
       session.error = "Core did not confirm that the terminal stopped";
       session.endedAt = Date.now();
