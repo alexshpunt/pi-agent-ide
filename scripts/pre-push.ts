@@ -105,7 +105,13 @@ export function checkPush(input: string): void {
     ],
     {
       stdio: "inherit",
-      env: { ...process.env, PI_WORKER_MEM: "4G", PI_WORKER_DISK: "4G", PI_WORKER_THREADS: "4" },
+      env: {
+        ...process.env,
+        PI_WORKER_MEM: "4G",
+        PI_WORKER_WINDOWS_MEM: "1G",
+        PI_WORKER_DISK: "4G",
+        PI_WORKER_THREADS: "4",
+      },
     },
   );
   if (result.error || result.status !== 0) {
