@@ -70,6 +70,7 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
   const previousMode = process.env.PRE_PUSH_FAKE_MODE;
   const previousPath = process.env.PATH;
   const previousReceipt = process.env.PRE_PUSH_LOCAL_RECEIPT;
+  const previousCapacity = process.env.PRE_PUSH_FAKE_CAPACITY;
   const home = mkdtempSync(join(tmpdir(), "pre-push-home-"));
   const dir = mkdtempSync(join(tmpdir(), "pre-push-repo-"));
   const receipt = join(home, "receipt.json");
@@ -127,7 +128,7 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
     assert.throws(() => checkPush(update, "WorkLaptop", false));
     unlinkSync(join(runner, "route-check.mjs"));
     git("restore", "new file.ts");
-    assert.throws(() => checkPush(update, "WorkLaptop", false));
+    assert.throws(() => checkPush(update, "WorkLaptop", false, () => {}));
     const bin = join(home, "bin");
     mkdirSync(bin);
     writeFileSync(
@@ -145,6 +146,49 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
     assert.equal(readFileSync(process.env.PRE_PUSH_LOCAL_RECEIPT, "utf8"), "checked");
     process.env.PRE_PUSH_FAKE_MODE = "fail";
     assert.throws(() => checkPush(update, "Worker", false));
+    writeFileSync(
+      join(runner, "route-check.mjs"),
+      `
+      import { appendFileSync } from 'node:fs';
+      appendFileSync(${JSON.stringify(receipt)}, 'attempt\\n');
+      if (process.env.PRE_PUSH_FAKE_MODE === 'remote-fail') {
+        console.log('worker: job finished; CI remains the merge gate');
+        console.log('check exit code: 70');
+        process.exit(70);
+      }
+      console.log('worker: cancelled job receipt recorded; runner cleanup ran for its kit and scratch (inspect log for failures)');
+      console.log('worker waiting-for-queue');
+      console.log('check exit code: 70');
+      process.exit(70);
+      `,
+    );
+    writeFileSync(
+      join(runner, "capacity.mjs"),
+      `console.log(JSON.stringify({ laptop: { state: process.env.PRE_PUSH_FAKE_CAPACITY } }));`,
+    );
+    writeFileSync(receipt, "");
+    unlinkSync(process.env.PRE_PUSH_LOCAL_RECEIPT);
+    process.env.PRE_PUSH_FAKE_MODE = "pass";
+    process.env.PRE_PUSH_FAKE_CAPACITY = "ok";
+    const waits: number[] = [];
+    process.env.PRE_PUSH_FAKE_MODE = "remote-fail";
+    assert.throws(() => checkPush(update, "WorkLaptop", false, () => {}));
+    assert.equal(existsSync(process.env.PRE_PUSH_LOCAL_RECEIPT), false);
+    process.env.PRE_PUSH_FAKE_MODE = "pass";
+    writeFileSync(receipt, "");
+    checkPush(update, "WorkLaptop", false, (ms) => waits.push(ms));
+    assert.deepEqual(waits, [30_000]);
+    assert.equal(readFileSync(receipt, "utf8"), "attempt\nattempt\n");
+    assert.equal(readFileSync(process.env.PRE_PUSH_LOCAL_RECEIPT, "utf8"), "checked");
+    unlinkSync(process.env.PRE_PUSH_LOCAL_RECEIPT);
+    process.env.PRE_PUSH_FAKE_CAPACITY = "busy";
+    assert.throws(() => checkPush(update, "WorkLaptop", false, () => {}));
+    assert.equal(existsSync(process.env.PRE_PUSH_LOCAL_RECEIPT), false);
+    process.env.PRE_PUSH_FAKE_CAPACITY = "ok";
+    assert.throws(() =>
+      checkPush(update, "WorkLaptop", false, () => writeFileSync("new file.ts", "stale")),
+    );
+    assert.equal(existsSync(process.env.PRE_PUSH_LOCAL_RECEIPT), false);
   } finally {
     process.chdir(previous);
     if (previousHome === undefined) delete process.env.HOME;
@@ -155,6 +199,8 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
     else process.env.PATH = previousPath;
     if (previousReceipt === undefined) delete process.env.PRE_PUSH_LOCAL_RECEIPT;
     else process.env.PRE_PUSH_LOCAL_RECEIPT = previousReceipt;
+    if (previousCapacity === undefined) delete process.env.PRE_PUSH_FAKE_CAPACITY;
+    else process.env.PRE_PUSH_FAKE_CAPACITY = previousCapacity;
     rmSync(home, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
