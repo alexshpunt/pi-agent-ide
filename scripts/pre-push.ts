@@ -99,7 +99,7 @@ export function checkPush(input: string): void {
       "--",
       "bash",
       "-c",
-      'pnpm install --frozen-lockfile --config.optimistic-repeat-install=false && exec node --experimental-strip-types scripts/pre-push-run-checks.ts "$1"',
+      'export PATH="$HOME/.local/bin:$PATH"; pnpm install --frozen-lockfile --config.optimistic-repeat-install=false && exec node --experimental-strip-types scripts/pre-push-run-checks.ts "$1"',
       "pre-push",
       encodedPaths,
     ],
