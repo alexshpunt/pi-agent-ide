@@ -129,6 +129,8 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
   };
   const clone = () => structuredClone(store.state);
   const routes = () => discoverRoutes(options.roots, options.workspace);
+  let batchRoutes: Promise<RepositoryRoute[]> | undefined;
+  const eventRoutes = () => (batchRoutes ??= routes());
   const commit = async (state: BrokerState, pending?: PendingCi) => {
     await store.save(state);
     if (pending) socket.sendCi(pending.project, pending);
@@ -362,16 +364,23 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       signal: options.signal,
       getLastSeq: () => store.state.seq,
       onConnected: () => serial(reconcile),
-      onReset: () => serial(reconcile),
+      onReset: () => {
+        batchRoutes = undefined;
+        return serial(reconcile);
+      },
       onDown: (error) => alarm(false, error),
       onRecovery: () => alarm(true),
+      onBatch: () => {
+        batchRoutes = undefined;
+      },
       onEvent: (event: GithubEvent) =>
         serial(async () => {
           if (store.state.seq !== undefined && event.seq <= store.state.seq) return;
           const state = clone();
-          const route = (await routes()).find(
-            (item) => keyOf(item) === event.repository.toLowerCase(),
-          );
+          const route =
+            event.event === "workflow_run" || event.event === "receiver_deploy"
+              ? (await eventRoutes()).find((item) => keyOf(item) === event.repository.toLowerCase())
+              : undefined;
           let pending: PendingCi | undefined;
           if (
             route &&

@@ -18,6 +18,7 @@ export interface StreamOptions {
   signal: AbortSignal;
   getLastSeq(): number | undefined;
   onEvent(event: GithubEvent): Promise<void>;
+  onBatch?(): void;
   onReset(reset: { oldestSeq: number; latestSeq: number }): Promise<void>;
   onConnected(): Promise<void>;
   onDown(error: Error): void;
@@ -99,6 +100,8 @@ async function consumeStream(
 
   try {
     for await (const value of { [Symbol.asyncIterator]: () => ({ next: () => reader.read() }) }) {
+      // A read chunk bounds route reuse without delaying events or retaining a long-lived cache.
+      options.onBatch?.();
       pending += decoder.decode(value, { stream: true });
       if (pending.length > MAX_FRAME_BYTES) throw new Error("GitHub stream frame is too large");
       let newline: number;
