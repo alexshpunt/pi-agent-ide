@@ -63,11 +63,13 @@ test("branch updates cover the PR diff and remote update and require the checked
     process.chdir(previous);
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 30_000);
 test("the gate binds the remote run to the pushed revision and refuses failures and stale results", () => {
   const previous = process.cwd();
   const previousHome = process.env.HOME;
   const previousMode = process.env.PRE_PUSH_FAKE_MODE;
+  const previousPath = process.env.PATH;
+  const previousReceipt = process.env.PRE_PUSH_LOCAL_RECEIPT;
   const home = mkdtempSync(join(tmpdir(), "pre-push-home-"));
   const dir = mkdtempSync(join(tmpdir(), "pre-push-repo-"));
   const receipt = join(home, "receipt.json");
@@ -84,7 +86,7 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
   `,
   );
   const git = (...args: string[]) =>
-    execFileSync("git", args, {
+    execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
       cwd: dir,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -99,6 +101,8 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
   try {
     git("init");
     writeFileSync(join(dir, "base"), "base");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture" }));
+    mkdirSync(join(dir, "integrations"));
     git("add", ".");
     git("commit", "-m", "base");
     git("update-ref", "refs/remotes/origin/develop", git("rev-parse", "HEAD"));
@@ -111,26 +115,47 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
     process.chdir(dir);
     checkPush(`refs/heads/topic ${zero} refs/heads/topic ${head}\n`);
     assert.equal(existsSync(receipt), false);
-    checkPush(update);
+    checkPush(update, "WorkLaptop", false);
     const args = JSON.parse(readFileSync(receipt, "utf8")) as string[];
     assert.equal(args[args.indexOf("--revision") + 1], head);
     assert.deepEqual(JSON.parse(Buffer.from(args.at(-1) ?? "", "base64url").toString()), [
       "new file.ts",
     ]);
     process.env.PRE_PUSH_FAKE_MODE = "fail";
-    assert.throws(() => checkPush(update));
+    assert.throws(() => checkPush(update, "WorkLaptop", false));
     process.env.PRE_PUSH_FAKE_MODE = "stale";
-    assert.throws(() => checkPush(update));
+    assert.throws(() => checkPush(update, "WorkLaptop", false));
     unlinkSync(join(runner, "route-check.mjs"));
     git("restore", "new file.ts");
-    assert.throws(() => checkPush(update));
+    assert.throws(() => checkPush(update, "WorkLaptop", false));
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "pnpm"),
+      '#!/bin/sh\nprintf "checked" > "$PRE_PUSH_LOCAL_RECEIPT"\nif [ "$PRE_PUSH_FAKE_MODE" = fail ]; then exit 42; fi\nprintf \'{"diagnostics":[]}\'\n',
+      { mode: 0o755 },
+    );
+    process.env.PATH = `${bin}:${previousPath ?? ""}`;
+    process.env.PRE_PUSH_LOCAL_RECEIPT = join(home, "local-receipt");
+    process.env.PRE_PUSH_FAKE_MODE = "pass";
+    checkPush(update, "Worker", false);
+    assert.equal(readFileSync(process.env.PRE_PUSH_LOCAL_RECEIPT, "utf8"), "checked");
+    unlinkSync(process.env.PRE_PUSH_LOCAL_RECEIPT);
+    checkPush(update, "WorkLaptop", true);
+    assert.equal(readFileSync(process.env.PRE_PUSH_LOCAL_RECEIPT, "utf8"), "checked");
+    process.env.PRE_PUSH_FAKE_MODE = "fail";
+    assert.throws(() => checkPush(update, "Worker", false));
   } finally {
     process.chdir(previous);
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
     if (previousMode === undefined) delete process.env.PRE_PUSH_FAKE_MODE;
     else process.env.PRE_PUSH_FAKE_MODE = previousMode;
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+    if (previousReceipt === undefined) delete process.env.PRE_PUSH_LOCAL_RECEIPT;
+    else process.env.PRE_PUSH_LOCAL_RECEIPT = previousReceipt;
     rmSync(home, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 30_000);

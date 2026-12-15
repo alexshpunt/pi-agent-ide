@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { CHECK_THREADS } from "./pre-push-checks.ts";
+import { CHECK_THREADS, runChecks } from "./pre-push-checks.ts";
 type BranchUpdate = { localOid: string; remoteRef: string; remoteOid: string };
 
 function git(...args: string[]): string {
@@ -75,7 +75,7 @@ export function filesForPush(input: string): string[] {
   return updates.length ? changedFiles(updates) : [];
 }
 
-export function checkPush(input: string): void {
+export function checkPush(input: string, host = hostname(), ci = Boolean(process.env.CI)): void {
   const updates = branchUpdates(input);
   const first = updates[0];
   if (!first) return;
@@ -85,40 +85,44 @@ export function checkPush(input: string): void {
   console.error(`pre-push: checking revision ${revision}`);
   if (paths.length === 0) return;
 
-  const runner = path.join(homedir(), "dev/native-runner/scripts/route-check.mjs");
-  const encodedPaths = Buffer.from(JSON.stringify(paths)).toString("base64url");
-  const result = spawnSync(
-    process.execPath,
-    [
-      runner,
-      "--owner",
-      "pi-agent-ide-pre-push",
-      "--source",
-      process.cwd(),
-      "--revision",
-      revision,
-      "--",
-      "bash",
-      "-c",
-      'export PATH="$HOME/.local/bin:$PATH"; pnpm install --frozen-lockfile --config.optimistic-repeat-install=false && exec node --experimental-strip-types scripts/pre-push-run-checks.ts "$1"',
-      "pre-push",
-      encodedPaths,
-    ],
-    {
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        PI_WORKER_MEM: "4G",
-        PI_WORKER_WINDOWS_MEM: "1G",
-        PI_WORKER_DISK: "4G",
-        PI_WORKER_THREADS: String(CHECK_THREADS),
+  if (ci || !host.toLowerCase().includes("laptop")) {
+    runChecks(paths);
+  } else {
+    const runner = path.join(homedir(), "dev/native-runner/scripts/route-check.mjs");
+    const encodedPaths = Buffer.from(JSON.stringify(paths)).toString("base64url");
+    const result = spawnSync(
+      process.execPath,
+      [
+        runner,
+        "--owner",
+        "pi-agent-ide-pre-push",
+        "--source",
+        process.cwd(),
+        "--revision",
+        revision,
+        "--",
+        "bash",
+        "-c",
+        'export PATH="$HOME/.local/bin:$PATH"; pnpm install --frozen-lockfile --config.optimistic-repeat-install=false && exec node --experimental-strip-types scripts/pre-push-run-checks.ts "$1"',
+        "pre-push",
+        encodedPaths,
+      ],
+      {
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          PI_WORKER_MEM: "4G",
+          PI_WORKER_WINDOWS_MEM: "1G",
+          PI_WORKER_DISK: "4G",
+          PI_WORKER_THREADS: String(CHECK_THREADS),
+        },
       },
-    },
-  );
-  if (result.error || result.status !== 0) {
-    throw new Error("Required remote pre-push check failed or is unavailable", {
-      cause: result.error,
-    });
+    );
+    if (result.error || result.status !== 0) {
+      throw new Error("Required remote pre-push check failed or is unavailable", {
+        cause: result.error,
+      });
+    }
   }
   if (
     git("rev-parse", "HEAD") !== revision ||
