@@ -6,6 +6,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readNearestLinearProject } from "pi-agent-ide/api/linear-project";
 
 const RECONNECT_DELAY_MS = 1_000;
+// Stereo's individual startup waits are limited to 60 seconds; this is a
+// mitigation with extra margin, not proof that its history checkpoint completed.
+const STARTUP_GRACE_MS = 120_000;
+const IDLE_RECHECK_MS = 1_000;
 const MAX_FRAME_LENGTH = 1024 * 1024;
 const CI_MESSAGE_TYPE = "github-ci-broker";
 
@@ -97,6 +101,7 @@ async function persistedIds(path: string | undefined): Promise<Set<string>> {
 export function connectCiListener(pi: ExtensionAPI): void {
   let socket: Socket | undefined;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
+  let grace: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
   let ready = false;
   let schedule: (() => void) | undefined;
@@ -106,7 +111,9 @@ export function connectCiListener(pi: ExtensionAPI): void {
     ready = false;
     schedule = undefined;
     if (reconnect) clearTimeout(reconnect);
+    if (grace) clearTimeout(grace);
     reconnect = undefined;
+    grace = undefined;
     socket?.destroy();
     socket = undefined;
   }
@@ -122,6 +129,19 @@ export function connectCiListener(pi: ExtensionAPI): void {
     )
       return;
     const current = generation;
+    function checkIdle(): void {
+      if (current !== generation || ready) return;
+      if (ctx.isIdle() && !ctx.hasPendingMessages()) {
+        ready = true;
+        grace = undefined;
+        schedule?.();
+      } else {
+        grace = setTimeout(checkIdle, IDLE_RECHECK_MS);
+        grace.unref();
+      }
+    }
+    grace = setTimeout(checkIdle, STARTUP_GRACE_MS);
+    grace.unref();
     const projects = await projectsIn(ctx.cwd);
     if (current !== generation || projects.length === 0) return;
     const socketPath =
@@ -196,10 +216,11 @@ export function connectCiListener(pi: ExtensionAPI): void {
     }
     connect();
   });
-  // Wait for the first user task to finish before starting extension turns: an
-  // earlier turn can move the history head while Herdr is checking startup.
+  // A completed first task permits delivery; the grace also wakes idle managers.
   pi.on("agent_end", async () => {
     ready = true;
+    if (grace) clearTimeout(grace);
+    grace = undefined;
     schedule?.();
   });
   // Extension message_end handlers run before Pi appends the entry. Defer the file check.

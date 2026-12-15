@@ -57,12 +57,28 @@ async function setup(binding: unknown) {
     return result;
   };
   const ready = () => handler("agent_end")(undefined as never, {} as never);
-  const start = async (mode = "tui", persisted = true, cwd = dir, initiallyReady = true) => {
+  let idle = true;
+  let pendingMessages = false;
+  const setIdle = (value: boolean) => {
+    idle = value;
+  };
+  const setPendingMessages = (value: boolean) => {
+    pendingMessages = value;
+  };
+  const start = async (
+    mode = "tui",
+    persisted = true,
+    cwd = dir,
+    initiallyReady = true,
+    reason = "startup",
+  ) => {
     await handler("session_start")(
-      undefined as never,
+      { reason } as never,
       {
         cwd,
         mode,
+        isIdle: () => idle,
+        hasPendingMessages: () => pendingMessages,
         sessionManager: { getSessionFile: () => (persisted ? sessionFile : undefined) },
       } as never,
     );
@@ -81,7 +97,19 @@ async function setup(binding: unknown) {
       `${JSON.stringify({ type: "ci", id, project, message: "fixture-ci-message" })}\n`,
     );
   const clientSocket = () => client;
-  return { dir, start, ready, stop, received, sendMessage, client: clientSocket, deliver, persist };
+  return {
+    dir,
+    start,
+    ready,
+    stop,
+    received,
+    sendMessage,
+    client: clientSocket,
+    deliver,
+    persist,
+    setIdle,
+    setPendingMessages,
+  };
 }
 
 it("subscribes from a nested directory using the nearest binding", async () => {
@@ -131,6 +159,40 @@ it("does not fall back past a nearer binding without a subscription", async () =
   await test.stop();
 });
 
+it.each(["startup", "reload"])(
+  "wakes an idle session after the startup grace on %s",
+  async (reason) => {
+    const test = await setup({ listen: "ci", project: "p1" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await test.start("tui", true, test.dir, false, reason);
+      // Socket I/O uses real event-loop turns even while the clock is controlled.
+      for (let i = 0; i < 100 && !test.client(); i++) await new Promise(setImmediate);
+      expect(test.client()).toBeDefined();
+      test.deliver("idle-event");
+      for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+      expect(test.sendMessage).not.toHaveBeenCalled();
+      test.setPendingMessages(true);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(test.sendMessage).not.toHaveBeenCalled();
+      test.setPendingMessages(false);
+      test.setIdle(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(test.sendMessage).not.toHaveBeenCalled();
+      test.setIdle(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+      expect(test.sendMessage).toHaveBeenCalledTimes(1);
+      expect(test.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ details: { id: "idle-event" } }),
+        expect.anything(),
+      );
+    } finally {
+      await test.stop();
+      vi.useRealTimers();
+    }
+  },
+);
 it("holds startup events through reconnect, then delivers them once in order", async () => {
   const test = await setup({ listen: "ci", project: "p1" });
   await test.start("tui", true, test.dir, false);
