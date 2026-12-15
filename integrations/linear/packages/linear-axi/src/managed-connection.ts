@@ -335,7 +335,9 @@ export class ManagedConnection {
           const provider = new LinearAppTokenProvider({ env: this.env });
           const request = await provider.renewalRequest(renewal);
           const url = endpoint(this.env.LINEAR_AXI_TOKEN_URL, "https://api.linear.app/oauth/token");
-          if (!renewal.endpoint || renewal.endpoint !== url) fail("LINEAR_AUTH_APP_RENEWAL_CONFIG");
+          // Older bindings predate endpoint pinning and can only use Linear's default endpoint.
+          if ((renewal.endpoint ?? "https://api.linear.app/oauth/token") !== url)
+            fail("LINEAR_AUTH_APP_RENEWAL_CONFIG");
           // Fence before dispatch: any failure or process death leaves the outcome unknown.
           await this.write({ ...latest, appRenewalPending: true });
           const payload = await this.exchange(request.body, url);
@@ -373,6 +375,7 @@ export class ManagedConnection {
             expiresAt,
             scopes: [...renewal.scopes],
             identity: who,
+            appRenewal: { ...renewal, endpoint: url },
           };
           const saved: Store = { ...latest, credential: next };
           await this.write(saved);

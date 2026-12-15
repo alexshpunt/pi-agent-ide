@@ -296,6 +296,49 @@ void test("independent CLI processes share one app replacement and preserve the 
   assert.equal(f.calls.filter((call) => call.url === "/oauth/token").length, 1);
 });
 
+void test("legacy app bindings renew only at the default endpoint and persist the pin", async (t) => {
+  for (const tokenUrl of [undefined, "https://api.linear.app/oauth/token"]) {
+    const f = await fixture();
+    t.after(() => f.close());
+    succeeds(await f.enable());
+    const store = jsonRecord(await readFile(f.grantFile, "utf8"));
+    delete fixtureRecord(fixtureRecord(store.credential).appRenewal).endpoint;
+    await writeFile(f.grantFile, JSON.stringify(store), { mode: 0o600 });
+    await f.expire();
+    f.calls.length = 0;
+    const result = await f.run(["auth", "status", "--json"], {
+      LINEAR_AXI_TOKEN_URL: tokenUrl,
+      LINEAR_TEST_DEFAULT_TOKEN: "1",
+    });
+    assert.equal(succeeds(result).state, "connected");
+    privateOutput(result);
+    assert.equal(f.calls.filter((call) => call.url === "/oauth/token").length, 1);
+    const saved = jsonRecord(await readFile(f.grantFile, "utf8"));
+    assert.equal(
+      fixtureRecord(fixtureRecord(saved.credential).appRenewal).endpoint,
+      "https://api.linear.app/oauth/token",
+    );
+  }
+});
+
+void test("legacy app bindings refuse a custom endpoint without dispatch", async (t) => {
+  const f = await fixture();
+  t.after(() => f.close());
+  succeeds(await f.enable());
+  const store = jsonRecord(await readFile(f.grantFile, "utf8"));
+  delete fixtureRecord(fixtureRecord(store.credential).appRenewal).endpoint;
+  await writeFile(f.grantFile, JSON.stringify(store), { mode: 0o600 });
+  await f.expire();
+  const before = await readFile(f.grantFile, "utf8");
+  f.calls.length = 0;
+  const result = await f.run(["auth", "status", "--json"]);
+  assert.equal(result.code, 1);
+  assert.equal(result.value.error, "LINEAR_AUTH_APP_RENEWAL_CONFIG");
+  assert.equal(f.calls.length, 0);
+  assert.equal(await readFile(f.grantFile, "utf8"), before);
+  privateOutput(result);
+});
+
 void test("a still-valid App renews before expiry and retains requested scopes when the reply omits scope", async (t) => {
   const f = await fixture();
   t.after(() => f.close());
