@@ -115,7 +115,9 @@ test.runIf(process.platform !== "win32")(
       );
       Object.defineProperty(manager, "pendingRemoteStarts", { value: undefined });
       expect(manager).not.toHaveProperty("releaseForegroundWaits");
+      const foregroundWait = vi.spyOn(manager, "waitForForeground");
       const waiting = execute();
+      await vi.waitFor(() => expect(foregroundWait).toHaveBeenCalled());
       const source = manager.list()[0]?.source;
       if (source === undefined) throw new Error("Terminal session was not started");
       const pid = manager.get(source)?.process?.pid;
