@@ -6,7 +6,6 @@ import { compareCi, type CiGithubClient } from "./github.ts";
 import { parseEvent, type GithubEvent } from "./transport.ts";
 
 const exec = promisify(execFile);
-const MAX_OUTPUT = 32_000;
 type InventoryEntry = { part: string; repository: string; checkout: string; branch: string };
 type DeployResult = {
   part: string;
@@ -63,12 +62,29 @@ function inventory(value: unknown): InventoryEntry[] {
 }
 
 async function loadInventory(executable: string, signal: AbortSignal): Promise<InventoryEntry[]> {
-  const listed = await command(executable, ["--list"], signal);
-  if (listed.failed)
+  let stdout = "";
+  let stderr = "";
+  let code: number | string = 0;
+  try {
+    const output = await exec(executable, ["dev", "deploy", "--list", "--json"], {
+      signal,
+      maxBuffer: 1024 * 1024,
+    });
+    stdout = output.stdout;
+    stderr = output.stderr;
+    return inventory(JSON.parse(stdout) as unknown);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    if (record(error)) {
+      if (typeof error.stdout === "string") stdout = error.stdout;
+      if (typeof error.stderr === "string") stderr = error.stderr;
+      if (typeof error.code === "number" || typeof error.code === "string") code = error.code;
+    }
     throw new Error(
-      `Dev deploy inventory exited unsuccessfully: ${listed.stdout.slice(0, MAX_OUTPUT)}`,
+      `Inventory read failed (exit code: ${code}): ${(error instanceof Error ? error.message : String(error)).slice(0, 2048)}\nstdout (first 2048 characters): ${stdout.slice(0, 2048)}\nstderr (first 2048 characters): ${stderr.slice(0, 2048)}`,
+      { cause: error },
     );
-  return inventory(JSON.parse(listed.stdout) as unknown);
+  }
 }
 
 function result(value: unknown, part: string): DeployResult {
@@ -100,6 +116,7 @@ export async function deployEvent(
   lookup: (repository: string) => Promise<InventoryEntry[]> = () =>
     loadInventory(executable, signal),
   refreshInventory?: () => Promise<InventoryEntry[]>,
+  onInventoryError: (message: string) => void = () => {},
 ): Promise<string | undefined> {
   const payload = record(event.payload) ? event.payload : {};
   const after = typeof payload.after === "string" ? payload.after : "unknown";
@@ -107,7 +124,13 @@ export async function deployEvent(
   const failures: string[] = [];
   const outputs: string[] = [];
   try {
-    const entries = await lookup(event.repository);
+    let entries: InventoryEntry[];
+    try {
+      entries = await lookup(event.repository);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      entries = await (refreshInventory ? refreshInventory() : lookup(event.repository));
+    }
     // Attach the rejection handler immediately while cached parts deploy in parallel.
     const refreshed = refreshInventory?.().then(
       (value) => ({ value }),
@@ -165,14 +188,20 @@ export async function deployEvent(
       }
     };
     await deployEntries(entries);
-    if (refreshed) {
+    if (refreshed && refreshInventory) {
       const result = await refreshed;
-      if ("error" in result) throw result.error;
-      await deployEntries(result.value);
+      if ("error" in result) {
+        if (signal.aborted) throw result.error;
+        await deployEntries(await refreshInventory());
+      } else {
+        await deployEntries(result.value);
+      }
     }
   } catch (error) {
     if (signal.aborted) throw error;
-    failures.push(`Inventory error: ${error instanceof Error ? error.message : String(error)}`);
+    onInventoryError(
+      `Dev deploy inventory error:\n${error instanceof Error ? error.message : String(error)}`,
+    );
   }
   if (!failures.length) return undefined;
   const context = [`Deploy failed: ${event.repository} ${event.defaultBranch}`, `Commit: ${after}`];
@@ -263,6 +292,7 @@ export async function runDeployClient(options: {
           received.add(event.seq);
           const work = (pending.get(key) ?? Promise.resolve())
             .then(async () => {
+              let alarm: string | undefined;
               const message = await deployEvent(
                 event,
                 options.executable,
@@ -270,10 +300,13 @@ export async function runDeployClient(options: {
                 options.signal,
                 lookup,
                 refresh,
+                (value) => {
+                  alarm = value;
+                },
               );
               if (!socket.destroyed)
                 socket.write(
-                  `${JSON.stringify({ type: "deploy-result", seq: event.seq, message })}\n`,
+                  `${JSON.stringify({ type: "deploy-result", seq: event.seq, message, alarm })}\n`,
                 );
             })
             .catch((error: unknown) => {

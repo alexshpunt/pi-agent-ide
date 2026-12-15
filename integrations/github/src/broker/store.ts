@@ -10,6 +10,7 @@ export interface PendingCi {
   id: string;
   project: string;
   message: string;
+  createdAt?: number;
   kind?: "red" | "green";
   source?: "deploy";
   repository?: string;

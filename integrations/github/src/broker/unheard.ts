@@ -59,6 +59,7 @@ export function advanceUnheard(
         type: "ci",
         id: randomUUID(),
         project: ":alarms",
+        createdAt: now,
         message: `${event.source === "deploy" ? "failed deploy" : "red CI"} in ${event.repository} (${event.project}), no listener connected`,
       });
     }
