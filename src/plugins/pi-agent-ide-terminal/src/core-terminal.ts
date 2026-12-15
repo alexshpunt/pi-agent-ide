@@ -23,7 +23,7 @@ const RunResult = Type.Object({
   address: Type.String({ minLength: 1 }),
   channel: Type.Integer({ minimum: 1 }),
   observer_input: Type.Literal(true),
-  env_replace: Type.Literal(true),
+  env_replace: Type.Optional(Type.Boolean()),
   loss_notifications: Type.Literal(true),
   paint_end: Type.Literal(true),
   resize_notifications: Type.Literal(true),
@@ -76,6 +76,7 @@ export interface CoreProcess {
 
 export interface CoreRunOptions {
   parent: string;
+  on?: string;
   argv: readonly string[];
   cwd: string;
   env: Record<string, string>;
@@ -88,6 +89,9 @@ export interface CoreBackend {
   connect(): Promise<CoreConnection | undefined>;
   run(client: CoreConnection, options: CoreRunOptions): Promise<CoreProcess>;
 }
+
+/** A run started, but its negotiated observer is unsafe for this client. */
+export class CoreCapabilityMismatch extends Error {}
 
 /** A dedicated connection is retained with its session across extension reloads. */
 export class HerdrTerminal {
@@ -133,9 +137,8 @@ export class HerdrTerminal {
     const result = await client.call("terminal.run", {
       argv: options.argv,
       cwd: options.cwd,
-      env: options.env,
-      env_replace: true,
-      parent: options.parent,
+      ...(options.on === undefined ? { env: options.env, env_replace: true } : { on: options.on }),
+      ...(options.on === undefined ? { parent: options.parent } : {}),
       caller: options.parent,
       no_notify: true,
       labels: { "pi.shell": JSON.stringify(options.label) },
@@ -152,15 +155,41 @@ export class HerdrTerminal {
         caller: options.parent,
       },
     });
-    if (!Value.Check(RunResult, result)) {
+    if (
+      !Value.Check(RunResult, result) ||
+      (options.on === undefined && result.env_replace !== true)
+    ) {
+      let stopped = false;
       if (
         typeof result === "object" &&
         result !== null &&
         "address" in result &&
         typeof result.address === "string"
-      )
-        await client.call("terminal.kill", { terminal: result.address, caller: options.parent });
-      throw new Error("Core did not confirm the requested terminal stream");
+      ) {
+        try {
+          await client.call("terminal.kill", { terminal: result.address, caller: options.parent });
+          stopped = true;
+        } catch {
+          // The run may still be alive. Never retry a command after this point.
+        }
+      }
+      const fields = [
+        "observer_input",
+        "loss_notifications",
+        "paint_end",
+        "resize_notifications",
+        ...(options.on === undefined ? ["env_replace"] : []),
+      ];
+      const missing = fields.filter(
+        (field) =>
+          typeof result !== "object" ||
+          result === null ||
+          !(field in result) ||
+          (result as Record<string, unknown>)[field] !== true,
+      );
+      throw new CoreCapabilityMismatch(
+        `Core did not confirm the requested terminal stream${missing.length ? ` (${missing.join(", ")})` : ""}; ${stopped ? "the terminal was stopped" : "the terminal could not be confirmed stopped"}. The command may have run; it was not retried.`,
+      );
     }
     return new HerdrTerminal(client, result.address, result.channel);
   }

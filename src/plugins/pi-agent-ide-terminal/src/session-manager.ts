@@ -7,13 +7,18 @@ import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import type { ResolvedSshSource } from "#src/backend/registry.ts";
 import { targetOs } from "#src/backend/ssh-transport.ts";
+import { sshNativePath } from "#src/backend/native-path.ts";
 import { remoteShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
+import { resolveHerdrMachine } from "#src/plugins/pi-agent-ide-terminal/src/herdr-machine.ts";
+import { CoreRpcError } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
 import { TerminalTextStream } from "#src/plugins/pi-agent-ide-terminal/src/terminal-text.ts";
 import { preserveUnixPtyOutput } from "#src/plugins/pi-agent-ide-terminal/src/unix-pty-output.ts";
 import {
   HerdrTerminal,
+  CoreCapabilityMismatch,
   type HerdrShellLabel,
   type CoreBackend,
+  type CoreConnection,
 } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
 
 import type { Terminal as XtermTerminal } from "@xterm/headless";
@@ -85,6 +90,8 @@ export class TerminalSessionManager {
     string,
     { readonly abort: AbortController; readonly session: TerminalSession }
   >();
+  readonly #remoteCoreDisabled = new Set<string>();
+  readonly #remoteCoreNoticed = new Set<string>();
   #disposed = false;
 
   public constructor(
@@ -291,6 +298,55 @@ export class TerminalSessionManager {
     return session;
   }
 
+  /** Route a configured SSH target through an already configured Core, when safe. */
+  public async startRemoteCore(options: {
+    readonly origin?: TerminalExecutionOrigin;
+    readonly command: string;
+    readonly name?: string;
+    readonly background: boolean;
+    readonly remote: ResolvedSshSource;
+    readonly tool: HerdrShellLabel["tool"];
+    readonly cols?: number;
+    readonly rows?: number;
+    readonly signal?: AbortSignal;
+  }): Promise<{ session?: TerminalSession; notice?: string }> {
+    const target = options.remote.location.target;
+    if (!globalThis.process.env.HC_TERMINAL_ID || !options.origin) return {};
+    const route = JSON.stringify([options.origin.sessionId, target]);
+    const fallback = (): { notice?: string } => {
+      if (this.#remoteCoreNoticed.has(route)) return {};
+      this.#remoteCoreNoticed.add(route);
+      return {
+        notice: `Herdr routing is unavailable for ${target}; using SSH instead. This session will not be visible in Herdr.`,
+      };
+    };
+    if (this.#remoteCoreDisabled.has(route)) return fallback();
+    const client = await this.coreBackend.connect();
+    if (!client) return fallback();
+    let match;
+    try {
+      match = await resolveHerdrMachine(client, options.remote.backend.target);
+    } catch {
+      client.close();
+      return fallback();
+    }
+    if (!match || match.missingFeatures.length > 0) {
+      client.close();
+      return fallback();
+    }
+    const session = await this.startCore({
+      ...options,
+      cwd: sshNativePath(options.remote.location.path, targetOs(options.remote.backend.target)),
+      displayCwd: options.remote.location.source,
+      shell: remoteShellProfile(targetOs(options.remote.backend.target)),
+      on: match.name,
+      remoteRoute: route,
+      connection: client,
+    });
+    if (!session) return fallback();
+    return { session };
+  }
+
   /** Probe before starting anything; undefined means the caller may use the native backend. */
   public async startCore(options: {
     readonly origin?: TerminalExecutionOrigin;
@@ -300,17 +356,24 @@ export class TerminalSessionManager {
     readonly cwd: string;
     readonly shell: ShellProfile;
     readonly tool: HerdrShellLabel["tool"];
+    readonly on?: string;
+    readonly displayCwd?: string;
+    readonly remoteRoute?: string;
+    readonly connection?: CoreConnection;
     readonly cols?: number;
     readonly rows?: number;
     readonly signal?: AbortSignal;
   }): Promise<TerminalSession | undefined> {
     const parent = globalThis.process.env.HC_TERMINAL_ID;
-    if (!parent || !options.origin) return undefined;
-    const client = await this.coreBackend.connect();
+    if (!parent || !options.origin) {
+      options.connection?.close();
+      return undefined;
+    }
+    const client = options.connection ?? (await this.coreBackend.connect());
     if (!client) return undefined;
     let base: TerminalSession;
     try {
-      base = this.#createSession(options);
+      base = this.#createSession({ ...options, cwd: options.displayCwd ?? options.cwd });
     } catch (error) {
       client.close();
       throw error;
@@ -335,9 +398,10 @@ export class TerminalSessionManager {
       };
       const process = await this.coreBackend.run(client, {
         parent,
+        ...(options.on === undefined ? {} : { on: options.on }),
         argv: [options.shell.executable, ...options.shell.commandArgs(options.command)],
         cwd: options.cwd,
-        env: cleanEnvironment(processEnvironment()),
+        env: options.on === undefined ? cleanEnvironment(processEnvironment()) : {},
         cols: base.cols,
         rows: base.rows,
         label,
@@ -397,6 +461,21 @@ export class TerminalSessionManager {
       return current;
     } catch (error) {
       client.close();
+      if (options.remoteRoute !== undefined && error instanceof CoreCapabilityMismatch)
+        this.#remoteCoreDisabled.add(options.remoteRoute);
+      if (
+        options.on !== undefined &&
+        session === undefined &&
+        error instanceof CoreRpcError &&
+        error.kind === "needs_update"
+      ) {
+        if (base.name !== undefined) this.#names.delete(base.name);
+        this.#closeOutputLog(base.id);
+        rmSync(base.fullOutputPath, { force: true });
+        base.screen.dispose();
+        base.resolveCompletion(base);
+        return undefined;
+      }
       const failed = session ?? base;
       if (!isTerminalStatus(failed.status)) {
         failed.status = session === undefined ? "failed" : "lost";

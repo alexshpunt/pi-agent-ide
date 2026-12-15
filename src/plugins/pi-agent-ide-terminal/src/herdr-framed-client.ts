@@ -10,6 +10,16 @@ const CLOSE = 2;
 type StreamHandler = (kind: number, payload: Buffer) => void | Promise<void>;
 type PendingCall = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 
+/** A Core RPC rejection, retaining the machine-readable kind for safe fallback decisions. */
+export class CoreRpcError extends Error {
+  constructor(
+    message: string,
+    readonly kind: string | undefined,
+  ) {
+    super(`Core RPC failed: ${message}`);
+  }
+}
+
 /** A framed Core connection. Credit is returned only after a stream handler consumes DATA. */
 export class HerdrFramedClient {
   readonly #input: Readable;
@@ -158,7 +168,7 @@ export class HerdrFramedClient {
       method?: string;
       params?: unknown;
       result?: unknown;
-      error?: { message?: string };
+      error?: { message?: string; data?: { kind?: string } };
     };
     if (message.id === undefined) {
       if (message.method !== undefined)
@@ -170,7 +180,10 @@ export class HerdrFramedClient {
     if (!pending) return;
     this.#pending.delete(message.id);
     if (message.error !== undefined) {
-      const error = new Error(`Core RPC failed: ${message.error.message ?? "unknown error"}`);
+      const error = new CoreRpcError(
+        message.error.message ?? "unknown error",
+        message.error.data?.kind,
+      );
       pending.reject(error);
       if (hello) this.#fail(error);
       return;

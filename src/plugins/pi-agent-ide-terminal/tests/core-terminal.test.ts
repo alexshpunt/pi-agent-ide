@@ -154,3 +154,51 @@ test.each(["paint_end", "env_replace", "observer_input"])(
     expect(killed).toBe(true);
   },
 );
+test("remote Core inherits its own environment rather than the local agent environment", async () => {
+  let request: Record<string, unknown> | undefined;
+  const connection: CoreConnection = {
+    close() {},
+    async call(_method, params) {
+      request = params;
+      return {
+        address: "remote/t1",
+        channel: 4,
+        observer_input: true,
+        loss_notifications: true,
+        paint_end: true,
+        resize_notifications: true,
+      };
+    },
+    send() {},
+    onStream() {
+      return () => {};
+    },
+    onDisconnect() {
+      return () => {};
+    },
+  };
+  await HerdrTerminal.run(connection, {
+    parent: "t0",
+    on: "remote",
+    argv: ["sh"],
+    cwd: "/work",
+    env: { SECRET: "local" },
+    cols: 80,
+    rows: 24,
+    label: {
+      version: 1,
+      session: "session",
+      agent: "agent",
+      tool: "bash",
+      background: false,
+      started: "now",
+      command: "sh",
+      name: null,
+    },
+  });
+  expect(request?.on).toBe("remote");
+  expect(request?.caller).toBe("t0");
+  expect(request).not.toHaveProperty("parent");
+  expect(request).not.toHaveProperty("env");
+  expect(request).not.toHaveProperty("env_replace");
+});
