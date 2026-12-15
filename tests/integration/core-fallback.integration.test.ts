@@ -30,7 +30,6 @@ it.skipIf(process.platform === "win32")(
           HC_TERMINAL_ID: "t-nonexistent",
           HC_SOCKET: path.join(root, "missing.sock"),
           HC_SESSION: "unavailable-core-test",
-          PATH: "/usr/bin:/bin",
           SHELL: "/bin/bash",
         },
         conversation: [
