@@ -7,12 +7,12 @@ const CLOSE = 2;
 const RESIZE = 3;
 const INPUT_REJECTED = 7;
 const OUTPUT_LOST = 8;
-// Core must publish this marker before the backend can be enabled.
-const PAINT_END: number | undefined = undefined;
+const PAINT_END = 10;
 const REQUIRED_FEATURES = [
   "run_attach",
   "observer_input",
   "loss_notifications",
+  "paint_end",
   "env_replace",
   "resize_notifications",
 ] as const;
@@ -24,6 +24,7 @@ const RunResult = Type.Object({
   channel: Type.Integer({ minimum: 1 }),
   observer_input: Type.Literal(true),
   loss_notifications: Type.Literal(true),
+  paint_end: Type.Literal(true),
   resize_notifications: Type.Literal(true),
 });
 const Close = Type.Object({
@@ -95,7 +96,7 @@ export class HerdrTerminal {
   #closed = false;
   #labels: Promise<void> = Promise.resolve();
 
-  private constructor(client: CoreConnection, address: string, channel: number) {
+  constructor(client: CoreConnection, address: string, channel: number) {
     this.#client = client;
     this.#address = address;
     this.#channel = channel;
@@ -103,7 +104,6 @@ export class HerdrTerminal {
 
   /** A failed capability probe is safe to fall back from; no shell has started yet. */
   static async connect(): Promise<HerdrFramedClient | undefined> {
-    if (PAINT_END === undefined) return undefined;
     const client = HerdrFramedClient.connect();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -143,6 +143,7 @@ export class HerdrTerminal {
         observe: true,
         observer_input: true,
         loss_notifications: true,
+        paint_end: true,
         resize_notifications: true,
         input_rejections: true,
         cols: options.cols,
