@@ -14,6 +14,7 @@ type Integration = { directory: string; manifest: Manifest };
 type Check = { args: string[]; lintPaths?: string[] };
 type LintDiagnostic = { filename: string; message: string; severity: string };
 
+export const CHECK_THREADS = 4;
 const ROOT_TYPECHECK_PATHS = ["src", "packages", "scripts", "benchmarks", "tests"];
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/i;
 const GLOBAL_TYPE_CONFIGURATION =
@@ -117,13 +118,24 @@ export function planChecks(paths: string[], root = process.cwd()): Check[] {
   const commands: Check[] = [];
   if (lintPaths.length > 0) {
     // Explicit file arguments can change Oxlint's type-aware results.
-    commands.push({ args: ["exec", "oxlint", "--deny-warnings", "--format=json", "."], lintPaths });
+    commands.push({
+      args: [
+        "exec",
+        "oxlint",
+        `--threads=${CHECK_THREADS}`,
+        "--deny-warnings",
+        "--format=json",
+        ".",
+      ],
+      lintPaths,
+    });
   }
   if (rootChange) {
     commands.push({
       args: [
         "exec",
         "oxlint",
+        `--threads=${CHECK_THREADS}`,
         "-A",
         "all",
         "--type-aware",

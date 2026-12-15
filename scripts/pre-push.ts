@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { CHECK_THREADS } from "./pre-push-checks.ts";
 type BranchUpdate = { localOid: string; remoteRef: string; remoteOid: string };
 
 function git(...args: string[]): string {
@@ -110,7 +111,7 @@ export function checkPush(input: string): void {
         PI_WORKER_MEM: "4G",
         PI_WORKER_WINDOWS_MEM: "1G",
         PI_WORKER_DISK: "4G",
-        PI_WORKER_THREADS: "4",
+        PI_WORKER_THREADS: String(CHECK_THREADS),
       },
     },
   );

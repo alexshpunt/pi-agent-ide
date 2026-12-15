@@ -112,7 +112,7 @@ test("whole-tree lint blocks changed diagnostics but not unrelated diagnostics",
 test("checks changed source and its dependent integration packages", () => {
   const commands = checks(["integrations/linear/src/file.ts"]);
   assert.deepEqual(commands, [
-    ["exec", "oxlint", "--deny-warnings", "--format=json", "."],
+    ["exec", "oxlint", "--threads=4", "--deny-warnings", "--format=json", "."],
     ["--filter", "./integrations/data", "run", "typecheck"],
     ["--filter", "./integrations/linear", "run", "typecheck"],
   ]);
@@ -121,10 +121,11 @@ test("checks changed source and its dependent integration packages", () => {
 test("checks the root package and downstream integrations for public code", () => {
   const commands = checks(["src/file.ts"]);
   assert.deepEqual(commands, [
-    ["exec", "oxlint", "--deny-warnings", "--format=json", "."],
+    ["exec", "oxlint", "--threads=4", "--deny-warnings", "--format=json", "."],
     [
       "exec",
       "oxlint",
+      "--threads=4",
       "-A",
       "all",
       "--type-aware",
