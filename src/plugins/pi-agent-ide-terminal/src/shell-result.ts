@@ -26,9 +26,7 @@ export const shellOutputSchema = Type.Object({
   wall_time_seconds: Type.Number(),
   session: Type.String({ description: "Session name, or its generated ID when it has none." }),
   source: Type.String({ description: "Persistent shell: source for Read, input and termination." }),
-  notice: Type.Optional(
-    Type.String({ description: "Why the requested session name was not applied." }),
-  ),
+  notice: Type.Optional(Type.String({ description: "A shell routing or session naming notice." })),
   status: Type.Union(
     ["running", "completed", "failed", "stopping", "stopped", "cancelled", "lost"].map((value) =>
       Type.Literal(value),

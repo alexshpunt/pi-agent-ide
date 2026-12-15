@@ -8,6 +8,9 @@ import type {
 } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
 import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
 import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
+import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { CoreRpcError } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
+import { CoreCapabilityMismatch } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
 
 const oldParent = process.env.HC_TERMINAL_ID;
 afterEach(() => {
@@ -185,3 +188,205 @@ test("unsupported core falls back before reserving a shell", async () => {
   expect(ran).toBe(false);
   await manager.dispose();
 });
+test("remote Windows Core receives a native working directory", async () => {
+  process.env.HC_TERMINAL_ID = "t1";
+  const remote = new SshBackendRegistry([
+    { id: "win", host: "win", workspace: "C:/Users/test", os: "windows" },
+  ]).resolve("ssh://win/C:/Users/test")!;
+  let received: CoreRunOptions | undefined;
+  const connection: CoreConnection = {
+    close() {},
+    async call() {
+      return {
+        machines: [
+          {
+            name: "win",
+            target: "win",
+            via: false,
+            features: [
+              "run_attach",
+              "observer_input",
+              "loss_notifications",
+              "paint_end",
+              "resize_notifications",
+            ],
+          },
+        ],
+      };
+    },
+    send() {},
+    onStream() {
+      return () => {};
+    },
+    onDisconnect() {
+      return () => {};
+    },
+  };
+  const manager = new TerminalSessionManager(undefined, {
+    async connect() {
+      return connection;
+    },
+    async run(_client, options) {
+      received = options;
+      throw new Error("fixture");
+    },
+  });
+  const { session } = await manager.startRemoteCore({
+    origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "agent" },
+    command: "exit",
+    background: false,
+    remote,
+    tool: "remote_powershell",
+  });
+  expect(received?.cwd).toBe("C:\\Users\\test");
+  expect(session?.cwd).toBe("ssh://win/C:/Users/test");
+  if (session) await manager.delete(session.source);
+  await manager.dispose();
+});
+
+test("dispose completes when an in-flight remote start safely falls back", async () => {
+  process.env.HC_TERMINAL_ID = "t1";
+  const remote = new SshBackendRegistry([{ id: "box", host: "box", workspace: "/work" }]).resolve(
+    "ssh://box/work",
+  )!;
+  let rejectRun!: (error: Error) => void;
+  let started!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const connection: CoreConnection = {
+    close() {},
+    async call() {
+      return {
+        machines: [
+          {
+            name: "box",
+            target: "box",
+            via: false,
+            features: [
+              "run_attach",
+              "observer_input",
+              "loss_notifications",
+              "paint_end",
+              "resize_notifications",
+            ],
+          },
+        ],
+      };
+    },
+    send() {},
+    onStream() {
+      return () => {};
+    },
+    onDisconnect() {
+      return () => {};
+    },
+  };
+  const manager = new TerminalSessionManager(undefined, {
+    async connect() {
+      return connection;
+    },
+    async run() {
+      started();
+      return await new Promise((_resolve, reject) => {
+        rejectRun = reject;
+      });
+    },
+  });
+  const start = manager.startRemoteCore({
+    origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "agent" },
+    command: "true",
+    background: false,
+    remote,
+    tool: "bash",
+  });
+  await ready;
+  const disposal = manager.dispose();
+  rejectRun(new CoreRpcError("old", "needs_update"));
+  expect((await start).session).toBeUndefined();
+  await disposal;
+});
+test.each(["needs_update", "uncertain", "mismatch"])(
+  "remote run handles %s without duplicate execution",
+  async (outcome) => {
+    process.env.HC_TERMINAL_ID = "t1";
+    const remote = new SshBackendRegistry([
+      { id: "box", host: "alice@box", workspace: "/work" },
+    ]).resolve("ssh://box/work")!;
+    let runs = 0;
+    let closes = 0;
+    const connection: CoreConnection = {
+      close() {
+        closes++;
+      },
+      async call() {
+        return {
+          machines: [
+            {
+              name: "other-name",
+              target: "alice@box",
+              via: false,
+              features: [
+                "run_attach",
+                "observer_input",
+                "loss_notifications",
+                "paint_end",
+                "resize_notifications",
+              ],
+            },
+          ],
+        };
+      },
+      send() {},
+      onStream() {
+        return () => {};
+      },
+      onDisconnect() {
+        return () => {};
+      },
+    };
+    const backend: CoreBackend = {
+      async connect() {
+        return connection;
+      },
+      async run(_client, options) {
+        runs++;
+        expect(options.on).toBe("other-name");
+        expect(options.cwd).toBe("/work");
+        if (outcome === "needs_update") throw new CoreRpcError("old", "needs_update");
+        if (outcome === "mismatch") throw new CoreCapabilityMismatch("unsafe");
+        throw new Error("connection lost");
+      },
+    };
+    const manager = new TerminalSessionManager(undefined, backend);
+    const options = {
+      origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "agent" },
+      command: "true",
+      name: "named",
+      background: false,
+      remote,
+      tool: "bash" as const,
+    };
+    const result = await manager.startRemoteCore(options);
+    expect(runs).toBe(1);
+    expect(closes).toBe(1);
+    if (outcome === "needs_update") {
+      expect(result.session).toBeUndefined();
+      expect(result.notice).toBeDefined();
+      expect(manager.list()).toEqual([]);
+      expect(manager.nameProblem("named")).toBeUndefined();
+    } else {
+      expect(result.session?.status).toBe("failed");
+      expect(result.session?.cwd).toBe("ssh://box/work");
+      if (outcome === "mismatch") {
+        const next = await manager.startRemoteCore(options);
+        expect(next.session).toBeUndefined();
+        expect(next.notice).toBeDefined();
+        expect(runs).toBe(1);
+        expect((await manager.startRemoteCore(options)).notice).toBeUndefined();
+      }
+      if (result.session) await manager.delete(result.session.source);
+    }
+    await manager.dispose();
+  },
+);
