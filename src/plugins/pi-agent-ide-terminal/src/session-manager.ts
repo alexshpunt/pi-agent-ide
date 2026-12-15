@@ -315,7 +315,9 @@ export class TerminalSessionManager {
     const fallback = (): { notice?: string } => {
       if (this.#remoteCoreNoticed.has(target)) return {};
       this.#remoteCoreNoticed.add(target);
-      return { notice: `Core is unavailable for ${target}; using SSH instead.` };
+      return {
+        notice: `Herdr routing is unavailable for ${target}; using SSH instead. This session will not be visible in Herdr.`,
+      };
     };
     if (this.#remoteCoreDisabled.has(target)) return fallback();
     const client = await this.coreBackend.connect();
