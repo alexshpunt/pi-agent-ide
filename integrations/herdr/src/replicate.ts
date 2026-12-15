@@ -9,6 +9,7 @@ import { enterStatus, helperPendingItem, publishPending } from "./pending.ts";
 import {
   ASSIGNMENT_MARKER,
   claimedHelperGuidance,
+  helperPlacement,
   launchedHelperGuidance,
   steerHelperGuidance,
 } from "./helper-guidance.ts";
@@ -1975,7 +1976,7 @@ export function registerReplicate(
     name: "replicate",
     label: "Replicate",
     description:
-      "Use replicate to assign one substantial, self-contained block of your task to a copy of yourself in its own Herdr space while you work on a different block. Each time the copy stops, its timeline arrives here as a message until you close it.",
+      "Use replicate to assign one substantial, self-contained block of your task to a copy of yourself while you work on a different block. It opens in the user's Herdr App, in its own space or without a tab under its owner in the sidebar. Each time the copy stops, its timeline arrives here as a message until you close it.",
     promptSnippet:
       "Run a self-contained block of your task in parallel with a copy of yourself while you work on a different block.",
     promptGuidelines: [
@@ -1995,7 +1996,7 @@ export function registerReplicate(
         name: Type.String({
           pattern: namePattern.source,
           description:
-            "A task-specific name in lowercase kebab-case, such as check-auth-risks. It names the replica's tab.",
+            "A task-specific name in lowercase kebab-case, such as check-auth-risks. It names the replica.",
         }),
         task: Type.String({
           minLength: 1,
@@ -2126,7 +2127,7 @@ export function registerReplicate(
         content: [
           {
             type: "text",
-            text: `Replica ${params.name} started in ${source}, its own Herdr space, working in ${ctx.cwd}. Each time it stops, its timeline arrives here as a message. ${steerHelperGuidance} ${launchedHelperGuidance}`,
+            text: `Replica ${params.name} started in ${source}, ${helperPlacement(details)}, working in ${ctx.cwd}. Each time it stops, its timeline arrives here as a message. ${steerHelperGuidance} ${launchedHelperGuidance}`,
           },
         ],
         details,

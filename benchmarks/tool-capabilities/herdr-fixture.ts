@@ -241,8 +241,6 @@ export default async function fixture(pi: ExtensionAPI) {
           return {
             outcome: "started",
             terminal: "fixture/t9",
-            tab: "fixture/tb9",
-            space: "fixture/sp1",
             model: "fixture/model",
           };
         }
@@ -311,8 +309,6 @@ export default async function fixture(pi: ExtensionAPI) {
           return {
             outcome: "restored",
             terminal: "fixture/t10",
-            space: "fixture/sp1",
-            tab: "fixture/tb10",
             name: "fixture-child",
             bookmark: "pk-fixture",
             session: "fixture-session",
