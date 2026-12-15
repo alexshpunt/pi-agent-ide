@@ -11,7 +11,8 @@ type Manifest = {
   scripts?: Record<string, string>;
 };
 type Integration = { directory: string; manifest: Manifest };
-type Check = { args: string[] };
+type Check = { args: string[]; lintPaths?: string[] };
+type LintDiagnostic = { filename: string; message: string; severity: string };
 
 const ROOT_TYPECHECK_PATHS = ["src", "packages", "scripts", "benchmarks", "tests"];
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/i;
@@ -115,16 +116,8 @@ export function planChecks(paths: string[], root = process.cwd()): Check[] {
 
   const commands: Check[] = [];
   if (lintPaths.length > 0) {
-    commands.push({
-      args: [
-        "exec",
-        "oxlint",
-        "--deny-warnings",
-        "--no-error-on-unmatched-pattern",
-        "--",
-        ...lintPaths,
-      ],
-    });
+    // Explicit file arguments can change Oxlint's type-aware results.
+    commands.push({ args: ["exec", "oxlint", "--deny-warnings", "--format=json", "."], lintPaths });
   }
   if (rootChange) {
     commands.push({
@@ -151,11 +144,64 @@ function quote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+function parseLintDiagnostics(output: string): LintDiagnostic[] {
+  const parsed: unknown = JSON.parse(output);
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("diagnostics" in parsed) ||
+    !Array.isArray(parsed.diagnostics)
+  ) {
+    throw new Error("Invalid oxlint JSON output");
+  }
+  return parsed.diagnostics.map((item: unknown) => {
+    if (
+      typeof item !== "object" ||
+      item === null ||
+      !("filename" in item) ||
+      typeof item.filename !== "string" ||
+      !("message" in item) ||
+      typeof item.message !== "string" ||
+      !("severity" in item) ||
+      typeof item.severity !== "string"
+    ) {
+      throw new Error("Invalid oxlint diagnostic");
+    }
+    return item as LintDiagnostic;
+  });
+}
+
+function runLint(args: string[], lintPaths: string[], command: string): void {
+  const result = spawnSync("pnpm", args, {
+    encoding: "utf8",
+    stdio: ["inherit", "pipe", "inherit"],
+    maxBuffer: 128 * 1024 * 1024,
+  });
+  if (result.error) throw new Error(`Could not run ${command}`, { cause: result.error });
+  if (result.status !== 0 && result.status !== 1)
+    throw new Error(`Check failed. Rerun: ${command}`);
+  const diagnostics = parseLintDiagnostics(result.stdout);
+  if (result.status === 1 && diagnostics.length === 0)
+    throw new Error(`Check failed. Rerun: ${command}`);
+  const changed = new Set(lintPaths.map((name) => path.resolve(name)));
+  const relevant = diagnostics.filter((diagnostic) =>
+    changed.has(path.resolve(diagnostic.filename)),
+  );
+  if (relevant.length > 0) {
+    console.error(JSON.stringify({ diagnostics: relevant }, null, 2));
+    throw new Error(`Check failed. Rerun: ${command}`);
+  }
+}
+
 /** Run changed-file lint and affected package typechecks; throw when any check fails. */
 export function runChecks(paths: string[]): void {
-  for (const { args } of planChecks(paths)) {
+  for (const { args, lintPaths } of planChecks(paths)) {
     const command = ["pnpm", ...args].map(quote).join(" ");
     console.error(`pre-push: ${command}`);
+    if (lintPaths) {
+      runLint(args, lintPaths, command);
+      continue;
+    }
     const result = spawnSync("pnpm", args, { stdio: "inherit" });
     if (result.error) throw new Error(`Could not run ${command}`, { cause: result.error });
     if (result.status !== 0) throw new Error(`Check failed. Rerun: ${command}`);

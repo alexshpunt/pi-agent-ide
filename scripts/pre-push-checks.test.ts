@@ -70,17 +70,49 @@ test("a failing check is propagated to the caller", () => {
   }
 });
 
+test("whole-tree lint blocks changed diagnostics but not unrelated diagnostics", () => {
+  const bin = path.join(root, "lint-bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    path.join(bin, "pnpm"),
+    '#!/bin/sh\nif [ "$1" = exec ]; then printf "%s" "$LINT_OUTPUT"; exit "$LINT_STATUS"; fi\nexit 0\n',
+    { mode: 0o755 },
+  );
+  const oldCwd = process.cwd();
+  const saved = { ...process.env };
+  try {
+    process.chdir(root);
+    process.env.PATH = bin;
+    process.env.LINT_STATUS = "1";
+    const diagnostic = (filename: string) => ({
+      filename,
+      message: "fixture diagnostic",
+      code: "fixture",
+      severity: "warning",
+      labels: [],
+    });
+    process.env.LINT_OUTPUT = JSON.stringify({ diagnostics: [diagnostic("src/file.ts")] });
+    assert.doesNotThrow(() => runChecks(["integrations/linear/src/file.ts"]));
+    process.env.LINT_OUTPUT = JSON.stringify({
+      diagnostics: [diagnostic("integrations/linear/src/file.ts")],
+    });
+    assert.throws(() => runChecks(["integrations/linear/src/file.ts"]));
+    process.env.LINT_OUTPUT = "not json";
+    assert.throws(() => runChecks(["integrations/linear/src/file.ts"]));
+    process.env.LINT_OUTPUT = JSON.stringify({ diagnostics: [] });
+    assert.throws(() => runChecks(["integrations/linear/src/file.ts"]));
+    process.env.LINT_OUTPUT = JSON.stringify({ diagnostics: [{ message: "fixture failure" }] });
+    assert.throws(() => runChecks(["integrations/linear/src/file.ts"]));
+  } finally {
+    process.chdir(oldCwd);
+    process.env = saved;
+  }
+});
+
 test("checks changed source and its dependent integration packages", () => {
   const commands = checks(["integrations/linear/src/file.ts"]);
   assert.deepEqual(commands, [
-    [
-      "exec",
-      "oxlint",
-      "--deny-warnings",
-      "--no-error-on-unmatched-pattern",
-      "--",
-      "integrations/linear/src/file.ts",
-    ],
+    ["exec", "oxlint", "--deny-warnings", "--format=json", "."],
     ["--filter", "./integrations/data", "run", "typecheck"],
     ["--filter", "./integrations/linear", "run", "typecheck"],
   ]);
@@ -89,7 +121,7 @@ test("checks changed source and its dependent integration packages", () => {
 test("checks the root package and downstream integrations for public code", () => {
   const commands = checks(["src/file.ts"]);
   assert.deepEqual(commands, [
-    ["exec", "oxlint", "--deny-warnings", "--no-error-on-unmatched-pattern", "--", "src/file.ts"],
+    ["exec", "oxlint", "--deny-warnings", "--format=json", "."],
     [
       "exec",
       "oxlint",
