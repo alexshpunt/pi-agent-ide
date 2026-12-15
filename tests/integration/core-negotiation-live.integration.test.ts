@@ -3,7 +3,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
+import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
+import { TerminalUi } from "#src/plugins/pi-agent-ide-terminal/src/ui.ts";
 import {
   HerdrTerminal,
   type CoreConnection,
@@ -146,6 +150,128 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       );
     } finally {
       viewer?.close();
+      client?.close();
+      if (started) await exec("hc", ["server", "stop"], { env: process.env });
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
+  "reports a second viewer's input and interrupt in the shell snapshot and completion notice",
+  async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "pi-core-interrupt-"));
+    const changes: Record<string, string> = {
+      HC_SESSION: "interrupt-test",
+      HC_SOCKET: path.join(root, "core.sock"),
+      XDG_STATE_HOME: path.join(root, "state"),
+      XDG_CONFIG_HOME: path.join(root, "config"),
+      HC_TERMINAL_ID: "",
+    };
+    const previous = new Map(Object.keys(changes).map((key) => [key, process.env[key]]));
+    Object.assign(process.env, changes);
+    let started = false;
+    let client: Awaited<ReturnType<typeof HerdrTerminal.connect>>;
+    let viewer: Awaited<ReturnType<typeof HerdrTerminal.connect>>;
+    const manager = new TerminalSessionManager();
+    const sendMessage = vi.fn();
+    const appendEntry = vi.fn();
+    const ui = new TerminalUi(
+      {
+        registerMessageRenderer: vi.fn(),
+        registerEntryRenderer: vi.fn(),
+        sendMessage,
+        appendEntry,
+      } as unknown as ExtensionAPI,
+      manager,
+    );
+    ui.bind({
+      isIdle: () => true,
+      sessionManager: { getSessionId: () => "test-session" },
+    } as ExtensionContext);
+    const until = async (predicate: () => boolean, label: string) => {
+      const deadline = Date.now() + 8_000;
+      while (!predicate()) {
+        if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    try {
+      await exec("hc", ["server", "start"], { env: process.env });
+      started = true;
+      client = await HerdrTerminal.connect();
+      if (!client) throw new Error("Core feature negotiation failed");
+      const parent = (await client.call("terminal.run", {
+        argv: ["/bin/sh", "-c", "sleep 60"],
+        no_parent: true,
+        no_notify: true,
+      })) as { address: string };
+      process.env.HC_TERMINAL_ID = parent.address;
+      let address = "";
+      const connection: CoreConnection = {
+        close: () => client?.close(),
+        call: async (method, params) => {
+          const result = await client!.call(method, params);
+          if (method === "terminal.run") address = (result as { address: string }).address;
+          return result;
+        },
+        send: (channel, kind, payload) => client!.send(channel, kind, payload),
+        onStream: (channel, handler) => client!.onStream(channel, handler),
+        onDisconnect: (listener) => client!.onDisconnect(listener),
+      };
+      const session = await manager.startCore({
+        origin: { toolCallId: "call", parentToolCallId: "parent-call", sessionId: "test-session" },
+        command: "printf READY; exec sleep 60",
+        name: "interrupt-test",
+        background: true,
+        cwd: root,
+        shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
+        tool: "bash",
+        connection,
+      });
+      if (!session) throw new Error("Core session did not start");
+      await until(() => manager.snapshot(session).output.includes("READY"), "shell readiness");
+      viewer = await HerdrTerminal.connect();
+      if (!viewer) throw new Error("Second viewer could not connect");
+      const attached = (await viewer.call("terminal.attach", {
+        terminal: address,
+        cols: 80,
+        rows: 24,
+        caller: parent.address,
+      })) as { channel: number };
+      viewer.onStream(attached.channel, () => {});
+      viewer.send(attached.channel, 0, Buffer.from("typed-by-viewer"));
+      await until(() => manager.snapshot(session).userInput === true, "external input in snapshot");
+      expect(manager.snapshot(session)).toMatchObject({ status: "running", userInput: true });
+      viewer.send(attached.channel, 0, Buffer.from([3]));
+      await session.completion;
+      await until(() => sendMessage.mock.calls.length > 0, "completion notice");
+      expect(manager.snapshot(session)).toMatchObject({
+        status: "stopped",
+        userInput: true,
+        stoppedByUser: true,
+      });
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(sendMessage.mock.calls[0]).toMatchObject([
+        {
+          customType: "terminal-completion",
+          details: { sessions: [{ id: session.id, stoppedByUser: true }] },
+        },
+        { triggerTurn: true, deliverAs: "steer" },
+      ]);
+      expect(appendEntry.mock.calls[0]).toMatchObject([
+        "terminal-completion-display",
+        { sessions: [{ id: session.id, status: "stopped" }] },
+      ]);
+    } finally {
+      viewer?.close();
+      ui.dispose();
+      await manager.dispose();
       client?.close();
       if (started) await exec("hc", ["server", "stop"], { env: process.env });
       for (const [key, value] of previous) {
