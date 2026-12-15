@@ -143,6 +143,27 @@ describe("workflow profiles", () => {
 });
 
 describe("subagent", () => {
+  it.each([
+    [undefined, true],
+    ["/repo", true],
+    ["/repo/nested", true],
+    ["/", true],
+    ["/repository", false],
+    ["/other", false],
+  ])("marks overlapping launch folder %s as guest: %s", async (folder, guest) => {
+    const h = harness({
+      "agent.subagent": () => ({ outcome: "started", terminal: "t5" }),
+      "agent.list": () => live("t5"),
+      "agent.inspect": () => timeline("t5", "x"),
+    });
+    try {
+      await h.run({ name: "worker", task: "Do the task", profile: "feature", folder });
+      const args = h.calls.find(([name]) => name === "agent.subagent")?.[1];
+      expect(args?.guest === true).toBe(guest);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
   it("offers askUser only to visible parents and sends an explicit permission", async () => {
     const previous = process.env.HERDR_HEADLESS;
     try {

@@ -354,6 +354,43 @@ it.each([
   }
 });
 
+it.each([
+  ["tui", "ci", "p1"],
+  ["rpc", "alarms", ":alarms"],
+])("leaves pending %s guest events for a host listener", async (mode, channel, project) => {
+  const previousGuest = process.env.HERDR_GUEST;
+  const previousOwner = process.env.PI_HERDR_RPC_OWNER;
+  process.env.HERDR_GUEST = "1";
+  process.env.PI_HERDR_RPC_OWNER = String(process.ppid);
+  const test = await setup({ listen: channel, project: "p1" });
+  try {
+    await test.start(mode);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(test.client()).toBeUndefined();
+    expect(test.received).toEqual([]);
+    expect(test.sendMessage).not.toHaveBeenCalled();
+
+    delete process.env.HERDR_GUEST;
+    await test.start(mode);
+    await vi.waitFor(() =>
+      expect(test.received).toEqual([{ type: "subscribe", projects: [project] }]),
+    );
+    test.deliver("pending-event", project);
+    await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(1));
+    expect(test.received).not.toContainEqual({ type: "ack", id: "pending-event" });
+    await test.persist("pending-event");
+    await vi.waitFor(() =>
+      expect(test.received).toContainEqual({ type: "ack", id: "pending-event" }),
+    );
+  } finally {
+    await test.stop();
+    if (previousGuest === undefined) delete process.env.HERDR_GUEST;
+    else process.env.HERDR_GUEST = previousGuest;
+    if (previousOwner === undefined) delete process.env.PI_HERDR_RPC_OWNER;
+    else process.env.PI_HERDR_RPC_OWNER = previousOwner;
+  }
+});
+
 it("subscribes for a persisted Herdr RPC session", async () => {
   const previous = process.env.PI_HERDR_RPC_OWNER;
   process.env.PI_HERDR_RPC_OWNER = String(process.ppid);

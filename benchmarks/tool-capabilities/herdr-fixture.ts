@@ -235,6 +235,12 @@ export default async function fixture(pi: ExtensionAPI) {
         if (name === "agent.subagent") {
           if (args.profile !== "research") throw Error("Unknown profile");
           if (typeof args.askUser !== "boolean") throw Error("Missing askUser permission");
+          const folder = path.resolve(String(args.folder));
+          const parent = path.resolve(cwd);
+          const inside = (a: string, b: string) =>
+            b === a || b.startsWith(a.endsWith(path.sep) ? a : `${a}${path.sep}`);
+          const guest = inside(parent, folder) || inside(folder, parent);
+          if ((args.guest === true) !== guest) throw Error("Incorrect guest launch flag");
           launched = true;
           owners.set("fixture/t9", ownerSession);
           await record(`subagent:${String(args.name)}:${args.profile}`);

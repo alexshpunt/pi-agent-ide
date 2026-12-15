@@ -120,6 +120,7 @@ export function connectCiListener(pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_event, ctx) => {
     stop();
+    if (process.env.HERDR_GUEST === "1") return;
     // Deliveries can only be acknowledged after persistence; RPC clients must also
     // be the long-lived Herdr pane rather than a subprocess inheriting its environment.
     if (!ctx.sessionManager.getSessionFile()) return;
