@@ -181,15 +181,13 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     const manager = new TerminalSessionManager();
     const sendMessage = vi.fn();
     const appendEntry = vi.fn();
-    const ui = new TerminalUi(
-      {
-        registerMessageRenderer: vi.fn(),
-        registerEntryRenderer: vi.fn(),
-        sendMessage,
-        appendEntry,
-      } as unknown as ExtensionAPI,
-      manager,
-    );
+    const api: Partial<ExtensionAPI> = {
+      registerMessageRenderer: vi.fn(),
+      registerEntryRenderer: vi.fn(),
+      sendMessage,
+      appendEntry,
+    };
+    const ui = new TerminalUi(api as ExtensionAPI, manager);
     ui.bind({
       isIdle: () => true,
       sessionManager: { getSessionId: () => "test-session" },
@@ -213,16 +211,17 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       })) as { address: string };
       process.env.HC_TERMINAL_ID = parent.address;
       let address = "";
+      const connected = client;
       const connection: CoreConnection = {
-        close: () => client?.close(),
+        close: () => connected.close(),
         call: async (method, params) => {
-          const result = await client!.call(method, params);
+          const result = await connected.call(method, params);
           if (method === "terminal.run") address = (result as { address: string }).address;
           return result;
         },
-        send: (channel, kind, payload) => client!.send(channel, kind, payload),
-        onStream: (channel, handler) => client!.onStream(channel, handler),
-        onDisconnect: (listener) => client!.onDisconnect(listener),
+        send: (channel, kind, payload) => connected.send(channel, kind, payload),
+        onStream: (channel, handler) => connected.onStream(channel, handler),
+        onDisconnect: (listener) => connected.onDisconnect(listener),
       };
       const session = await manager.startCore({
         origin: { toolCallId: "call", parentToolCallId: "parent-call", sessionId: "test-session" },
