@@ -71,10 +71,10 @@ describe("Herdr machine mapping", () => {
   it("reports malformed responses and propagates lookup errors, rather than treating them as no match", async () => {
     await expect(
       resolveHerdrMachine(core({ machines: [{ ...machine, via: "false" }] }), target),
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(Error);
     await expect(
       resolveHerdrMachine(core({ machines: [{ ...machine, features: null }] }), target),
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(Error);
     const failure = new Error("offline");
     await expect(
       resolveHerdrMachine(

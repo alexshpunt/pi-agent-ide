@@ -56,9 +56,11 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       // The transport reaches only the second temporary Core, never the user's machines.
       const via = [
         "env",
-        ...["HC_SESSION", "HC_SOCKET", "XDG_STATE_HOME", "XDG_CONFIG_HOME"].map(
-          (key) => `${key}=${quote(remote[key]!)}`,
-        ),
+        ...["HC_SESSION", "HC_SOCKET", "XDG_STATE_HOME", "XDG_CONFIG_HOME"].map((key) => {
+          const value = remote[key];
+          if (value === undefined) throw new Error(`Missing fixture environment: ${key}`);
+          return `${key}=${quote(value)}`;
+        }),
         "sh -c",
       ].join(" ");
       await exec("hc", ["machine", "add", "--via", via, "--name", "fixture"], { env: local });

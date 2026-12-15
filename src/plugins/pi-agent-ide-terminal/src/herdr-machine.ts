@@ -49,7 +49,7 @@ export async function resolveHerdrMachine(
       throw new Error("Invalid Herdr machine.list response");
     }
     if (!machine.via && machine.target === target.host) {
-      const features = machine.features as string[];
+      const features = machine.features;
       matches.push({
         name: machine.name,
         missingFeatures: REQUIRED_FEATURES.filter((feature) => !features.includes(feature)),

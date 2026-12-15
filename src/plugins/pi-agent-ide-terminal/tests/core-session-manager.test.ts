@@ -192,7 +192,8 @@ test("remote Windows Core receives a native working directory", async () => {
   process.env.HC_TERMINAL_ID = "t1";
   const remote = new SshBackendRegistry([
     { id: "win", host: "win", workspace: "C:/Users/test", os: "windows" },
-  ]).resolve("ssh://win/C:/Users/test")!;
+  ]).resolve("ssh://win/C:/Users/test");
+  if (!remote) throw new Error("Invalid Windows fixture");
   let received: CoreRunOptions | undefined;
   const connection: CoreConnection = {
     close() {},
@@ -248,7 +249,8 @@ test("dispose completes when an in-flight remote start safely falls back", async
   process.env.HC_TERMINAL_ID = "t1";
   const remote = new SshBackendRegistry([{ id: "box", host: "box", workspace: "/work" }]).resolve(
     "ssh://box/work",
-  )!;
+  );
+  if (!remote) throw new Error("Invalid SSH fixture");
   let rejectRun!: (error: Error) => void;
   let started!: () => void;
   const ready = new Promise<void>((resolve) => {
@@ -312,7 +314,8 @@ test.each(["needs_update", "uncertain", "mismatch"])(
     process.env.HC_TERMINAL_ID = "t1";
     const remote = new SshBackendRegistry([
       { id: "box", host: "alice@box", workspace: "/work" },
-    ]).resolve("ssh://box/work")!;
+    ]).resolve("ssh://box/work");
+    if (!remote) throw new Error("Invalid SSH fixture");
     let runs = 0;
     let closes = 0;
     const connection: CoreConnection = {
