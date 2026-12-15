@@ -7,7 +7,7 @@ const DATA = 0;
 const CREDIT = 1;
 const CLOSE = 2;
 
-type StreamHandler = (kind: number, payload: Buffer) => void;
+type StreamHandler = (kind: number, payload: Buffer) => void | Promise<void>;
 type PendingCall = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 
 /** A framed Core connection. Credit is returned only after a stream handler consumes DATA. */
@@ -17,6 +17,7 @@ export class HerdrFramedClient {
   readonly #child?: ChildProcessWithoutNullStreams;
   readonly #pending = new Map<number, PendingCall>();
   readonly #handlers = new Map<number, StreamHandler>();
+  readonly #busy = new Set<number>();
   readonly #retired = new Set<number>();
   readonly #queued = new Map<number, Array<{ kind: number; payload: Buffer }>>();
   readonly #disconnectListeners = new Set<(error: Error) => void>();
@@ -76,10 +77,8 @@ export class HerdrFramedClient {
     if (channel === 0 || this.#handlers.has(channel) || this.#retired.has(channel))
       throw new Error("Invalid or already registered Core stream");
     this.#handlers.set(channel, handler);
-    const queued = this.#queued.get(channel) ?? [];
-    this.#queued.delete(channel);
     try {
-      for (const item of queued) this.#deliver(channel, handler, item.kind, item.payload);
+      this.#drain(channel);
     } catch (error) {
       this.#fail(error instanceof Error ? error : new Error(String(error)));
       throw error;
@@ -141,13 +140,10 @@ export class HerdrFramedClient {
         this.#buffer = this.#buffer.subarray(HEADER_SIZE + length);
         if (channel === 0 && kind === DATA) this.#handleRpc(payload, false);
         else if (channel !== 0 && !this.#retired.has(channel)) {
-          const handler = this.#handlers.get(channel);
-          if (handler) this.#deliver(channel, handler, kind, payload);
-          else {
-            const queue = this.#queued.get(channel) ?? [];
-            queue.push({ kind, payload: Buffer.from(payload) });
-            this.#queued.set(channel, queue);
-          }
+          const queue = this.#queued.get(channel) ?? [];
+          queue.push({ kind, payload: Buffer.from(payload) });
+          this.#queued.set(channel, queue);
+          this.#drain(channel);
         }
       }
     } catch (error) {
@@ -183,8 +179,35 @@ export class HerdrFramedClient {
     pending.resolve(message.result);
   }
 
-  #deliver(channel: number, handler: StreamHandler, kind: number, payload: Buffer): void {
-    handler(kind, payload);
+  #drain(channel: number): void {
+    if (this.#busy.has(channel)) return;
+    const handler = this.#handlers.get(channel);
+    const queue = this.#queued.get(channel);
+    if (!handler || !queue) return;
+    while (queue.length > 0 && this.#mode === "framed" && this.#handlers.has(channel)) {
+      const item = queue.shift();
+      if (!item) break;
+      const result = handler(item.kind, item.payload);
+      if (result instanceof Promise) {
+        this.#busy.add(channel);
+        void result
+          .then(() => {
+            this.#busy.delete(channel);
+            if (this.#mode !== "framed" || !this.#handlers.has(channel)) return;
+            this.#acknowledge(channel, item.kind, item.payload);
+            this.#drain(channel);
+          })
+          .catch((error: unknown) =>
+            this.#fail(error instanceof Error ? error : new Error(String(error))),
+          );
+        return;
+      }
+      this.#acknowledge(channel, item.kind, item.payload);
+    }
+    if (queue.length === 0) this.#queued.delete(channel);
+  }
+
+  #acknowledge(channel: number, kind: number, payload: Buffer): void {
     if (kind === DATA && payload.length > 0) {
       const credit = Buffer.alloc(4);
       credit.writeUInt32LE(payload.length);
@@ -193,6 +216,7 @@ export class HerdrFramedClient {
     if (kind === CLOSE) {
       this.#handlers.delete(channel);
       this.#retired.add(channel);
+      this.#queued.delete(channel);
     }
   }
 

@@ -44,8 +44,8 @@ export interface HerdrShellLabel {
 }
 
 export interface HerdrCallbacks {
-  paint(data: Buffer): void;
-  data(data: Buffer): void;
+  paint(data: Buffer): void | Promise<void>;
+  data(data: Buffer): void | Promise<void>;
   resize(cols: number, rows: number): void;
   outputLost(): void;
   inputRejected(): void;
@@ -57,7 +57,10 @@ export interface CoreConnection {
   close(): void;
   call(method: string, params: Record<string, unknown>): Promise<unknown>;
   send(channel: number, kind: number, payload?: Buffer): void;
-  onStream(channel: number, handler: (kind: number, payload: Buffer) => void): () => void;
+  onStream(
+    channel: number,
+    handler: (kind: number, payload: Buffer) => void | Promise<void>,
+  ): () => void;
   onDisconnect(listener: (error: Error) => void): () => void;
 }
 
@@ -170,8 +173,7 @@ export class HerdrTerminal {
     });
     this.#client.onStream(this.#channel, (kind, payload) => {
       if (kind === DATA) {
-        if (painting) callbacks.paint(payload);
-        else callbacks.data(payload);
+        return painting ? callbacks.paint(payload) : callbacks.data(payload);
       } else if (kind === PAINT_END) {
         if (!painting || payload.length !== 0) throw new Error("Invalid Core paint boundary");
         painting = false;
@@ -201,8 +203,9 @@ export class HerdrTerminal {
   write(data: string): void {
     if (this.#closed) throw new Error("Core terminal is closed");
     const bytes = Buffer.from(data);
-    for (let offset = 0; offset < bytes.length; offset += 64 * 1024)
-      this.#client.send(this.#channel, DATA, bytes.subarray(offset, offset + 64 * 1024));
+    const frameSize = 16 * 1024;
+    for (let offset = 0; offset < bytes.length; offset += frameSize)
+      this.#client.send(this.#channel, DATA, bytes.subarray(offset, offset + frameSize));
   }
 
   close(): void {

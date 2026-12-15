@@ -358,8 +358,14 @@ export class TerminalSessionManager {
         this.#emitCompleted(current);
       };
       process.listen({
-        paint: (bytes) => this.#writeScreen(current, bytes),
-        data: (bytes) => this.#appendOutput(current, decoder.write(bytes)),
+        paint: (bytes) => {
+          this.#writeScreen(current, bytes);
+          return current.screenReady;
+        },
+        data: (bytes) => {
+          this.#appendOutput(current, decoder.write(bytes));
+          return current.screenReady;
+        },
         resize: (cols, rows) => {
           current.cols = cols;
           current.rows = rows;

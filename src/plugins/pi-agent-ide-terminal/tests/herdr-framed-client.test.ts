@@ -44,7 +44,9 @@ describe("Herdr framed client", () => {
     fromCore.write(incoming.subarray(11));
     const result = (await attached) as { channel: number };
     const received: Array<[number, string]> = [];
-    client.onStream(result.channel, (kind, data) => received.push([kind, data.toString()]));
+    client.onStream(result.channel, (kind, data) => {
+      received.push([kind, data.toString()]);
+    });
     expect(received).toEqual([
       [3, Buffer.from([80, 0, 24, 0]).toString()],
       [0, "hello"],
@@ -54,6 +56,45 @@ describe("Herdr framed client", () => {
     expect([credit.readUInt32LE(0), credit.readUInt8(4), credit.readUInt32LE(9)]).toEqual([
       4, 1, 5,
     ]);
+    client.close();
+  });
+
+  it("waits for the consumer before crediting and delivering subsequent frames", async () => {
+    const fromCore = new PassThrough();
+    const toCore = new PassThrough();
+    let input = Buffer.alloc(0);
+    toCore.on("data", (data: Buffer) => {
+      input = Buffer.concat([input, data]);
+    });
+    const client = new HerdrFramedClient(fromCore, toCore);
+    const opening = client.open();
+    const hello = JSON.parse(input.toString().trim()) as { id: number };
+    fromCore.write(JSON.stringify({ jsonrpc: "2.0", id: hello.id, result: {} }) + "\n");
+    await opening;
+    input = Buffer.alloc(0);
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const received: string[] = [];
+    client.onStream(5, (kind, data) => {
+      received.push(`${kind}:${data.toString()}`);
+      if (kind === 0 && data.toString() === "first") return gate;
+    });
+    fromCore.write(
+      Buffer.concat([
+        frame(5, 0, Buffer.from("first")),
+        frame(5, 0, Buffer.from("second")),
+        frame(5, 2, Buffer.alloc(0)),
+      ]),
+    );
+    expect(received).toEqual(["0:first"]);
+    expect(input.length).toBe(0);
+    release();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(received).toEqual(["0:first", "0:second", "2:"]);
+    expect(input.readUInt32LE(9)).toBe(5);
+    expect(input.readUInt32LE(22)).toBe(6);
     client.close();
   });
 
