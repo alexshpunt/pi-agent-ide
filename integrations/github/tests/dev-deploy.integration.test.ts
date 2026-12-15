@@ -44,7 +44,15 @@ test.runIf(process.platform !== "win32")(
     const ownerExtension = path.join(repo, "herdr-owner.ts");
     await writeFile(
       ownerExtension,
-      `export default () => { process.env.PI_HERDR_RPC_OWNER = String(process.ppid); };\n`,
+      `export default (pi) => {
+        process.env.PI_HERDR_RPC_OWNER = String(process.ppid);
+        let first = true;
+        pi.on("agent_end", () => {
+          if (!first) return;
+          first = false;
+          pi.sendUserMessage("Run the busy operation.", { deliverAs: "followUp" });
+        });
+      };\n`,
     );
     const child = spawn(
       process.execPath,
@@ -82,6 +90,8 @@ test.runIf(process.platform !== "win32")(
         tools: ["bash"],
         timeoutMs: 30_000,
         conversation: [
+          // Finish a real initial turn so the listener is ready before the busy operation.
+          assistantMessage([text("Ready.")]),
           assistantMessage(
             [
               toolCall({
