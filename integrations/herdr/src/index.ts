@@ -43,6 +43,7 @@ import { registerRecovery } from "./recovery.ts";
 import { registerCheckpoint } from "./checkpoint.ts";
 import { registerUserActions } from "./user-action.ts";
 import { registerReloadAll } from "./reload-all.ts";
+import { registerOpenForms } from "./open-forms.ts";
 
 /**
  * Delete refusals whose text is the instruction: an agent sees only a thrown error's code, so these
@@ -83,6 +84,7 @@ function textResult(
 
 export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
   registerReloadAll(pi);
+  registerOpenForms(pi);
   let owner = "unstarted";
   pi.on("session_start", (_event, context) => {
     owner = context.sessionManager.getSessionId();
