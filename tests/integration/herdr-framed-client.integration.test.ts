@@ -34,9 +34,9 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
         argv: ["/bin/sh", "-c", "read -r line; printf 'received:%s\\n' \"$line\"; exit 7"],
         no_parent: true,
         no_notify: true,
-      })) as { terminal: { address: string } };
+      })) as { address: string };
       const attach = (await client.call("terminal.attach", {
-        terminal: run.terminal.address,
+        terminal: run.address,
         cols: 80,
         rows: 24,
       })) as { channel: number };
