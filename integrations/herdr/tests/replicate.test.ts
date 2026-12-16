@@ -1547,6 +1547,47 @@ describe("replica watcher", () => {
             (entry.data as { terminal?: string }).terminal === replica.terminal,
         ),
       ).toBe(true);
+      const closed = h.entries.find((entry) => entry.customType === REPLICA_CLOSED);
+      if (!closed) throw new Error("Missing close record");
+      const launch = {
+        id: "launch",
+        type: "custom",
+        customType: HELPER_TAMED,
+        data: { owner: "owner", terminal: replica.terminal, name: "r" },
+      };
+      const close = { ...closed, id: "close", type: "custom" };
+      let entries: object[] = [launch, close];
+      const context = {
+        cwd: "/repo",
+        ui: { setStatus() {} },
+        sessionManager: { getBranch: () => entries, getEntries: () => entries },
+      };
+      let checkpointData: unknown;
+      registerCheckpoint(
+        {
+          events: {
+            on: (_name: string, handler: (request: unknown) => void) =>
+              handler({ ctx: context, archivesOtherBranches: true }),
+          },
+          appendEntry: (_type: string, data: unknown) => {
+            checkpointData = data;
+          },
+        } as never,
+        h.watcher,
+      );
+      expect(checkpointData).toMatchObject({ covers: ["close"] });
+      entries = [
+        launch,
+        {
+          id: "checkpoint",
+          type: "custom",
+          customType: "pi-compact:checkpoint",
+          data: checkpointData,
+        },
+      ];
+      h.watcher.restore(context as never);
+      expect(h.watcher.count).toBe(0);
+      expect(h.watcher.snapshot(context as never).replicas).toEqual([]);
     } finally {
       h.watcher.dispose();
       await new Promise<void>((resolve, reject) =>
