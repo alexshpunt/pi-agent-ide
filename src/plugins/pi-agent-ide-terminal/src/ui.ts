@@ -163,7 +163,9 @@ export class TerminalUi {
   #visibleOwner(snapshot: TerminalSessionSnapshot): { readonly parentToolCallId?: string } {
     const origin = snapshot.origin;
     // Retained processes may outlive their session. Never attach them to a reused call ID.
-    return origin !== undefined && origin.sessionId === this.#context?.sessionManager.getSessionId()
+    return origin !== undefined &&
+      origin.parentToolCallId !== "" &&
+      origin.sessionId === this.#context?.sessionManager.getSessionId()
       ? { parentToolCallId: origin.parentToolCallId }
       : {};
   }

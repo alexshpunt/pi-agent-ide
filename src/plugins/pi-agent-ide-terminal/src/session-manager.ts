@@ -11,6 +11,11 @@ import { sshNativePath } from "#src/backend/native-path.ts";
 import { remoteShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
 import { resolveHerdrMachine } from "#src/plugins/pi-agent-ide-terminal/src/herdr-machine.ts";
 import { CoreRpcError } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
+import {
+  attachAdopted,
+  listAdoptionCandidates,
+  readFinished,
+} from "#src/plugins/pi-agent-ide-terminal/src/core-adoption.ts";
 import { TerminalTextStream } from "#src/plugins/pi-agent-ide-terminal/src/terminal-text.ts";
 import { preserveUnixPtyOutput } from "#src/plugins/pi-agent-ide-terminal/src/unix-pty-output.ts";
 import {
@@ -176,9 +181,9 @@ export class TerminalSessionManager {
       id: session.id,
       ...(session.name === undefined ? {} : { name: session.name }),
       source: session.source,
-      ...(session.core?.process.address === undefined
+      ...((session.core?.process.address ?? session.herdrTerminal) === undefined
         ? {}
-        : { herdrTerminal: session.core.process.address }),
+        : { herdrTerminal: session.core?.process.address ?? session.herdrTerminal }),
       ...(session.origin === undefined ? {} : { origin: session.origin }),
       command: session.command,
       cwd: session.cwd,
@@ -400,6 +405,8 @@ export class TerminalSessionManager {
         started: new Date(base.startedAt).toISOString(),
         command: options.command.slice(0, 200),
         name: base.name ?? null,
+        toolCallId: options.origin.toolCallId,
+        parentToolCallId: options.origin.parentToolCallId,
       };
       const process = await this.coreBackend.run(client, {
         parent,
@@ -414,72 +421,7 @@ export class TerminalSessionManager {
       session = { ...base, core: { process, label } };
       const current = session;
       this.#sessions.set(current.id, current);
-      let decoder = new StringDecoder("utf8");
-      const finish = (status: TerminalSession["status"]): void => {
-        if (isTerminalStatus(current.status)) return;
-        current.status = status;
-        current.endedAt = Date.now();
-        this.#appendOutput(current, decoder.end());
-        this.#closeOutputLog(current.id);
-        current.resolveCompletion(current);
-        this.#emitChanged(current);
-        this.#emitCompleted(current);
-      };
-      process.listen({
-        paint: (bytes) => {
-          this.#writeScreen(current, bytes);
-          return current.screenReady;
-        },
-        data: (bytes) => {
-          this.#appendOutput(current, decoder.write(bytes));
-          return current.screenReady;
-        },
-        resize: (cols, rows) => {
-          current.cols = cols;
-          current.rows = rows;
-          current.screenReady = current.screenReady.then(() => current.screen.resize(cols, rows));
-        },
-        outputLost: () => {
-          this.#appendOutput(current, decoder.end());
-          decoder = new StringDecoder("utf8");
-          this.#appendOutput(current, "\r\n[Core terminal output was lost]\r\n");
-        },
-        inputElsewhere: () => {
-          if (isTerminalStatus(current.status)) return;
-          current.userInput = true;
-          current.lastActivityAt = Date.now();
-          this.#emitChanged(current);
-        },
-        inputRejected: () => {
-          current.error = "Core rejected terminal input";
-          this.#emitChanged(current);
-        },
-        end: (code, signal) => {
-          if (code !== null) current.exitCode = code;
-          if (code === 124 || code === 137) current.completionReason = "timeout";
-          if (signal !== null && signal !== 0) current.signal = signal;
-          if (
-            current.userInput &&
-            current.status !== "stopping" &&
-            ([1, 2, 15].includes(signal ?? 0) ||
-              ((signal === null || signal === 0) && [129, 130, 143].includes(code ?? 0)))
-          ) {
-            current.stoppedByUser = true;
-          }
-          const status =
-            current.status === "stopping" || current.stoppedByUser
-              ? "stopped"
-              : code === 0
-                ? "completed"
-                : "failed";
-          finish(status);
-        },
-        disconnect: (error) => {
-          if (current.status === "stopping") delete current.stoppedByUser;
-          current.error = error.message;
-          finish("lost");
-        },
-      });
+      this.#listenCore(current);
       if (isAborted(startupAbort.signal)) await this.stop(current.source, "cancelled");
       this.#emitChanged(current);
       return current;
@@ -517,6 +459,173 @@ export class TerminalSessionManager {
     }
   }
 
+  /** Recover this Pi session's Core children without starting their commands again. */
+  public async adoptCore(
+    agent: string,
+    shell: ShellProfile,
+    delivered: ReadonlySet<string>,
+  ): Promise<void> {
+    const parent = globalThis.process.env.HC_TERMINAL_ID;
+    if (!parent || this.#disposed) return;
+    const listing = await this.coreBackend.connect();
+    if (!listing) return;
+    try {
+      const candidates = await listAdoptionCandidates(listing, parent, agent);
+      for (const { record, label } of candidates) {
+        if (this.#sessions.has(label.session) || this.#pendingStarts.has(label.session)) continue;
+        const client = await this.coreBackend.connect();
+        if (!client) throw new Error("Core became unavailable during terminal adoption");
+        try {
+          const attached =
+            record.state === "live" ? await attachAdopted(client, record, parent) : undefined;
+          const finished = attached
+            ? undefined
+            : await readFinished(client, record.address, parent);
+          const origin: TerminalExecutionOrigin = {
+            sessionId: agent,
+            toolCallId: label.toolCallId ?? "",
+            parentToolCallId: label.parentToolCallId ?? "",
+          };
+          const base = this.#createSession({
+            id: label.session,
+            origin,
+            command: label.command,
+            ...(label.name === null ? {} : { name: label.name }),
+            background: label.background,
+            cwd: record.cwd,
+            shell,
+            startedAt: Date.parse(label.started),
+            cols: record.cols,
+            rows: record.rows,
+          });
+          base.completionDelivered = delivered.has(base.id);
+          if (attached) {
+            const session: TerminalSession = { ...base, core: { process: attached, label } };
+            this.#sessions.set(session.id, session);
+            let ready = (): void => {};
+            const painted = new Promise<void>((resolve) => {
+              ready = resolve;
+            });
+            this.#listenCore(session, true, ready);
+            this.#emitChanged(session);
+            await painted;
+          } else if (finished) {
+            const session: TerminalSession = { ...base, herdrTerminal: record.address };
+            this.#sessions.set(session.id, session);
+            this.#appendOutput(session, finished.text);
+            session.endedAt = finished.record.finished_ms ?? Date.now();
+            if (finished.record.exit_code != null) session.exitCode = finished.record.exit_code;
+            if (finished.record.signal != null && finished.record.signal !== 0)
+              session.signal = finished.record.signal;
+            session.status = session.exitCode === 0 ? "completed" : "failed";
+            if (session.exitCode === 124 || session.exitCode === 137)
+              session.completionReason = "timeout";
+            this.#closeOutputLog(session.id);
+            session.resolveCompletion(session);
+            this.#emitChanged(session);
+            this.#emitCompleted(session);
+            client.close();
+          }
+        } catch (error) {
+          client.close();
+          throw error;
+        }
+      }
+    } finally {
+      listing.close();
+    }
+  }
+
+  #listenCore(current: TerminalSession, adopted = false, ready?: () => void): void {
+    const process = current.core?.process;
+    if (!process) throw new Error("Cannot observe a terminal without a Core process");
+    let decoder = new StringDecoder("utf8");
+    const finish = (status: TerminalSession["status"]): void => {
+      if (isTerminalStatus(current.status)) return;
+      current.status = status;
+      current.endedAt = Date.now();
+      this.#appendOutput(current, decoder.end());
+      this.#closeOutputLog(current.id);
+      current.resolveCompletion(current);
+      ready?.();
+      this.#emitChanged(current);
+      this.#emitCompleted(current);
+    };
+    process.listen({
+      paint: (bytes) => {
+        this.#writeScreen(current, bytes);
+        return current.screenReady;
+      },
+      paintEnd: adopted
+        ? async () => {
+            if (!adopted) return;
+            adopted = false;
+            await current.screenReady;
+            const buffer = current.screen.buffer.active;
+            const lines: string[] = [];
+            for (let row = 0; row < buffer.length; row++)
+              lines.push(buffer.getLine(row)?.translateToString(true) ?? "");
+            const text = lines.join("\n").replace(/\n+$/u, "");
+            current.output = text.slice(-MAX_OUTPUT_CHARS);
+            current.outputStart = Math.max(0, text.length - MAX_OUTPUT_CHARS);
+            const descriptor = this.#outputLogs.get(current.id);
+            if (descriptor !== undefined) writeSync(descriptor, text);
+            this.#emitChanged(current);
+            ready?.();
+          }
+        : undefined,
+      data: (bytes) => {
+        this.#appendOutput(current, decoder.write(bytes));
+        return current.screenReady;
+      },
+      resize: (cols, rows) => {
+        current.cols = cols;
+        current.rows = rows;
+        current.screenReady = current.screenReady.then(() => current.screen.resize(cols, rows));
+      },
+      outputLost: () => {
+        this.#appendOutput(current, decoder.end());
+        decoder = new StringDecoder("utf8");
+        this.#appendOutput(current, "\r\n[Core terminal output was lost]\r\n");
+      },
+      inputElsewhere: () => {
+        if (isTerminalStatus(current.status)) return;
+        current.userInput = true;
+        current.lastActivityAt = Date.now();
+        this.#emitChanged(current);
+      },
+      inputRejected: () => {
+        current.error = "Core rejected terminal input";
+        this.#emitChanged(current);
+      },
+      end: (code, signal) => {
+        if (code !== null) current.exitCode = code;
+        if (code === 124 || code === 137) current.completionReason = "timeout";
+        if (signal !== null && signal !== 0) current.signal = signal;
+        if (
+          current.userInput &&
+          current.status !== "stopping" &&
+          ([1, 2, 15].includes(signal ?? 0) ||
+            ((signal === null || signal === 0) && [129, 130, 143].includes(code ?? 0)))
+        ) {
+          current.stoppedByUser = true;
+        }
+        const status =
+          current.status === "stopping" || current.stoppedByUser
+            ? "stopped"
+            : code === 0
+              ? "completed"
+              : "failed";
+        finish(status);
+      },
+      disconnect: (error) => {
+        if (current.status === "stopping") delete current.stoppedByUser;
+        current.error = error.message;
+        finish("lost");
+      },
+    });
+  }
+
   #createSession(options: {
     readonly origin?: TerminalExecutionOrigin;
     readonly command: string;
@@ -526,9 +635,11 @@ export class TerminalSessionManager {
     readonly shell: ShellProfile;
     readonly cols?: number;
     readonly rows?: number;
+    readonly id?: string;
+    readonly startedAt?: number;
   }): TerminalSession {
     if (this.#disposed) throw new Error("Terminal session manager is closed");
-    const id = this.#createId();
+    const id = options.id ?? this.#createId();
     if (!GENERATED_ID.test(id) || this.#sessions.has(id) || this.#pendingStarts.has(id))
       throw new Error("Terminal session IDs must be unique 12-character hexadecimal values");
     const name =
@@ -554,8 +665,8 @@ export class TerminalSessionManager {
       background: options.background,
       cwd: options.cwd,
       shell: options.shell,
-      startedAt: Date.now(),
-      lastActivityAt: Date.now(),
+      startedAt: options.startedAt ?? Date.now(),
+      lastActivityAt: options.startedAt ?? Date.now(),
       cols,
       rows,
       fullOutputPath,
