@@ -1198,7 +1198,9 @@ export class ReplicaWatcher {
       const version = events.version;
       // A prepared or committed Teleport keeps a route at the root, even after
       // the original terminal disappears. Never close that follow on a stale address.
-      const route = await this.service.locateHelper(root, identity.session);
+      const route = await this.service.locateHelper(root, identity.session, {
+        requireSupport: true,
+      });
       if (route || version !== events.version || !this.isActiveOwner(owner, signal)) return false;
       const follow = this.follows.get(replica.terminal);
       if (follow?.controller.signal !== signal) return false;

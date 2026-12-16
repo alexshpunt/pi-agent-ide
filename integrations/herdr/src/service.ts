@@ -728,13 +728,21 @@ export class HerdrService {
   }
 
   /** Only the authenticated holder can resolve a committed ownership handoff. */
-  async locateHelper(terminal: string, session: string): Promise<HelperRoute | null> {
+  async locateHelper(
+    terminal: string,
+    session: string,
+    options?: { requireSupport: boolean },
+  ): Promise<HelperRoute | null> {
     const source = `herdr:${terminal}`;
     let value: unknown;
     try {
       value = await this.command("agent.helper-locate", { terminal, session }, source);
     } catch (error) {
-      if (error instanceof Error && /Unsupported Herdr bridge command/iu.test(error.message))
+      if (
+        !options?.requireSupport &&
+        error instanceof Error &&
+        /Unsupported Herdr bridge command/iu.test(error.message)
+      )
         return null;
       throw error;
     }

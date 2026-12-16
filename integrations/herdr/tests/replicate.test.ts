@@ -51,6 +51,7 @@ type Fake = {
   inspectFailures?: number;
   ownershipReadFailures?: number;
   bridgeUnavailable?: boolean;
+  locateUnsupported?: boolean;
   ownershipReport?: (args: OwnershipReport) => Promise<Receipt>;
   missingListCalls?: number;
   failMissingListAt?: number;
@@ -97,6 +98,7 @@ function harness(
           calls.push({ name, args });
           const replica = helpers.find((helper) => helper.terminal === args.terminal) ?? primary;
           if (name === "agent.helper-locate") {
+            if (replica.locateUnsupported) throw new Error("Unsupported Herdr bridge command");
             if (
               !replica.route?.moved ||
               replica.ownedBy === null ||
@@ -1554,8 +1556,8 @@ describe("replica watcher", () => {
     }
   });
 
-  it.each(["present", "routed"] as const)(
-    "keeps a follow when Core or ownership says it is %s",
+  it.each(["present", "routed", "unsupported"] as const)(
+    "keeps a follow when absence is not confirmed: %s",
     async (state) => {
       const dir = await mkdtemp(path.join(tmpdir(), "herdr-uncertain-"));
       const endpoint =
@@ -1582,6 +1584,7 @@ describe("replica watcher", () => {
         listed: false,
         answers: false,
         ...(state === "routed" && { route: { root: "local/t9", moved: true } }),
+        ...(state === "unsupported" && { locateUnsupported: true }),
       };
       const h = harness(replica, "owner", undefined, 300_000, [replica], endpoint);
       try {
