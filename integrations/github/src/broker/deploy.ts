@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createConnection } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { deploySummary } from "./deploy-summary.ts";
 import { compareCi, type CiGithubClient } from "./github.ts";
 import { parseEvent, type GithubEvent } from "./transport.ts";
 
@@ -214,9 +215,7 @@ export async function deployEvent(
   }
   if (!failures.length) return undefined;
   const context = [
-    outcome.status === "skipped" && outcome.skippedReason
-      ? `Deploy skipped: ${outcome.skippedReason}`
-      : `Deploy ${outcome.status}: ${event.repository} ${event.defaultBranch}`,
+    deploySummary(outcome.status, event.repository, event.defaultBranch, outcome.skippedReason),
     `Repository: ${event.repository} ${event.defaultBranch}`,
     `Commit: ${after}`,
   ];

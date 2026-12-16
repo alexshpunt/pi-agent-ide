@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { emptyCiState, reconcileCiState, type CiRun, type CiTransition } from "./ci-state.ts";
+import { deployNoticeKind } from "./deploy-summary.ts";
 import {
   compareCi,
   failedJobs,
@@ -300,7 +301,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
                   message,
                   route
                     ? {
-                        kind: status === "skipped" ? "skipped" : "red",
+                        kind: deployNoticeKind(status),
                         repository: event.repository.toLowerCase(),
                       }
                     : undefined,
