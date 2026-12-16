@@ -51,6 +51,7 @@ export interface TerminalSession {
   readonly fullOutputPath: string;
   readonly process?: IPty;
   readonly core?: { readonly process: CoreProcess; label: HerdrShellLabel };
+  readonly herdrTerminal?: string;
   /** Remote channels never populate the native local process field. */
   readonly remote?: { readonly target: string; readonly process: SshProcessChannel };
   readonly screen: Terminal;
