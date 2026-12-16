@@ -1191,7 +1191,8 @@ export class ReplicaWatcher {
     if (!identity) return false;
     const target = await this.service.localCoreTarget(terminal);
     if (!target || !this.isActiveOwner(owner, signal)) return false;
-    const events = new CoreEvents(target.endpoint, target.terminal);
+    // Core rejects a terminal-filtered subscription after that terminal is removed.
+    const events = new CoreEvents(target.endpoint, target.terminal, true);
     try {
       await events.wait(events.version, 1000, signal);
       if (!events.absent) return false;

@@ -6,6 +6,7 @@ Each task supplies a runnable recipe. Use actual returned references where a val
 
 The paid runner has no provisioned Windows SSH target. The local AST, outline, LSP, diagnostics, debug and web cases do not establish Windows SSH coverage. Opt-in scripted Pi tests use a provisioned Windows target to check code intelligence, native debugging, raw and rendered web reads, and `/agent-ide-doctor`. No paid Windows SSH route has been verified.
 Core terminal addresses in shell tool details are GUI metadata, not a model action. Focused shell tool tests cover their presence in updates and final results; existing executable shell cases do not verify Core routing or GUI liveness. Paid routes remain unverified for this behavior.
+Core child adoption after a Pi process restart is a lifecycle operation, not a model action. The scripted real-Pi Core adoption regression covers recovery of running and finished children and completion replay; the existing shell cases do not restart Pi or verify adoption. Direct and Codemode paid routes remain unverified for this behavior.
 
 ## Free checks
 

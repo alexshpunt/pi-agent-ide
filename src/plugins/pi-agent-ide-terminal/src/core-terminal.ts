@@ -46,10 +46,13 @@ export interface HerdrShellLabel {
   started: string;
   command: string;
   name: string | null;
+  toolCallId?: string;
+  parentToolCallId?: string;
 }
 
 export interface HerdrCallbacks {
   paint(data: Buffer): void | Promise<void>;
+  paintEnd?(): void | Promise<void>;
   data(data: Buffer): void | Promise<void>;
   resize(cols: number, rows: number): void;
   outputLost(): void;
@@ -215,6 +218,7 @@ export class HerdrTerminal {
       } else if (kind === PAINT_END) {
         if (!painting || payload.length !== 0) throw new Error("Invalid Core paint boundary");
         painting = false;
+        return callbacks.paintEnd?.();
       } else if (kind === RESIZE) {
         if (payload.length !== 4) throw new Error("Invalid Core resize");
         const cols = payload.readUInt16LE(0);
