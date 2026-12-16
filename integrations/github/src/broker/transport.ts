@@ -240,6 +240,7 @@ export interface BrokerSocketOptions {
     seq: number,
     message?: string,
     alarm?: string,
+    status?: "failed" | "skipped",
   ): void | Promise<void>;
 }
 
@@ -301,11 +302,20 @@ export async function createBrokerSocket(options: BrokerSocketOptions): Promise<
               sequence(message.seq) &&
               (message.message === undefined ||
                 (typeof message.message === "string" && message.message.length <= 100_000)) &&
+              (message.status === undefined ||
+                message.status === "failed" ||
+                message.status === "skipped") &&
               (message.alarm === undefined ||
                 (typeof message.alarm === "string" && message.alarm.length <= 100_000)) &&
               options.onDeployResult
             ) {
-              await options.onDeployResult(client, message.seq, message.message, message.alarm);
+              await options.onDeployResult(
+                client,
+                message.seq,
+                message.message,
+                message.alarm,
+                message.status,
+              );
             } else if (message.type === "ack" && typeof message.id === "string") {
               await options.onAck(client, message.id);
             } else throw new Error("Invalid client message");

@@ -11,7 +11,7 @@ export interface PendingCi {
   project: string;
   message: string;
   createdAt?: number;
-  kind?: "red" | "green";
+  kind?: "red" | "green" | "skipped";
   source?: "deploy";
   repository?: string;
   unheardSince?: number;

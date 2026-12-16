@@ -107,7 +107,7 @@ function result(value: unknown, part: string): DeployResult {
   return value as DeployResult;
 }
 
-/** Execute the deploys for a default-branch event; return a manager notification only on failure. */
+/** Execute the deploys for a default-branch event and report failures or skips. */
 export async function deployEvent(
   event: GithubEvent,
   executable: string,
@@ -117,11 +117,12 @@ export async function deployEvent(
     loadInventory(executable, signal),
   refreshInventory?: () => Promise<InventoryEntry[]>,
   onInventoryError: (message: string) => void = () => {},
-): Promise<string | undefined> {
+): Promise<{ status: "failed" | "skipped"; message: string } | undefined> {
   const payload = record(event.payload) ? event.payload : {};
   const after = typeof payload.after === "string" ? payload.after : "unknown";
   const before = typeof payload.before === "string" ? payload.before : undefined;
   const failures: string[] = [];
+  const outcome: { status: "failed" | "skipped"; skippedReason?: string } = { status: "skipped" };
   const outputs: string[] = [];
   try {
     let entries: InventoryEntry[];
@@ -163,6 +164,8 @@ export async function deployEvent(
             `Deploy result ${JSON.stringify({ seq: event.seq, repository: event.repository, branch: event.defaultBranch, part: deployed.part, status: deployed.status, from: deployed.from, sha: deployed.sha, reason: deployed.reason, step: deployed.step })}`,
           );
           if (deployed.status === "skipped" || deployed.status === "failed") {
+            if (deployed.status === "failed") outcome.status = "failed";
+            else outcome.skippedReason ??= deployed.reason?.replace(/\s+/g, " ");
             failures.push(
               [
                 `Part: ${entry.part}`,
@@ -188,6 +191,7 @@ export async function deployEvent(
           console.log(
             `Deploy result ${JSON.stringify({ seq: event.seq, repository: event.repository, branch: event.defaultBranch, part: entry.part, status: "failed", reason })}`,
           );
+          outcome.status = "failed";
           failures.push(`Part: ${entry.part}\nError: ${reason}`);
         }
       }
@@ -209,7 +213,13 @@ export async function deployEvent(
     );
   }
   if (!failures.length) return undefined;
-  const context = [`Deploy failed: ${event.repository} ${event.defaultBranch}`, `Commit: ${after}`];
+  const context = [
+    outcome.status === "skipped" && outcome.skippedReason
+      ? `Deploy skipped: ${outcome.skippedReason}`
+      : `Deploy ${outcome.status}: ${event.repository} ${event.defaultBranch}`,
+    `Repository: ${event.repository} ${event.defaultBranch}`,
+    `Commit: ${after}`,
+  ];
   if (before && after !== "unknown") {
     try {
       const [owner, name] = event.repository.split("/");
@@ -226,7 +236,10 @@ export async function deployEvent(
   }
   const report = [...failures, ...context, ...outputs].join("\n");
   const marker = "\n[Report truncated]";
-  return report.length > 100_000 ? report.slice(0, 100_000 - marker.length) + marker : report;
+  return {
+    status: outcome.status,
+    message: report.length > 100_000 ? report.slice(0, 100_000 - marker.length) + marker : report,
+  };
 }
 
 /** Process each repository in order while allowing unrelated repositories to proceed during a retry. */
@@ -298,7 +311,7 @@ export async function runDeployClient(options: {
           const work = (pending.get(key) ?? Promise.resolve())
             .then(async () => {
               let alarm: string | undefined;
-              const message = await deployEvent(
+              const result = await deployEvent(
                 event,
                 options.executable,
                 options.client,
@@ -311,7 +324,7 @@ export async function runDeployClient(options: {
               );
               if (!socket.destroyed)
                 socket.write(
-                  `${JSON.stringify({ type: "deploy-result", seq: event.seq, message, alarm })}\n`,
+                  `${JSON.stringify({ type: "deploy-result", seq: event.seq, ...result, alarm })}\n`,
                 );
             })
             .catch((error: unknown) => {
