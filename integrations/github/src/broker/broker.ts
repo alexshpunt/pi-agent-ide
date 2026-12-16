@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { emptyCiState, reconcileCiState, type CiRun, type CiTransition } from "./ci-state.ts";
+import { deployNoticeKind } from "./deploy-summary.ts";
 import {
   compareCi,
   failedJobs,
@@ -97,7 +98,7 @@ function withPending(
   state: BrokerState,
   project: string,
   message: string,
-  ci?: { kind: "red" | "green"; repository: string },
+  ci?: { kind: "red" | "green" | "skipped"; repository: string },
 ): PendingCi {
   if (ci?.kind === "green") cancelUnheard(state, project, ci.repository);
   const pending: PendingCi = {
@@ -281,7 +282,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
         if (deploy)
           for (const event of store.state.deploys ?? []) client.send({ type: "deploy", ...event });
       }),
-    onDeployResult: (client, seq, message, alarm) =>
+    onDeployResult: (client, seq, message, alarm, status) =>
       serial(async () => {
         const event = store.state.deploys?.find((item) => item.seq === seq);
         if (event) {
@@ -300,7 +301,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
                   message,
                   route
                     ? {
-                        kind: "red",
+                        kind: deployNoticeKind(status),
                         repository: event.repository.toLowerCase(),
                       }
                     : undefined,

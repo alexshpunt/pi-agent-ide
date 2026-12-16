@@ -25,3 +25,23 @@ it("escalates an unheard deploy failure even when unrelated CI becomes green", (
   expect(result.notices[0]).toMatchObject({ type: "ci", project: ":alarms" });
   expect(state.pending[0].unheardCancelled).not.toBe(true);
 });
+it("does not escalate a skipped deploy as an unheard failure", () => {
+  const state: BrokerState = {
+    version: 1,
+    branches: {},
+    pending: [
+      {
+        type: "ci",
+        id: "deploy",
+        project: "p1",
+        message: "fixture",
+        kind: "skipped",
+        source: "deploy",
+        repository: "acme/repo",
+      },
+    ],
+  };
+  advanceUnheard(state, () => false, 0);
+  expect(advanceUnheard(state, () => false, 120_000).notices).toHaveLength(0);
+  expect(state.pending[0].unheardSince).toBeUndefined();
+});
