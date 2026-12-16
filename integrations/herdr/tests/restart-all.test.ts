@@ -48,6 +48,40 @@ test("defers a restart until the turn and background work have finished", async 
   }
 }, 5000);
 
+test("restarts with a restorable task binding but waits for non-restorable bindings", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "restart-test-"));
+  const events = new EventEmitter();
+  let restorable = false;
+  let calls = 0;
+  events.on("agent:pending-work", (request: { add: (item: unknown) => void }) => {
+    request.add({
+      kind: "task",
+      summary: "fixture task",
+      ...(restorable ? { paneHandoff: "restore-from-session" } : {}),
+    });
+  });
+  events.on("teleport:restart-api", (request: { provide: (api: unknown) => void }) => {
+    request.provide({ version: 1, restart: async () => void calls++ });
+  });
+  const scheduler = new RestartAll(
+    { events },
+    { isIdle: () => true, ui: { notify: () => {} } },
+    root,
+  );
+  try {
+    let reply: unknown;
+    await scheduler.request((value) => (reply = value));
+    expect(reply).toMatchObject({ status: "pending" });
+    expect(calls).toBe(0);
+    restorable = true;
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect(calls).toBe(1);
+  } finally {
+    scheduler.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 3000);
+
 test("defers while an extension prompt is open", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "restart-test-"));
   const events = new EventEmitter();

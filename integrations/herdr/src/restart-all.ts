@@ -63,7 +63,11 @@ export class RestartAll {
       purpose: "pane-handoff",
       add: (item: PendingItem) => items.push(item),
     });
-    const hazard = items.at(0);
+    // A task binding is durable session state, not a running wait. Other restorable items,
+    // including followed helpers, still represent work whose wake must not be interrupted.
+    const hazard = items.find(
+      (item) => !(item.kind === "task" && item.paneHandoff === "restore-from-session"),
+    );
     return hazard ? `${hazard.kind ?? "work"}: ${hazard.summary ?? "pending"}` : undefined;
   }
 
