@@ -74,6 +74,31 @@ export default function fixture(pi) {
 }
 `;
 
+// This provider records protocol events outside the terminal so `hc restart` can replace the
+// actual Pi process without a test-owned RPC pipe keeping it alive.
+const restartProvider = provider
+  .replace(
+    'import { writeFile } from "node:fs/promises";',
+    `import { writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";`,
+  )
+  .replace(
+    "export default function fixture(pi) {",
+    `export default function fixture(pi) {
+  process.env.ADOPTION_PHASE = existsSync(process.env.ADOPTION_SESSION) ? "resume" : "start";
+  pi.on("session_start", async (_event, ctx) => {
+    await writeFile(process.env.ADOPTION_READY + process.env.ADOPTION_PHASE, "ready");
+  });
+  pi.on("tool_execution_end", async (event) => {
+    await writeFile(process.env.ADOPTION_RESULT + event.toolCallId, JSON.stringify(event));
+  });`,
+  )
+  .replace(
+    "const pending = [];",
+    `await writeFile(process.env.ADOPTION_SESSION, ctx.sessionManager.getSessionFile());
+    const pending = [];`,
+  );
+
 class RpcPi {
   readonly events: RecordValue[] = [];
   readonly process: ChildProcessWithoutNullStreams;
@@ -322,6 +347,153 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1").each(["after-attach", "between
       expect(notices(await entries(sessionFile), label.session)).toBe(1);
     } finally {
       for (const child of children) await child.kill();
+      client?.close();
+      if (started) await exec("hc", ["server", "stop"], { env });
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  120_000,
+);
+
+it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
+  "adopts the same running shell after hc restarts its Pi terminal",
+  async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "pi-core-restart-"));
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      HOME: path.join(root, "home"),
+      PI_CODING_AGENT_DIR: path.join(root, "agent"),
+      HC_SESSION: "pi-restart-test",
+      HC_SOCKET: path.join(root, "core.sock"),
+      XDG_STATE_HOME: path.join(root, "state"),
+      XDG_CONFIG_HOME: path.join(root, "config"),
+      PI_AGENT_IDE_TEST_SKIP_GUIDE_GATE: "1",
+      SHELL: "/bin/bash",
+    };
+    delete env.HC_TERMINAL_ID;
+    delete env.HC_SCOPE;
+    delete env.HC_TERMINAL_SOCKET;
+    let started = false;
+    let client: HerdrFramedClient | undefined;
+    try {
+      await mkdir(path.join(root, "home"), { recursive: true });
+      await mkdir(path.join(root, "sessions"), { recursive: true });
+      const fixture = path.join(root, "provider.mjs");
+      await writeFile(fixture, restartProvider);
+      await exec("hc", ["server", "start"], { env });
+      started = true;
+      const connection = spawn("hc", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      connection.stderr.resume();
+      client = new HerdrFramedClient(connection.stdout, connection.stdin, connection);
+      await client.open();
+      const args = [
+        process.env.PI_COMMAND ?? "pi",
+        "--mode",
+        "rpc",
+        "--no-extensions",
+        "--no-context-files",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-mcp",
+        "--approve",
+        "--offline",
+        "--extension",
+        path.resolve("src/pi-agent-ide.ts"),
+        "--extension",
+        fixture,
+        "--model",
+        "adoption-fixture/model",
+        "--tools",
+        "bash,read,write",
+        "--session-id",
+        "bb8c31b7-e52b-4bb5-b245-7279bf1f6b3f",
+        "--session-dir",
+        path.join(root, "sessions"),
+      ];
+      const overrides = {
+        ADOPTION_SESSION: path.join(root, "session-file"),
+        ADOPTION_READY: path.join(root, "ready-"),
+        ADOPTION_RESULT: path.join(root, "result-"),
+        ADOPTION_PENDING: path.join(root, "pending.json"),
+        ADOPTION_INPUT: "1",
+      };
+      const parent = (await client.call("terminal.run", {
+        argv: args,
+        cwd: root,
+        env: overrides,
+        no_parent: true,
+        no_notify: true,
+        keep: true,
+        recover: { command: args, folder: root, env: overrides },
+      })) as { address: string };
+      const readWhenPresent = async (file: string): Promise<string | undefined> => {
+        try {
+          return await readFile(file, "utf8");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+          throw error;
+        }
+      };
+      const waitFile = (file: string) =>
+        waitUntil(async () => (await readWhenPresent(file)) || undefined, file);
+      const prompt = () =>
+        exec(
+          "hc",
+          [
+            "send",
+            "--force",
+            parent.address,
+            JSON.stringify({ type: "prompt", message: "Inspect the terminal." }),
+          ],
+          { env },
+        );
+      await waitFile(`${overrides.ADOPTION_READY}start`);
+      await prompt();
+      const sessionFile = await waitFile(overrides.ADOPTION_SESSION);
+      const activeClient = client;
+      const list = async () =>
+        ((await activeClient.call("terminal.list", { all: true })) as TerminalList).terminals;
+      const shell = await waitUntil(
+        async () =>
+          (await list()).find((terminal) => {
+            if (terminal.parent !== parent.address || !terminal.labels?.["pi.shell"]) return false;
+            return (
+              (JSON.parse(terminal.labels["pi.shell"]) as { name?: string }).name ===
+              "adoption-test"
+            );
+          }),
+        "the launched shell",
+      );
+      const rawLabel = shell.labels?.["pi.shell"];
+      if (!rawLabel) throw new Error("Core terminal has no shell label");
+      const label = JSON.parse(rawLabel) as { session: string };
+      await writeFile(path.join(root, "input-required"), "1");
+      await exec("hc", ["restart", parent.address], { env });
+      await waitFile(`${overrides.ADOPTION_READY}resume`);
+      expect((await list()).find((terminal) => terminal.address === shell.address)?.state).toBe(
+        "live",
+      );
+      await prompt();
+      const inspected = JSON.parse(
+        await waitFile(`${overrides.ADOPTION_RESULT}inspect`),
+      ) as RecordValue;
+      const input = JSON.parse(
+        await waitFile(`${overrides.ADOPTION_RESULT}send-input`),
+      ) as RecordValue;
+      expect(inspected.isError).toBe(false);
+      expect(JSON.stringify(inspected)).toContain("ADOPTION-BEFORE");
+      expect(input.isError).toBe(false);
+      expect(notices(await entries(sessionFile), label.session)).toBe(0);
+      await writeFile(path.join(root, "gate"), "release");
+      await waitUntil(
+        async () => (notices(await entries(sessionFile), label.session) === 1 ? true : undefined),
+        "one completion notice after hc restart",
+      );
+      expect(await readFile(path.join(root, "starts"), "utf8")).toBe("start\n");
+      await delay(500);
+      expect(notices(await entries(sessionFile), label.session)).toBe(1);
+    } finally {
       client?.close();
       if (started) await exec("hc", ["server", "stop"], { env });
       await rm(root, { recursive: true, force: true });
