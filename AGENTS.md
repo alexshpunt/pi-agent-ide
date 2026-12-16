@@ -7,6 +7,8 @@ Never commit task evidence or run artifacts to Git, including summaries, reports
 
 CI may run automatically on `develop`, but it is not a merge requirement. Do not trigger extra CI or wait for optional checks before merging a feature PR. If repository protection unexpectedly blocks the merge, report the blocker instead of bypassing it. Required promotion and release CI checks still apply.
 
+If `pre-push-gate` is missing on a PR head, push through the hook and let it finish. If the head is already pushed, run `node --experimental-strip-types scripts/pre-push.ts --record` from its clean checkout.
+
 Before you run any test, read the running-tests skill: it says which machine each run goes to. During feature development, run only relevant unit tests, typecheck/lint, a targeted integration case, or a small live smoke check. Full integration suites and other broad, heavy test runs belong only in CI/CD, including through an umbrella check command. Keep live tool and TUI verification for changed behavior; it is an internal check, not a separate user acceptance gate.
 
 Do not pin exact wording of tool descriptions, prompts, skills, documentation, or human-readable log, UI, and error messages. Preserve behavioral coverage and contracts an agent relies on: update such tests to assert structured outcomes or fixture data without fixing surrounding wording. Delete a test only when it checks intentionally changeable description or guidance wording and its behavioral intent is covered elsewhere; name that coverage in the issue and report. Machine-parsed protocol and file-format contracts are exempt.
