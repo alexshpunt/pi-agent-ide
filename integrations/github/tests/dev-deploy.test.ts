@@ -95,7 +95,8 @@ for (const status of ["skipped", "failed"]) {
     try {
       const { executable } = await stub(dir, status);
       const message = await deployEvent(event, executable, client, new AbortController().signal);
-      expect(message).toEqual(expect.stringContaining("matched"));
+      expect(message?.status).toBe(status);
+      expect(message?.message).toContain("matched");
       for (const value of [
         "new",
         "LPT-42",
@@ -104,12 +105,34 @@ for (const status of ["skipped", "failed"]) {
         "fixture-reason",
         "fixture-output",
       ])
-        expect(message).toEqual(expect.stringContaining(value));
+        expect(message?.message).toEqual(expect.stringContaining(value));
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
 }
+it("reports a mixed skipped and failed deploy as failed while retaining both parts", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "broker-dev-deploy-"));
+  const executable = join(dir, "instance");
+  try {
+    await writeFile(
+      executable,
+      `#!/usr/bin/env node
+const args = process.argv.slice(2);
+const parts = ['skipped-part', 'failed-part'];
+console.log(JSON.stringify(args.includes('--list') ? parts.map(part => ({part, repository:'acme/repo', checkout:'/fixture', branch:'develop'})) : [{part:args[2], status:args[2] === 'skipped-part' ? 'skipped' : 'failed', reason:'reason-' + args[2]}]));
+if (!args.includes('--list')) process.exitCode = 1;
+`,
+    );
+    await chmod(executable, 0o700);
+    const result = await deployEvent(event, executable, client, new AbortController().signal);
+    expect(result?.status).toBe("failed");
+    expect(result?.message).toContain("reason-skipped-part");
+    expect(result?.message).toContain("reason-failed-part");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 it("retains every failing part and its output tail when diagnostics are large", async () => {
   const dir = await mkdtemp(join(tmpdir(), "broker-dev-deploy-"));
   const executable = join(dir, "instance");
@@ -121,7 +144,7 @@ it("retains every failing part and its output tail when diagnostics are large", 
     await chmod(executable, 0o700);
     const message = await deployEvent(event, executable, client, new AbortController().signal);
     expect(message).toBeDefined();
-    expect(message?.length).toBeLessThanOrEqual(100_000);
+    expect(message?.message.length).toBeLessThanOrEqual(100_000);
     for (const part of ["part-a", "part-b", "part-c", "part-d"]) {
       for (const value of [
         part,
@@ -130,9 +153,9 @@ it("retains every failing part and its output tail when diagnostics are large", 
         `reason-${part}`,
         `tail-${part}`,
       ])
-        expect(message).toContain(value);
+        expect(message?.message).toContain(value);
     }
-    expect(message).toMatch(/truncat/i);
+    expect(message?.message).toMatch(/truncat/i);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
