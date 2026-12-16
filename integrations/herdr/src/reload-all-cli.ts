@@ -1,11 +1,20 @@
 import { execFile } from "node:child_process";
-import { lstat, readFile, readdir, unlink } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readFile, readdir, unlink } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
-type Result = { status: "reloaded" | "pending" | "failed"; error?: string };
+type Mode = "reload" | "restart";
+type Result = {
+  status: "reloaded" | "restarted" | "starting" | "pending" | "failed";
+  error?: string;
+  resultFile?: string;
+  requestId?: string;
+  before?: string;
+  after?: string;
+};
 type Terminal = { address: string; name?: string; state: string; agent: string };
 type Registration = { pid: number; terminal: string; socket: string };
 const run = promisify(execFile);
@@ -16,14 +25,14 @@ const errorMessage = (error: unknown): string =>
 const errorCode = (error: unknown): string | undefined =>
   error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
 
-async function request(socket: string): Promise<Result> {
+async function request(socket: string, mode: Mode): Promise<Result> {
   return await new Promise((resolve, reject) => {
     const client = createConnection(socket);
     let input = "";
     client.setTimeout(85_000, () =>
-      client.destroy(new Error("request timed out; reload outcome unknown")),
+      client.destroy(new Error(`request timed out; ${mode} outcome unknown`)),
     );
-    client.on("connect", () => client.write("reload\n"));
+    client.on("connect", () => client.write(`${mode}\n`));
     client.on("error", reject);
     client.on("data", (chunk) => {
       input += String(chunk);
@@ -32,7 +41,15 @@ async function request(socket: string): Promise<Result> {
       client.end();
       try {
         const result = JSON.parse(input) as Result | null;
-        if (!result || !["reloaded", "pending", "failed"].includes(result.status))
+        if (
+          !result ||
+          ![mode === "reload" ? "reloaded" : "starting", "pending", "failed"].includes(
+            result.status,
+          ) ||
+          (result.error !== undefined && typeof result.error !== "string") ||
+          (result.status === "starting" &&
+            (typeof result.resultFile !== "string" || typeof result.requestId !== "string"))
+        )
           throw new Error("invalid response");
         resolve(result);
       } catch (error) {
@@ -45,7 +62,66 @@ async function request(socket: string): Promise<Result> {
   });
 }
 
-async function main(): Promise<void> {
+async function restartResult(result: Result): Promise<Result> {
+  const { requestId, resultFile } = result;
+  if (!requestId || !/^[a-f0-9]{32}$/.test(requestId))
+    throw new Error("invalid restart request id");
+  const basename = `restart-${requestId}.json`;
+  const file = path.join(root, basename);
+  if (resultFile !== basename && resultFile !== file)
+    throw new Error("invalid restart result path");
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    try {
+      const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+      let data: string;
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.uid !== process.getuid?.() || stat.size > 4096)
+          throw new Error("unsafe restart result");
+        data = await handle.readFile("utf8");
+      } finally {
+        await handle.close();
+      }
+      if (!data) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        continue;
+      }
+      const value = JSON.parse(data) as {
+        requestId?: unknown;
+        ok?: unknown;
+        pending?: unknown;
+        error?: unknown;
+        beforeVersion?: unknown;
+        afterVersion?: unknown;
+      } | null;
+      if (!value || value.requestId !== requestId || typeof value.ok !== "boolean")
+        throw new Error("invalid restart result");
+      let outcome: Result;
+      if (
+        value.ok &&
+        typeof value.beforeVersion === "string" &&
+        value.beforeVersion &&
+        typeof value.afterVersion === "string" &&
+        value.afterVersion
+      ) {
+        outcome = { status: "restarted", before: value.beforeVersion, after: value.afterVersion };
+      } else if (!value.ok && typeof value.error === "string" && value.error) {
+        outcome = { status: value.pending === true ? "pending" : "failed", error: value.error };
+      } else {
+        throw new Error("invalid restart result");
+      }
+      await unlink(file);
+      return outcome;
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("restart timed out; outcome unknown");
+}
+
+async function main(mode: Mode): Promise<void> {
   let terminals: Terminal[];
   try {
     const { stdout } = await run("hc", ["ls", "--json"], {
@@ -111,24 +187,42 @@ async function main(): Promise<void> {
       if (sockets.length !== 1 || !sockets[0])
         return { name, status: "failed", error: "multiple reload endpoints" };
       try {
-        return { name, ...(await request(sockets[0])) };
+        const response = await request(sockets[0], mode);
+        return {
+          name,
+          ...(response.status === "starting" ? await restartResult(response) : response),
+        };
       } catch (error) {
         return { name, status: "failed", error: errorMessage(error) };
       }
     }),
   );
   const count = (status: string): number => outcomes.filter((x) => x.status === status).length;
+  const completed = mode === "reload" ? "reloaded" : "restarted";
   console.log(
-    `Reloaded: ${count("reloaded")}; pending: ${count("pending")}; failed: ${count("failed")}; not reachable: ${count("unreachable")}.`,
+    `${mode === "reload" ? "Reloaded" : "Restarted"}: ${count(completed)}; pending: ${count("pending")}; failed: ${count("failed")}; not reachable: ${count("unreachable")}.`,
   );
-  for (const result of outcomes.filter((x) => x.status === "failed" || x.status === "unreachable"))
-    console.log(`${result.name}: ${result.status}${result.error ? ` (${result.error})` : ""}`);
+  for (const result of outcomes) {
+    if (
+      mode === "restart" &&
+      result.status === "restarted" &&
+      "before" in result &&
+      "after" in result
+    )
+      console.log(`${result.name}: ${result.before} → ${result.after}`);
+    else if (
+      result.status === "failed" ||
+      result.status === "unreachable" ||
+      (mode === "restart" && result.status === "pending")
+    )
+      console.log(`${result.name}: ${result.status}${result.error ? ` (${result.error})` : ""}`);
+  }
   if (count("failed") || count("unreachable")) process.exitCode = 1;
 }
 
-export function runCli(): void {
-  main().catch((error: unknown) => {
-    console.error(`Reload all failed: ${errorMessage(error)}`);
+export function runCli(mode: Mode = "reload"): void {
+  main(mode).catch((error: unknown) => {
+    console.error(`${mode === "reload" ? "Reload" : "Restart"} all failed: ${errorMessage(error)}`);
     process.exitCode = 1;
   });
 }

@@ -162,3 +162,64 @@ test("reloads idle Pi and defers busy Pi until complete, reporting unreachable a
     await rm(dir, { recursive: true, force: true });
   }
 }, 40000);
+
+test("restart waits for the busy turn and registered background work", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "rs-pi-"));
+  const bin = path.join(dir, "bin");
+  const started = path.join(dir, "started");
+  const gate = path.join(dir, "turn-gate");
+  const workGate = path.join(dir, "work-gate");
+  const restartMarker = path.join(dir, "restart");
+  let child: ChildProcessWithoutNullStreams | undefined;
+  try {
+    await mkdir(bin);
+    await writeFile(
+      path.join(bin, "hc"),
+      `#!/bin/sh\nprintf '%s' '{"terminals":[{"address":"test/busy","state":"live","agent":"pi"}]}'\n`,
+    );
+    await chmod(path.join(bin, "hc"), 0o700);
+    const env = {
+      ...process.env,
+      TMPDIR: dir,
+      PATH: `${bin}:${process.env.PATH}`,
+      PI_CODING_AGENT_DIR: path.join(dir, "agent"),
+      HC_TERMINAL_ID: "busy",
+      RELOAD_MARKER: path.join(dir, "ready"),
+      BUSY_MARKER: started,
+      RELEASE_GATE: gate,
+      WORK_GATE: workGate,
+      RESTART_MARKER: restartMarker,
+    };
+    child = spawn(
+      process.execPath,
+      [pi, "--mode", "rpc", "--no-extensions", "-e", fixture, "--model", "reload-fixture/model"],
+      { cwd: dir, env, stdio: "pipe" },
+    );
+    await waitFor(async () => (await lines(env.RELOAD_MARKER)) === 1);
+    child.stdin.write(JSON.stringify({ type: "prompt", message: "fixture" }) + "\n");
+    await waitFor(async () => (await lines(started)) === 1);
+    const output = await run(process.execPath, [path.join(root, "bin/pi-restart-all.mjs")], {
+      env,
+    });
+    expect(output.stdout).toMatch(/pending: 1/);
+    expect(await lines(restartMarker)).toBe(0);
+    await writeFile(gate, "go");
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    expect(await lines(restartMarker)).toBe(0);
+    await run(process.execPath, [cli], { env });
+    await waitFor(async () => (await lines(env.RELOAD_MARKER)) === 2);
+    expect(await lines(restartMarker)).toBe(0);
+    await writeFile(workGate, "go");
+    await waitFor(async () => (await lines(restartMarker)) === 1);
+  } finally {
+    if (child) {
+      const process = child;
+      process.kill();
+      await new Promise<void>((resolve) => {
+        if (process.exitCode !== null || process.signalCode !== null) resolve();
+        else process.once("exit", () => resolve());
+      });
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30000);
