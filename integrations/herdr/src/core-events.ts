@@ -49,6 +49,7 @@ export class CoreEvents {
   constructor(
     private endpoint: string,
     private terminal: string,
+    private allTerminals = false,
   ) {
     this.connect();
   }
@@ -132,7 +133,7 @@ export class CoreEvents {
           jsonrpc: "2.0",
           id: 1,
           method: "events.subscribe",
-          params: { terminal: this.terminal },
+          params: this.allTerminals ? {} : { terminal: this.terminal },
         }) + "\n",
       );
     });

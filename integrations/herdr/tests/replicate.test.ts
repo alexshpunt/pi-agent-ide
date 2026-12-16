@@ -1506,11 +1506,13 @@ describe("replica watcher", () => {
         : path.join(dir, "core.sock");
     const server = createServer((socket) => {
       socket.on("error", () => {});
-      socket.once("data", () =>
-        socket.write(
-          `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: [] } })}\n`,
-        ),
-      );
+      socket.once("data", (bytes) => {
+        const request = JSON.parse(bytes.toString()) as { params: { terminal?: string } };
+        const reply = request.params.terminal
+          ? { jsonrpc: "2.0", id: 1, error: { code: -32000, data: { kind: "not_found" } } }
+          : { jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: [] } };
+        socket.write(`${JSON.stringify(reply)}\n`);
+      });
     });
     server.listen(endpoint);
     await once(server, "listening");
