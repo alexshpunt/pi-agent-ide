@@ -79,6 +79,34 @@ test("defers while an extension prompt is open", async () => {
   }
 }, 3000);
 
+test("retains a pending restart across an extension reload", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "restart-test-"));
+  const events = new EventEmitter();
+  const shared = { queued: false };
+  let busy = true;
+  let calls = 0;
+  events.on(
+    "teleport:restart-api",
+    (request: { provide: (api: { version: number; restart: () => Promise<void> }) => void }) =>
+      request.provide({ version: 1, restart: async () => void calls++ }),
+  );
+  const context = { isIdle: () => !busy, ui: { notify: () => {} } };
+  const first = new RestartAll({ events }, context, root, shared);
+  let second: RestartAll | undefined;
+  try {
+    await first.request(() => {});
+    first.dispose();
+    second = new RestartAll({ events }, context, root, shared);
+    busy = false;
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect(calls).toBe(1);
+  } finally {
+    first.dispose();
+    second?.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 3000);
+
 test("reports a pending race without interrupting new work", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "restart-test-"));
   const events = new EventEmitter();

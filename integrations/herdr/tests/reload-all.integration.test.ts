@@ -206,6 +206,9 @@ test("restart waits for the busy turn and registered background work", async () 
     await writeFile(gate, "go");
     await new Promise((resolve) => setTimeout(resolve, 1300));
     expect(await lines(restartMarker)).toBe(0);
+    await run(process.execPath, [cli], { env });
+    await waitFor(async () => (await lines(env.RELOAD_MARKER)) === 2);
+    expect(await lines(restartMarker)).toBe(0);
     await writeFile(workGate, "go");
     await waitFor(async () => (await lines(restartMarker)) === 1);
   } finally {

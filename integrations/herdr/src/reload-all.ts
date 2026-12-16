@@ -15,6 +15,7 @@ type ReloadOutcome = {
 type Result = { status: string; error?: string };
 const state = globalThis as typeof globalThis & {
   __herdrReloadRequests?: Map<string, (result: Result) => void>;
+  __herdrRestartState?: { queued: boolean };
 };
 const requests: Map<string, (result: Result) => void> = (state.__herdrReloadRequests ??= new Map<
   string,
@@ -51,7 +52,7 @@ export function registerReloadAll(pi: ExtensionAPI): void {
       const id = `${process.pid}-${randomBytes(8).toString("hex")}`;
       socketPath = path.join(root, `${id}.sock`);
       metadataPath = path.join(root, `${id}.json`);
-      restart = new RestartAll(pi, ctx, root);
+      restart = new RestartAll(pi, ctx, root, (state.__herdrRestartState ??= { queued: false }));
       server = createServer((client: Socket) => {
         client.setEncoding("utf8");
         client.setTimeout(80_000, () => client.destroy());

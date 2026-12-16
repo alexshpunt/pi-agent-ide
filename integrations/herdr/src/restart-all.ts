@@ -17,7 +17,6 @@ const RECHECK_MS = 1_000;
 
 /** Coordinate restart requests without interrupting an active turn or process. */
 export class RestartAll {
-  private queued = false;
   private starting = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
@@ -38,7 +37,10 @@ export class RestartAll {
       ui: Pick<ExtensionContext["ui"], "notify">;
     },
     private readonly root: string,
-  ) {}
+    private readonly state: { queued: boolean } = { queued: false },
+  ) {
+    if (state.queued) this.schedule();
+  }
 
   private api(): RestartApi | undefined {
     let api: RestartApi | undefined;
@@ -66,7 +68,7 @@ export class RestartAll {
   }
 
   private schedule(): void {
-    this.queued = true;
+    this.state.queued = true;
     if (this.timer || this.disposed) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
@@ -76,7 +78,7 @@ export class RestartAll {
   }
 
   private async runQueued(): Promise<void> {
-    if (this.disposed || !this.queued || this.starting) return;
+    if (this.disposed || !this.state.queued || this.starting) return;
     try {
       if (this.hazard()) return this.schedule();
       const api = this.api();
@@ -90,12 +92,14 @@ export class RestartAll {
         if (!this.isDisposed()) this.schedule();
         return;
       }
-      this.queued = false;
+      this.state.queued = false;
       this.start(api, result);
     } catch (error) {
       this.starting = false;
-      this.queued = false;
-      this.ctx.ui.notify(`Scheduled restart failed: ${message(error)}`, "error");
+      if (!this.isDisposed()) {
+        this.state.queued = false;
+        this.ctx.ui.notify(`Scheduled restart failed: ${message(error)}`, "error");
+      }
     }
   }
 
@@ -133,7 +137,7 @@ export class RestartAll {
   /** Respond before starting the process handoff; repeat requests share the queued operation. */
   async request(reply: (result: Reply, sent?: () => void) => void): Promise<void> {
     try {
-      if (this.starting || this.queued) {
+      if (this.starting || this.state.queued) {
         reply({ status: "pending", error: "Restart already scheduled" });
         return;
       }
@@ -154,7 +158,7 @@ export class RestartAll {
       if (beforeReply || this.disposed) {
         await unlink(result.resultFile).catch(() => {});
         this.starting = false;
-        if (!this.disposed) this.schedule();
+        this.schedule();
         reply({ status: "pending", error: beforeReply ?? "Session closing" });
         return;
       }
@@ -162,7 +166,7 @@ export class RestartAll {
         const afterReply = this.hazard();
         if (afterReply || this.disposed) {
           this.starting = false;
-          if (!this.disposed) this.schedule();
+          this.schedule();
           void this.writeResult(result, {
             ok: false,
             pending: true,
