@@ -181,6 +181,8 @@ export class DebugSessionManager {
   readonly #sessions = new Map<string, DebugSession>();
   readonly #changeListeners = new Set<DebugSessionChangeListener>();
   #ownerResolver: DebugWorkspaceOwnerResolver | undefined;
+  readonly #operations = new WeakMap<DebugSession, { active: number; revision: number }>();
+  readonly #vscodeProbes = new WeakSet<DebugSession>();
 
   /** Resolve only explicit workspace owners; omitted means controller-local sessions only. */
   constructor(ownerResolver?: DebugWorkspaceOwnerResolver) {
@@ -240,6 +242,60 @@ export class DebugSessionManager {
   /** List sessions owned by the current Pi process. */
   list(): readonly DebugSession[] {
     return [...this.#sessions.values()];
+  }
+
+  /** Report open sessions without consuming control events needed by the debugger. */
+  pendingSessions(): readonly DebugSession[] {
+    return this.list().filter((session) => {
+      if (session.status === "terminated") return false;
+      if (session.client?.hasEvent(["terminated", "exited"])) return false;
+      if (session.vscode !== undefined && session.status !== "configured") {
+        this.#probeVscodeTermination(session, session.vscode);
+      }
+      return true;
+    });
+  }
+
+  #probeVscodeTermination(session: DebugSession, vscode: VscodeDebugSession): void {
+    const operation = this.#operations.get(session);
+    if (operation?.active || this.#vscodeProbes.has(session)) return;
+    const revision = operation?.revision ?? 0;
+    this.#vscodeProbes.add(session);
+    // Status failures keep the hold: losing the connection is not proof that the debuggee exited.
+    void vscode
+      .status(0)
+      .then(
+        (state) => {
+          const current = this.#operations.get(session);
+          if (
+            state.status !== "no-session" ||
+            current?.active ||
+            (current?.revision ?? 0) !== revision ||
+            this.get(session.source) !== session
+          )
+            return;
+          session.status = "terminated";
+          session.stop = undefined;
+          this.#notify(session);
+        },
+        () => {},
+      )
+      .finally(() => this.#vscodeProbes.delete(session));
+  }
+
+  async #control<T>(session: DebugSession, action: () => Promise<T>): Promise<T> {
+    let operation = this.#operations.get(session);
+    if (operation === undefined) {
+      operation = { active: 0, revision: 0 };
+      this.#operations.set(session, operation);
+    }
+    operation.active++;
+    operation.revision++;
+    try {
+      return await action();
+    } finally {
+      operation.active--;
+    }
   }
 
   /** Return immutable presentation data without exposing the adapter client. */
@@ -333,7 +389,10 @@ export class DebugSessionManager {
 
   /** Launch the debuggee, configure breakpoints, and wait for a stop or termination. */
   async start(session: DebugSession, signal?: AbortSignal): Promise<DebugSession> {
-    if (session.vscode !== undefined) return this.#startVscode(session, session.vscode, signal);
+    if (session.vscode !== undefined) {
+      const vscode = session.vscode;
+      return this.#control(session, () => this.#startVscode(session, vscode, signal));
+    }
     if (session.options.adapter === "java" && this.#owner(session) === undefined)
       return this.#startJava(session, signal);
     return this.#start(session, signal, 2);
@@ -590,6 +649,14 @@ export class DebugSessionManager {
   }
   /** Continue or step and wait for the next observable execution state. */
   async command(
+    session: DebugSession,
+    command: "continue" | "next" | "stepIn" | "stepOut",
+    signal?: AbortSignal,
+  ): Promise<DebugSession> {
+    return this.#control(session, () => this.#command(session, command, signal));
+  }
+
+  async #command(
     session: DebugSession,
     command: "continue" | "next" | "stepIn" | "stepOut",
     signal?: AbortSignal,

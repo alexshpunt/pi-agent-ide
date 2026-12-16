@@ -6,6 +6,8 @@ import {
 } from "pi-agent-text-editor/api/text-selector-fields";
 import path from "node:path";
 import { registerIdeCapability } from "#src/api/capabilities.ts";
+import { publishPendingWork } from "#src/api/pending-work.ts";
+import { debuggerPendingWork } from "./src/pending-work.ts";
 import { access } from "node:fs/promises";
 
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -216,6 +218,7 @@ export async function registerDebuggerWithOwner(
   const readResolver = createDebugResourceResolver(manager, "debugger-source");
   const editorResolver = createDebugResourceResolver(manager, "debugger-input");
   const removeProcessProvider = agentIdeProcessRegistry(pi).add(debuggerProcessProvider(manager));
+  const removePendingPublisher = publishPendingWork(pi, () => debuggerPendingWork(manager));
   const breakpointPresenter = createBreakpointPresenter(manager);
   const readPlugin = {
     protocol: READ_PROTOCOL,
@@ -613,6 +616,7 @@ export async function registerDebuggerWithOwner(
 
   pi.on("session_shutdown", async (event) => {
     removeProcessProvider();
+    removePendingPublisher();
     if (event.reason !== "quit") {
       retainReloadResource("debugger", manager);
       return;
