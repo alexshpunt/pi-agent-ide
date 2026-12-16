@@ -143,12 +143,36 @@ export default async function registerTerminal(
   });
 
   let removeSteeringObserver = (): void => {};
-  pi.on("session_start", (_event, context) => {
+  pi.on("session_start", async (_event, context) => {
     ui.bind(context);
     removeSteeringObserver();
     removeSteeringObserver = observeQueuedSteering((session) => {
       if (session.sessionManager === context.sessionManager) releaseForegroundWaits();
     });
+    const delivered = new Set<string>();
+    for (const entry of context.sessionManager.getBranch()) {
+      if (entry.type !== "custom_message" || entry.customType !== "terminal-completion") continue;
+      const details: unknown = entry.details;
+      if (
+        typeof details !== "object" ||
+        details === null ||
+        !("sessions" in details) ||
+        !Array.isArray(details.sessions)
+      )
+        continue;
+      for (const item of details.sessions as unknown[]) {
+        if (
+          typeof item === "object" &&
+          item !== null &&
+          "id" in item &&
+          typeof item.id === "string"
+        )
+          delivered.add(item.id);
+      }
+    }
+    // A manager retained across /reload may still have the previous class implementation.
+    if (typeof manager.adoptCore === "function")
+      await manager.adoptCore(context.sessionManager.getSessionId(), profile, delivered);
   });
   pi.on("agent_settled", (_event, context) => ui.onAgentSettled(context));
   pi.on("session_shutdown", async (event) => {

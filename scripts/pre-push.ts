@@ -1,8 +1,8 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { CHECK_THREADS, runChecks } from "./pre-push-checks.ts";
 type BranchUpdate = { localOid: string; remoteRef: string; remoteOid: string };
 
@@ -82,7 +82,7 @@ export function checkPush(
   wait: (ms: number) => void = (ms) => {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   },
-): void {
+): string | undefined {
   const updates = branchUpdates(input);
   const first = updates[0];
   if (!first) return;
@@ -90,7 +90,7 @@ export function checkPush(
   const revision = first.localOid;
   if (git("rev-parse", "HEAD") !== revision) throw new Error("The checked-out revision changed");
   console.error(`pre-push: checking revision ${revision}`);
-  if (paths.length === 0) return;
+  if (paths.length === 0) return revision;
 
   if (ci || !host.toLowerCase().includes("laptop")) {
     runChecks(paths);
@@ -195,10 +195,43 @@ export function checkPush(
   ) {
     throw new Error("The checked-out revision or worktree changed while checks were running");
   }
+  return revision;
 }
+function publish(revision: string, detached: boolean): void {
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "pre-push-status.ts");
+  const args = ["--experimental-transform-types", script, revision];
+  if (!detached) {
+    const result = spawnSync(process.execPath, args, { stdio: "inherit" });
+    if (result.error || result.status !== 0)
+      throw new Error("Could not record the pre-push gate", { cause: result.error });
+    return;
+  }
+  const log = path.resolve(git("rev-parse", "--git-path", "pre-push-gate.log"));
+  const fd = openSync(log, "a", 0o600);
+  try {
+    const child = spawn(process.execPath, args, { detached: true, stdio: ["ignore", fd, fd] });
+    child.unref();
+  } finally {
+    closeSync(fd);
+  }
+  console.error(
+    `pre-push: recording ${revision} after push; see ${log} if the status is missing. Rerun with --record to recover.`,
+  );
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    checkPush(readFileSync(0, "utf8"));
+    if (process.argv[2] === "--record") {
+      const head = git("rev-parse", "HEAD");
+      const revision = checkPush(
+        `refs/heads/record ${head} refs/heads/record ${"0".repeat(head.length)}\n`,
+      );
+      if (!revision) throw new Error("No revision was checked");
+      publish(revision, false);
+    } else {
+      const revision = checkPush(readFileSync(0, "utf8"));
+      if (revision) publish(revision, true);
+    }
   } catch (error) {
     console.error(
       `Pre-push check failed: ${error instanceof Error ? error.message : String(error)}`,

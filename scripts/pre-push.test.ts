@@ -114,9 +114,9 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
     const update = `refs/heads/topic ${head} refs/heads/topic ${zero}\n`;
     process.env.HOME = home;
     process.chdir(dir);
-    checkPush(`refs/heads/topic ${zero} refs/heads/topic ${head}\n`);
+    assert.equal(checkPush(`refs/heads/topic ${zero} refs/heads/topic ${head}\n`), undefined);
     assert.equal(existsSync(receipt), false);
-    checkPush(update, "WorkLaptop", false);
+    assert.equal(checkPush(update, "WorkLaptop", false), head);
     const args = JSON.parse(readFileSync(receipt, "utf8")) as string[];
     assert.equal(args[args.indexOf("--revision") + 1], head);
     assert.deepEqual(JSON.parse(Buffer.from(args.at(-1) ?? "", "base64url").toString()), [
@@ -139,10 +139,10 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
     process.env.PATH = `${bin}:${previousPath ?? ""}`;
     process.env.PRE_PUSH_LOCAL_RECEIPT = join(home, "local-receipt");
     process.env.PRE_PUSH_FAKE_MODE = "pass";
-    checkPush(update, "Worker", false);
+    assert.equal(checkPush(update, "Worker", false), head);
     assert.equal(readFileSync(process.env.PRE_PUSH_LOCAL_RECEIPT, "utf8"), "checked");
     unlinkSync(process.env.PRE_PUSH_LOCAL_RECEIPT);
-    checkPush(update, "WorkLaptop", true);
+    assert.equal(checkPush(update, "WorkLaptop", true), head);
     assert.equal(readFileSync(process.env.PRE_PUSH_LOCAL_RECEIPT, "utf8"), "checked");
     process.env.PRE_PUSH_FAKE_MODE = "fail";
     assert.throws(() => checkPush(update, "Worker", false));
@@ -176,7 +176,10 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
     assert.equal(existsSync(process.env.PRE_PUSH_LOCAL_RECEIPT), false);
     process.env.PRE_PUSH_FAKE_MODE = "pass";
     writeFileSync(receipt, "");
-    checkPush(update, "WorkLaptop", false, (ms) => waits.push(ms));
+    assert.equal(
+      checkPush(update, "WorkLaptop", false, (ms) => waits.push(ms)),
+      head,
+    );
     assert.deepEqual(waits, [30_000]);
     assert.equal(readFileSync(receipt, "utf8"), "attempt\nattempt\n");
     assert.equal(readFileSync(process.env.PRE_PUSH_LOCAL_RECEIPT, "utf8"), "checked");

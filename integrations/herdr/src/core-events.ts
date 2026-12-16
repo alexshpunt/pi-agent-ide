@@ -4,6 +4,20 @@ import { debuglog } from "node:util";
 
 const debug = debuglog("herdr");
 
+function validTerminals(value: unknown): value is { address: string }[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item: unknown) =>
+        item !== null &&
+        typeof item === "object" &&
+        "address" in item &&
+        typeof item.address === "string" &&
+        item.address.length > 0,
+    )
+  );
+}
+
 function hasReportedStatus(items: unknown[], terminal: string): boolean {
   return items.some((item) => {
     if (!item || typeof item !== "object" || !("address" in item) || item.address !== terminal)
@@ -35,12 +49,17 @@ export class CoreEvents {
   constructor(
     private endpoint: string,
     private terminal: string,
+    private allTerminals = false,
   ) {
     this.connect();
   }
 
   get visible(): boolean {
     return this.ready;
+  }
+  /** True only while a valid, connected Core snapshot says this terminal is absent. */
+  get absent(): boolean {
+    return this.sequence >= 0 && !this.present;
   }
 
   get version(): number {
@@ -99,6 +118,12 @@ export class CoreEvents {
     this.sequence = -1;
     const socket = createConnection(this.endpoint);
     this.socket = socket;
+    const invalidate = () => {
+      this.sequence = -1;
+      this.ready = false;
+      this.wake();
+      socket.destroy();
+    };
     socket.setEncoding("utf8");
     // Core sends a heartbeat every 15 seconds. A stalled connection is not a healthy stream.
     socket.setTimeout(35_000, () => socket.destroy());
@@ -108,14 +133,14 @@ export class CoreEvents {
           jsonrpc: "2.0",
           id: 1,
           method: "events.subscribe",
-          params: { terminal: this.terminal },
+          params: this.allTerminals ? {} : { terminal: this.terminal },
         }) + "\n",
       );
     });
     socket.on("data", (chunk: string) => {
       this.buffer += chunk;
       // A malformed or unbounded response cannot leave an apparently healthy subscription.
-      if (this.buffer.length > 8 * 1024 * 1024) return socket.destroy();
+      if (this.buffer.length > 8 * 1024 * 1024) return invalidate();
       let newline: number;
       while ((newline = this.buffer.indexOf("\n")) !== -1) {
         const line = this.buffer.slice(0, newline);
@@ -139,9 +164,9 @@ export class CoreEvents {
               !result ||
               typeof result.seq !== "number" ||
               !Number.isSafeInteger(result.seq) ||
-              !Array.isArray(result.terminals)
+              !validTerminals(result.terminals)
             )
-              return socket.destroy();
+              return invalidate();
             this.sequence = result.seq;
             this.snapshot(result.terminals);
             this.wake();
@@ -152,9 +177,9 @@ export class CoreEvents {
               !params ||
               typeof params.seq !== "number" ||
               !Number.isSafeInteger(params.seq) ||
-              !Array.isArray(params.terminals)
+              !validTerminals(params.terminals)
             )
-              return socket.destroy();
+              return invalidate();
             if (params.seq < this.sequence) continue;
             this.sequence = params.seq;
             this.snapshot(params.terminals);
@@ -168,7 +193,7 @@ export class CoreEvents {
               !Number.isSafeInteger(params.seq) ||
               typeof params.type !== "string"
             )
-              return socket.destroy();
+              return invalidate();
             if (params.seq <= this.sequence) continue;
             this.sequence = params.seq;
             if (params.terminal !== this.terminal) continue;
@@ -192,7 +217,7 @@ export class CoreEvents {
             if (params.type !== "foreground" && params.type !== "size") this.wake();
           }
         } catch {
-          return socket.destroy();
+          return invalidate();
         }
       }
     });
@@ -200,6 +225,7 @@ export class CoreEvents {
     socket.on("close", () => {
       if (this.socket !== socket) return;
       this.ready = false;
+      this.sequence = -1;
       this.wake();
       if (!this.closed) this.retry = setTimeout(() => this.connect(), 2000);
     });
