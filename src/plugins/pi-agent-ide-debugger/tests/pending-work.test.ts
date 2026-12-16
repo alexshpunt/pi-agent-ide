@@ -2,7 +2,7 @@ import { PassThrough } from "node:stream";
 import { expect, test } from "vitest";
 import { DapClient } from "#src/plugins/pi-agent-ide-debugger/src/dap-client.ts";
 import { DebugSessionManager } from "#src/plugins/pi-agent-ide-debugger/src/session-manager.ts";
-import { debuggerPendingWork } from "../src/pending-work.ts";
+import { debuggerPendingWork } from "#src/plugins/pi-agent-ide-debugger/src/pending-work.ts";
 
 test("open debugger sessions hold until deleted or their program terminates", async () => {
   const manager = new DebugSessionManager();
