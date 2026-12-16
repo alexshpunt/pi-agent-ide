@@ -51,6 +51,7 @@ type Fake = {
   inspectFailures?: number;
   ownershipReadFailures?: number;
   bridgeUnavailable?: boolean;
+  locateUnsupported?: boolean;
   ownershipReport?: (args: OwnershipReport) => Promise<Receipt>;
   missingListCalls?: number;
   failMissingListAt?: number;
@@ -97,6 +98,7 @@ function harness(
           calls.push({ name, args });
           const replica = helpers.find((helper) => helper.terminal === args.terminal) ?? primary;
           if (name === "agent.helper-locate") {
+            if (replica.locateUnsupported) throw new Error("Unsupported Herdr bridge command");
             if (
               !replica.route?.moved ||
               replica.ownedBy === null ||
@@ -1495,6 +1497,162 @@ describe("replica watcher", () => {
       h.watcher.stopAll();
     }
   });
+
+  it("retires a restored follow when its local terminal is confirmed absent", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "herdr-gone-"));
+    const endpoint =
+      process.platform === "win32"
+        ? `\\\\.\\pipe\\herdr-gone-${path.basename(dir)}`
+        : path.join(dir, "core.sock");
+    const server = createServer((socket) => {
+      socket.on("error", () => {});
+      socket.once("data", () =>
+        socket.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: [] } })}\n`,
+        ),
+      );
+    });
+    server.listen(endpoint);
+    await once(server, "listening");
+    const replica: Fake = {
+      terminal: "local/t9",
+      status: "working",
+      reply: "",
+      listed: false,
+      answers: false,
+    };
+    const h = harness(replica, "owner", undefined, 300_000, [replica], endpoint);
+    try {
+      h.watcher.follow(
+        {
+          terminal: replica.terminal,
+          name: "r",
+          restored: true,
+          identity: { pid: 7, session: "replica-session" },
+          revision: 0,
+        },
+        "/repo",
+      );
+      await until(() => h.watcher.count === 0, 500);
+      const items: unknown[] = [];
+      h.listeners.get("agent:pending-work")?.({
+        version: 1,
+        add: (item: unknown) => items.push(item),
+      });
+      expect(items).toEqual([]);
+      expect(
+        h.entries.some(
+          (entry) =>
+            entry.customType === REPLICA_CLOSED &&
+            (entry.data as { terminal?: string }).terminal === replica.terminal,
+        ),
+      ).toBe(true);
+      const closed = h.entries.find((entry) => entry.customType === REPLICA_CLOSED);
+      if (!closed) throw new Error("Missing close record");
+      const launch = {
+        id: "launch",
+        type: "custom",
+        customType: HELPER_TAMED,
+        data: { owner: "owner", terminal: replica.terminal, name: "r" },
+      };
+      const close = { ...closed, id: "close", type: "custom" };
+      let entries: object[] = [launch, close];
+      const context = {
+        cwd: "/repo",
+        ui: { setStatus() {} },
+        sessionManager: { getBranch: () => entries, getEntries: () => entries },
+      };
+      let checkpointData: unknown;
+      registerCheckpoint(
+        {
+          events: {
+            on: (_name: string, handler: (request: unknown) => void) =>
+              handler({ ctx: context, archivesOtherBranches: true }),
+          },
+          appendEntry: (_type: string, data: unknown) => {
+            checkpointData = data;
+          },
+        } as never,
+        h.watcher,
+      );
+      expect(checkpointData).toMatchObject({ covers: ["close"] });
+      entries = [
+        launch,
+        {
+          id: "checkpoint",
+          type: "custom",
+          customType: "pi-compact:checkpoint",
+          data: checkpointData,
+        },
+      ];
+      h.watcher.restore(context as never);
+      expect(h.watcher.count).toBe(0);
+      expect(h.watcher.snapshot(context as never).replicas).toEqual([]);
+    } finally {
+      h.watcher.dispose();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["present", "routed", "unsupported"] as const)(
+    "keeps a follow when absence is not confirmed: %s",
+    async (state) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "herdr-uncertain-"));
+      const endpoint =
+        process.platform === "win32"
+          ? `\\\\.\\pipe\\herdr-uncertain-${path.basename(dir)}`
+          : path.join(dir, "core.sock");
+      const sockets = new Set<Socket>();
+      const server = createServer((socket) => {
+        sockets.add(socket);
+        socket.on("close", () => sockets.delete(socket));
+        socket.on("error", () => {});
+        socket.once("data", () =>
+          socket.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: state === "present" ? [{ address: "t9", state: "live" }] : [] } })}\n`,
+          ),
+        );
+      });
+      server.listen(endpoint);
+      await once(server, "listening");
+      const replica: Fake = {
+        terminal: "local/t9",
+        status: "working",
+        reply: "",
+        listed: false,
+        answers: false,
+        ...(state === "routed" && { route: { root: "local/t9", moved: true } }),
+        ...(state === "unsupported" && { locateUnsupported: true }),
+      };
+      const h = harness(replica, "owner", undefined, 300_000, [replica], endpoint);
+      try {
+        h.watcher.follow(
+          {
+            terminal: replica.terminal,
+            name: "r",
+            restored: true,
+            identity: { pid: 7, session: "replica-session" },
+            revision: 0,
+          },
+          "/repo",
+        );
+        await until(() => h.calls.some((call) => call.name === "agent.helper-locate"));
+        await settle();
+        expect(h.watcher.count).toBe(1);
+        expect(h.entries.some((entry) => entry.customType === REPLICA_CLOSED)).toBe(false);
+      } finally {
+        h.watcher.dispose();
+        for (const socket of sockets) socket.destroy();
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        );
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("publishes the age since the helper's last status change, not since its launch", async () => {
     const replica: Fake = {

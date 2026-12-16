@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { hiddenNotice } from "./hidden-notice.ts";
+import { CoreEvents } from "./core-events.ts";
 import { Type } from "typebox";
 import { enterStatus, helperPendingItem, publishPending } from "./pending.ts";
 import {
@@ -1178,6 +1179,38 @@ export class ReplicaWatcher {
     });
   }
 
+  /** Retire an old local address only when Core confirms absence and no ownership route survives. */
+  private async retireMissing(
+    replica: Replica,
+    terminal: string,
+    root: string,
+    identity: { session: string } | undefined,
+    owner: string,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    if (!identity) return false;
+    const target = await this.service.localCoreTarget(terminal);
+    if (!target || !this.isActiveOwner(owner, signal)) return false;
+    const events = new CoreEvents(target.endpoint, target.terminal);
+    try {
+      await events.wait(events.version, 1000, signal);
+      if (!events.absent) return false;
+      const version = events.version;
+      // A prepared or committed Teleport keeps a route at the root, even after
+      // the original terminal disappears. Never close that follow on a stale address.
+      const route = await this.service.locateHelper(root, identity.session, {
+        requireSupport: true,
+      });
+      if (route || version !== events.version || !this.isActiveOwner(owner, signal)) return false;
+      const follow = this.follows.get(replica.terminal);
+      if (follow?.controller.signal !== signal) return false;
+      this.closed(replica.terminal);
+      return true;
+    } finally {
+      events.close();
+    }
+  }
+
   private async stillOwned(
     terminal: string,
     identity: Identity,
@@ -1186,6 +1219,7 @@ export class ReplicaWatcher {
     signal: AbortSignal,
     relocated: () => Promise<boolean>,
     ownerTerminal: string | undefined,
+    gone: () => Promise<boolean>,
   ): Promise<boolean | "changed"> {
     while (!signal.aborted && owner === this.owner()) {
       try {
@@ -1204,6 +1238,7 @@ export class ReplicaWatcher {
         // waiting for the read would hold its exit notice back for good.
         const left = await this.service.retainedExit(terminal).catch(() => undefined);
         if (left?.state === "live") return true;
+        if (await gone().catch(() => false)) return false;
         try {
           const latest = await this.service.inspect(`herdr:${terminal}`);
           if (latest.pid !== identity.pid || latest.session !== identity.session) return "changed";
@@ -1270,6 +1305,7 @@ export class ReplicaWatcher {
         return false;
       }
     };
+    const gone = () => this.retireMissing(replica, target.listed, root, identity, owner, signal);
     let after = replica.after;
     let transferBaseline = replica.transferBaseline;
     let idleSince = replica.idleSince;
@@ -1398,6 +1434,12 @@ export class ReplicaWatcher {
             exited = false;
           }
           if (!exited) {
+            if (
+              await this.retireMissing(replica, target.listed, root, identity, owner, signal).catch(
+                () => false,
+              )
+            )
+              return;
             const follow = this.follows.get(replica.terminal);
             if (follow?.controller.signal === signal) {
               enterStatus(follow, "following");
@@ -1476,6 +1518,7 @@ export class ReplicaWatcher {
             signal,
             relocated,
             replica.ownerTerminal,
+            gone,
           );
           if (verified === "changed") continue;
           if (!verified) return;
@@ -1491,6 +1534,7 @@ export class ReplicaWatcher {
           signal,
           relocated,
           replica.ownerTerminal,
+          gone,
         );
         if (verified === "changed") continue;
         if (!verified) return;
@@ -1592,6 +1636,7 @@ export class ReplicaWatcher {
         signal,
         relocated,
         replica.ownerTerminal,
+        gone,
       );
       if (
         verified === "changed" ||
@@ -1869,6 +1914,13 @@ export class ReplicaWatcher {
           const exit = await this.earlyExit(replica, terminal, signal, owner, root);
           if (exit === "stop") return undefined;
           reportedExit = exit === "reported";
+        } else if (
+          !agent &&
+          (await this.retireMissing(replica, terminal, root, replica.identity, owner, signal).catch(
+            () => false,
+          ))
+        ) {
+          return undefined;
         } else if (
           warningDue &&
           !agent &&
