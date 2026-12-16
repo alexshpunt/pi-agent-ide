@@ -4,6 +4,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { RestartAll } from "./restart-all.ts";
 
 type ReloadReply = { status: string; diagnostics?: string[] };
 type ReloadOutcome = {
@@ -27,6 +28,7 @@ export function registerReloadAll(pi: ExtensionAPI): void {
   let server: Server | undefined;
   let socketPath: string | undefined;
   let metadataPath: string | undefined;
+  let restart: RestartAll | undefined;
   pi.events.on("pi-reload-self:outcome", (data: unknown) => {
     if (typeof data !== "object" || data === null) return;
     const outcome = data as ReloadOutcome;
@@ -49,6 +51,7 @@ export function registerReloadAll(pi: ExtensionAPI): void {
       const id = `${process.pid}-${randomBytes(8).toString("hex")}`;
       socketPath = path.join(root, `${id}.sock`);
       metadataPath = path.join(root, `${id}.json`);
+      restart = new RestartAll(pi, ctx, root);
       server = createServer((client: Socket) => {
         client.setEncoding("utf8");
         client.setTimeout(80_000, () => client.destroy());
@@ -59,6 +62,12 @@ export function registerReloadAll(pi: ExtensionAPI): void {
           if (input.length > 1024) return client.destroy();
           if (!input.includes("\n")) return;
           client.removeAllListeners("data");
+          if (input.trim() === "restart") {
+            void restart?.request((result, sent) =>
+              client.end(JSON.stringify(result) + "\n", sent),
+            );
+            return;
+          }
           if (input.trim() !== "reload")
             return client.end(
               JSON.stringify({ status: "failed", error: "Invalid request" }) + "\n",
@@ -137,6 +146,8 @@ export function registerReloadAll(pi: ExtensionAPI): void {
     }
   });
   pi.on("session_shutdown", async () => {
+    restart?.dispose();
+    restart = undefined;
     server?.close();
     server = undefined;
     await Promise.all(
