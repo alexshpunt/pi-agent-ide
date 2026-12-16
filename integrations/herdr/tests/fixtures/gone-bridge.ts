@@ -23,7 +23,13 @@ export default async function fixture(pi: ExtensionAPI) {
       sockets.add(socket);
       socket.on("close", () => sockets.delete(socket));
       socket.on("error", () => {});
-      socket.once("data", () => socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: alive ? [{ address: "t7", state: "live", status: { state: "working" } }] : [] } })}\n`));
+      socket.once("data", (bytes) => {
+        const request = JSON.parse(bytes.toString()) as { params: { terminal?: string } };
+        const reply = !alive && request.params.terminal
+          ? { jsonrpc: "2.0", id: 1, error: { code: -32000, data: { kind: "not_found" } } }
+          : { jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: alive ? [{ address: "t7", state: "live", status: { state: "working" } }] : [] } };
+        socket.write(`${JSON.stringify(reply)}\n`);
+      });
     });
     await new Promise<void>((resolve) => server!.listen(endpoint, resolve));
     process.env.HC_TERMINAL_ID = "t1";
