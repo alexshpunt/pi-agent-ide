@@ -42,6 +42,10 @@ export class CoreEvents {
   get visible(): boolean {
     return this.ready;
   }
+  /** True only while a valid, connected Core snapshot says this terminal is absent. */
+  get absent(): boolean {
+    return this.sequence >= 0 && !this.present;
+  }
 
   get version(): number {
     return this.revision;
@@ -200,6 +204,7 @@ export class CoreEvents {
     socket.on("close", () => {
       if (this.socket !== socket) return;
       this.ready = false;
+      this.sequence = -1;
       this.wake();
       if (!this.closed) this.retry = setTimeout(() => this.connect(), 2000);
     });
