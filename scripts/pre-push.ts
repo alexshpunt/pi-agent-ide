@@ -143,15 +143,21 @@ export function checkPush(
         cause: result.error,
       });
     };
+    console.error(
+      "pre-push: running checks on the remote worker (approved route). Do not interrupt or bypass this hook; wait for it to finish.",
+    );
     let remote = runRemote();
     if (remote === "unavailable") {
       console.error(
-        "pre-push: worker unavailable; retrying shortly before considering laptop capacity",
+        "pre-push: worker unavailable; waiting 30 seconds before retrying (approved route). Do not interrupt or bypass this hook; wait for it to finish.",
       );
       wait(30_000);
       remote = runRemote();
     }
     if (remote === "unavailable") {
+      console.error(
+        "pre-push: worker still unavailable; checking laptop capacity for the approved fallback. Do not interrupt or bypass this hook; wait for it to finish.",
+      );
       const capacity = spawnSync(
         process.execPath,
         [path.join(path.dirname(runner), "capacity.mjs"), "--json"],
@@ -177,7 +183,9 @@ export function checkPush(
       ) {
         throw new Error("The checked-out revision or worktree changed while checks were running");
       }
-      console.error("pre-push: worker unavailable; laptop capacity permits local checks");
+      console.error(
+        "pre-push: worker unavailable; running the same checks on this laptop (approved fallback, LPT-2851). Do not interrupt or bypass this hook; wait for it to finish.",
+      );
       runChecks(paths);
     }
   }
