@@ -21,6 +21,15 @@ export class RestartAll {
   private starting = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  private prompts = 0;
+
+  promptStarted(): void {
+    this.prompts++;
+  }
+
+  promptEnded(): void {
+    this.prompts = Math.max(0, this.prompts - 1);
+  }
 
   constructor(
     private readonly pi: { events: Pick<ExtensionAPI["events"], "emit"> },
@@ -45,7 +54,7 @@ export class RestartAll {
   }
 
   private hazard(): string | undefined {
-    if (!this.ctx.isIdle()) return "Agent is busy";
+    if (!this.ctx.isIdle() || this.prompts) return "Agent is busy";
     const items: PendingItem[] = [];
     this.pi.events.emit("agent:pending-work", {
       version: 1,

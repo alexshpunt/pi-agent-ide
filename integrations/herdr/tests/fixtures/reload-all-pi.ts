@@ -1,10 +1,26 @@
-import { appendFile, access } from "node:fs/promises";
+import { appendFile, access, rename, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerReloadAll } from "../../src/reload-all.ts";
 
 export default function fixture(pi: ExtensionAPI): void {
   registerReloadAll(pi);
+  if (process.env.RESTART_MARKER) {
+    pi.events.on("agent:pending-work", (data: unknown) => {
+      const request = data as { add(item: { kind: string; summary: string }): void };
+      if (process.env.WORK_GATE && !existsSync(process.env.WORK_GATE)) request.add({ kind: "shell", summary: "fixture background work" });
+    });
+    pi.events.on("teleport:restart-api", (data: unknown) => {
+      const request = data as { provide(api: { version: 1; restart(input: { requestId: string; resultFile: string; beforeVersion: string }): Promise<void> }): void };
+      request.provide({ version: 1, restart: async (input) => {
+        await appendFile(process.env.RESTART_MARKER!, "restart\n");
+        const temp = `${input.resultFile}.tmp`;
+        await writeFile(temp, JSON.stringify({ requestId: input.requestId, ok: true, beforeVersion: input.beforeVersion, afterVersion: "fixture" }));
+        await rename(temp, input.resultFile);
+      } });
+    });
+  }
   // Contract stub: scheduling and the startup gate belong to pi-reload-self, not the transport.
   const shared = globalThis as typeof globalThis & { fixtureReloadId?: string };
   let context: import("@earendil-works/pi-coding-agent").ExtensionContext;

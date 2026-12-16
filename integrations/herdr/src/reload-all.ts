@@ -145,6 +145,8 @@ export function registerReloadAll(pi: ExtensionAPI): void {
       server?.close();
     }
   });
+  pi.on("ui_prompt_start", () => restart?.promptStarted());
+  pi.on("ui_prompt_end", () => restart?.promptEnded());
   pi.on("session_shutdown", async () => {
     restart?.dispose();
     restart = undefined;

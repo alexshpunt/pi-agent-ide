@@ -48,6 +48,37 @@ test("defers a restart until the turn and background work have finished", async 
   }
 }, 5000);
 
+test("defers while an extension prompt is open", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "restart-test-"));
+  const events = new EventEmitter();
+  let calls = 0;
+  events.on(
+    "teleport:restart-api",
+    (request: { provide: (api: { version: number; restart: () => Promise<void> }) => void }) =>
+      request.provide({ version: 1, restart: async () => void calls++ }),
+  );
+  const scheduler = new RestartAll(
+    { events },
+    { isIdle: () => true, ui: { notify: () => {} } },
+    root,
+  );
+  try {
+    scheduler.promptStarted();
+    let status = "";
+    await scheduler.request((reply) => {
+      status = reply.status;
+    });
+    expect(status).toBe("pending");
+    expect(calls).toBe(0);
+    scheduler.promptEnded();
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect(calls).toBe(1);
+  } finally {
+    scheduler.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 3000);
+
 test("reports a pending race without interrupting new work", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "restart-test-"));
   const events = new EventEmitter();
