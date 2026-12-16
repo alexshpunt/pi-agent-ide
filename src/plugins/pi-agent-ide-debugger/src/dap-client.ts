@@ -226,6 +226,11 @@ export class DapClient {
     return response;
   }
 
+  /** Check buffered events without taking them away from debugger control flow. */
+  hasEvent(events: readonly string[]): boolean {
+    return this.#events.some((event) => events.includes(event.event));
+  }
+
   /** Consume an already buffered control event without waiting for a new one. */
   takeEvent(events: readonly string[]): DapEvent | undefined {
     const index = this.#events.findIndex((event) => events.includes(event.event));
