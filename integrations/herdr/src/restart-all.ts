@@ -5,7 +5,12 @@ import { VERSION, type ExtensionAPI, type ExtensionContext } from "@earendil-wor
 
 interface RestartApi {
   version: 1;
-  restart(input: { requestId: string; resultFile: string; beforeVersion: string }): Promise<void>;
+  restart(input: {
+    requestId: string;
+    resultFile: string;
+    beforeVersion: string;
+    discardResult?: boolean;
+  }): Promise<void>;
 }
 
 type Reply =
@@ -97,7 +102,7 @@ export class RestartAll {
         return;
       }
       this.state.queued = false;
-      this.start(api, result);
+      this.start(api, result, true);
     } catch (error) {
       this.starting = false;
       if (!this.isDisposed()) {
@@ -114,16 +119,23 @@ export class RestartAll {
     return { requestId, resultFile };
   }
 
-  private start(api: RestartApi, result: { requestId: string; resultFile: string }): void {
-    void api.restart({ ...result, beforeVersion: VERSION }).catch(async (error: unknown) => {
-      this.starting = false;
-      await this.writeResult(result, { ok: false, error: message(error) }).catch(
-        (writeError: unknown) => {
+  private start(
+    api: RestartApi,
+    result: { requestId: string; resultFile: string },
+    discardResult = false,
+  ): void {
+    void api
+      .restart({ ...result, beforeVersion: VERSION, discardResult })
+      .catch(async (error: unknown) => {
+        this.starting = false;
+        try {
+          if (discardResult) await unlink(result.resultFile);
+          else await this.writeResult(result, { ok: false, error: message(error) });
+        } catch (writeError) {
           this.ctx.ui.notify(`Could not report restart failure: ${message(writeError)}`, "error");
-        },
-      );
-      this.ctx.ui.notify(`Restart failed: ${message(error)}`, "error");
-    });
+        }
+        this.ctx.ui.notify(`Restart failed: ${message(error)}`, "error");
+      });
   }
 
   private async writeResult(

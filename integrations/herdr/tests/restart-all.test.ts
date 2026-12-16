@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
@@ -42,12 +42,44 @@ test("defers a restart until the turn and background work have finished", async 
     work = false;
     await new Promise((resolve) => setTimeout(resolve, 1100));
     expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ discardResult: true });
   } finally {
     scheduler.dispose();
     await rm(root, { recursive: true, force: true });
   }
 }, 5000);
 
+test("cleans up an unobserved result if a scheduled restart fails", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "restart-test-"));
+  const events = new EventEmitter();
+  let busy = true;
+  let failureReported!: () => void;
+  const reported = new Promise<void>((resolve) => {
+    failureReported = resolve;
+  });
+  events.on("teleport:restart-api", (request: { provide: (api: unknown) => void }) => {
+    request.provide({
+      version: 1,
+      restart: async () => {
+        throw new Error("fixture failure");
+      },
+    });
+  });
+  const scheduler = new RestartAll(
+    { events },
+    { isIdle: () => !busy, ui: { notify: () => failureReported() } },
+    root,
+  );
+  try {
+    await scheduler.request(() => {});
+    busy = false;
+    await reported;
+    expect(await readdir(root)).toEqual([]);
+  } finally {
+    scheduler.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 3000);
 test("restarts with a restorable task binding but waits for non-restorable bindings", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "restart-test-"));
   const events = new EventEmitter();
