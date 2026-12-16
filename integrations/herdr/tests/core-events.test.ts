@@ -141,6 +141,20 @@ function waitHarness(endpoint?: string, terminal = "local/t7", sendStarts = true
   };
 }
 
+it("does not infer absence from a malformed Core snapshot", async () => {
+  const fake = await core();
+  const events = new CoreEvents(fake.endpoint, "t7");
+  try {
+    const socket = await fake.subscription();
+    const version = events.version;
+    send(socket, { jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: [{}] } });
+    await changed(events, version);
+    expect(events.absent).toBe(false);
+  } finally {
+    events.close();
+    await fake.close();
+  }
+});
 it("stops polling an unchanged local idle helper and rechecks immediately when sent a message", async () => {
   const fake = await core();
   const h = waitHarness(fake.endpoint);
