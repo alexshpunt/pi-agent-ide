@@ -74,7 +74,7 @@ try:
                 sys.exit(1)
         if owned:
             folder = pathlib.Path(request["path"]).parent
-            (folder / "carrier-write-ready").write_text(json.dumps({"pid": os.getpid(), "phase": phase}), encoding="utf-8")
+            (folder / "carrier-write-ready").write_text(json.dumps({"pid": os.getpid(), "worker_pid": child.pid, "phase": phase}), encoding="utf-8")
             deadline = time.monotonic() + 30
             while not (folder / "carrier-write-release").exists() and time.monotonic() < deadline:
                 time.sleep(.02)
