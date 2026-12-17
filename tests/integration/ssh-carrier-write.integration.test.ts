@@ -54,15 +54,13 @@ test.each(["before", "after"])(
       );
       expect(await fixture.dropConnections()).toBe(1);
       const failure = await pending;
-      // A lost carrier cannot acknowledge owned cleanup. Keep both failures, not a false success.
-      expect(failure).toBeInstanceOf(AggregateError);
-      if (!(failure instanceof AggregateError)) throw new Error("Missing carrier cleanup failures");
-      expect(failure.errors).toHaveLength(2);
-      for (const error of failure.errors) {
-        expect(error).toBeInstanceOf(SshBackendError);
-        expect(error).toMatchObject({ code: "TRANSPORT_FAILED", effect: "unknown" });
-      }
-      expect(failure.errors[0]).toMatchObject({ source: `${project}/carrier-owned.txt` });
+      // The persistent worker reports the lost reply with the mutation's unknown effect.
+      expect(failure).toBeInstanceOf(SshBackendError);
+      expect(failure).toMatchObject({
+        code: "TRANSPORT_FAILED",
+        effect: "unknown",
+        source: `${project}/carrier-owned.txt`,
+      });
       await expect(readSshProcessMetadata(registry, project, pid)).rejects.toMatchObject({
         code: "ENOENT",
       });
