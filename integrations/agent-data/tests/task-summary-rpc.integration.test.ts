@@ -15,6 +15,7 @@ type Snapshot = {
   incarnation: number;
   revision: number;
   phase: string;
+  view: string;
   taskId: string | null;
   summary: {
     title: string | null;
@@ -34,7 +35,7 @@ class RpcPi {
 
   constructor(cwd: string, env: NodeJS.ProcessEnv) {
     this.child = spawn(
-      path.join(repositoryRoot, "node_modules/.bin/pi"),
+      process.env.TASK_SUMMARY_PI_BIN ?? path.join(repositoryRoot, "node_modules/.bin/pi"),
       [
         "--mode",
         "rpc",
@@ -183,7 +184,17 @@ test("RPC panel controls update a bound task during streaming without queuing a 
   });
   try {
     const initial = await pi.waitFor((event) => snapshot(event)?.phase === "unbound");
-    expect(snapshot(initial)).toMatchObject({ version: 1, taskId: null, summary: null });
+    expect(snapshot(initial)).toMatchObject({
+      version: 1,
+      view: "card",
+      taskId: null,
+      summary: null,
+    });
+    const commands = await pi.request("get_commands");
+    const available = commands.data as { commands: { name: string }[] };
+    expect(available.commands.some((command) => command.name === "agent-data-task-panel")).toBe(
+      true,
+    );
     await pi.request("prompt", { message: "Bind the fixture task." });
     const closed = await pi.waitFor((event) => {
       const value = snapshot(event);
@@ -191,6 +202,7 @@ test("RPC panel controls update a bound task during streaming without queuing a 
     });
     const token = snapshot(closed);
     if (!token) throw new Error("Missing bound snapshot");
+    expect(token.view).toBe("card");
     expect(token.summary).toMatchObject({ status: "In Progress", state: null, milestones: [] });
     await waitForFile(busy);
     const state = await pi.request("get_state");
@@ -198,9 +210,9 @@ test("RPC panel controls update a bound task during streaming without queuing a 
     const beforeMessages = (await pi.request("get_messages")).data;
     const beforeEntries = (await pi.request("get_entries")).data;
     const controlEventsStart = pi.events.length;
-    const control = async (action: string) => {
+    const control = async (action: string, requestId?: string) => {
       const response = await pi.request("prompt", {
-        message: `/agent-data-task-panel ${JSON.stringify({ action, sessionId: token.sessionId, incarnation: token.incarnation })}`,
+        message: `/agent-data-task-panel ${JSON.stringify({ action, sessionId: token.sessionId, incarnation: token.incarnation, ...(requestId ? { requestId } : {}) })}`,
       });
       expect(response.data).toMatchObject({ disposition: "handled" });
     };
@@ -210,12 +222,50 @@ test("RPC panel controls update a bound task during streaming without queuing a 
     const ready = snapshot(readyEvent);
     expect(ready).toMatchObject({
       taskId: task.id,
+      view: "full",
       summary: {
         state: { text: "Current: RPC fixture state" },
         milestones: [{ text: "RPC fixture milestone" }],
       },
     });
     expect(ready?.revision).toBeGreaterThan(token.revision);
+    from = pi.events.length;
+    await control("state", "full-state-1");
+    const fullState = await pi.waitFor(
+      (event) =>
+        event.type === "extension_ui_request" &&
+        event.statusKey === "agent-data-task-state" &&
+        typeof event.statusText === "string" &&
+        (JSON.parse(event.statusText) as { phase: string }).phase === "ready",
+      from,
+    );
+    expect(JSON.parse(String(fullState.statusText))).toMatchObject({
+      taskId: task.id,
+      requestId: "full-state-1",
+      text: "Current: RPC fixture state",
+      truncated: false,
+    });
+    const largeBody = "\u0001".repeat(200_000);
+    await providers.state.writeSection(task.id, "state", largeBody, {
+      expectedVersion: 1,
+      author: "test",
+    });
+    from = pi.events.length;
+    await control("state", "large-state");
+    const largeState = await pi.waitFor(
+      (event) =>
+        event.type === "extension_ui_request" &&
+        event.statusKey === "agent-data-task-state" &&
+        typeof event.statusText === "string" &&
+        (JSON.parse(event.statusText) as { phase: string }).phase === "ready",
+      from,
+    );
+    expect(JSON.parse(String(largeState.statusText))).toMatchObject({
+      requestId: "large-state",
+      text: largeBody,
+      truncated: false,
+    });
+    expect(Buffer.byteLength(JSON.stringify(largeState), "utf8") + 1).toBeLessThan(2 * 1024 * 1024);
     await control("close");
     from = pi.events.length;
     await control("retry");
@@ -243,6 +293,87 @@ test("RPC panel controls update a bound task during streaming without queuing a 
     expect(JSON.stringify((await pi.request("get_messages")).data)).not.toContain(
       "/agent-data-task-panel",
     );
+    const commandsFile = path.join(scratch, "non-rpc-commands.json");
+    const args = pi.child.spawnargs.slice(1);
+    args[args.indexOf("rpc")] = "json";
+    args.push(
+      "-e",
+      path.join(packageRoot, "tests/fixtures/task-summary-commands.mjs"),
+      "-p",
+      "Check commands.",
+    );
+    const nonRpc = spawn(pi.child.spawnfile, args, {
+      cwd,
+      env: {
+        ...process.env,
+        PI_CODING_AGENT_DIR: agentDir,
+        PI_AGENT_DATA_CONFIG: config,
+        PI_OFFLINE: "1",
+        PI_SKIP_VERSION_CHECK: "1",
+        PI_AGENT_IDE_TEST_SKIP_GUIDE_GATE: "1",
+        HC_TERMINAL_ID: "",
+        TASK_SUMMARY_TASK: task.id,
+        TASK_SUMMARY_BUSY: busy,
+        TASK_SUMMARY_GATE: gate,
+        TASK_SUMMARY_REQUESTS: requests,
+        TASK_SUMMARY_COMMANDS_FILE: commandsFile,
+      },
+      stdio: "ignore",
+    });
+    const nonRpcExit = await new Promise<number | null>((resolve, reject) => {
+      nonRpc.once("error", reject);
+      nonRpc.once("exit", resolve);
+    });
+    expect(nonRpcExit).toBe(0);
+    const nonRpcCommands = JSON.parse(await readFile(commandsFile, "utf8")) as {
+      mode: string;
+      commands: { name: string }[];
+    };
+    expect(nonRpcCommands.mode).toBe("json");
+    expect(
+      nonRpcCommands.commands.some((command) => command.name === "agent-data-task-panel"),
+    ).toBe(false);
+    if (process.platform === "linux") {
+      const tuiFile = path.join(scratch, "tui-commands.json");
+      const tuiArgs = pi.child.spawnargs.slice(1);
+      tuiArgs.splice(tuiArgs.indexOf("--mode"), 2);
+      tuiArgs.push("-e", path.join(packageRoot, "tests/fixtures/task-summary-commands.mjs"));
+      const quote = (arg: string) => `'${arg.replaceAll("'", "'\\''")}'`;
+      const tuiCommand = [pi.child.spawnfile, ...tuiArgs].map(quote).join(" ");
+      const tui = spawn("script", ["-q", "-c", tuiCommand, "/dev/null"], {
+        cwd,
+        env: {
+          ...process.env,
+          TERM: "xterm-256color",
+          PI_CODING_AGENT_DIR: agentDir,
+          PI_AGENT_DATA_CONFIG: config,
+          PI_OFFLINE: "1",
+          PI_SKIP_VERSION_CHECK: "1",
+          PI_AGENT_IDE_TEST_SKIP_GUIDE_GATE: "1",
+          HC_TERMINAL_ID: "",
+          TASK_SUMMARY_COMMANDS_FILE: tuiFile,
+        },
+        detached: true,
+        stdio: "pipe",
+      });
+      tui.stdout.resume();
+      tui.stderr.resume();
+      const exited = new Promise<void>((resolve) => tui.once("exit", () => resolve()));
+      try {
+        await waitForFile(tuiFile);
+        const commands = JSON.parse(await readFile(tuiFile, "utf8")) as {
+          mode: string;
+          commands: { name: string }[];
+        };
+        expect(commands.mode).toBe("tui");
+        expect(commands.commands.some((command) => command.name === "agent-data-task-panel")).toBe(
+          false,
+        );
+      } finally {
+        if (tui.pid && tui.exitCode === null) process.kill(-tui.pid, "SIGTERM");
+        await exited;
+      }
+    }
   } finally {
     await writeFile(gate, "release");
     await pi.stop();

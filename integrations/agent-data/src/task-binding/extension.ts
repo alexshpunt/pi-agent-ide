@@ -35,29 +35,37 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
   let runActive = false;
   const summary = new TaskSummary(state);
   state.onSummaryChange((identifier) => summary.changed(identifier));
-  pi.registerCommand(SUMMARY_COMMAND, {
-    description: "Internal: control the RPC task panel",
-    handler: async (args, context) => {
-      if (context.mode !== "rpc" || args.length > 128) return;
-      try {
-        const input: unknown = JSON.parse(args);
-        if (
-          input &&
-          typeof input === "object" &&
-          "action" in input &&
-          typeof input.action === "string" &&
-          "sessionId" in input &&
-          typeof input.sessionId === "string" &&
-          "incarnation" in input &&
-          typeof input.incarnation === "number" &&
-          Number.isSafeInteger(input.incarnation)
-        )
-          summary.command(input.action, input.sessionId, input.incarnation);
-      } catch {
-        /* Invalid control messages are ignored. */
-      }
-    },
-  });
+  const registerSummaryCommand = (): void =>
+    pi.registerCommand(SUMMARY_COMMAND, {
+      description: "Internal: control the RPC task panel",
+      handler: async (args, context) => {
+        if (context.mode !== "rpc" || args.length > 256) return;
+        try {
+          const input: unknown = JSON.parse(args);
+          if (
+            input &&
+            typeof input === "object" &&
+            "action" in input &&
+            typeof input.action === "string" &&
+            "sessionId" in input &&
+            typeof input.sessionId === "string" &&
+            "incarnation" in input &&
+            typeof input.incarnation === "number" &&
+            Number.isSafeInteger(input.incarnation)
+          )
+            summary.command(
+              input.action,
+              input.sessionId,
+              input.incarnation,
+              "requestId" in input && typeof input.requestId === "string"
+                ? input.requestId
+                : undefined,
+            );
+        } catch {
+          /* Invalid control messages are ignored. */
+        }
+      },
+    });
   // While the bound task is open, the session reports it as pending work: Herdr cannot see tasks.
   const pending = new BoundTaskPending((identifier, cwd) => state.findCard({ cwd }, identifier));
   let stopPublishing: (() => void) | undefined;
@@ -94,6 +102,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
     void pending.refresh();
   };
   pi.on("session_start", async (event, context) => {
+    if (context.mode === "rpc") registerSummaryCommand();
     restore(event, context);
     if (bound || process.env.HC_TERMINAL_ID?.trim()) {
       const notes = await publishBinding(

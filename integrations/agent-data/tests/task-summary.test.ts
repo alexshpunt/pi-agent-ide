@@ -30,6 +30,7 @@ test("the panel follows the bound task, retains saved state and rejects stale co
   );
   const messages: {
     phase: string;
+    view: string;
     incarnation: number;
     taskId: string | null;
     summary: {
@@ -52,9 +53,13 @@ test("the panel follows the bound task, retains saved state and rejects stale co
   try {
     panel.bind(context, a.id);
     await vi.waitFor(() => expect(messages.at(-1)?.summary?.title).toBe("First"));
-    const first = messages.at(-1)?.incarnation ?? -1;
+    const closedSnapshot = messages.at(-1);
+    expect(closedSnapshot?.view).toBe("card");
+    const first = closedSnapshot?.incarnation ?? -1;
     panel.command("open", "session", first);
     await vi.waitFor(() => expect(messages.at(-1)?.summary?.state?.steps[0]?.text).toBe("Verify"));
+    expect(messages.at(-1)?.view).toBe("full");
+    expect(closedSnapshot?.view).toBe("card"); // A delayed card packet stays distinguishable.
     expect(messages.at(-1)?.summary?.milestones[0]?.text).toBe("Prepared");
     panel.bind(context, b.id);
     await vi.waitFor(() => expect(messages.at(-1)?.phase).toBe("ready"));
@@ -76,6 +81,131 @@ test("the panel follows the bound task, retains saved state and rejects stale co
     panel.stop();
   }
 });
+test("full State is sent only on request, exactly and within the RPC transport budget", async () => {
+  const folder = await mkdtemp(path.join(os.tmpdir(), "task-summary-full-"));
+  folders.push(folder);
+  const providers = createLocalProviders({ folder, taskPrefix: "TEST" });
+  const { task } = await providers.tasks.create({ title: "Large State" });
+  const body = "\u0001".repeat(200_000);
+  await providers.state.writeSection(task.id, "state", body, {
+    expectedVersion: 0,
+    author: "test",
+  });
+  const state = new TaskState(
+    async () => ({ key: folder, ...providers }),
+    () => "test",
+  );
+  const events: { key: string; value: string }[] = [];
+  const context = {
+    mode: "rpc",
+    cwd: folder,
+    sessionManager: { getSessionId: () => "session" },
+    ui: { setStatus: (key: string, value: string) => events.push({ key, value }) },
+  };
+  const panel = new TaskSummary(state);
+  try {
+    panel.bind(context, task.id);
+    panel.command("open", "session", 1);
+    await vi.waitFor(() =>
+      expect(
+        events.some(
+          (e) =>
+            e.key === "agent-data-task-summary" &&
+            (JSON.parse(e.value) as { phase: string }).phase === "ready",
+        ),
+      ).toBe(true),
+    );
+    expect(events.some((e) => e.key === "agent-data-task-state")).toBe(false);
+    panel.command("state", "session", 1, "request-1");
+    await vi.waitFor(() =>
+      expect(events.filter((e) => e.key === "agent-data-task-state")).toHaveLength(2),
+    );
+    const response = events.findLast((e) => e.key === "agent-data-task-state");
+    if (!response) throw new Error("Missing State response");
+    expect(JSON.parse(response.value)).toMatchObject({
+      phase: "ready",
+      requestId: "request-1",
+      taskId: task.id,
+      text: body,
+      truncated: false,
+    });
+    const record = JSON.stringify({
+      type: "extension_ui_request",
+      id: "00000000-0000-0000-0000-000000000000",
+      method: "setStatus",
+      statusKey: response.key,
+      statusText: response.value,
+    });
+    expect(Buffer.byteLength(record, "utf8") + 1).toBeLessThan(2 * 1024 * 1024);
+  } finally {
+    panel.stop();
+  }
+});
+
+test("a full-State response is suppressed after close and reopen", async () => {
+  const folder = await mkdtemp(path.join(os.tmpdir(), "task-summary-state-fence-"));
+  folders.push(folder);
+  const providers = createLocalProviders({ folder, taskPrefix: "TEST" });
+  const { task } = await providers.tasks.create({ title: "State fence" });
+  await providers.state.writeSection(task.id, "state", "private old request", {
+    expectedVersion: 0,
+    author: "test",
+  });
+  const state = new TaskState(
+    async () => ({ key: folder, ...providers }),
+    () => "test",
+  );
+  const original = state.summaryState.bind(state);
+  let release!: () => void;
+  let entered!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  vi.spyOn(state, "summaryState").mockImplementation(async (...args) => {
+    entered();
+    await gate;
+    return original(...args);
+  });
+  const events: { key: string; value: string }[] = [];
+  const context = {
+    mode: "rpc",
+    cwd: folder,
+    sessionManager: { getSessionId: () => "session" },
+    ui: { setStatus: (key: string, value: string) => events.push({ key, value }) },
+  };
+  const panel = new TaskSummary(state);
+  try {
+    panel.bind(context, task.id);
+    panel.command("open", "session", 1);
+    panel.command("state", "session", 1, "old");
+    await started;
+    panel.command("close", "session", 1);
+    panel.command("open", "session", 1);
+    release();
+    await vi.waitFor(() =>
+      expect(
+        events.some(
+          (e) =>
+            e.key === "agent-data-task-summary" &&
+            (JSON.parse(e.value) as { phase: string }).phase === "ready",
+        ),
+      ).toBe(true),
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(
+      events
+        .filter((e) => e.key === "agent-data-task-state")
+        .map((e) => (JSON.parse(e.value) as { phase: string }).phase),
+    ).toEqual(["loading"]);
+  } finally {
+    release();
+    panel.stop();
+  }
+});
+
 test("a previous binding cannot publish after it has been replaced", async () => {
   const folder = await mkdtemp(path.join(os.tmpdir(), "task-summary-stale-"));
   folders.push(folder);

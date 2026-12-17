@@ -267,6 +267,12 @@ export class TaskState {
     return tasks?.get(identifier);
   }
 
+  /** Read only State for the GUI without observing an edit version. */
+  async summaryState(call: TaskStateCall, identifier: string) {
+    const { state } = await this.open(call);
+    return state.readSection(identifier, "state");
+  }
+
   /** Read the panel's memory without changing the session's observed edit versions. */
   async summaryMemory(call: TaskStateCall, identifier: string) {
     const { state, milestones } = await this.open(call);

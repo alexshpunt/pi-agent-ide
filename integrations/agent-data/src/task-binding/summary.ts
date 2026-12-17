@@ -1,8 +1,9 @@
-import { failureCode, type TaskState } from "#agent-data/task-state/service.ts";
+import { failureCode, MAX_SECTION_LENGTH, type TaskState } from "#agent-data/task-state/service.ts";
 import { issueSource } from "#agent-data/task-state/address.ts";
 import { parseTaskState } from "./summary-parser.ts";
 
 export const SUMMARY_STATUS = "agent-data-task-summary";
+export const STATE_STATUS = "agent-data-task-state";
 export const SUMMARY_COMMAND = "agent-data-task-panel";
 const POLL_MS = 5000;
 // Leave room for JSON escaping in the surrounding RPC record.
@@ -80,6 +81,8 @@ export class TaskSummary {
   private generation = 0;
   private incarnation = 0;
   private revision = 0;
+  private stateRevision = 0;
+  private stateRequest = 0;
   private opened = false;
   private timer: NodeJS.Timeout | undefined;
   private summary: Summary | null = null;
@@ -105,7 +108,7 @@ export class TaskSummary {
     else if (task) void this.loadClosedCard(context, task, this.generation);
   }
 
-  command(action: string, sessionId: string, incarnation: number): void {
+  command(action: string, sessionId: string, incarnation: number, requestId?: string): void {
     if (
       sessionId !== this.context?.sessionManager.getSessionId() ||
       incarnation !== this.incarnation
@@ -118,6 +121,11 @@ export class TaskSummary {
       this.queued = false;
       this.queuedCard = false;
       this.cancelTimer();
+      return;
+    }
+    if (action === "state") {
+      if (this.opened && requestId && /^[A-Za-z0-9_-]{1,32}$/.test(requestId))
+        void this.loadState(requestId);
       return;
     }
     if (action !== "open" && action !== "retry") return;
@@ -134,6 +142,64 @@ export class TaskSummary {
     this.cancelTimer();
     this.context = undefined;
     this.opened = false;
+  }
+
+  private async loadState(requestId: string): Promise<void> {
+    const context = this.context;
+    const task = this.task;
+    if (!context || !task) return;
+    const generation = this.generation;
+    const request = ++this.stateRequest;
+    const valid = () =>
+      this.context === context && this.generation === generation && this.stateRequest === request;
+    const send = (
+      phase: "loading" | "ready" | "error",
+      text: string | null,
+      savedAt: string | null,
+      truncated: boolean,
+      error: string | null,
+    ) => {
+      const payload = JSON.stringify({
+        version: 1,
+        sessionId: context.sessionManager.getSessionId(),
+        incarnation: this.incarnation,
+        revision: ++this.stateRevision,
+        taskId: task,
+        requestId,
+        phase,
+        text,
+        savedAt,
+        truncated,
+        error: error ? { code: error } : null,
+      });
+      // Account for outer RPC escaping, leaving headroom under the 8 MiB WebSocket limit.
+      const record = JSON.stringify({
+        type: "extension_ui_request",
+        id: "00000000-0000-0000-0000-000000000000",
+        method: "setStatus",
+        statusKey: STATE_STATUS,
+        statusText: payload,
+      });
+      if (Buffer.byteLength(record, "utf8") + 1 > 2 * 1024 * 1024)
+        throw new Error("TASK_SUMMARY_TOO_LARGE");
+      context.ui.setStatus(STATE_STATUS, payload);
+    };
+    send("loading", null, null, false, null);
+    try {
+      const section = await withDeadline(this.state.summaryState({ cwd: context.cwd }, task));
+      if (!valid()) return;
+      const body = section?.body ?? "";
+      const bounded = body.slice(0, MAX_SECTION_LENGTH);
+      send(
+        "ready",
+        bounded,
+        section?.updatedAt.slice(0, MAX_TEXT_LENGTH) ?? null,
+        body.length > MAX_SECTION_LENGTH,
+        null,
+      );
+    } catch (error) {
+      if (valid()) send("error", null, null, false, summaryFailure(error, task));
+    }
   }
 
   private async loadClosedCard(
@@ -256,6 +322,7 @@ export class TaskSummary {
       incarnation: this.incarnation,
       revision: ++this.revision,
       phase,
+      view: this.opened ? "full" : "card",
       taskId: this.task ?? null,
       summary: this.summary,
       error: error ? { code: error } : null,
