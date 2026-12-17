@@ -97,6 +97,12 @@ def interrupted(signum, _frame):
     raise OperationError("CANCELLED")
 
 
+def prepare_request():
+    # The preceding request ignored stops while releasing owned temporary files.
+    for handled_signal in STOP_SIGNALS:
+        signal.signal(handled_signal, interrupted)
+
+
 for handled_signal in STOP_SIGNALS:
     signal.signal(handled_signal, interrupted)
 
