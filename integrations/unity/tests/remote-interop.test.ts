@@ -106,7 +106,9 @@ void test("remote bootstrap passes the selected socket to a Windows executable",
     writeFileSync(command, '#!/bin/sh\nprintf "%s" "$WSL_INTEROP"\n');
     chmodSync(command, 0o755);
     const args = sshArguments({ id: "studio", host: "host", workspace: "/work" }, command, []);
-    const output = execFileSync("sh", ["-c", args.at(-1)!], { env, encoding: "utf8" });
+    const bootstrap = args.at(-1);
+    assert.ok(bootstrap);
+    const output = execFileSync("sh", ["-c", bootstrap], { env, encoding: "utf8" });
     assert.equal(output, env.WORKING_SOCKET);
   }));
 
@@ -118,6 +120,8 @@ void test("remote bootstrap executes the requested command with unchanged argume
     const args = sshArguments({ id: "studio", host: "host", workspace: "/work" }, command, [
       "hello; $world",
     ]);
-    const output = execFileSync("sh", ["-c", args.at(-1)!], { env, encoding: "utf8" });
+    const bootstrap = args.at(-1);
+    assert.ok(bootstrap);
+    const output = execFileSync("sh", ["-c", bootstrap], { env, encoding: "utf8" });
     assert.equal(output, "hello; $world");
   }));
