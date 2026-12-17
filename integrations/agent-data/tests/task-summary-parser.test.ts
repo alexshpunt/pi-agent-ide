@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTaskState } from "../src/task-binding/summary-parser.ts";
+import { parseTaskState } from "#agent-data/task-binding/summary-parser.ts";
 
 describe("bound task State summary", () => {
   it("extracts an explicit current activity and the Steps checklist", () => {

@@ -54,8 +54,7 @@ test("the panel follows the bound task, retains saved state and rejects stale co
     await vi.waitFor(() => expect(messages.at(-1)?.summary?.title).toBe("First"));
     const first = messages.at(-1)?.incarnation ?? -1;
     panel.command("open", "session", first);
-    await vi.waitFor(() => expect(messages.at(-1)?.phase).toBe("ready"));
-    expect(messages.at(-1)?.summary?.state?.steps[0]?.text).toBe("Verify");
+    await vi.waitFor(() => expect(messages.at(-1)?.summary?.state?.steps[0]?.text).toBe("Verify"));
     expect(messages.at(-1)?.summary?.milestones[0]?.text).toBe("Prepared");
     panel.bind(context, b.id);
     await vi.waitFor(() => expect(messages.at(-1)?.phase).toBe("ready"));
@@ -255,6 +254,64 @@ test("open-panel polling reads task memory without polling the task card", async
   } finally {
     panel.stop();
     vi.useRealTimers();
+  }
+});
+test("closed metadata completes, and memory survives a failed or absent card provider", async () => {
+  const folder = await mkdtemp(path.join(os.tmpdir(), "task-summary-card-"));
+  folders.push(folder);
+  const providers = createLocalProviders({ folder, taskPrefix: "TEST" });
+  const { task } = await providers.tasks.create({ title: "Card" });
+  await providers.state.writeSection(task.id, "state", "Current: Available", {
+    expectedVersion: 0,
+    author: "test",
+  });
+  const state = new TaskState(
+    async () => ({ key: folder, ...providers }),
+    () => "test",
+  );
+  const card = vi.spyOn(state, "findCard");
+  const snapshots: {
+    phase: string;
+    summary: { title: string | null; state: { text: string; savedAt: string } | null } | null;
+  }[] = [];
+  const context = {
+    mode: "rpc",
+    cwd: folder,
+    sessionManager: { getSessionId: () => "session" },
+    ui: {
+      setStatus: (_key: string, value: string) => {
+        snapshots.push(JSON.parse(value) as (typeof snapshots)[number]);
+      },
+    },
+  };
+  const panel = new TaskSummary(state);
+  try {
+    panel.bind(context, task.id);
+    await vi.waitFor(() =>
+      expect(snapshots.at(-1)).toMatchObject({
+        phase: "ready",
+        summary: { title: "Card", state: null },
+      }),
+    );
+    card.mockRejectedValue(new Error("card unavailable"));
+    panel.command("open", "session", 1);
+    await vi.waitFor(() =>
+      expect(snapshots.at(-1)).toMatchObject({
+        phase: "error",
+        summary: { title: "Card", state: { text: "Current: Available" } },
+      }),
+    );
+    expect(snapshots.at(-1)?.summary?.state?.savedAt).toBeTruthy();
+    card.mockResolvedValue(undefined);
+    panel.command("retry", "session", 1);
+    await vi.waitFor(() =>
+      expect(snapshots.at(-1)).toMatchObject({
+        phase: "ready",
+        summary: { state: { text: "Current: Available" } },
+      }),
+    );
+  } finally {
+    panel.stop();
   }
 });
 test("large saved state produces a bounded snapshot and signals truncation", async () => {

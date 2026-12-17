@@ -150,7 +150,7 @@ export class TaskSummary {
         state: null,
         milestones: [],
       };
-      this.send("loading");
+      this.send("ready");
     } catch (error) {
       if (generation === this.generation && !this.opened)
         this.send("error", summaryFailure(error, task));
@@ -198,7 +198,6 @@ export class TaskSummary {
           milestones: this.summary?.milestones ?? [],
         };
       if (memoryResult.status === "rejected") throw memoryResult.reason;
-      if (cardResult.status === "rejected") throw cardResult.reason;
       const memory = memoryResult.value;
       const section = memory.section;
       const parsed = section ? parseTaskState(section.body) : null;
@@ -230,6 +229,7 @@ export class TaskSummary {
           createdAt: milestone.createdAt.slice(0, MAX_TEXT_LENGTH),
         })),
       };
+      if (cardResult.status === "rejected") throw cardResult.reason;
       succeeded = true;
       this.send("ready");
     } catch (error) {
