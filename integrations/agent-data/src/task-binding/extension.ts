@@ -9,6 +9,7 @@ import { failureCode, type TaskState } from "#agent-data/task-state/service.ts";
 import { publishBinding } from "./agents.ts";
 import { BINDING_ENTRY, CONTEXT_MESSAGE, restoreBindingEntry } from "./binding.ts";
 import { BoundTaskPending, type Known, publishBoundTask, statusOf } from "./pending.ts";
+import { SUMMARY_COMMAND, TaskSummary } from "./summary.ts";
 
 /** A slow provider must not hold up settling. */
 const REFRESH_DEADLINE_MS = 5000;
@@ -32,6 +33,39 @@ export function failedContextText(identifier: string, code: string): string {
 export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
   let bound: string | undefined;
   let runActive = false;
+  const summary = new TaskSummary(state);
+  state.onSummaryChange((identifier) => summary.changed(identifier));
+  const registerSummaryCommand = (): void =>
+    pi.registerCommand(SUMMARY_COMMAND, {
+      description: "Internal: control the RPC task panel",
+      handler: async (args, context) => {
+        if (context.mode !== "rpc" || args.length > 256) return;
+        try {
+          const input: unknown = JSON.parse(args);
+          if (
+            input &&
+            typeof input === "object" &&
+            "action" in input &&
+            typeof input.action === "string" &&
+            "sessionId" in input &&
+            typeof input.sessionId === "string" &&
+            "incarnation" in input &&
+            typeof input.incarnation === "number" &&
+            Number.isSafeInteger(input.incarnation)
+          )
+            summary.command(
+              input.action,
+              input.sessionId,
+              input.incarnation,
+              "requestId" in input && typeof input.requestId === "string"
+                ? input.requestId
+                : undefined,
+            );
+        } catch {
+          /* Invalid control messages are ignored. */
+        }
+      },
+    });
   // While the bound task is open, the session reports it as pending work: Herdr cannot see tasks.
   const pending = new BoundTaskPending((identifier, cwd) => state.findCard({ cwd }, identifier));
   let stopPublishing: (() => void) | undefined;
@@ -58,6 +92,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
     });
     const restored = restoreBindingEntry(context.sessionManager.getBranch());
     bound = restored?.task;
+    summary.bind(context, bound);
     pending.bind(
       bound,
       context.cwd,
@@ -67,6 +102,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
     void pending.refresh();
   };
   pi.on("session_start", async (event, context) => {
+    if (context.mode === "rpc") registerSummaryCommand();
     restore(event, context);
     if (bound || process.env.HC_TERMINAL_ID?.trim()) {
       const notes = await publishBinding(
@@ -94,6 +130,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
     stopPublishing?.();
     stopPublishing = undefined;
     pending.bind(undefined, "");
+    summary.stop();
   });
   pi.on("agent_start", () => {
     runActive = true;
@@ -132,6 +169,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
         if (bound) pi.appendEntry(BINDING_ENTRY, { task: null });
         const text = bound ? `Cleared the binding to ${bound}.` : "No task was bound.";
         bound = undefined;
+        summary.bind(context, undefined);
         pending.bind(undefined, context.cwd);
         const notes = await publishBinding(
           pi,
@@ -176,6 +214,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
       }
       pi.appendEntry(BINDING_ENTRY, { task: identifier });
       bound = identifier;
+      summary.bind(context, identifier);
       pending.bind(identifier, context.cwd, { observed });
       const notes = await publishBinding(
         pi,

@@ -87,6 +87,16 @@ export class TaskState {
   private readonly stores: (cwd: string) => Promise<TaskStateStores>;
   private readonly author: () => string;
   private readonly observed = new Map<string, number>();
+  private readonly listeners = new Set<(identifier: string) => void>();
+
+  onSummaryChange(listener: (identifier: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private changed(identifier: string): void {
+    for (const listener of this.listeners) listener(identifier);
+  }
   /** The task card operations on the same providers. */
   readonly cards: TaskCards;
 
@@ -154,6 +164,7 @@ export class TaskState {
         author: this.author(),
       });
       if (observe) this.observed.set(this.observedKey(stores, address.source), saved.version);
+      if (saved.status === "ok" && address.section === "state") this.changed(address.identifier);
       return { version: saved.version, status: saved.status };
     } catch (error) {
       if (error instanceof AgentDataError && error.code === "AGENT_DATA_CONFLICT")
@@ -236,7 +247,9 @@ export class TaskState {
     if (!body || body.length > MAX_MILESTONE_LENGTH)
       throw new ResourceError("TASK_MEMORY_INVALID_MILESTONE", source, "not-applied");
     const { milestones } = await this.open(call);
-    return (await milestones.append(identifier, { body, author: this.author() })).milestone;
+    const result = await milestones.append(identifier, { body, author: this.author() });
+    this.changed(identifier);
+    return result.milestone;
   }
 
   /** Mirror pending changes now; undefined when the project's provider keeps no mirror. */
@@ -252,6 +265,22 @@ export class TaskState {
   async findCard(call: TaskStateCall, identifier: string): Promise<Task | undefined> {
     const { tasks } = await this.open(call);
     return tasks?.get(identifier);
+  }
+
+  /** Read only State for the GUI without observing an edit version. */
+  async summaryState(call: TaskStateCall, identifier: string) {
+    const { state } = await this.open(call);
+    return state.readSection(identifier, "state");
+  }
+
+  /** Read the panel's memory without changing the session's observed edit versions. */
+  async summaryMemory(call: TaskStateCall, identifier: string) {
+    const { state, milestones } = await this.open(call);
+    const [section, latest] = await Promise.all([
+      state.readSection(identifier, "state"),
+      milestones.list(identifier, { limit: OVERVIEW_MILESTONES }),
+    ]);
+    return { section, milestones: latest };
   }
 
   /**
