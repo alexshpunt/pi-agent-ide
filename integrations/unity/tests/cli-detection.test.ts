@@ -36,6 +36,13 @@ void test("SSH finds the Windows CLI through WSL when PowerShell is not on PATH"
       '#!/bin/sh\necho \'{"success":true,"data":{"instances":[]}}\'\n',
       { mode: 0o755 },
     );
+    // Simulate the remote kernel independently of the machine running this test.
+    await writeFile(
+      path.join(root, "sitecustomize.py"),
+      "import os, types\nos.uname = lambda: types.SimpleNamespace(release='microsoft-wsl')\n",
+    );
+    process.env.PYTHONPATH = root;
+    process.env.WSL_INTEROP = path.join(root, "interop");
     process.env.PATH = root;
     process.env.HOME = root;
     delete process.env.PI_UNITY_REMOTE_CLI;

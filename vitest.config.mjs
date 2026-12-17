@@ -23,7 +23,7 @@ export default defineConfig({
       "integrations/**/*.integration.test.ts",
       "integrations/linear/packages/linear-axi/test/**",
       // These Unity tests use node:test and run via pi-agent-unity's test:node script.
-      "integrations/unity/tests/{target,search,catalog,remote,remote-backend,discovery,cli-detection,install}.test.ts",
+      "integrations/unity/tests/{target,search,catalog,remote,remote-interop,wsl-interop,remote-backend,discovery,cli-detection,install}.test.ts",
     ],
   },
 });
