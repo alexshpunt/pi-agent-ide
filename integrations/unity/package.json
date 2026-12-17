@@ -31,7 +31,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test:node": "node --test tests/target.test.ts tests/search.test.ts tests/catalog.test.ts tests/remote.test.ts tests/remote-backend.test.ts tests/discovery.test.ts tests/cli-detection.test.ts tests/install.test.ts"
+    "test:node": "node --test tests/target.test.ts tests/search.test.ts tests/catalog.test.ts tests/remote.test.ts tests/remote-interop.test.ts tests/wsl-interop.test.ts tests/remote-backend.test.ts tests/discovery.test.ts tests/cli-detection.test.ts tests/install.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

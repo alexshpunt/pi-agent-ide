@@ -103,6 +103,46 @@ export async function sshTarget(id: string): Promise<SshTarget> {
   return target;
 }
 
+/** Python bootstrap for selecting an operational WSL interop socket before invoking Windows programs.
+ * Embed the snippet and call ensure_wsl_interop(); it is a no-op on non-WSL hosts.
+ */
+export const wslInteropPython = String.raw`
+import glob, os, shutil, subprocess, time
+
+def ensure_wsl_interop():
+ if "microsoft" not in os.uname().release.lower():
+  return
+ inherited = os.environ.get("WSL_INTEROP")
+ candidates = list(dict.fromkeys(([inherited] if inherited else []) + sorted(glob.glob("/run/WSL/*_interop"))))
+ if not candidates:
+  raise RuntimeError("WSL interop unavailable; attempted sockets: none")
+ root = os.environ.get("SystemRoot", "C:" + chr(92) + "Windows")
+ ps = shutil.which("powershell.exe")
+ if not ps:
+  try:
+   ps = subprocess.check_output(["wslpath", "-u", root + chr(92) + chr(92).join(["System32", "WindowsPowerShell", "v1.0", "powershell.exe"])], text=True, timeout=5, stdin=subprocess.DEVNULL).strip()
+  except (OSError, subprocess.SubprocessError) as error:
+   raise RuntimeError("Cannot locate Windows interop probe; sockets not attempted: " + ", ".join(candidates)) from error
+ failures = []
+ deadline = time.monotonic() + 10
+ for socket in candidates:
+  remaining = deadline - time.monotonic()
+  if remaining <= 0:
+   failures.append("Probe deadline reached; unattempted: " + ", ".join(candidates[len(failures):]))
+   break
+  env = os.environ.copy()
+  env["WSL_INTEROP"] = socket
+  try:
+   result = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", "exit 0"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=min(2, remaining))
+   if result.returncode == 0:
+    os.environ["WSL_INTEROP"] = socket
+    return
+   failures.append(socket + ": exit " + str(result.returncode) + ": " + result.stderr.strip())
+  except (OSError, subprocess.SubprocessError) as error:
+   failures.append(socket + ": " + str(error))
+ raise RuntimeError("WSL interop unavailable; attempted sockets: " + ("; ".join(failures) if failures else "none"))
+`;
+
 export function sshArguments(
   target: SshTarget,
   command: string,
@@ -117,14 +157,14 @@ export function sshArguments(
   const fallback =
     resolveUnity && command === "unity"
       ? String.raw`
-import shutil,subprocess
 if not shutil.which(a[0]):
  for candidate in ("~/.local/share/pi-agent-unity/bin/unity", "~/.local/bin/unity", "~/.unity/bin/unity"):
   candidate=os.path.expanduser(candidate)
   if os.path.isfile(candidate) and os.access(candidate,os.X_OK):
    a[0]=candidate
    break
-if not shutil.which(a[0]) and shutil.which("wslpath"):
+if not shutil.which(a[0]) and shutil.which("wslpath") and "microsoft" in os.uname().release.lower():
+ ensure_wsl_interop()
  try:
   sep=chr(92)
   root=os.environ.get("SystemRoot", "C:"+sep+"Windows")
@@ -135,8 +175,9 @@ if not shutil.which(a[0]) and shutil.which("wslpath"):
  except (OSError,subprocess.SubprocessError): pass
 `
       : "";
-  const program = `import os,json,base64,sys\na=json.loads(base64.b64decode('${payload}'))\nos.environ.pop('UNITY_PROJECT_PATH',None)\n${fallback}\ntry:\n os.execvp(a[0],a)\nexcept FileNotFoundError:\n print('PI_UNITY_COMMAND_NOT_FOUND',file=sys.stderr)\n sys.exit(127)\nexcept PermissionError:\n print('PI_UNITY_COMMAND_INVALID',file=sys.stderr)\n sys.exit(126)`;
-  const bootstrap = `python3 -c '${program.replaceAll("'", '"')}'`;
+  const program = `import os,json,base64,sys\n${wslInteropPython}\na=json.loads(base64.b64decode('${payload}'))\nos.environ.pop('UNITY_PROJECT_PATH',None)\n${fallback}\nresolved=shutil.which(a[0]) or a[0]\nif os.path.basename(a[0]) == 'wslpath' or resolved.lower().endswith('.exe'):\n ensure_wsl_interop()\ntry:\n os.execvp(a[0],a)\nexcept FileNotFoundError:\n print('PI_UNITY_COMMAND_NOT_FOUND',file=sys.stderr)\n sys.exit(127)\nexcept PermissionError:\n print('PI_UNITY_COMMAND_INVALID',file=sys.stderr)\n sys.exit(126)`;
+  const encoded = Buffer.from(program).toString("base64");
+  const bootstrap = `python3 -c 'exec(__import__("base64").b64decode("${encoded}"))'`;
   const options = [
     "-T",
     "-o",

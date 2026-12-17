@@ -19,7 +19,9 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args.at(-2) !== 'host-one') process.exit(9);
 const payload = args.at(-1).match(/b64decode\\("([A-Za-z0-9+/=]+)"\\)/)[1];
-const argv = JSON.parse(Buffer.from(payload, 'base64'));
+const program = Buffer.from(payload, 'base64').toString();
+const encodedArgs = program.match(/a=json\\.loads\\(base64\\.b64decode\\('([A-Za-z0-9+/=]+)'\\)\\)/)[1];
+const argv = JSON.parse(Buffer.from(encodedArgs, 'base64'));
 if (argv[0] === 'wslpath') { console.log('/mnt/c/projects/Game'); }
 else if (argv[1] === 'status') {
   fs.writeFileSync(process.env.TEST_SETTINGS, process.env.TEST_REPLACEMENT);
