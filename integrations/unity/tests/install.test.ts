@@ -135,6 +135,7 @@ esac
     path.join(root, "wslpath"),
     `#!/bin/sh
 case "$2" in
+  *System32*cmd.exe) echo '${root}/cmd.exe' ;;
   *Unity*unity.exe) echo '${windowsCli}' ;;
   *Temp*) echo '${temp}' ;;
   *) echo "$2" ;;
@@ -142,6 +143,7 @@ esac
 `,
     { mode: 0o755 },
   );
+  await writeFile(path.join(root, "cmd.exe"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   return { cli: windowsCli, log };
 }
 

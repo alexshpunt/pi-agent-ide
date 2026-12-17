@@ -3,7 +3,7 @@ import path from "node:path";
 import os from "node:os";
 import { access } from "node:fs/promises";
 import { constants } from "node:fs";
-import { inspectInstallation } from "./install.ts";
+import { inspectInstallation, windowsCommandEnv } from "./install.ts";
 import { ensureCli } from "./auto-install.ts";
 import { promisify } from "node:util";
 import { Readable } from "node:stream";
@@ -76,13 +76,14 @@ export async function cli(
 ): Promise<unknown> {
   const run = await invocation([...args, "--json", "--non-interactive"], target, signal);
   let stdout: string;
+  const localEnv = target ? undefined : await windowsCommandEnv(run.command, signal);
   try {
     ({ stdout } = await execFileAsync(run.command, run.args, {
       signal,
       timeout: 30000,
       maxBuffer: 8 * 1024 * 1024,
       windowsHide: true,
-      env: target ? process.env : { ...process.env, PATH: localPath() },
+      env: target ? process.env : { ...process.env, ...localEnv, PATH: localPath() },
     }));
   } catch (error) {
     signal?.throwIfAborted();
@@ -266,6 +267,7 @@ async function connect(
   if (!ssh) env.PATH = localPath();
   const client = new Client({ name: "pi-agent-unity", version: "0.1.0" });
   const run = await invocation(["mcp", "--pid", String(target.pid)], ssh, signal);
+  if (!ssh) Object.assign(env, await windowsCommandEnv(run.command, signal));
   const transport = new StdioClientTransport({ ...run, env, stderr: "pipe" });
   if (transport.stderr instanceof Readable) transport.stderr.resume();
   let connected = false;

@@ -4,7 +4,8 @@ import { constants } from "node:fs";
 import { access, link, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { sshArguments, type SshTarget } from "./remote.ts";
+import { sshArguments, wslInteropPython, type SshTarget } from "./remote.ts";
+import { wslInteropEnv } from "./wsl-interop.ts";
 
 const exec = promisify(execFile);
 
@@ -61,10 +62,21 @@ async function detectHost(): Promise<LocalHost> {
   }
 }
 
+/** Environment for a Windows executable launched by local WSL. */
+export async function windowsCommandEnv(
+  executable: string,
+  signal?: AbortSignal,
+): Promise<NodeJS.ProcessEnv | undefined> {
+  if (!executable.toLowerCase().endsWith(".exe") || (await detectHost())?.os !== "wsl")
+    return undefined;
+  return wslInteropEnv(process.env, { signal });
+}
+
 // Run the same fixed probe on a selected SSH host. JSON is an argument, never shell code.
 // An SSH or Python failure stays a transport error, not a missing installation.
 const program = String.raw`
 import json, os, platform, shutil, subprocess, sys, tempfile, urllib.request
+${wslInteropPython}
 request = json.loads(sys.argv[1])
 home = os.path.expanduser('~')
 destination = os.path.join(home, '.local', 'share', 'pi-agent-unity', 'bin', 'unity')
@@ -95,6 +107,8 @@ def inspect():
     for candidate in candidates:
         resolved = shutil.which(candidate)
         if resolved:
+            if is_wsl() and resolved.lower().endswith('.exe'):
+                ensure_wsl_interop()
             try:
                 subprocess.run([resolved, '--version'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=15)
                 return {'state':'found', 'platform':platform_name, 'executable':resolved, 'destination':destination}
@@ -107,6 +121,7 @@ def inspect():
     if platform.system() not in ('Linux', 'Darwin') or platform.machine().lower() not in ('x86_64', 'amd64', 'aarch64', 'arm64'):
         return {'state':'unsupported', 'platform':platform_name, 'destination':destination, 'detail':'Automatic installation is not supported on this host. Install manually: ' + manual}
     if is_wsl():
+        ensure_wsl_interop()
         # Editors usually run on Windows, so WSL uses the Windows CLI.
         if shutil.which('wslpath'):
             try:
@@ -224,7 +239,8 @@ async function findOnPath(name: string): Promise<string | undefined> {
 /** PowerShell as seen from WSL, and the Windows CLI location it reports. */
 async function wslWindows(
   signal?: AbortSignal,
-): Promise<{ powershell: string; cli: string } | undefined> {
+): Promise<{ powershell: string; cli: string; env: NodeJS.ProcessEnv } | undefined> {
+  const env = await wslInteropEnv(process.env, { signal });
   try {
     const root = process.env.SystemRoot || "C:\\Windows";
     const powershell =
@@ -239,13 +255,14 @@ async function wslWindows(
       await run(powershell, ["-NoProfile", "-NonInteractive", "-Command", "$env:LOCALAPPDATA"], {
         signal,
         timeout: 20_000,
+        env,
       })
     ).trim();
     if (!local) return undefined;
     const cli = (
       await run("wslpath", ["-u", `${local}\\Unity\\bin\\unity.exe`], { signal, timeout: 5000 })
     ).trim();
-    return { powershell, cli };
+    return { powershell, cli, env };
   } catch {
     signal?.throwIfAborted();
     return undefined;
@@ -255,9 +272,10 @@ async function wslWindows(
 async function versionOk(
   executable: string,
   signal?: AbortSignal,
+  env?: NodeJS.ProcessEnv,
 ): Promise<"ok" | "absent" | "broken"> {
   try {
-    await run(executable, ["--version"], { signal, timeout: 15_000 });
+    await run(executable, ["--version"], { signal, timeout: 15_000, env });
     return "ok";
   } catch (error) {
     signal?.throwIfAborted();
@@ -285,7 +303,8 @@ async function inspectLocal(signal?: AbortSignal): Promise<InstallInspection> {
         ...(windowsDefault && hostProbe.platform() === "win32" ? [windowsDefault] : []),
       ];
   for (const executable of candidates) {
-    const state = await versionOk(executable, signal);
+    const env = await windowsCommandEnv(executable, signal);
+    const state = await versionOk(executable, signal, env);
     if (state === "ok") return { state: "found", platform, executable, destination };
     if (state === "broken") return { state: "invalid", platform, executable, destination };
   }
@@ -303,7 +322,7 @@ async function inspectLocal(signal?: AbortSignal): Promise<InstallInspection> {
       ))
     ) {
       return {
-        state: (await versionOk(windows.cli, signal)) === "ok" ? "found" : "invalid",
+        state: (await versionOk(windows.cli, signal, windows.env)) === "ok" ? "found" : "invalid",
         platform,
         executable: windows.cli,
       };
@@ -402,11 +421,12 @@ async function installWindows(host: NonNullable<LocalHost>, signal?: AbortSignal
         "PowerShell is not reachable from WSL, so the Windows CLI cannot be installed.",
       );
     powershell = windows.powershell;
+    env.WSL_INTEROP = windows.env.WSL_INTEROP;
     const windowsTemp = (
       await run(
         powershell,
         ["-NoProfile", "-NonInteractive", "-Command", "[IO.Path]::GetTempPath()"],
-        { signal, timeout: 20_000 },
+        { signal, timeout: 20_000, env },
       )
     ).trim();
     file = path.join(
