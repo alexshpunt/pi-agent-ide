@@ -89,6 +89,38 @@ test("a killed master is replaced and no request fails", async () => {
   expect(sockets[0]).not.toBe(first);
 }, 60_000);
 
+test.each([
+  {
+    operation: "journal cleanup",
+    run: (backend: SshBackend, workspace: string) => backend.releaseJournal(workspace),
+    effect: "not-applied",
+  },
+  {
+    operation: "arbitrary Git command",
+    run: (backend: SshBackend, workspace: string) => backend.queryGit(workspace, ["--version"]),
+    effect: "not-applied",
+  },
+  {
+    operation: "directory creation",
+    run: (backend: SshBackend, workspace: string) =>
+      backend.ensureObjectDirectory(`${workspace}/new-directory`, 0o755, null),
+    effect: "unknown",
+  },
+])(
+  "a failed reused channel does not replay $operation",
+  async ({ run, effect }) => {
+    const { fixture, backend } = await backendFor();
+    await backend.lstat(fixture.workspace);
+    const [socket = ""] = await ownSockets();
+    process.kill(await masterPid(fixture.config, socket), "SIGKILL");
+    await expect(run(backend, fixture.workspace)).rejects.toMatchObject({
+      code: expect.stringMatching(/^(TRANSPORT_FAILED|INPUT_CLOSED)$/u) as unknown,
+      effect,
+    });
+  },
+  60_000,
+);
+
 test("stopping removes the socket of a master that died unnoticed", async () => {
   const { fixture, backend } = await backendFor();
   await backend.lstat(fixture.workspace);
@@ -102,14 +134,17 @@ test("stopping removes the socket of a master that died unnoticed", async () => 
 
 test("concurrent requests beyond one master's sessions open more masters", async () => {
   const { fixture, backend } = await backendFor();
-  await backend.lstat(fixture.workspace);
-  const results = await Promise.all(
-    Array.from({ length: 24 }, () => backend.lstat(fixture.workspace)),
-  );
-  expect(results.every((result) => result.kind === "directory")).toBe(true);
-  const count = (await ownSockets()).length;
-  expect(count).toBeGreaterThan(1);
-  expect(count).toBeLessThanOrEqual(4);
+  const channels: Awaited<ReturnType<typeof backend.startProcess>>[] = [];
+  try {
+    // Each live process holds an independent SSH session until explicitly stopped.
+    for (let index = 0; index < 12; index++)
+      channels.push(await backend.startProcess("sleep", ["60"], fixture.workspace));
+    const count = (await ownSockets()).length;
+    expect(count).toBeGreaterThan(1);
+    expect(count).toBeLessThanOrEqual(4);
+  } finally {
+    await Promise.all(channels.map((channel) => channel.stop()));
+  }
 }, 60_000);
 
 test("a user's own ControlPath is used instead of a Pi master", async () => {

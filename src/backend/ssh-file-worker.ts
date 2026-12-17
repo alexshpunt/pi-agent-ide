@@ -8,6 +8,17 @@ const MAX_REPLY_BYTES = 48 * 1024 * 1024;
 const WRITE_CHUNK_BYTES = 64 * 1024;
 const IDLE_MS = 10_000;
 
+// Other operations marked non-mutating may still create private state or run arbitrary Git argv.
+const RETRYABLE_READS = new Set([
+  "stat",
+  "lstat",
+  "temporary-environment",
+  "object-snapshot",
+  "read",
+  "list",
+  "realpath",
+]);
+
 /** A target-owned sequential worker. It is never shared between backend registries. */
 export class SshFileWorkerPool {
   #worker?: FileWorker;
@@ -57,27 +68,43 @@ export class SshFileWorkerPool {
       signal.throwIfAborted();
       active = true;
       try {
-        if (!this.#worker) {
-          const controller = new AbortController();
-          this.#controller = controller;
-          this.#worker = await FileWorker.start(
-            this.target,
-            source,
-            controller.signal,
-            Math.max(1, deadline - performance.now()),
-          );
+        for (let attempt = 0; ; attempt++) {
+          const reused = this.#worker !== undefined;
+          try {
+            if (!this.#worker) {
+              const controller = new AbortController();
+              this.#controller = controller;
+              this.#worker = await FileWorker.start(
+                this.target,
+                source,
+                controller.signal,
+                Math.max(1, deadline - performance.now()),
+              );
+            }
+            if (signal.aborted) throw cancelled();
+            sent = true;
+            const reply = await this.#worker.request(input, source, mutation);
+            // Cancellation also stops the channel; a final reply does not make it reusable.
+            signal.throwIfAborted();
+            validate(reply);
+            return reply;
+          } catch (error) {
+            await this.closeWorker();
+            if (signal.aborted) throw cancelled();
+            // Only reads on a reused channel may be replayed after transport failure.
+            if (
+              attempt === 0 &&
+              reused &&
+              !mutation &&
+              typeof input.operation === "string" &&
+              RETRYABLE_READS.has(input.operation) &&
+              error instanceof SshBackendError &&
+              (error.code === "TRANSPORT_FAILED" || error.code === "INPUT_CLOSED")
+            )
+              continue;
+            throw error;
+          }
         }
-        if (signal.aborted) throw cancelled();
-        sent = true;
-        const reply = await this.#worker.request(input, source, mutation);
-        // Cancellation also stops the channel; a final reply does not make it reusable.
-        signal.throwIfAborted();
-        validate(reply);
-        return reply;
-      } catch (error) {
-        await this.closeWorker();
-        if (signal.aborted) throw cancelled();
-        throw error;
       } finally {
         active = false;
       }
