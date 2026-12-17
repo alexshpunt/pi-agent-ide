@@ -22,18 +22,20 @@ void test("discovery retains local and remote results when another SSH host fail
     await writeFile(
       path.join(root, "unity"),
       `#!/usr/bin/env node
-const data = process.argv[2] === 'status' ? {instances:[{projectPath:'/local/Game',pid:10,port:123,state:'ready'}]} : {projects:[{path:'/local/Game'}]};
+const remote = process.env.TEST_SSH_TARGET === 'working';
+const project = remote ? '/projects/Game' : '/local/Game';
+const data = process.argv[2] === 'status' ? {instances:[{projectPath:project,pid:remote ? 20 : 10,port:remote ? 456 : 123,state:'ready'}]} : {projects:[{path:project}]};
 console.log(JSON.stringify({success:true,data}));
 `,
       { mode: 0o755 },
     );
     await writeFile(
       path.join(root, "ssh"),
-      `#!/usr/bin/env node
-const args = process.argv.slice(2); if (args.at(-2) === 'offline') process.exit(255);
-const argv = JSON.parse(Buffer.from(args.at(-1).match(/b64decode\\("([A-Za-z0-9+/=]+)"\\)/)[1], 'base64'));
-const data = argv[1] === 'status' ? {instances:[{projectPath:'/projects/Game',pid:20,port:456,state:'ready'}]} : {projects:[{path:'/projects/Game'}]};
-console.log(JSON.stringify({success:true,data}));
+      `#!/bin/sh
+for arg do previous="$last"; last="$arg"; done
+if [ "$previous" = offline ]; then exit 255; fi
+export TEST_SSH_TARGET="$previous"
+exec /bin/sh -c "$last"
 `,
       { mode: 0o755 },
     );
