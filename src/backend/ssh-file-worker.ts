@@ -15,6 +15,7 @@ const RETRYABLE_READS = new Set([
   "temporary-environment",
   "object-snapshot",
   "read",
+  "read-range",
   "list",
   "realpath",
 ]);
