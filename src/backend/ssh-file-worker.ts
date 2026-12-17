@@ -18,9 +18,12 @@ const RETRYABLE_READS = new Set([
   "read-range",
   "list",
   "realpath",
+  "formatter-config-paths",
+  "formatter-executables",
+  "formatter-evidence",
 ]);
 
-/** A target-owned sequential worker. It is never shared between backend registries. */
+/** A target-owned sequential worker, shared only by its explicit owner. */
 export class SshFileWorkerPool {
   #worker?: FileWorker;
   #controller?: AbortController;
@@ -28,7 +31,10 @@ export class SshFileWorkerPool {
   #pending = 0;
   #idle?: ReturnType<typeof setTimeout>;
 
-  constructor(private readonly target: SshTarget) {}
+  constructor(
+    private readonly target: SshTarget,
+    private readonly direct = false,
+  ) {}
 
   request(
     input: Readonly<Record<string, unknown>>,
@@ -80,6 +86,7 @@ export class SshFileWorkerPool {
                 source,
                 controller.signal,
                 Math.max(1, deadline - performance.now()),
+                this.direct,
               );
             }
             if (signal.aborted) throw cancelled();
@@ -137,13 +144,19 @@ export class SshFileWorkerPool {
 }
 
 class FileWorker {
-  static async start(target: SshTarget, source: string, signal: AbortSignal, timeoutMs: number) {
+  static async start(
+    target: SshTarget,
+    source: string,
+    signal: AbortSignal,
+    timeoutMs: number,
+    direct: boolean,
+  ) {
     const channel = await startSshProcess(
       target,
       remotePython(await sshWorkerBundle(targetOs(target), "file")),
       ["file-session"],
       neutralDirectory(target),
-      { signal, timeoutMs, gracefulStop: true },
+      { signal, timeoutMs, gracefulStop: true, direct },
     ).catch((error: unknown) => {
       if (!(error instanceof SshBackendError)) throw error;
       throw new SshBackendError(error.code, source, "not-applied", {
