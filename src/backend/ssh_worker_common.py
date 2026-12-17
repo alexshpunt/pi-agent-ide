@@ -55,6 +55,29 @@ def stream(platform, request, output, started):
     return {"sha256": digest.hexdigest()}
 
 
+def run_session(platform):
+    """Serve sequential bounded requests until stdin closes; streaming uses a separate worker."""
+    while True:
+        platform.effect = "not-applied"
+        getattr(platform, "prepare_request", lambda: None)()
+        try:
+            request = sys.stdin.buffer.readline(MAX_BYTES * 2)
+        except OperationError:
+            return
+        if not request or not request.endswith(b"\n"):
+            return
+        run(platform, request, operations=SESSION_OPERATIONS)
+
+
+# Streaming has a binary response and cannot share this newline-framed session.
+SESSION_OPERATIONS = frozenset((
+    "stat", "lstat", "temporary-environment", "object-snapshot", "mkdir-object",
+    "symlink-object", "chmod-object", "move-object", "journal", "journal-release",
+    "read", "list", "write", "copy", "restore", "move", "realpath", "git-query",
+    "delete-object", "unlink", "remove",
+))
+
+
 def run(platform, request_bytes=None, operations=None):
     """Perform one request read from stdin; `platform.effect` reports partial effects."""
     output = sys.stdout.buffer
