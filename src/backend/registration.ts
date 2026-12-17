@@ -79,7 +79,7 @@ export async function registerSshResources(
     apiVersion: TEXT_EDITOR_API_VERSION,
     id: "ssh",
     setup(api) {
-      api.addFileOperationResolver(createSshFileOperationResolver(registry));
+      api.addFileOperationResolver(createSshFileOperationResolver(editorRegistry));
       api.addResolver({
         resolver: createSshResourceResolver(editorRegistry, writeHost, "write"),
         priority: -50,

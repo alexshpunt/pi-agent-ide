@@ -5,9 +5,14 @@ import { SshBackend, SshBackendError } from "#src/backend/ssh.ts";
 import { SshBackendRegistry } from "#src/backend/registry.ts";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
 
-test.each(["before", "after"])(
-  "real SSH carrier loss %s commit keeps the write unknown and preserves independent file evidence",
-  async (phase) => {
+test.each([
+  { phase: "before", directFileWorker: false },
+  { phase: "after", directFileWorker: false },
+  { phase: "before", directFileWorker: true },
+  { phase: "after", directFileWorker: true },
+])(
+  "real SSH carrier loss $phase commit keeps the write unknown (direct worker: $directFileWorker)",
+  async ({ phase, directFileWorker }) => {
     const fixture = await startSshCarrierFixture(
       { python3: path.resolve("tests/integration/fixtures/ssh-carrier-write-gate.py") },
       { CARRIER_WRITE_PHASE: phase },
@@ -39,7 +44,7 @@ test.each(["before", "after"])(
       const original = Buffer.from("before café\n");
       const changed = Buffer.from("after café\n");
       const expected = await fixture.direct.write(file, original, null);
-      const backend = new SshBackend(fixture.target);
+      const backend = new SshBackend(fixture.target, { directFileWorker });
       pending = backend.write(file, changed, expected).catch((error: unknown) => error);
       const observed = await fixture.direct.execute(
         "/usr/bin/python3",

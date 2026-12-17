@@ -8,14 +8,16 @@ import type { SshProcessChannel } from "#src/backend/ssh-channel.ts";
 export async function probeOwnedFilesystemCancellation(
   mode: "cancel" | "deadline",
   operation: "write" | "journal",
+  directFileWorker = false,
 ) {
   const fixture = await startSshFixture({
     python3: path.resolve("tests/integration/fixtures/filesystem-lock-observer.py"),
   });
   const project = `ssh://fixture${fixture.workspace}`;
-  const registry = new SshBackendRegistry([
-    { id: "fixture", host: "fixture", workspace: fixture.workspace, configFile: fixture.config },
-  ]);
+  const registry = new SshBackendRegistry(
+    [{ id: "fixture", host: "fixture", workspace: fixture.workspace, configFile: fixture.config }],
+    { directFileWorker },
+  );
   const owner = registry.resolve(project);
   if (!owner) throw new Error("Missing fixture owner");
   const backend = owner.backend;
