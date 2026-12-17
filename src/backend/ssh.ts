@@ -75,7 +75,7 @@ const snapshotSchema = Type.Object({
   bytes: Type.String(),
   version: Type.String({ pattern: "^[a-f0-9]{64}$" }),
 });
-const rangeSchema = Type.Object({
+const rangeDataSchema = Type.Object({
   bytes: Type.String({
     pattern: "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
   }),
@@ -83,6 +83,15 @@ const rangeSchema = Type.Object({
   totalBytes: Type.Integer({ minimum: 0 }),
   revision: Type.String({ pattern: "^[a-f0-9]{64}$" }),
 });
+const rangeSchema = Type.Union([
+  rangeDataSchema,
+  Type.Object({
+    tooLarge: Type.Literal(true),
+    offset: Type.Integer({ minimum: 0 }),
+    totalBytes: Type.Integer({ minimum: 0 }),
+    revision: Type.String({ pattern: "^[a-f0-9]{64}$" }),
+  }),
+]);
 const journalSchema = Type.Object({
   directory: Type.String(),
   path: Type.String(),
@@ -362,38 +371,61 @@ export class SshBackend {
       (limit !== undefined && !(Number.isSafeInteger(limit) && limit >= 0))
     )
       throw new TypeError("Byte offset and limit must be safe integers; limit must be nonnegative");
-    if (!this.#deleteWorker && limit !== undefined && limit <= 65_536) {
+    const deadline = performance.now() + (context.timeoutMs ?? 30_000);
+    let fallbackRevision: string | undefined;
+    let streamContext = context;
+    if (!this.#deleteWorker && limit !== undefined) {
       const data = await this.request(
         { operation: "read-range", path: filePath, offset, limit },
         false,
         context,
       );
       this.checked(rangeSchema, data, filePath, false);
-      const bytes = Buffer.from(data.bytes, "base64");
       const expectedOffset = Math.min(
         data.totalBytes,
         Math.max(0, offset < 0 ? data.totalBytes + offset : offset),
       );
-      if (
-        data.offset !== expectedOffset ||
-        bytes.length !== Math.min(limit, data.totalBytes - data.offset)
-      )
+      if (data.offset !== expectedOffset)
         throw new SshBackendError(
           "INVALID_RESPONSE",
           remoteLocation(this.target.id, filePath).source,
           "not-applied",
         );
-      return { bytes, offset: data.offset, totalBytes: data.totalBytes, revision: data.revision };
+      if (!("tooLarge" in data)) {
+        const bytes = Buffer.from(data.bytes, "base64");
+        if (bytes.length !== Math.min(limit, data.totalBytes - data.offset))
+          throw new SshBackendError(
+            "INVALID_RESPONSE",
+            remoteLocation(this.target.id, filePath).source,
+            "not-applied",
+          );
+        return { bytes, offset: data.offset, totalBytes: data.totalBytes, revision: data.revision };
+      }
+      if (Math.min(limit, data.totalBytes - data.offset) <= 65_536)
+        throw new SshBackendError(
+          "INVALID_RESPONSE",
+          remoteLocation(this.target.id, filePath).source,
+          "not-applied",
+        );
+      fallbackRevision = data.revision;
+      const remaining = deadline - performance.now();
+      if (remaining <= 0)
+        throw new SshBackendError(
+          "TIMEOUT",
+          remoteLocation(this.target.id, filePath).source,
+          "not-applied",
+        );
+      streamContext = { ...context, timeoutMs: remaining };
     }
     const chunks: Buffer[] = [];
     const window = await readSshFileStream(
       this.target,
       filePath,
-      { offset, limit, idleMs: context.timeoutMs ?? 30_000 },
+      { offset, limit, revision: fallbackRevision, idleMs: context.timeoutMs ?? 30_000 },
       async (bytes) => {
         chunks.push(bytes);
       },
-      context,
+      streamContext,
     );
     return {
       bytes: Buffer.concat(chunks, window.length),

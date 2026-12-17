@@ -56,6 +56,8 @@ test.skipIf(process.platform === "win32")(
     try {
       const target = path.join(directory, "bytes.bin");
       await writeFile(target, Buffer.from([0, 255, 1, 2, 3]));
+      const large = path.join(directory, "large.bin");
+      await writeFile(large, Buffer.alloc(65_537, 9));
       const program = String.raw`
 import sys
 sys.dont_write_bytecode = True
@@ -66,8 +68,8 @@ ssh_worker_common.run_session(ssh_worker_posix)
       const requests = [
         { operation: "read-range", path: target, offset: -3, limit: 2 },
         { operation: "read-range", path: target, offset: 100, limit: 5 },
-        { operation: "read-range", path: target, offset: 0, limit: 65_537 },
-        { operation: "read-range", path: target, offset: 0, limit: 5 },
+        { operation: "read-range", path: large, offset: 0, limit: 65_537 },
+        { operation: "read-range", path: target, offset: 0, limit: 32 * 1024 * 1024 },
       ];
       const result = spawnSync("python3", ["-c", program, backend], {
         input: `${requests.map((request) => JSON.stringify(request)).join("\n")}\n`,
@@ -90,9 +92,13 @@ ssh_worker_common.run_session(ssh_worker_posix)
       });
       expect(replies[1]).toMatchObject({ ok: true, data: { bytes: "", offset: 5, totalBytes: 5 } });
       expect(replies[2]).toMatchObject({
-        ok: false,
-        code: "INVALID_REQUEST",
-        effect: "not-applied",
+        ok: true,
+        data: {
+          tooLarge: true,
+          offset: 0,
+          totalBytes: 65_537,
+          revision: expect.stringMatching(/^[a-f0-9]{64}$/u) as unknown,
+        },
       });
       expect(replies[3]).toMatchObject({
         ok: true,

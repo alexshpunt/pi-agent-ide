@@ -59,11 +59,15 @@ def read_range(platform, request):
     """Return a small byte window on the pooled channel with stream revision semantics."""
     offset = request.get("offset")
     limit = request.get("limit")
-    if type(offset) is not int or type(limit) is not int or limit < 0 or limit > 65536:
+    if type(offset) is not int or type(limit) is not int or limit < 0:
         raise OperationError("INVALID_REQUEST")
     with platform.stream_source(request["path"]) as (size, revision, read, seek, current):
         start = min(size, max(0, size + offset if offset < 0 else offset))
         length = min(limit, size - start)
+        if length > 65536:
+            if current() != revision:
+                raise OperationError("CONFLICT")
+            return {"tooLarge": True, "offset": start, "totalBytes": size, "revision": revision}
         seek(start)
         chunks = []
         remaining = length

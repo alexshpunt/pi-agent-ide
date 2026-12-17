@@ -25,7 +25,9 @@ test("reuses the file transport when SSH configuration is slow", async () => {
     expect((await backend.lstat(fixture.workspace)).kind).toBe("directory");
     expect((await backend.lstat(fixture.workspace)).kind).toBe("directory");
     expect((await backend.readRange(file, -3, 2)).bytes).toEqual(Buffer.from([255, 1]));
-    expect((await backend.readRange(file, 0, 65_536)).bytes).toEqual(Buffer.from([0, 255, 1, 2]));
+    expect((await backend.readRange(file, 0, 32 * 1024 * 1024)).bytes).toEqual(
+      Buffer.from([0, 255, 1, 2]),
+    );
     const after = (await readFile(starts, "utf8")).trim().split("\n").length;
     expect(after).toBe(first);
   } finally {
