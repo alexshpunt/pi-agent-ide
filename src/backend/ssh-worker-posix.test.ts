@@ -50,6 +50,95 @@ finally:
 );
 
 test.skipIf(process.platform === "win32")(
+  "a file session serves bounded byte windows and keeps their stream revision",
+  async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "pi-ssh-range-"));
+    try {
+      const target = path.join(directory, "bytes.bin");
+      await writeFile(target, Buffer.from([0, 255, 1, 2, 3]));
+      const program = String.raw`
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import ssh_worker_common, ssh_worker_posix
+ssh_worker_common.run_session(ssh_worker_posix)
+`;
+      const requests = [
+        { operation: "read-range", path: target, offset: -3, limit: 2 },
+        { operation: "read-range", path: target, offset: 100, limit: 5 },
+        { operation: "read-range", path: target, offset: 0, limit: 65_537 },
+        { operation: "read-range", path: target, offset: 0, limit: 5 },
+      ];
+      const result = spawnSync("python3", ["-c", program, backend], {
+        input: `${requests.map((request) => JSON.stringify(request)).join("\n")}\n`,
+        timeout: 2_000,
+      });
+      expect(result.status).toBe(0);
+      const replies = result.stdout
+        .toString()
+        .trim()
+        .split("\n")
+        .map((line): unknown => JSON.parse(line));
+      expect(replies[0]).toMatchObject({
+        ok: true,
+        data: {
+          bytes: Buffer.from([1, 2]).toString("base64"),
+          offset: 2,
+          totalBytes: 5,
+          revision: expect.stringMatching(/^[a-f0-9]{64}$/u) as unknown,
+        },
+      });
+      expect(replies[1]).toMatchObject({ ok: true, data: { bytes: "", offset: 5, totalBytes: 5 } });
+      expect(replies[2]).toMatchObject({
+        ok: false,
+        code: "INVALID_REQUEST",
+        effect: "not-applied",
+      });
+      expect(replies[3]).toMatchObject({
+        ok: true,
+        data: {
+          bytes: Buffer.from([0, 255, 1, 2, 3]).toString("base64"),
+          offset: 0,
+          totalBytes: 5,
+        },
+      });
+      expect((replies[0] as { data: { revision: string } }).data.revision).toBe(
+        (replies[3] as { data: { revision: string } }).data.revision,
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+test.skipIf(process.platform === "win32")(
+  "a bounded window refuses a changed open file instead of returning partial bytes",
+  () => {
+    const program = String.raw`
+import contextlib, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import ssh_worker_common
+class Platform:
+    effect = "not-applied"
+    @staticmethod
+    @contextlib.contextmanager
+    def stream_source(path):
+        yield (3, "first", lambda size: b"abc"[:size], lambda offset: None, lambda: "changed")
+ssh_worker_common.run(Platform)
+`;
+    const result = spawnSync("python3", ["-c", program, backend], {
+      input: JSON.stringify({ operation: "read-range", path: "/fixture", offset: 0, limit: 3 }),
+      timeout: 2_000,
+    });
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout.toString())).toMatchObject({
+      ok: false,
+      code: "CONFLICT",
+      effect: "not-applied",
+    });
+  },
+);
+test.skipIf(process.platform === "win32")(
   "a file session resets mutation effects before serving the next request",
   async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "pi-ssh-session-"));

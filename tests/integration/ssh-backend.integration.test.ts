@@ -352,6 +352,9 @@ test("SSH byte snapshots and writes preserve reserved filenames without shell in
 test("SSH range windows clamp offsets to the opened file size", async () => {
   const filename = path.join(fixture.workspace, "range.txt");
   await backend.write(filename, Buffer.from("abc"), null);
+  const bounded = await backend.readRange(filename, 0, 3);
+  const streamed = await backend.readRange(filename, 0, undefined);
+  expect(bounded).toEqual(streamed);
   expect(await backend.readRange(filename, 100, 5)).toEqual({
     revision: expect.stringMatching(/^[a-f0-9]{64}$/u) as unknown,
     bytes: Buffer.alloc(0),

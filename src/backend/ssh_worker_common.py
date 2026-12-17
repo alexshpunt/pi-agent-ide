@@ -55,6 +55,30 @@ def stream(platform, request, output, started):
     return {"sha256": digest.hexdigest()}
 
 
+def read_range(platform, request):
+    """Return a small byte window on the pooled channel with stream revision semantics."""
+    offset = request.get("offset")
+    limit = request.get("limit")
+    if type(offset) is not int or type(limit) is not int or limit < 0 or limit > 65536:
+        raise OperationError("INVALID_REQUEST")
+    with platform.stream_source(request["path"]) as (size, revision, read, seek, current):
+        start = min(size, max(0, size + offset if offset < 0 else offset))
+        length = min(limit, size - start)
+        seek(start)
+        chunks = []
+        remaining = length
+        while remaining:
+            chunk = read(remaining)
+            if not chunk:
+                raise OperationError("CONFLICT")
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        if current() != revision:
+            raise OperationError("CONFLICT")
+        return {"bytes": encoded(b"".join(chunks)), "offset": start,
+                "totalBytes": size, "revision": revision}
+
+
 def run_session(platform):
     """Serve sequential bounded requests until stdin closes; streaming uses a separate worker."""
     while True:
@@ -73,7 +97,7 @@ def run_session(platform):
 SESSION_OPERATIONS = frozenset((
     "stat", "lstat", "temporary-environment", "object-snapshot", "mkdir-object",
     "symlink-object", "chmod-object", "move-object", "journal", "journal-release",
-    "read", "list", "write", "copy", "restore", "move", "realpath", "git-query",
+    "read", "read-range", "list", "write", "copy", "restore", "move", "realpath", "git-query",
     "delete-object", "unlink", "remove",
 ))
 
@@ -95,6 +119,8 @@ def run(platform, request_bytes=None, operations=None):
                 raise OperationError("INVALID_REQUEST")
             if operation == "stream":
                 data = stream(platform, request, output, started)
+            elif operation == "read-range":
+                data = read_range(platform, request)
             else:
                 data = platform.perform(request)
             reply = {"ok": True, "data": data}
