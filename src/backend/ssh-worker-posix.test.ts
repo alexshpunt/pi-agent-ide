@@ -49,6 +49,52 @@ finally:
   },
 );
 
+test.skipIf(process.platform === "win32")(
+  "a file session resets mutation effects before serving the next request",
+  async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "pi-ssh-session-"));
+    try {
+      const target = path.join(directory, "target.txt");
+      const missing = path.join(directory, "missing.txt");
+      const program = String.raw`
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import ssh_worker_common, ssh_worker_posix
+ssh_worker_common.run_session(ssh_worker_posix)
+`;
+      const requests = [
+        {
+          operation: "write",
+          path: target,
+          bytes: Buffer.from("hello").toString("base64"),
+          expected: null,
+        },
+        { operation: "read", path: missing },
+        { operation: "read", path: target },
+      ];
+      const result = spawnSync("python3", ["-c", program, backend], {
+        input: `${requests.map((request) => JSON.stringify(request)).join("\n")}\n`,
+        timeout: 2_000,
+      });
+      expect(result.status).toBe(0);
+      const replies = result.stdout
+        .toString()
+        .trim()
+        .split("\n")
+        .map((line): unknown => JSON.parse(line));
+      expect(replies[0]).toMatchObject({ ok: true });
+      expect(replies[1]).toMatchObject({ ok: false, code: "ENOENT", effect: "not-applied" });
+      expect(replies[2]).toMatchObject({
+        ok: true,
+        data: { bytes: Buffer.from("hello").toString("base64") },
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 // Runs one request through the POSIX worker and sends it SIGTERM right after it closes the
 // write handle of a file whose name ends with the given suffix. The operations below close that
 // handle first thing in a finally block, so the stop lands as cleanup begins.

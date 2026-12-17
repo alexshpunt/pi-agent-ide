@@ -12,6 +12,7 @@ import { startSshProcess, type SshProcessChannel, type SshProcessContext } from 
 import { describeSshConnectionLoss, type SshConnectionLoss } from "./ssh-connection-loss.ts";
 import { readSshFileStream } from "./ssh-file-stream.ts";
 import { WindowsDeleteWorker } from "./ssh-windows-delete.ts";
+import { SshFileWorkerPool } from "./ssh-file-worker.ts";
 import {
   neutralDirectory,
   remotePython,
@@ -144,16 +145,30 @@ const replySchema = Type.Union([
 ]);
 type Reply = Static<typeof replySchema>;
 
+function parseReply(output: string, source: string, mutation: boolean): Reply {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    throw new SshBackendError("INVALID_RESPONSE", source, mutation ? "unknown" : "not-applied");
+  }
+  if (!isReply(parsed))
+    throw new SshBackendError("INVALID_RESPONSE", source, mutation ? "unknown" : "not-applied");
+  return parsed;
+}
+
 /** Short SSH operations with explicit snapshots; long-lived service channels are separate. */
 export class SshBackend {
   readonly target: SshTarget;
   #deleteWorker?: WindowsDeleteWorker;
+  readonly #fileWorkers: SshFileWorkerPool;
 
   constructor(target: SshTarget) {
     validateSshTarget(target);
     // Windows workspaces become `/C:/...` once, so every later path uses one form.
     const workspace = remoteLocation(target.id, target.workspace, targetOs(target)).path;
     this.target = { ...target, workspace };
+    this.#fileWorkers = new SshFileWorkerPool(this.target);
   }
 
   /** Keep one Windows SSH process open across this delete's policy checks and mutation. */
@@ -659,15 +674,12 @@ export class SshBackend {
     context.signal?.throwIfAborted();
     const output = this.#deleteWorker
       ? await this.#deleteWorker.request(input, source, mutation, deadline)
-      : await this.requestOnce(input, source, filePath, mutation, context, deadline);
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(output);
-    } catch {
-      throw new SshBackendError("INVALID_RESPONSE", source, mutation ? "unknown" : "not-applied");
-    }
-    if (!isReply(parsed))
-      throw new SshBackendError("INVALID_RESPONSE", source, mutation ? "unknown" : "not-applied");
+      : input.operation === "gitIndex"
+        ? await this.requestOnce(input, source, filePath, mutation, context, deadline)
+        : await this.#fileWorkers.request(input, source, mutation, context, deadline, (reply) => {
+            parseReply(reply, source, mutation);
+          });
+    const parsed = parseReply(output, source, mutation);
     if (!parsed.ok) throw new SshBackendError(parsed.code, source, parsed.effect);
     return parsed.data;
   }
