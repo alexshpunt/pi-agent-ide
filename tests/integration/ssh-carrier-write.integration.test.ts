@@ -19,6 +19,22 @@ test.each(["before", "after"])(
     const registry = new SshBackendRegistry([fixture.direct.target]);
     let pending: Promise<unknown> | undefined;
     let pid: number | undefined;
+    let workerPid: number | undefined;
+    const expectGone = async (ownedPid: number) => {
+      const gone = await fixture.direct.execute(
+        "/usr/bin/python3",
+        [
+          "-c",
+          "import pathlib,sys,time; p=pathlib.Path('/proc')/sys.argv[1]; end=time.monotonic()+3\nwhile p.exists() and time.monotonic()<end: time.sleep(.02)\nprint('alive' if p.exists() else 'gone')",
+          String(ownedPid),
+        ],
+        fixture.workspace,
+      );
+      expect(gone.stdout.toString("utf8")).toBe("gone\n");
+      await expect(readSshProcessMetadata(registry, project, ownedPid)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    };
     try {
       const original = Buffer.from("before café\n");
       const changed = Buffer.from("after café\n");
@@ -42,30 +58,34 @@ test.each(["before", "after"])(
         typeof receipt.pid !== "number" ||
         !Number.isSafeInteger(receipt.pid) ||
         receipt.pid < 1 ||
+        !("worker_pid" in receipt) ||
+        typeof receipt.worker_pid !== "number" ||
+        !Number.isSafeInteger(receipt.worker_pid) ||
+        receipt.worker_pid < 1 ||
+        receipt.worker_pid === receipt.pid ||
         !("phase" in receipt) ||
         receipt.phase !== phase
       )
         throw new Error("No exact owned native write gate");
       pid = receipt.pid;
+      workerPid = receipt.worker_pid;
       expect((await readSshProcessMetadata(registry, project, pid))[0]?.pid).toBe(pid);
+      expect((await readSshProcessMetadata(registry, project, workerPid))[0]?.pid).toBe(workerPid);
       // Independent evidence establishes which side of commit the real socket cut occurs on.
       expect((await fixture.direct.read(file)).bytes).toEqual(
         phase === "after" ? changed : original,
       );
       expect(await fixture.dropConnections()).toBe(1);
       const failure = await pending;
-      // A lost carrier cannot acknowledge owned cleanup. Keep both failures, not a false success.
-      expect(failure).toBeInstanceOf(AggregateError);
-      if (!(failure instanceof AggregateError)) throw new Error("Missing carrier cleanup failures");
-      expect(failure.errors).toHaveLength(2);
-      for (const error of failure.errors) {
-        expect(error).toBeInstanceOf(SshBackendError);
-        expect(error).toMatchObject({ code: "TRANSPORT_FAILED", effect: "unknown" });
-      }
-      expect(failure.errors[0]).toMatchObject({ source: `${project}/carrier-owned.txt` });
-      await expect(readSshProcessMetadata(registry, project, pid)).rejects.toMatchObject({
-        code: "ENOENT",
+      // The persistent worker reports the lost reply with the mutation's unknown effect.
+      expect(failure).toBeInstanceOf(SshBackendError);
+      expect(failure).toMatchObject({
+        code: "TRANSPORT_FAILED",
+        effect: "unknown",
+        source: `${project}/carrier-owned.txt`,
       });
+      await expectGone(pid);
+      await expectGone(workerPid);
       expect((await fixture.direct.read(file)).bytes).toEqual(
         phase === "after" ? changed : original,
       );
@@ -80,25 +100,15 @@ test.each(["before", "after"])(
       });
       expect((await fixture.direct.read(file)).bytes).toEqual(external);
     } finally {
-      // The owned flag releases only the test gate; no guessed numeric PID is signalled.
-      await fixture.direct.write(release, Buffer.from("release\n"), null);
-      await pending;
-      if (pid !== undefined) {
-        const gone = await fixture.direct.execute(
-          "/usr/bin/python3",
-          [
-            "-c",
-            "import pathlib,sys,time; p=pathlib.Path('/proc')/sys.argv[1]; end=time.monotonic()+3\nwhile p.exists() and time.monotonic()<end: time.sleep(.02)\nprint('alive' if p.exists() else 'gone')",
-            String(pid),
-          ],
-          fixture.workspace,
-        );
-        expect(gone.stdout.toString("utf8")).toBe("gone\n");
-        await expect(readSshProcessMetadata(registry, project, pid)).rejects.toMatchObject({
-          code: "ENOENT",
-        });
+      try {
+        // The owned flag releases only the test gate; no guessed numeric PID is signalled.
+        await fixture.direct.write(release, Buffer.from("release\n"), null);
+        await pending;
+        if (pid !== undefined) await expectGone(pid);
+        if (workerPid !== undefined) await expectGone(workerPid);
+      } finally {
+        await fixture.stop();
       }
-      await fixture.stop();
     }
   },
   60000,
