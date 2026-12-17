@@ -1,4 +1,5 @@
 import path from "node:path";
+import { EDIT_EXECUTION_TIMEOUT_MS } from "pi-agent-resource";
 import { realpath } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
@@ -143,32 +144,38 @@ export function createOwnedFormatterRuntime(registry: SshBackendRegistry): Forma
         },
       };
     },
-    async run(config, projectRoot, source, stdin) {
+    async run(config, projectRoot, source, stdin, signal) {
       const owner = registry.resolve(source);
       if (!owner) {
         if (source.includes("://") || projectRoot.includes("://"))
           throw new SshBackendError("UNSUPPORTED_SOURCE", source, "not-applied");
         return runConfiguredFormatter(config, { projectRoot, filePath: source, stdin });
       }
-      const before = await owner.backend.read(owner.location.path);
-      const result = await runConfiguredProcess(config.run, {
-        projectRoot,
-        filePath: source,
-        processAccess,
-        input: stdin ? before.bytes.toString("utf8") : undefined,
-      });
-      const after = await owner.backend.read(owner.location.path);
-      if (!result.ok) return { ok: false, changed: !after.bytes.equals(before.bytes) };
-      if (config.output === "stdout") {
-        if (after.version !== before.version)
-          throw new SshBackendError("CONFLICT", source, "not-applied");
-        const output = Buffer.from(result.stdout);
-        if (!output.equals(before.bytes))
-          await owner.backend.write(owner.location.path, output, before.version);
-        return { ok: true, changed: !output.equals(before.bytes) };
+      // Bound the hold independently, and release it on cancellation without changing formatter execution.
+      const release = owner.backend.retainFileWorker(EDIT_EXECUTION_TIMEOUT_MS, signal);
+      try {
+        const before = await owner.backend.read(owner.location.path);
+        const result = await runConfiguredProcess(config.run, {
+          projectRoot,
+          filePath: source,
+          processAccess,
+          input: stdin ? before.bytes.toString("utf8") : undefined,
+        });
+        const after = await owner.backend.read(owner.location.path);
+        if (!result.ok) return { ok: false, changed: !after.bytes.equals(before.bytes) };
+        if (config.output === "stdout") {
+          if (after.version !== before.version)
+            throw new SshBackendError("CONFLICT", source, "not-applied");
+          const output = Buffer.from(result.stdout);
+          if (!output.equals(before.bytes))
+            await owner.backend.write(owner.location.path, output, before.version);
+          return { ok: true, changed: !output.equals(before.bytes) };
+        }
+        // Native commands own their writes. Observe them without overwriting a concurrent writer.
+        return { ok: true, changed: !after.bytes.equals(before.bytes) };
+      } finally {
+        release();
       }
-      // Native commands own their writes. Observe them without overwriting a concurrent writer.
-      return { ok: true, changed: !after.bytes.equals(before.bytes) };
     },
   };
 }
