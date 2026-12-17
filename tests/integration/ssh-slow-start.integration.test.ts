@@ -30,6 +30,11 @@ test("reuses the file transport when SSH configuration is slow", async () => {
     );
     const after = (await readFile(starts, "utf8")).trim().split("\n").length;
     expect(after).toBe(first);
+    const large = Buffer.alloc(65_537, 9);
+    await writeFile(file, large);
+    expect((await backend.readRange(file, 0, large.length)).bytes).toEqual(large);
+    const afterStream = (await readFile(starts, "utf8")).trim().split("\n").length;
+    expect(afterStream).toBeGreaterThan(after);
   } finally {
     stopSshMasters();
     await fixture.stop();

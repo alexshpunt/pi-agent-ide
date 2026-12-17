@@ -78,6 +78,7 @@ const snapshotSchema = Type.Object({
 const rangeDataSchema = Type.Object({
   bytes: Type.String({
     pattern: "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+    maxLength: 87_384,
   }),
   offset: Type.Integer({ minimum: 0 }),
   totalBytes: Type.Integer({ minimum: 0 }),
@@ -380,6 +381,18 @@ export class SshBackend {
         false,
         context,
       );
+      if (
+        typeof data === "object" &&
+        data !== null &&
+        "bytes" in data &&
+        typeof data.bytes === "string" &&
+        data.bytes.length > 87_384
+      )
+        throw new SshBackendError(
+          "INVALID_RESPONSE",
+          remoteLocation(this.target.id, filePath).source,
+          "not-applied",
+        );
       this.checked(rangeSchema, data, filePath, false);
       const expectedOffset = Math.min(
         data.totalBytes,
@@ -392,6 +405,12 @@ export class SshBackend {
           "not-applied",
         );
       if (!("tooLarge" in data)) {
+        if (Math.min(limit, data.totalBytes - data.offset) > 65_536)
+          throw new SshBackendError(
+            "INVALID_RESPONSE",
+            remoteLocation(this.target.id, filePath).source,
+            "not-applied",
+          );
         const bytes = Buffer.from(data.bytes, "base64");
         if (bytes.length !== Math.min(limit, data.totalBytes - data.offset))
           throw new SshBackendError(
