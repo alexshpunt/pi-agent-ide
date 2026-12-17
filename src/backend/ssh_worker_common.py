@@ -102,7 +102,8 @@ SESSION_OPERATIONS = frozenset((
     "stat", "lstat", "temporary-environment", "object-snapshot", "mkdir-object",
     "symlink-object", "chmod-object", "move-object", "journal", "journal-release",
     "read", "read-range", "list", "write", "copy", "restore", "move", "realpath", "git-query",
-    "delete-object", "unlink", "remove",
+    "delete-object", "unlink", "remove", "formatter-config-paths", "formatter-executables",
+    "formatter-evidence",
 ))
 
 
@@ -125,6 +126,20 @@ def run(platform, request_bytes=None, operations=None):
                 data = stream(platform, request, output, started)
             elif operation == "read-range":
                 data = read_range(platform, request)
+            elif operation in ("formatter-config-paths", "formatter-executables", "formatter-evidence"):
+                from ssh_formatter_discovery import (  # pyright: ignore[reportImplicitRelativeImport]
+                    check_project, config_paths, executable_availability, recipe_evidence,
+                )
+                project = request["path"]
+                if hasattr(platform, "native"):
+                    project = platform.native(project)
+                check_project(project)
+                if operation == "formatter-config-paths":
+                    data = config_paths(project)
+                elif operation == "formatter-executables":
+                    data = executable_availability(project, request["candidates"], request["prefixes"])
+                else:
+                    data = recipe_evidence(project, request["evidence"], MAX_BYTES)
             else:
                 data = platform.perform(request)
             reply = {"ok": True, "data": data}

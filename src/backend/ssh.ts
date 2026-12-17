@@ -181,12 +181,12 @@ export class SshBackend {
   #deleteWorker?: WindowsDeleteWorker;
   readonly #fileWorkers: SshFileWorkerPool;
 
-  constructor(target: SshTarget) {
+  constructor(target: SshTarget, options: { readonly directFileWorker?: boolean } = {}) {
     validateSshTarget(target);
     // Windows workspaces become `/C:/...` once, so every later path uses one form.
     const workspace = remoteLocation(target.id, target.workspace, targetOs(target)).path;
     this.target = { ...target, workspace };
-    this.#fileWorkers = new SshFileWorkerPool(this.target);
+    this.#fileWorkers = new SshFileWorkerPool(this.target, options.directFileWorker);
   }
 
   /** Keep one Windows SSH process open across this delete's policy checks and mutation. */
@@ -713,6 +713,16 @@ export class SshBackend {
         effect: "unknown",
       },
     );
+  }
+
+  /** Perform a read-only formatter discovery probe in the target's pooled file worker. */
+  async formatterProbe(
+    operation: "formatter-config-paths" | "formatter-executables" | "formatter-evidence",
+    project: string,
+    input: Readonly<Record<string, unknown>> = {},
+    context: BackendOperationContext = {},
+  ): Promise<unknown> {
+    return this.request({ ...input, operation, path: project }, false, context);
   }
 
   /** Open remote service stdio with ordered input, bounded buffers and owned-process cleanup. */

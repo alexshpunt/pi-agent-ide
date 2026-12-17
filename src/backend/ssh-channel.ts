@@ -65,6 +65,8 @@ export interface SshProcessContext extends BackendOperationContext {
    * closes its input and kills it only after a grace period, so it can remove temporary files.
    * POSIX targets always send SIGTERM first and need no flag. */
   readonly gracefulStop?: boolean;
+  /** Skip the IDE-managed master; the user's OpenSSH configuration remains in effect. */
+  readonly direct?: boolean;
 }
 /** Exact remote process streams. Drain both output streams while the channel is running. */
 export interface SshProcessChannel {
@@ -128,7 +130,7 @@ export async function startSshProcess(
   ];
   // One deadline bounds every attempt, including the wait for a master and reconnections.
   const deadline = performance.now() + timeout;
-  let multiplex = true;
+  let multiplex = context.direct !== true;
   let retries = 0;
   for (let index = 0; index < candidates.length;) {
     const interpreter = candidates[index] ?? "";

@@ -14,6 +14,7 @@ export async function resolveSshToolProject(
   name: ToolConfigName,
   recipes: readonly ToolRecipe[],
   signal?: AbortSignal,
+  pooledFormatterProbe = false,
 ): Promise<{ cwd: string; external: boolean } | undefined> {
   signal?.throwIfAborted();
   const file = remoteLocation(backend.target.id, filePath).path;
@@ -45,9 +46,17 @@ export async function resolveSshToolProject(
     }
     const evidenced =
       !configured && relevant.length > 0
-        ? [...(await inspectSshRecipeEvidence(backend, directory, relevant, signal)).values()].some(
-            (item) => item.score > 0,
-          )
+        ? [
+            ...(
+              await inspectSshRecipeEvidence(
+                backend,
+                directory,
+                relevant,
+                signal,
+                pooledFormatterProbe,
+              )
+            ).values(),
+          ].some((item) => item.score > 0)
         : false;
     if (configured || evidenced || directory === fallback)
       return {
