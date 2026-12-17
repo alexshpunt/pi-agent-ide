@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { readdir } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, expect, test, vi } from "vitest";
 import { SshBackend } from "#src/backend/ssh.ts";
@@ -84,6 +85,20 @@ test("a killed master is replaced and no request fails", async () => {
   // The stale socket stays behind a SIGKILL; requests must not hang on it.
   expect(await backend.lstat(fixture.workspace)).toMatchObject({ kind: "directory" });
   expect(await backend.lstat(fixture.workspace)).toMatchObject({ kind: "directory" });
+  const sockets = await ownSockets();
+  expect(sockets).toHaveLength(1);
+  expect(sockets[0]).not.toBe(first);
+}, 60_000);
+
+test("a bounded read recovers when its reused master was killed", async () => {
+  const { fixture, backend } = await backendFor();
+  const file = path.join(fixture.workspace, "range.bin");
+  await writeFile(file, Buffer.from([0, 255, 1, 2]));
+  await backend.lstat(file);
+  const [first = ""] = await ownSockets();
+  process.kill(await masterPid(fixture.config, first), "SIGKILL");
+  const result = await backend.readRange(file, 1, 32 * 1024 * 1024);
+  expect(result).toMatchObject({ bytes: Buffer.from([255, 1, 2]), offset: 1, totalBytes: 4 });
   const sockets = await ownSockets();
   expect(sockets).toHaveLength(1);
   expect(sockets[0]).not.toBe(first);
