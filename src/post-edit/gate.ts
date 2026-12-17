@@ -32,7 +32,7 @@ export async function runIdePostEditGate(
     formatterName = formatter.name;
     const result = await formatter.format(
       { filePath: transaction.resourceSource, before: transaction.before.content },
-      toolchain.ctx,
+      { ...toolchain.ctx, signal: transaction.signal },
     );
     if (result.formatter === null) return { formatting: { status: "unavailable" } };
     if (result.skipped === "style")

@@ -29,12 +29,40 @@ export class SshFileWorkerPool {
   #controller?: AbortController;
   #queue: Promise<void> = Promise.resolve();
   #pending = 0;
+  #holds = 0;
   #idle?: ReturnType<typeof setTimeout>;
 
   constructor(
     private readonly target: SshTarget,
     private readonly direct = false,
   ) {}
+
+  /** Keep an idle worker available until released, aborted, or the retention timeout expires. */
+  retain(timeoutMs: number, signal?: AbortSignal): () => void {
+    clearTimeout(this.#idle);
+    this.#holds++;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", release);
+      this.#holds--;
+      this.scheduleIdle();
+    };
+    const timer = setTimeout(release, timeoutMs);
+    timer.unref();
+    signal?.addEventListener("abort", release, { once: true });
+    if (signal?.aborted) release();
+    return release;
+  }
+
+  private scheduleIdle(): void {
+    if (this.#pending !== 0 || this.#holds !== 0 || !this.#worker) return;
+    clearTimeout(this.#idle);
+    this.#idle = setTimeout(() => void this.closeWorker(), IDLE_MS);
+    this.#idle.unref();
+  }
 
   request(
     input: Readonly<Record<string, unknown>>,
@@ -124,10 +152,7 @@ export class SshFileWorkerPool {
       )
       .finally(() => {
         this.#pending--;
-        if (this.#pending === 0 && this.#worker) {
-          this.#idle = setTimeout(() => void this.closeWorker(), IDLE_MS);
-          this.#idle.unref();
-        }
+        this.scheduleIdle();
       });
     return Promise.race([job, waiting]).finally(() => {
       clearTimeout(timer);

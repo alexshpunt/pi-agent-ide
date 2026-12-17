@@ -189,6 +189,11 @@ export class SshBackend {
     this.#fileWorkers = new SshFileWorkerPool(this.target, options.directFileWorker);
   }
 
+  /** Retain the target's file worker for a bounded operation; release it when the operation ends. */
+  retainFileWorker(timeoutMs: number, signal?: AbortSignal): () => void {
+    return this.#fileWorkers.retain(timeoutMs, signal);
+  }
+
   /** Keep one Windows SSH process open across this delete's policy checks and mutation. */
   async withDeleteWorker<T>(
     path: string,

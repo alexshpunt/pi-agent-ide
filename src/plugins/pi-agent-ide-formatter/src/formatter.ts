@@ -29,6 +29,7 @@ export interface FormatterRuntime {
     projectRoot: string,
     source: string,
     stdin?: boolean,
+    signal?: AbortSignal,
   ): Promise<{ ok: boolean; changed: boolean }>;
 }
 
@@ -104,7 +105,7 @@ export function createFormatter(runtime?: FormatterRuntime): Formatter {
       }
       const name = configuredExecutableName(formatter.run.command);
       if (runtime) {
-        const result = await runtime.run(formatter, projectRoot, filePath, stdin);
+        const result = await runtime.run(formatter, projectRoot, filePath, stdin, context.signal);
         return { ok: result.ok, edits: result.changed ? 1 : 0, formatter: name };
       }
       try {
