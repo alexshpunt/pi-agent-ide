@@ -2673,6 +2673,43 @@ describe("replica watcher", () => {
     }
   });
 
+  it("retries a refused ownership notice with the same attempt until admitted once", async () => {
+    const reports: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "private-result",
+      listed: true,
+      answers: true,
+      pid: 7,
+      session: "replica-session",
+      ownershipReadFailures: 100000,
+      startupMs: 30,
+      async ownershipReport(args) {
+        reports.push(args);
+        return reports.length === 1 ? { state: "refused" } : { state: "persisted" };
+      },
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", since: Date.now(), restored: false }, "/repo");
+      await until(() => reports.length >= 2, 1500);
+      expect(reports[1].id).toBe(reports[0].id);
+      expect(reports[0]).toMatchObject({
+        revision: 0,
+        report: {
+          wake: false,
+          details: { quiet: true, reason: "startup-unverified" },
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(reports).toHaveLength(2);
+      expect(h.sent).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
   it("follows this session's open replicas again after a reload, without repeating a reported stop", async () => {
     const replica: Fake = {
       terminal: "t9",

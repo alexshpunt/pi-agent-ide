@@ -1820,8 +1820,9 @@ export class ReplicaWatcher {
       warned: false,
       attempt: undefined as { id: string; fenced: boolean } | undefined,
     };
-    const warnOwnership = (epoch: Pick<OwnershipReport, "target" | "revision">) =>
-      this.deliver(
+    // Best effort: retry the same attempt after a deferred or refused quiet notice.
+    const warnOwnership = async (epoch: Pick<OwnershipReport, "target" | "revision">) => {
+      const accepted = await this.deliver(
         replica,
         owner,
         signal,
@@ -1831,6 +1832,9 @@ export class ReplicaWatcher {
         false,
         (ownershipNotice.attempt ??= { id: randomUUID(), fenced: false }),
       );
+      if (accepted) ownershipNotice.warned = true;
+      return accepted;
+    };
     for (;;) {
       const warningDue =
         !replica.restored && !reportedExit && !startupWarned && Date.now() >= deadline;
@@ -1876,7 +1880,6 @@ export class ReplicaWatcher {
             current = await ownership(service, agent.terminal, "read", identity);
           } catch (error) {
             if (!signal.aborted && owner === this.owner() && ownershipWarningDue) {
-              ownershipNotice.warned = true;
               await warnOwnership({
                 target: { terminal: agent.terminal, root, ...identity },
                 revision: replica.revision ?? 0,
