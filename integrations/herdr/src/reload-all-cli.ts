@@ -2,9 +2,9 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { lstat, open, readFile, readdir, unlink } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { reloadRegistryRoot } from "./reload-registry.ts";
 
 type Mode = "reload" | "restart";
 type Result = {
@@ -18,7 +18,6 @@ type Result = {
 type Terminal = { address: string; name?: string; state: string; agent: string };
 type Registration = { pid: number; terminal: string; socket: string };
 const run = promisify(execFile);
-const root = path.join(tmpdir(), `pi-herdr-reload-${process.getuid?.()}`);
 const terminalId = (value: string): string => value.split("/").at(-1) ?? value;
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -62,7 +61,7 @@ async function request(socket: string, mode: Mode): Promise<Result> {
   });
 }
 
-async function restartResult(result: Result): Promise<Result> {
+async function restartResult(result: Result, root: string): Promise<Result> {
   const { requestId, resultFile } = result;
   if (!requestId || !/^[a-f0-9]{32}$/.test(requestId))
     throw new Error("invalid restart request id");
@@ -122,6 +121,7 @@ async function restartResult(result: Result): Promise<Result> {
 }
 
 async function main(mode: Mode): Promise<void> {
+  const root = reloadRegistryRoot();
   let terminals: Terminal[];
   try {
     const { stdout } = await run("hc", ["ls", "--json"], {
@@ -190,7 +190,7 @@ async function main(mode: Mode): Promise<void> {
         const response = await request(sockets[0], mode);
         return {
           name,
-          ...(response.status === "starting" ? await restartResult(response) : response),
+          ...(response.status === "starting" ? await restartResult(response, root) : response),
         };
       } catch (error) {
         return { name, status: "failed", error: errorMessage(error) };

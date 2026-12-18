@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, unlink, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { reloadRegistryRoot } from "./reload-registry.ts";
 import { RestartAll } from "./restart-all.ts";
 
 type ReloadReply = { status: string; diagnostics?: string[] };
@@ -43,7 +43,7 @@ export function registerReloadAll(pi: ExtensionAPI): void {
   });
 
   pi.on("session_start", async (_event, ctx) => {
-    const root = path.join(tmpdir(), `pi-herdr-reload-${uid}`);
+    const root = reloadRegistryRoot();
     try {
       await mkdir(root, { mode: 0o700, recursive: true });
       const info = await lstat(root);
