@@ -94,7 +94,7 @@ export interface ReplicaMessageDetails {
   quiet?: boolean;
   /** Key of the helper's recorded error at this stop, so a later stop can tell whether it is new. */
   error?: string;
-  reason?: "startup-timeout";
+  reason?: "startup-timeout" | "startup-unverified";
 }
 /** `since` is when the agent was started; `after` is the signature of the last state the caller was told about. */
 export interface ReplicaCheckpointState {
@@ -1816,9 +1816,26 @@ export class ReplicaWatcher {
         true,
         (warningAttempt ??= { id: randomUUID(), fenced: false }),
       );
+    const ownershipNotice = {
+      warned: false,
+      attempt: undefined as { id: string; fenced: boolean } | undefined,
+    };
+    const warnOwnership = (epoch: Pick<OwnershipReport, "target" | "revision">) =>
+      this.deliver(
+        replica,
+        owner,
+        signal,
+        epoch,
+        `Could not verify ownership of ${titleOf(replica.kind).toLowerCase()} ${replica.name} in ${source}. Inspect it in Herdr; still waiting to follow it.`,
+        { status: "failed", final: false, reason: "startup-unverified", quiet: true },
+        false,
+        (ownershipNotice.attempt ??= { id: randomUUID(), fenced: false }),
+      );
     for (;;) {
       const warningDue =
         !replica.restored && !reportedExit && !startupWarned && Date.now() >= deadline;
+      const ownershipWarningDue =
+        !replica.restored && !reportedExit && !ownershipNotice.warned && Date.now() >= deadline;
       let agent: Agent | undefined;
       let terminal = replica.active ?? replica.terminal;
       let root = replica.root ?? terminal;
@@ -1854,7 +1871,19 @@ export class ReplicaWatcher {
             ? { pid: value.pid, session: value.session }
             : listedIdentity(agent);
           if (!identity) throw new Error("The App has not verified the helper's Pi identity");
-          const current = await ownership(service, agent.terminal, "read", identity);
+          let current: Ownership;
+          try {
+            current = await ownership(service, agent.terminal, "read", identity);
+          } catch (error) {
+            if (!signal.aborted && owner === this.owner() && ownershipWarningDue) {
+              ownershipNotice.warned = true;
+              await warnOwnership({
+                target: { terminal: agent.terminal, root, ...identity },
+                revision: replica.revision ?? 0,
+              });
+            }
+            throw error;
+          }
           if (
             current.owner?.session !== owner ||
             (replica.ownerTerminal && current.owner.terminal !== replica.ownerTerminal) ||

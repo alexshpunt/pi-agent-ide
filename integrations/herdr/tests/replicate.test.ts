@@ -50,6 +50,7 @@ type Fake = {
   exit?: AgentExit;
   inspectFailures?: number;
   ownershipReadFailures?: number;
+  startupMs?: number;
   bridgeUnavailable?: boolean;
   locateUnsupported?: boolean;
   ownershipReport?: (args: OwnershipReport) => Promise<Receipt>;
@@ -257,7 +258,7 @@ function harness(
     waiter,
     () => owner,
     {
-      startupMs: 2000,
+      startupMs: primary.startupMs ?? 2000,
     },
     async () => reminderMs,
   );
@@ -2618,6 +2619,58 @@ describe("replica watcher", () => {
     expect(h.sent[0].details).toMatchObject({ terminal: "t9", status: "failed", final: false });
     expect(h.sent[0].content).not.toContain("private-result");
     h.watcher.dispose();
+  });
+
+  it("surfaces an unverified ownership once without waking and keeps retrying the follow", async () => {
+    const reports: OwnershipReport[] = [];
+    const replica: Fake = {
+      terminal: "t9",
+      status: "working",
+      reply: "private-result",
+      listed: true,
+      answers: true,
+      pid: 7,
+      session: "replica-session",
+      ownershipReadFailures: 100000,
+      startupMs: 30,
+      async ownershipReport(args) {
+        reports.push(args);
+        return { state: "persisted" };
+      },
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", since: Date.now(), restored: false }, "/repo");
+      await until(() => reports.length === 1, 1000);
+      expect(reports[0]).toMatchObject({
+        target: { terminal: "t9", root: "t9", pid: 7, session: "replica-session" },
+        revision: 0,
+        report: {
+          wake: false,
+          details: {
+            terminal: "t9",
+            status: "failed",
+            final: false,
+            quiet: true,
+            reason: "startup-unverified",
+          },
+        },
+      });
+      expect(reports[0].report.content).not.toContain("private-result");
+      expect(h.sent).toHaveLength(0);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(reports).toHaveLength(1);
+
+      replica.ownershipReadFailures = 0;
+      replica.status = "done";
+      answer(replica, "finished-result");
+      await until(() => reports.length === 2, 3000);
+      expect(reports[1].report.content).toContain("finished-result");
+      expect(reports[1].report.wake).toBe(true);
+      expect(h.sent).toHaveLength(0);
+    } finally {
+      h.watcher.dispose();
+    }
   });
 
   it("follows this session's open replicas again after a reload, without repeating a reported stop", async () => {
