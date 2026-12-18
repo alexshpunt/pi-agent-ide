@@ -1,10 +1,11 @@
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
+import { reloadRegistryRoot } from "#herdr/reload-all-cli.ts";
 
 const run = promisify(execFile);
 const root = path.dirname(import.meta.dirname);
@@ -162,6 +163,84 @@ test("reloads idle Pi and defers busy Pi until complete, reporting unreachable a
     await rm(dir, { recursive: true, force: true });
   }
 }, 40000);
+
+test("registers an endpoint and reloads with a long TMPDIR", async () => {
+  const base = await mkdtemp(path.join(tmpdir(), "ra-long-"));
+  const dir = path.join(base, "t".repeat(80));
+  const bin = path.join(dir, "bin");
+  const marker = path.join(dir, "started");
+  let output = "";
+  let child: ChildProcessWithoutNullStreams | undefined;
+  let registry: string | undefined;
+  try {
+    await mkdir(dir, { recursive: true });
+    await mkdir(bin);
+    const uid = process.getuid?.();
+    const legacySocket = path.join(
+      dir,
+      `pi-herdr-reload-${uid}`,
+      `${process.pid}-0123456789abcdef.sock`,
+    );
+    expect(Buffer.byteLength(legacySocket)).toBeGreaterThan(107);
+    const list = JSON.stringify({
+      terminals: [{ address: "test/long", name: "long", state: "live", agent: "pi" }],
+    });
+    await writeFile(path.join(bin, "hc"), `#!/bin/sh\nprintf '%s' '${list}'\n`);
+    await chmod(path.join(bin, "hc"), 0o700);
+    const env = {
+      ...process.env,
+      TMPDIR: dir,
+      PATH: `${bin}:${process.env.PATH}`,
+      PI_CODING_AGENT_DIR: path.join(dir, "agent"),
+      HC_TERMINAL_ID: "long",
+      RELOAD_MARKER: marker,
+      RELOAD_MODE: "long",
+    };
+    const piProcess = spawn(
+      process.execPath,
+      [pi, "--mode", "rpc", "--no-extensions", "-e", fixture, "--model", "reload-fixture/model"],
+      { cwd: dir, env, stdio: "pipe" },
+    );
+    child = piProcess;
+    piProcess.stdout.on("data", (data) => {
+      output += String(data);
+    });
+    piProcess.stderr.on("data", (data) => {
+      output += String(data);
+    });
+    await waitFor(async () => (await lines(marker)) === 1);
+    const previousTmpdir = process.env.TMPDIR;
+    process.env.TMPDIR = dir;
+    registry = reloadRegistryRoot();
+    process.env.TMPDIR = previousTmpdir;
+    expect(registry.startsWith("/tmp/")).toBe(true);
+    expect(
+      Buffer.byteLength(path.join(registry, `${process.pid}-0123456789abcdef.sock`)),
+    ).toBeLessThanOrEqual(107);
+    const result = await run(process.execPath, [cli], { env });
+    expect(result.stdout).toMatch(/Reloaded: 1; pending: 0; failed: 0; not reachable: 0/);
+    await waitFor(async () => (await lines(marker)) === 2);
+    expect(output).not.toContain("Herdr reload endpoint failed");
+    expect(output).not.toContain("EINVAL");
+    piProcess.kill();
+    await new Promise<void>((resolve) => {
+      if (piProcess.exitCode !== null || piProcess.signalCode !== null) resolve();
+      else piProcess.once("exit", () => resolve());
+    });
+    expect(await readdir(registry)).toEqual([]);
+  } finally {
+    if (child) {
+      const process = child;
+      process.kill();
+      await new Promise<void>((resolve) => {
+        if (process.exitCode !== null || process.signalCode !== null) resolve();
+        else process.once("exit", () => resolve());
+      });
+    }
+    if (registry) await rm(registry, { recursive: true, force: true });
+    await rm(base, { recursive: true, force: true });
+  }
+}, 30000);
 
 test("restart waits for the busy turn and registered background work", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "rs-pi-"));

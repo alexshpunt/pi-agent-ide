@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readFile, readdir, unlink } from "node:fs/promises";
 import { createConnection } from "node:net";
@@ -18,12 +19,31 @@ type Result = {
 type Terminal = { address: string; name?: string; state: string; agent: string };
 type Registration = { pid: number; terminal: string; socket: string };
 const run = promisify(execFile);
-const root = path.join(tmpdir(), `pi-herdr-reload-${process.getuid?.()}`);
+const SOCKET_PATH_LIMIT = process.platform === "linux" ? 107 : 103;
+// Room for the longest registration socket filename: `<pid>-<16 hex>.sock`.
+const SOCKET_FILENAME_BYTES = 32;
 const terminalId = (value: string): string => value.split("/").at(-1) ?? value;
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 const errorCode = (error: unknown): string | undefined =>
   error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+
+/**
+ * The directory that holds reload registrations for the current TMPDIR and user.
+ * Both the extension and this CLI resolve it with this function so they agree on
+ * where sockets live. A long TMPDIR cannot hold a Unix socket, so fall back to a
+ * short hash-named directory under /tmp.
+ */
+export function reloadRegistryRoot(): string {
+  const uid = process.getuid?.();
+  const preferred = path.join(tmpdir(), `pi-herdr-reload-${uid}`);
+  if (
+    Buffer.byteLength(path.join(preferred, "x".repeat(SOCKET_FILENAME_BYTES))) <= SOCKET_PATH_LIMIT
+  )
+    return preferred;
+  const hash = createHash("sha256").update(preferred).digest("hex").slice(0, 16);
+  return path.join("/tmp", `pi-herdr-reload-${uid}-${hash}`);
+}
 
 async function request(socket: string, mode: Mode): Promise<Result> {
   return await new Promise((resolve, reject) => {
@@ -62,7 +82,7 @@ async function request(socket: string, mode: Mode): Promise<Result> {
   });
 }
 
-async function restartResult(result: Result): Promise<Result> {
+async function restartResult(result: Result, root: string): Promise<Result> {
   const { requestId, resultFile } = result;
   if (!requestId || !/^[a-f0-9]{32}$/.test(requestId))
     throw new Error("invalid restart request id");
@@ -122,6 +142,7 @@ async function restartResult(result: Result): Promise<Result> {
 }
 
 async function main(mode: Mode): Promise<void> {
+  const root = reloadRegistryRoot();
   let terminals: Terminal[];
   try {
     const { stdout } = await run("hc", ["ls", "--json"], {
@@ -190,7 +211,7 @@ async function main(mode: Mode): Promise<void> {
         const response = await request(sockets[0], mode);
         return {
           name,
-          ...(response.status === "starting" ? await restartResult(response) : response),
+          ...(response.status === "starting" ? await restartResult(response, root) : response),
         };
       } catch (error) {
         return { name, status: "failed", error: errorMessage(error) };
