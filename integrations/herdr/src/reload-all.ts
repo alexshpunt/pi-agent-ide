@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, unlink, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { reloadRegistryRoot } from "./reload-all-cli.ts";
+import { reloadRegistryRoot } from "./reload-registry.ts";
 import { RestartAll } from "./restart-all.ts";
 
 type ReloadReply = { status: string; diagnostics?: string[] };

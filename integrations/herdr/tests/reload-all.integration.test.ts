@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { reloadRegistryRoot } from "#herdr/reload-all-cli.ts";
+import { reloadRegistryRoot } from "#herdr/reload-registry.ts";
 
 const run = promisify(execFile);
 const root = path.dirname(import.meta.dirname);
@@ -212,7 +212,8 @@ test("registers an endpoint and reloads with a long TMPDIR", async () => {
     const previousTmpdir = process.env.TMPDIR;
     process.env.TMPDIR = dir;
     registry = reloadRegistryRoot();
-    process.env.TMPDIR = previousTmpdir;
+    if (previousTmpdir === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previousTmpdir;
     expect(registry.startsWith("/tmp/")).toBe(true);
     expect(
       Buffer.byteLength(path.join(registry, `${process.pid}-0123456789abcdef.sock`)),
