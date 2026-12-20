@@ -92,6 +92,21 @@ describe("stop wake decision", () => {
     },
   );
 
+  it("keeps a stop with the user quiet while preserving exits and wake failures", () => {
+    const value = inspection({ withUser: true, failed: true, lastError: "model failed" });
+    expect(stopWake({ ...idle(value), status: "with user", withUser: true })).toEqual({
+      wake: false,
+      reason: "with user",
+    });
+    expect(stopWake({ ...idle(value), status: "with user", withUser: true, final: true })).toEqual({
+      wake: true,
+      reason: "exited",
+    });
+    expect(
+      stopWake({ ...idle(value), status: "with user", withUser: true, wakeFailure: true }),
+    ).toEqual({ wake: true, reason: "wake failure" });
+  });
+
   it("wakes the parent for an error stop even with a wake source", () => {
     const value = inspection({ failed: true, lastError: "model failed", pending: [shell(true)] });
     expect(stopWake({ ...idle(value), status: "error" })).toEqual({ wake: true, reason: "error" });

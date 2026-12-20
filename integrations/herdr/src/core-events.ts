@@ -18,6 +18,14 @@ function validTerminals(value: unknown): value is { address: string }[] {
   );
 }
 
+function readLabels(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value as Record<string, unknown>);
+  return entries.every(([, label]) => typeof label === "string")
+    ? (Object.fromEntries(entries) as Record<string, string>)
+    : undefined;
+}
+
 function hasReportedStatus(items: unknown[], terminal: string): boolean {
   return items.some((item) => {
     if (!item || typeof item !== "object" || !("address" in item) || item.address !== terminal)
@@ -45,6 +53,8 @@ export class CoreEvents {
   private listeners = new Set<() => void>();
   private revision = 0;
   private sequence = -1;
+  private labelsValue: Record<string, string> = {};
+  private changeListeners = new Set<() => void>();
 
   constructor(
     private endpoint: string,
@@ -66,9 +76,20 @@ export class CoreEvents {
     return this.revision;
   }
 
+  /** Labels reported for this terminal in the latest snapshot or labels event. */
+  get labels(): Readonly<Record<string, string>> {
+    return this.labelsValue;
+  }
+
+  onChange(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
   wake(): void {
     this.revision++;
     for (const listener of this.listeners) listener();
+    for (const listener of this.changeListeners) listener();
   }
 
   async wait(version: number, ms: number | undefined, signal: AbortSignal): Promise<void> {
@@ -100,13 +121,16 @@ export class CoreEvents {
   }
 
   private snapshot(terminals: unknown[]): void {
-    this.present = terminals.some(
-      (item) =>
+    const own = terminals.find(
+      (item): item is { address: string; labels?: unknown } =>
         item !== null &&
         typeof item === "object" &&
         "address" in item &&
         item.address === this.terminal,
     );
+    this.present = !!own;
+    const labels = own && "labels" in own ? readLabels(own.labels) : undefined;
+    if (labels) this.labelsValue = labels;
     this.ready = hasReportedStatus(terminals, this.terminal);
     if (this.present && !this.ready)
       debug("%s has no reported program status; polling", this.terminal);
@@ -148,14 +172,17 @@ export class CoreEvents {
         try {
           const message = JSON.parse(line) as {
             id?: number;
-            result?: { seq?: number; terminals?: { address?: string }[] };
+            result?: {
+              seq?: number;
+              terminals?: { address?: string; labels?: unknown }[];
+            };
             method?: string;
             params?: {
               seq?: number;
-              terminals?: { address?: string }[];
+              terminals?: { address?: string; labels?: unknown }[];
               type?: string;
               terminal?: string;
-              data?: { status?: unknown };
+              data?: { status?: unknown; labels?: unknown };
             };
           };
           if (message.id === 1) {
@@ -206,6 +233,9 @@ export class CoreEvents {
             } else if (params.type === "status" && this.present) {
               this.ready = reportedStatus(params.data?.status);
               if (!this.ready) debug("%s has no reported program status; polling", this.terminal);
+            } else if (params.type === "labels") {
+              const labels = readLabels(params.data?.labels);
+              if (labels) this.labelsValue = labels;
             } else if (
               params.type === "slept" ||
               params.type === "waking" ||

@@ -48,6 +48,15 @@ describe("stop notice", () => {
     expect(head).not.toContain("first-source");
   });
 
+  it("includes the working-document path in a stop and final exit notice", () => {
+    const value = helper([shell("first-source")]);
+    value.inspection.workingDocument = "/work/draft.md";
+    expect(stopHint(frame({ value }))).toContain("Working document: /work/draft.md");
+    expect(stopHint(frame({ value, status: "exited", final: true, wake: true }))).toContain(
+      "Working document: /work/draft.md",
+    );
+  });
+
   it("gives each kind of stop its own next step", () => {
     const hints = [
       stopHint(frame()),

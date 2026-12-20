@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { HerdrService } from "#herdr/service.ts";
 import { parseUserAction, registerUserActions, userActionText } from "#herdr/user-action.ts";
 
-function setup(owner: { terminal: string; session: string } | null) {
+function setup(owner: { terminal: string; session: string } | null, isAttended?: () => boolean) {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
   const listeners = new Map<string, ((payload: unknown) => void)[]>();
   const events = {
@@ -41,7 +41,7 @@ function setup(owner: { terminal: string; session: string } | null) {
   const service = new HerdrService({ events }, () => "helper-session", {
     HC_TERMINAL_ID: "t2",
   });
-  registerUserActions({ events }, service, log);
+  registerUserActions({ events }, service, log, isAttended);
   const sent = () =>
     calls.filter((call) => call.name === "agent.send").map((call) => String(call.args.message));
   return { events, calls, log, sent };
@@ -66,6 +66,18 @@ describe("a user action in the mini GUI", () => {
     expect(h.sent()[0]).toContain("stopped");
     expect(h.sent()[0]).toContain("4");
     expect(h.log).not.toHaveBeenCalled();
+  });
+
+  it("drops forwards while the user is attending the helper", async () => {
+    let attended = false;
+    const h = setup(owner, () => attended);
+    attended = true;
+    h.events.emit("herdr:user-action", { version: 1, action: "stop", turn: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(h.sent()).toEqual([]);
+    attended = false;
+    h.events.emit("herdr:user-action", { version: 1, action: "stop", turn: 2 });
+    await vi.waitFor(() => expect(h.sent()).toHaveLength(1));
   });
 
   it("names the text of a send and the process of a kill", async () => {

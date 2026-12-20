@@ -49,6 +49,10 @@ export interface Inspection extends AgentLifecycle {
     pendingOmitted?: number;
     pendingQuestion?: string;
     lastError?: string;
+    /** The user is chatting in this helper's own conversation. */
+    withUser?: boolean;
+    /** Path of the working document that the helper keeps current. */
+    workingDocument?: string;
     omitted: { calls: number; reasoning: number };
     events: Event[];
   };
@@ -56,6 +60,7 @@ export interface Inspection extends AgentLifecycle {
 type SleepStatus = "asleep" | "waking";
 export type Status =
   | "working"
+  | "with user"
   | "waiting"
   | "idle"
   | "error"
@@ -76,9 +81,10 @@ function terminalStatus(value: AgentLifecycle): SleepStatus | "exited" | undefin
   );
 }
 
-export function agentStatusOf(value: AgentLifecycle): Status {
+export function agentStatusOf(value: AgentLifecycle & { withUser?: boolean }): Status {
   const state = terminalStatus(value);
   if (state) return state;
+  if (value.withUser) return "with user";
   if (value.status === "blocked") return "waiting";
   if (value.status === "working" || value.status === "error") return value.status;
   return "idle";
@@ -86,6 +92,7 @@ export function agentStatusOf(value: AgentLifecycle): Status {
 export function statusOf(value: Inspection): Status {
   const state = terminalStatus(value);
   if (state) return state;
+  if (value.inspection.withUser) return "with user";
   if (value.inspection.pendingQuestion) return "waiting";
   if (value.inspection.busy) return "working";
   if (value.inspection.aborted) {
@@ -263,6 +270,8 @@ export function renderTimeline(value: Inspection, budget: number, seen: Seen = {
       prefix: "",
       text: "The cause is unknown. Check before sending this agent back to work.",
     });
+  if (snapshot.workingDocument)
+    sticky.push({ prefix: "working document: ", text: clean(snapshot.workingDocument) });
   const pending = pendingBlock(value, Math.floor(budget * 0.4));
   if (pending) sticky.push({ prefix: "pending: ", text: pending });
   if (status === "waiting" && snapshot.pendingQuestion)

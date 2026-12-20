@@ -52,9 +52,11 @@ export function registerUserActions(
   pi: Pick<ExtensionAPI, "events">,
   service: HerdrService,
   log: (line: string) => void = (line) => console.error(line),
+  isAttended?: () => boolean,
 ): void {
   let queue: Promise<void> = Promise.resolve();
   const notify = async (action: UserAction): Promise<void> => {
+    if (isAttended?.()) return;
     const owner = await service.ownerAddress();
     if (!owner) {
       log(`Herdr: dropped the user's ${action.action} notice: this agent has no owner.`);
@@ -77,6 +79,7 @@ export function registerUserActions(
       log("Herdr: ignored a malformed herdr:user-action event.");
       return;
     }
+    if (isAttended?.()) return;
     queue = queue.then(() => notify(action)).catch(() => undefined);
   });
 }

@@ -1,5 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { OwnershipReport, Receipt } from "./ownership-events.ts";
+import {
+  ATTENDANCE_ID_LABEL,
+  WORKING_DOCUMENT_LABEL,
+  setTerminalLabels,
+  terminalLabels,
+} from "./core-rpc.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import {
   blockers,
@@ -64,6 +70,7 @@ export interface Agent extends AgentLifecycle {
   name?: string;
   pid?: number | null;
   session?: string | null;
+  withUser?: boolean;
 }
 export function agentLine(agent: Agent, orphanOf?: string): string {
   const status = agentStatusOf(agent);
@@ -204,6 +211,7 @@ export class HerdrService {
     string,
     { at: number; pid: number; session: string; replyHash?: string }
   >();
+  private readonly sendTimes = new Map<string, number>();
   private readonly replicas = new Map<string, Set<string>>();
   private readonly watched = new Map<string, Map<string, WatchedHelper>>();
   private readonly replicaPins = new Map<string, Map<string, string>>();
@@ -211,10 +219,62 @@ export class HerdrService {
   private readonly parkedTerminals = new Map<string, Map<string, ParkedMark>>();
   private self: { terminal: string; sender: string; name?: string; at: number } | undefined;
   private readonly activityListeners = new Set<(terminal: string) => void>();
+  private readonly labelFailures = new Map<string, number>();
 
   onSend(listener: (terminal: string) => void): () => void {
     this.activityListeners.add(listener);
     return () => this.activityListeners.delete(listener);
+  }
+
+  /** Core RPC endpoint and this process's local terminal id, when running in a Herdr terminal. */
+  get coreEndpoint(): string | undefined {
+    return this.env.HC_TERMINAL_SOCKET?.trim() || undefined;
+  }
+  get terminalId(): string | undefined {
+    return this.env.HC_TERMINAL_ID?.trim() || undefined;
+  }
+  private async coreTerminal(terminal: string): Promise<string> {
+    const local = await this.localCoreTarget(terminal).catch(() => undefined);
+    return local?.terminal ?? terminal;
+  }
+  /** Labels of a terminal, read through Core RPC so helpers work across machines without an App field. */
+  async coreLabels(terminal: string): Promise<Record<string, string> | undefined> {
+    const endpoint = this.coreEndpoint;
+    if (!endpoint) return undefined;
+    const target = await this.coreTerminal(terminal);
+    const key = `${endpoint}\0${target}`;
+    const failedAt = this.labelFailures.get(key);
+    if (failedAt !== undefined && Date.now() - failedAt < 30_000) return undefined;
+    try {
+      const labels = await terminalLabels(endpoint, target);
+      if (labels === undefined) this.labelFailures.set(key, Date.now());
+      else this.labelFailures.delete(key);
+      return labels;
+    } catch {
+      this.labelFailures.set(key, Date.now());
+      return undefined;
+    }
+  }
+  /** Write labels through Core RPC. Returns false when Core is unavailable or refuses the write. */
+  async setCoreLabels(terminal: string, labels: Record<string, string>): Promise<boolean> {
+    const endpoint = this.coreEndpoint;
+    if (!endpoint) return false;
+    try {
+      const target = await this.coreTerminal(terminal);
+      await setTerminalLabels(endpoint, target, labels);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /** Current working-document path from the helper's Core label, if any. */
+  async workingDocument(terminal: string): Promise<string | undefined> {
+    const value = (await this.coreLabels(terminal))?.[WORKING_DOCUMENT_LABEL]?.trim();
+    return value || undefined;
+  }
+  /** Remember the working document on a helper's terminal label. */
+  async setWorkingDocument(terminal: string, path: string | undefined): Promise<boolean> {
+    return this.setCoreLabels(terminal, { [WORKING_DOCUMENT_LABEL]: path?.trim() ?? "" });
   }
 
   /** Only the local machine's App address can safely be mapped to this Core's terminal IDs. */
@@ -243,6 +303,18 @@ export class HerdrService {
     private owner: () => string,
     private env: Record<string, string | undefined> = process.env,
   ) {}
+  /** This process's Herdr terminal address (`machine/t7`), from the bridge origin or local id. */
+  async selfAddress(): Promise<string | undefined> {
+    let bridge: Bridge | undefined;
+    this.pi.events.emit("herdr:bridge", {
+      provide: (value: Bridge) => {
+        bridge = value;
+      },
+    });
+    const origin = await bridge?.origin?.().catch(() => undefined);
+    if (origin?.terminal) return origin.terminal;
+    return this.env.HC_TERMINAL_ID?.trim() || undefined;
+  }
   /**
    * The sender line of this agent, as Herdr lists it (`machine/t7 name`), or the bare terminal id when
    * Herdr does not answer in time. Undefined outside a Herdr terminal. Kept for a minute: a message
@@ -465,7 +537,13 @@ export class HerdrService {
   async listing(receipts?: RecoveryReceipt[], withOrphans = false): Promise<ListingLine[]> {
     const agents = await this.list(true, receipts);
     const orphans = withOrphans ? await this.orphans(agents) : new Map<string, string>();
-    const lines = agents.map((agent) => agentLine(agent, orphans.get(agent.terminal)));
+    const labelled = await Promise.all(
+      agents.map(async (agent) => {
+        const labels = await this.coreLabels(agent.terminal);
+        return labels?.[ATTENDANCE_ID_LABEL] ? { ...agent, withUser: true } : agent;
+      }),
+    );
+    const lines = labelled.map((agent) => agentLine(agent, orphans.get(agent.terminal)));
     return listingLines(lines, await this.parkedQuietly());
   }
   /** The caller's parked bookmarks. Undefined when the App has no parking commands. */
@@ -635,6 +713,7 @@ export class HerdrService {
   ): Promise<Inspection> {
     const target = address(source);
     if (!target) throw failure("HERDR_INVALID_ADDRESS", source, "Use a Herdr agent address.");
+    const labelsPromise = this.coreLabels(target.terminal);
     const value = await this.command<Partial<Inspection> | null>(
       "agent.inspect",
       { terminal: target.terminal },
@@ -655,7 +734,22 @@ export class HerdrService {
         source,
         "Herdr returned an invalid timeline. Update the App and reload the target Pi.",
       );
-    return value as Inspection;
+    const checked = value as Inspection;
+    const labels = await labelsPromise;
+    const attendance = !!labels?.[ATTENDANCE_ID_LABEL]?.trim();
+    const workingDocument =
+      checked.inspection.workingDocument?.trim() ||
+      labels?.[WORKING_DOCUMENT_LABEL]?.trim() ||
+      undefined;
+    if (!attendance && !workingDocument) return checked;
+    return {
+      ...checked,
+      inspection: {
+        ...checked.inspection,
+        ...(attendance && { withUser: true }),
+        ...(workingDocument && { workingDocument }),
+      },
+    };
   }
   /** Finished Pi terminals may be absent from the catalog. Do not query their vanished sockets. */
   async retainedExit(
@@ -943,6 +1037,12 @@ export class HerdrService {
   acknowledge(terminal: string): void {
     this.sends.delete(`${this.owner()}\0${terminal}`);
   }
+  /** True when this owner sent a message to the terminal at or after `since`. */
+  recentSend(terminal: string, since: number): boolean {
+    for (const [sentTerminal, at] of this.sendTimes)
+      if (at >= since && sameTerminal(sentTerminal, terminal)) return true;
+    return false;
+  }
   async history(
     source: string,
     params: Record<string, unknown>,
@@ -987,6 +1087,7 @@ export class HerdrService {
         null,
         receipts,
       );
+      this.sendTimes.set(resolved.terminal, Date.now());
       this.sends.set(`${owner}\0${resolved.terminal}`, {
         at: Date.now(),
         ...identity,

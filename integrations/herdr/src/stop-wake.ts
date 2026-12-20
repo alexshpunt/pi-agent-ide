@@ -16,7 +16,8 @@ export type StopWakeReason =
   | "pending unknown"
   | "nothing pending"
   | "wake source"
-  | "waits for user";
+  | "waits for user"
+  | "with user";
 
 export interface StopWake {
   wake: boolean;
@@ -30,6 +31,8 @@ export interface StopFacts {
   value: Inspection | undefined;
   /** Key of the error the parent already got in an earlier notice about this helper. */
   reportedError?: string;
+  /** The user is chatting in the helper's conversation, so this stop is not the parent's. */
+  withUser?: boolean;
 }
 
 /** Identify a recorded error without keeping its text in session entries. */
@@ -74,9 +77,12 @@ export function stopWake({
   wakeFailure,
   value,
   reportedError,
+  withUser,
 }: StopFacts): StopWake {
   if (final || status === "exited") return { wake: true, reason: "exited" };
   if (wakeFailure) return { wake: true, reason: "wake failure" };
+  // A turn that belongs to the user never wakes the parent, even on error or a question.
+  if (withUser) return { wake: false, reason: "with user" };
   if (status === "waiting") return { wake: false, reason: "waits for user" };
   if (status === "error") return { wake: true, reason: "error" };
   if (status === "interrupted by shutdown") return { wake: true, reason: "shutdown interruption" };

@@ -32,6 +32,8 @@ type Fake = {
   lastError?: string;
   failed?: boolean;
   aborted?: boolean;
+  withUser?: boolean;
+  workingDocument?: string;
   reply: string;
   at?: string;
   listed: boolean;
@@ -172,6 +174,8 @@ function harness(
                 pending: replica.pendingSnapshot?.() ?? replica.pending,
                 pendingQuestion: replica.pendingQuestion,
                 lastError: replica.lastError,
+                ...(replica.withUser && { withUser: true }),
+                ...(replica.workingDocument && { workingDocument: replica.workingDocument }),
                 omitted: { calls: 0, reasoning: 0 },
                 events: [{ kind: "reply", at: replica.at ?? inherited, text: replica.reply }],
               },
@@ -2620,6 +2624,40 @@ describe("replica watcher", () => {
     h.watcher.dispose();
   });
 
+  it("delivers no stop while the user attends the helper and suppresses the Mark as done transition", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      busy: false,
+      withUser: true,
+      workingDocument: "/work/draft.md",
+      reply: "user chat",
+      listed: true,
+      answers: true,
+      ownedBy: "owner",
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await settle();
+      expect(h.sent).toHaveLength(0);
+      replica.withUser = false;
+      await settle();
+      expect(h.sent).toHaveLength(0);
+      replica.status = "working";
+      replica.busy = true;
+      await settle();
+      replica.status = "done";
+      replica.busy = false;
+      answer(replica, "after handoff");
+      await until(() => h.sent.length === 1);
+      expect(h.sent[0].content).toContain("after handoff");
+      expect(h.sent[0].content).toContain("Working document: /work/draft.md");
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
   it("follows this session's open replicas again after a reload, without repeating a reported stop", async () => {
     const replica: Fake = {
       terminal: "t9",
@@ -2765,9 +2803,19 @@ describe("replica watcher", () => {
       socket.on("error", (error: NodeJS.ErrnoException) => {
         if (error.code !== "ECONNRESET" && error.code !== "EPIPE") throw error;
       });
-      sockets.push(socket);
       socket.once("data", (bytes) => {
-        const request: unknown = JSON.parse(bytes.toString());
+        const request = JSON.parse(bytes.toString()) as {
+          id?: number;
+          method?: string;
+          params?: unknown;
+        };
+        if (request.method === "terminal.get") {
+          socket.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { labels: {} } })}\n`,
+          );
+          return;
+        }
+        sockets.push(socket);
         expect(request).toMatchObject({ method: "events.subscribe", params: { terminal: "t9" } });
         socket.write(
           `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { seq: 1, terminals: [{ address: "t9", state: "live", status: { state: "working" } }] } })}\n`,
