@@ -51,6 +51,8 @@ export interface Inspection extends AgentLifecycle {
     lastError?: string;
     /** The user is chatting in this helper's own conversation. */
     withUser?: boolean;
+    /** Attendance labels could not be read during a Core outage. */
+    attendanceUnavailable?: boolean;
     /** Path of the working document that the helper keeps current. */
     workingDocument?: string;
     omitted: { calls: number; reasoning: number };

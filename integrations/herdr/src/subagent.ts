@@ -195,6 +195,9 @@ export function registerSubagent(
         );
       if (!params.task.trim())
         throw failure("HERDR_INVALID_TASK", "herdr:", "Describe the sub-agent's task.");
+      const workingDocument = params.workingDocument?.trim() || undefined;
+      if (workingDocument && /[\r\n]/u.test(workingDocument))
+        throw failure("HERDR_INVALID_PATH", "herdr:", "Give a single-line working-document path.");
       const askUser = !headless && params.askUser === true;
       const folder = params.folder ?? ctx.cwd;
       if (!path.isAbsolute(folder) && !/^[A-Za-z]:[\\/]/u.test(folder))
@@ -282,9 +285,6 @@ export function registerSubagent(
           source,
           `Sub-agent ${params.name} in ${source} did not start (${outcome}${detail}). Read it for the error and close it with delete.`,
         );
-      const workingDocument = params.workingDocument?.trim() || undefined;
-      if (workingDocument && /[\r\n]/u.test(workingDocument))
-        throw failure("HERDR_INVALID_PATH", "herdr:", "Give a single-line working-document path.");
       if (workingDocument)
         await watcher.service.setWorkingDocument(receipt.terminal, workingDocument);
       const details: SubagentDetails = {

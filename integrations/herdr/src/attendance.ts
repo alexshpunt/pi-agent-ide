@@ -7,25 +7,58 @@ import {
   WORKING_DOCUMENT_LABEL,
 } from "./core-rpc.ts";
 import type { HerdrService } from "./service.ts";
+import { ResourceError } from "pi-agent-ide/api/resource";
 import { workingDocumentLine } from "./stop-notice.ts";
 import { renderTimeline, type Inspection } from "./timeline.ts";
 
 export const ATTENDANCE_ENTRY = "herdr-attendance";
 export const WORKING_DOCUMENT_ENTRY = "herdr-working-document";
 const PENDING_HANDOFF_ENTRY = "herdr-attendance-handoff";
-const OWNER_TAG = /^\s*<hc\b[^>]*\bfrom="/u;
 const RETRY_MS = 10_000;
+const OWNER_TAG = /^\s*<hc\b[^>]*\bfrom="([^"]*)"/u;
+const HC_TAG = /^\s*<hc\b/u;
 
-/** A user typing in the helper's chat, as opposed to an owner/agent message or a self-wake. */
-export function startsAttendance(event: { text: string; source: string }): boolean {
-  if (event.source === "interactive") return true;
-  if (event.source === "rpc") return !OWNER_TAG.test(event.text);
-  return false;
+/** The terminal address in a leading `<hc from="...">` tag, without the sender's display name. */
+export function ownerTagSender(text: string): string | undefined {
+  const match = OWNER_TAG.exec(text);
+  const from = match?.[1]?.trim();
+  return from ? from.split(/\s+/u)[0] : undefined;
 }
 
-/** An owner or another agent writing to the helper carries the sender tag at the start. */
-export function isOwnerTaggedInput(text: string): boolean {
-  return OWNER_TAG.test(text);
+function terminalOf(value: string): string {
+  return value
+    .trim()
+    .replace(/^herdr:/u, "")
+    .replace(/^@terminal\//u, "")
+    .replace(/\/history$/u, "");
+}
+
+function sameTerminal(a: string, b: string): boolean {
+  const left = terminalOf(a);
+  const right = terminalOf(b);
+  return (
+    left === right ||
+    (!left.includes("/") && right.endsWith(`/${left}`)) ||
+    (!right.includes("/") && left.endsWith(`/${right}`))
+  );
+}
+
+/** True only when the leading sender tag is this helper's recorded owner. */
+export function isOwnerInput(text: string, owner: string | undefined): boolean {
+  const sender = ownerTagSender(text);
+  return !!sender && !!owner && sameTerminal(sender, owner);
+}
+
+/** Compatibility helper for callers that only need to recognize a sender tag. */
+export function isOwnerTaggedInput(text: string, owner?: string): boolean {
+  if (owner !== undefined) return isOwnerInput(text, owner);
+  return ownerTagSender(text) !== undefined;
+}
+
+/** A user typing in the helper's chat, not an agent/owner tagged message or a self-wake. */
+export function startsAttendance(event: { text: string; source: string }): boolean {
+  if (HC_TAG.test(event.text)) return false;
+  return event.source === "interactive" || event.source === "rpc";
 }
 
 export function workingDocumentAddress(source: string): string | undefined {
@@ -35,10 +68,15 @@ export function workingDocumentAddress(source: string): string | undefined {
   return match?.[1];
 }
 
+export interface WorkingDocumentResult {
+  path: string;
+  labelApplied: boolean;
+}
+
 export interface AttendanceController {
   attended(): boolean;
   workingDocument(): string | undefined;
-  setWorkingDocument(value: string): Promise<string>;
+  setWorkingDocument(value: string): Promise<WorkingDocumentResult>;
   /** Test hook: act on a request token as if Core reported it. */
   request(token: string): Promise<void>;
 }
@@ -54,6 +92,13 @@ interface PendingHandoff {
   to: string;
   text: string;
 }
+
+interface PendingHandoffEntry extends PendingHandoff {
+  status?: unknown;
+}
+
+const retryableFailure = (error: unknown): boolean =>
+  error instanceof ResourceError && error.effect === "not-applied";
 
 /**
  * Track when a helper is with the user, write attendance labels, and hand the helper back to
@@ -72,7 +117,25 @@ export function registerAttendance(
   let flushingPending = false;
   let retryTimer: ReturnType<typeof setInterval> | undefined;
   let labelWrite: Promise<unknown> = Promise.resolve();
-  let startPending: Promise<void> | undefined;
+  let pendingStart = false;
+  let startGeneration = 0;
+  let ownerLookup: Promise<string | undefined> | undefined;
+  let restoring = false;
+  let restoreGeneration = 0;
+  let restored = false;
+  const marking = new Map<string, Promise<void>>();
+
+  const currentOwner = (): Promise<string | undefined> => {
+    if (!ownerLookup) {
+      ownerLookup = service
+        .ownerAddress()
+        .catch(() => undefined)
+        .finally(() => {
+          ownerLookup = undefined;
+        });
+    }
+    return ownerLookup;
+  };
 
   const updateLabels = (labels: Record<string, string>) => {
     const terminal = service.terminalId;
@@ -104,11 +167,17 @@ export function registerAttendance(
     retryTimer.unref();
   };
 
-  const recordPending = (to: string, text: string) => {
-    const id = randomUUID();
+  const recordPending = (to: string, text: string, id = randomUUID()) => {
     pending.push({ id, to, text });
     pi.appendEntry(PENDING_HANDOFF_ENTRY, { id, to, text, status: "pending" });
     scheduleRetry();
+    return id;
+  };
+
+  const recordUnknown = (to: string, text: string, id = randomUUID()) => {
+    // The transport may have submitted this message. Never retry it blindly; keep the
+    // unresolved attempt in the session for inspection instead of replaying it.
+    pi.appendEntry(PENDING_HANDOFF_ENTRY, { id, to, text, status: "unknown" });
   };
 
   const flushPending = async () => {
@@ -116,13 +185,19 @@ export function registerAttendance(
     flushingPending = true;
     try {
       for (const item of [...pending]) {
-        if (!state.owner || item.to !== state.owner) continue;
         try {
+          // Pending items are only failures known not to have been submitted.
           await service.send(item.to, item.text);
           pending = pending.filter((entry) => entry.id !== item.id);
           pi.appendEntry(PENDING_HANDOFF_ENTRY, { id: item.id, status: "delivered" });
-        } catch {
-          // Keep the handoff in the session and retry while this helper is alive.
+        } catch (error) {
+          if (retryableFailure(error)) continue;
+          // Delivery outcome is unknown: stop retrying and leave it for inspection.
+          pending = pending.filter((entry) => entry.id !== item.id);
+          pi.appendEntry(PENDING_HANDOFF_ENTRY, { id: item.id, status: "unknown" });
+          log(
+            `Herdr: could not confirm delivery of the Mark as done handoff to ${item.to}; not retrying it.`,
+          );
         }
       }
     } finally {
@@ -130,7 +205,7 @@ export function registerAttendance(
       if (!pending.length && retryTimer) {
         clearInterval(retryTimer);
         retryTimer = undefined;
-      }
+      } else if (pending.length) scheduleRetry();
     }
   };
 
@@ -146,34 +221,24 @@ export function registerAttendance(
       workingDoc = label;
       persistWorkingDocument(label);
     }
-    const pendingEntries = new Map<string, PendingHandoff & { status?: unknown }>();
+    const pendingEntries = new Map<string, PendingHandoff>();
     for (const entry of branch) {
       if (entry.type !== "custom" || entry.customType !== PENDING_HANDOFF_ENTRY) continue;
-      const data = entry.data as {
-        id?: unknown;
-        to?: unknown;
-        text?: unknown;
-        status?: unknown;
-      };
+      const data = entry.data as PendingHandoffEntry;
       if (typeof data.id !== "string") continue;
-      if (data.status === "delivered") pendingEntries.delete(data.id);
+      if (data.status === "delivered" || data.status === "unknown") pendingEntries.delete(data.id);
       else if (typeof data.to === "string" && typeof data.text === "string")
-        pendingEntries.set(data.id, {
-          id: data.id,
-          to: data.to,
-          text: data.text,
-          status: data.status,
-        });
+        pendingEntries.set(data.id, { id: data.id, to: data.to, text: data.text });
     }
-    pending = [...pendingEntries.values()].map(({ id, to, text }) => ({ id, to, text }));
-    if (pending.length) scheduleRetry();
+    pending = [...pendingEntries.values()];
+    if (pending.length) void flushPending();
   };
 
   const clearAttendanceLabels = () =>
     updateLabels({ [ATTENDANCE_ID_LABEL]: "", [ATTENDANCE_REQUEST_LABEL]: "" });
 
-  const endAttendance = async () => {
-    if (!state.withUser) return;
+  const invalidateAttendance = async () => {
+    if (!state.withUser && !state.token && !state.owner) return;
     state.withUser = false;
     state.token = undefined;
     state.owner = undefined;
@@ -181,33 +246,46 @@ export function registerAttendance(
     await clearAttendanceLabels();
   };
 
-  const restoreAttendance = async () => {
+  const endAttendance = async () => {
+    if (!state.withUser) return;
+    await invalidateAttendance();
+  };
+
+  const restoreAttendance = async (generation: number) => {
     const branch = context?.sessionManager.getBranch() ?? [];
     const saved = branch.findLast(
       (entry) => entry.type === "custom" && entry.customType === ATTENDANCE_ENTRY,
     );
     const data = saved?.type === "custom" ? (saved.data as Partial<AttendanceState>) : undefined;
-    if (!data?.withUser || typeof data.token !== "string" || !data.token) {
-      state.withUser = false;
-      state.token = undefined;
-      state.owner = undefined;
+    if (!data?.withUser || typeof data.token !== "string" || !data.token || !data.owner) {
+      if (data?.withUser) {
+        state.withUser = true;
+        state.token = data.token;
+        state.owner = data.owner;
+        await invalidateAttendance();
+      } else {
+        state.withUser = false;
+        state.token = undefined;
+        state.owner = undefined;
+      }
       return;
     }
-    const owner = await service.ownerAddress().catch(() => undefined);
-    if (!owner) {
-      state.withUser = false;
-      state.token = undefined;
-      state.owner = undefined;
-      persistAttendance();
+    const owner = await currentOwner();
+    if (generation !== restoreGeneration) return;
+    if (!owner || owner !== data.owner) {
+      // A saved stretch belongs to its original owner; ownership transfer invalidates it.
+      state.withUser = true;
+      state.token = data.token;
+      state.owner = data.owner;
+      await invalidateAttendance();
       return;
     }
     state.withUser = true;
     state.token = data.token;
     state.owner = owner;
-    await updateLabels({
-      [ATTENDANCE_ID_LABEL]: state.token,
-      [ATTENDANCE_REQUEST_LABEL]: "",
-    });
+    // Keep a valid request already present in Core; checkRequest will consume it after restore.
+    await updateLabels({ [ATTENDANCE_ID_LABEL]: data.token });
+    if (generation !== restoreGeneration) return;
     checkRequest();
   };
 
@@ -253,27 +331,7 @@ export function registerAttendance(
     return lines.join("\n\n");
   };
 
-  const markDone = async (token: string) => {
-    if (!state.withUser || !state.token || state.token !== token) return;
-    // Consume synchronously before any await so repeated label events cannot hand off twice.
-    const owner = state.owner;
-    state.withUser = false;
-    state.token = undefined;
-    persistAttendance();
-    await clearAttendanceLabels();
-    const currentOwner = await service.ownerAddress().catch(() => undefined);
-    if (!owner || currentOwner !== owner) {
-      state.owner = undefined;
-      return;
-    }
-    let text: string;
-    try {
-      text = await buildHandoff();
-    } catch (error) {
-      text = `User marked ${service.terminalId ?? "helper"} as done.\n${
-        error instanceof Error ? error.message : String(error)
-      }`;
-    }
+  const sendHandoff = async (owner: string, text: string) => {
     try {
       await service.send(owner, text);
     } catch (error) {
@@ -282,16 +340,55 @@ export function registerAttendance(
           error instanceof Error ? error.message : String(error)
         }`,
       );
-      recordPending(owner, text);
+      if (retryableFailure(error)) recordPending(owner, text);
+      else recordUnknown(owner, text);
     }
   };
 
+  const markDone = async (token: string): Promise<void> => {
+    if (marking.has(token)) return marking.get(token);
+    if (!state.withUser || !state.token || state.token !== token) return;
+    const task = (async () => {
+      const owner = state.owner;
+      const current = await currentOwner();
+      // Validate ownership and the current stretch before consuming the request.
+      if (!state.withUser || state.token !== token) return;
+      if (!current) return;
+      if (!owner || current !== owner) {
+        await invalidateAttendance();
+        return;
+      }
+      state.withUser = false;
+      state.token = undefined;
+      state.owner = undefined;
+      persistAttendance();
+      await clearAttendanceLabels();
+      let text: string;
+      try {
+        text = await buildHandoff();
+      } catch (error) {
+        text = `User marked ${service.terminalId ?? "helper"} as done.\n${
+          error instanceof Error ? error.message : String(error)
+        }`;
+      }
+      await sendHandoff(current, text);
+    })().finally(() => {
+      marking.delete(token);
+    });
+    marking.set(token, task);
+    return task;
+  };
+
   const checkRequest = () => {
-    if (!events) return;
+    if (!events || restoring) return;
     const request = events.labels[ATTENDANCE_REQUEST_LABEL]?.trim();
     if (!request) return;
-    if (!state.withUser || !state.token || request !== state.token) {
-      // A stale request from an earlier stretch is cleared without consuming anything.
+    if (!state.withUser || !state.token) {
+      if (!restored) return;
+      void updateLabels({ [ATTENDANCE_REQUEST_LABEL]: "" });
+      return;
+    }
+    if (request !== state.token) {
       void updateLabels({ [ATTENDANCE_REQUEST_LABEL]: "" });
       return;
     }
@@ -305,16 +402,17 @@ export function registerAttendance(
     persistWorkingDocument(label);
   };
 
-  const startAttendance = async () => {
-    if (state.withUser) return;
-    let owner: string | undefined;
-    try {
-      owner = await service.ownerAddress();
-    } catch {
+  const startAttendance = async (generation: number) => {
+    const owner = await currentOwner();
+    // Let an owner message that arrived while ownership was resolving cancel this start first.
+    await Promise.resolve();
+    if (generation !== startGeneration || !pendingStart || state.withUser) return;
+    if (!owner) {
+      pendingStart = false;
       return;
     }
-    if (!owner) return;
     const token = randomUUID();
+    pendingStart = false;
     state.withUser = true;
     state.token = token;
     state.owner = owner;
@@ -323,25 +421,54 @@ export function registerAttendance(
       [ATTENDANCE_ID_LABEL]: token,
       [ATTENDANCE_REQUEST_LABEL]: "",
     });
+    if (generation !== startGeneration || state.token !== token) {
+      await endAttendance();
+      return;
+    }
     checkRequest();
   };
 
+  const cancelPendingStart = () => {
+    startGeneration++;
+    pendingStart = false;
+  };
+
+  const handleTaggedInput = (text: string) => {
+    const sender = ownerTagSender(text);
+    if (!sender) return;
+    void (async () => {
+      const owner = await currentOwner();
+      if (!owner || !sameTerminal(sender, owner)) return;
+      cancelPendingStart();
+      if (state.withUser) await endAttendance();
+    })();
+  };
+
   pi.on("input", (event) => {
-    if (isOwnerTaggedInput(event.text)) {
-      if (state.withUser) void endAttendance();
+    if (ownerTagSender(event.text)) {
+      handleTaggedInput(event.text);
       return;
     }
     if (!startsAttendance(event)) return;
-    if (state.withUser) return;
-    startPending ??= startAttendance().finally(() => {
-      startPending = undefined;
-    });
+    if (state.withUser || pendingStart) return;
+    pendingStart = true;
+    const generation = ++startGeneration;
+    void startAttendance(generation);
   });
 
   const restore = (ctx: ExtensionContext) => {
     context = ctx;
     restoreWorkingDocument();
-    void restoreAttendance().then(() => flushPending());
+    const generation = ++restoreGeneration;
+    restoring = true;
+    void restoreAttendance(generation)
+      .catch(() => undefined)
+      .then(() => {
+        if (generation !== restoreGeneration) return;
+        restoring = false;
+        restored = true;
+        checkRequest();
+      });
   };
   pi.on("session_start", (_event, ctx) => restore(ctx));
   pi.on("session_tree", (_event, ctx) => restore(ctx));
@@ -350,6 +477,7 @@ export function registerAttendance(
     retryTimer = undefined;
     events?.close();
     events = undefined;
+    cancelPendingStart();
     if (state.withUser) void clearAttendanceLabels();
   });
 
@@ -364,16 +492,16 @@ export function registerAttendance(
   }
 
   return {
-    attended: () => state.withUser,
+    attended: () => state.withUser || pendingStart,
     workingDocument: () => workingDoc,
-    async setWorkingDocument(value: string): Promise<string> {
+    async setWorkingDocument(value: string): Promise<WorkingDocumentResult> {
       const path = value.trim();
       if (!path || /[\r\n]/u.test(path))
         throw new Error("Give a single-line working-document path.");
       workingDoc = path;
       persistWorkingDocument(path);
-      await updateLabels({ [WORKING_DOCUMENT_LABEL]: path });
-      return path;
+      const labelApplied = await updateLabels({ [WORKING_DOCUMENT_LABEL]: path });
+      return { path, labelApplied };
     },
     async request(token: string): Promise<void> {
       if (state.withUser && state.token === token) await markDone(token);

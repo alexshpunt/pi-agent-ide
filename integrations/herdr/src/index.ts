@@ -475,9 +475,9 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                   source,
                   "Write a working document to your own herdr:<terminal>/working-document.",
                 );
-              let workingDocument: string;
+              let working: { path: string; labelApplied: boolean };
               try {
-                workingDocument = await attendance.setWorkingDocument(input.content);
+                working = await attendance.setWorkingDocument(input.content);
               } catch (error) {
                 throw failure(
                   "HERDR_INVALID_PATH",
@@ -487,9 +487,15 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
               }
               return {
                 source,
-                summary: `Working document set to ${workingDocument}.`,
-                data: { kind: "herdr-working-document", path: workingDocument, effect: "applied" },
-                script: { source, path: workingDocument },
+                summary: working.labelApplied
+                  ? `Working document set to ${working.path}.`
+                  : `Working document saved as ${working.path} in this session, but its Herdr label could not be updated.`,
+                data: {
+                  kind: "herdr-working-document",
+                  path: working.path,
+                  effect: working.labelApplied ? "applied" : "unknown",
+                },
+                script: { source, path: working.path },
               };
             }
             if (await service.isBroadcast(source)) {

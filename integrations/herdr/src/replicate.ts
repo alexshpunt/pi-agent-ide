@@ -61,6 +61,7 @@ export const HELPER_IDENTITY = "herdr-helper-identity";
 export const HELPER_ACTIVE = "herdr-helper-active";
 export const HELPER_WAKE_RESET = "herdr-helper-wake-reset";
 export const HELPER_WORKING_DOCUMENT = "herdr-helper-working-document";
+export const HELPER_STOP_BASELINE = "herdr-helper-stop-baseline";
 export const namePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 /** How long a new replica may take to start answering before the original hears that it did not start. */
 const STARTUP_MS = 180_000;
@@ -790,6 +791,23 @@ export class ReplicaWatcher {
           if (replica && typeof data.path === "string" && data.path.trim())
             replica.workingDocument = data.path.trim();
         }
+      } else if (entry?.type === "custom" && entry.customType === HELPER_STOP_BASELINE) {
+        const data = record(entry.data);
+        if (
+          data?.owner === owner &&
+          typeof data.terminal === "string" &&
+          typeof data.signature === "string"
+        ) {
+          const epoch = record(data.ownershipEpoch);
+          const replica = savedReplica(replicas, data.terminal, !!epoch);
+          if (
+            replica &&
+            (epoch ? savedEpochMatches(replica, epoch) : onBranch && !replica.ownerTerminal)
+          ) {
+            replica.after = data.signature;
+            replica.transferBaseline = undefined;
+          }
+        }
       } else if (onBranch && entry?.type === "custom" && entry.customType === HELPER_TAMED) {
         const data = record(entry.data);
         if (data?.owner === owner && typeof data.terminal === "string") {
@@ -1334,6 +1352,9 @@ export class ReplicaWatcher {
       owner,
       ...(replica.ownerTerminal && { ownershipEpoch: epoch() }),
     });
+    const rememberBaseline = (signature: string) => {
+      this.pi.appendEntry(HELPER_STOP_BASELINE, { ...activityRecord(), signature });
+    };
     const resetWakeFailure = () => {
       if (
         !wakeFailure ||
@@ -1468,15 +1489,17 @@ export class ReplicaWatcher {
         const failedWake = wakeFailureOf(value);
         // An older App cannot identify who stopped the turn. Do not treat it as
         // new work for the parent, just as for a confirmed user stop.
+        const labelOutage = value?.inspection.attendanceUnavailable === true;
         if (status === "stopped by user" || status === "interrupted") {
           after = current;
+          rememberBaseline(current);
           idleSince = undefined;
           reminded = false;
           activity.resumed = false;
-          wasWithUser = false;
+          if (!labelOutage) wasWithUser = false;
           continue;
         }
-        const withUser = value?.inspection.withUser === true;
+        const withUser = value?.inspection.withUser === true || (labelOutage && wasWithUser);
         if (withUser) {
           if (!wasWithUser) withUserSince = Date.now();
           wasWithUser = true;
@@ -1486,6 +1509,7 @@ export class ReplicaWatcher {
           if ((status === "idle" && !ownerWrote) || status === "working") {
             // Mark as done (idle) uses its own handoff notice; an owner write starts new work.
             after = current;
+            rememberBaseline(current);
             idleSince = undefined;
             nextReminder = undefined;
             reminded = false;
@@ -1515,15 +1539,6 @@ export class ReplicaWatcher {
           reportedError,
           withUser,
         });
-        if (wakeReason === "with user") {
-          after = current;
-          idleSince = undefined;
-          nextReminder = undefined;
-          reminded = false;
-          activity.resumed = false;
-          wasWithUser = true;
-          continue;
-        }
         let workingDocument = value?.inspection.workingDocument?.trim() || replica.workingDocument;
         if (workingDocument && workingDocument !== replica.workingDocument) {
           replica.workingDocument = workingDocument;
@@ -1532,6 +1547,16 @@ export class ReplicaWatcher {
             owner,
             path: workingDocument,
           });
+        }
+        if (wakeReason === "with user") {
+          after = current;
+          rememberBaseline(current);
+          idleSince = undefined;
+          nextReminder = undefined;
+          reminded = false;
+          activity.resumed = false;
+          wasWithUser = true;
+          continue;
         }
         if (final) {
           const labelDocument = await this.waiter.service.workingDocument(target.listed);
@@ -2129,6 +2154,9 @@ export function registerReplicate(
         );
       if (!params.task.trim())
         throw failure("HERDR_INVALID_TASK", "herdr:", "Describe the replica's task.");
+      const workingDocument = params.workingDocument?.trim() || undefined;
+      if (workingDocument && /[\r\n]/u.test(workingDocument))
+        throw failure("HERDR_INVALID_PATH", "herdr:", "Give a single-line working-document path.");
       const manager = ctx.sessionManager;
       const parentFile = manager.getSessionFile();
       if (!parentFile)
@@ -2214,9 +2242,6 @@ export function registerReplicate(
           "unknown",
         );
       }
-      const workingDocument = params.workingDocument?.trim() || undefined;
-      if (workingDocument && /[\r\n]/u.test(workingDocument))
-        throw failure("HERDR_INVALID_PATH", "herdr:", "Give a single-line working-document path.");
       if (workingDocument)
         await waiter.service.setWorkingDocument(launched.terminal, workingDocument);
       const details: ReplicaDetails = {

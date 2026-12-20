@@ -244,7 +244,7 @@ export class HerdrService {
     const target = await this.coreTerminal(terminal);
     const key = `${endpoint}\0${target}`;
     const failedAt = this.labelFailures.get(key);
-    if (failedAt !== undefined && Date.now() - failedAt < 30_000) return undefined;
+    if (failedAt !== undefined && Date.now() - failedAt < 1_000) return undefined;
     try {
       const labels = await terminalLabels(endpoint, target);
       if (labels === undefined) this.labelFailures.set(key, Date.now());
@@ -737,16 +737,18 @@ export class HerdrService {
     const checked = value as Inspection;
     const labels = await labelsPromise;
     const attendance = !!labels?.[ATTENDANCE_ID_LABEL]?.trim();
+    const attendanceUnavailable = labels === undefined && !!this.coreEndpoint;
     const workingDocument =
       checked.inspection.workingDocument?.trim() ||
       labels?.[WORKING_DOCUMENT_LABEL]?.trim() ||
       undefined;
-    if (!attendance && !workingDocument) return checked;
+    if (!attendance && !workingDocument && !attendanceUnavailable) return checked;
     return {
       ...checked,
       inspection: {
         ...checked.inspection,
         ...(attendance && { withUser: true }),
+        ...(attendanceUnavailable && { attendanceUnavailable: true }),
         ...(workingDocument && { workingDocument }),
       },
     };

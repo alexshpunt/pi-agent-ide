@@ -2658,6 +2658,83 @@ describe("replica watcher", () => {
     }
   });
 
+  it("keeps the attended working document and a suppressed baseline across an owner reload", async () => {
+    const replica: Fake = {
+      terminal: "t9",
+      status: "done",
+      busy: false,
+      withUser: true,
+      workingDocument: "/work/draft.md",
+      reply: "user chat",
+      listed: true,
+      answers: true,
+      ownedBy: "owner",
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await settle();
+      expect(h.sent).toHaveLength(0);
+      expect(
+        h.entries.some(
+          (entry) =>
+            entry.customType === "herdr-helper-working-document" &&
+            (entry.data as { path?: string }).path === "/work/draft.md",
+        ),
+      ).toBe(true);
+      const branch = [
+        {
+          type: "message",
+          id: "launch",
+          message: {
+            role: "toolResult",
+            toolName: "replicate",
+            isError: false,
+            details: {
+              terminal: "t9",
+              name: "r",
+              owner: "owner",
+              since: 0,
+              session: "replica-session",
+            },
+          },
+        },
+        ...h.entries.map((entry, index) => ({
+          ...entry,
+          id: `entry-${index}`,
+          type: "custom",
+        })),
+      ];
+      h.watcher.dispose();
+      // Mark as done happens between observations, before the owner reloads.
+      replica.withUser = false;
+      const reloaded = harness(replica);
+      try {
+        reloaded.watcher.restore({
+          cwd: "/repo",
+          ui: { setStatus() {} },
+          sessionManager: { getBranch: () => branch, getEntries: () => branch },
+        } as never);
+        await settle();
+        expect(reloaded.sent).toHaveLength(0);
+        // The next stop after the user's handoff is real owner work.
+        replica.status = "working";
+        replica.busy = true;
+        await settle();
+        replica.status = "done";
+        replica.busy = false;
+        answer(replica, "owner task finished");
+        await until(() => reloaded.sent.length === 1);
+        expect(reloaded.sent[0].content).toContain("owner task finished");
+        expect(reloaded.sent[0].content).toContain("Working document: /work/draft.md");
+      } finally {
+        reloaded.watcher.dispose();
+      }
+    } finally {
+      h.watcher.dispose();
+    }
+  });
+
   it("follows this session's open replicas again after a reload, without repeating a reported stop", async () => {
     const replica: Fake = {
       terminal: "t9",

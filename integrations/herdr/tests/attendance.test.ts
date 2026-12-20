@@ -1,20 +1,44 @@
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  ATTENDANCE_ID_LABEL,
+  ATTENDANCE_REQUEST_LABEL,
+  WORKING_DOCUMENT_LABEL,
+  setTerminalLabels,
+} from "#herdr/core-rpc.ts";
+import {
+  isOwnerInput,
   isOwnerTaggedInput,
   registerAttendance,
   startsAttendance,
   workingDocumentAddress,
 } from "#herdr/attendance.ts";
 import type { Inspection } from "#herdr/timeline.ts";
+import { ResourceError } from "pi-agent-ide/api/resource";
 
-function harness(
+const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+async function until(check: () => boolean, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error("condition not reached");
+    await wait(3);
+  }
+}
+
+async function harness(
   options: {
     owner?: string | undefined;
-    sendFails?: boolean;
+    sendError?: Error;
     inspection?: Partial<Inspection["inspection"]>;
+    coreEndpoint?: string;
+    holdOwner?: Promise<void>;
   } = {},
 ) {
-  const sent: string[] = [];
+  const sent: { to: string; text: string }[] = [];
   const labels: Record<string, string>[] = [];
   const entries: { customType?: string; data?: unknown }[] = [];
   const handlers = new Map<string, ((...args: never[]) => unknown)[]>();
@@ -47,39 +71,158 @@ function harness(
       ...options.inspection,
     },
   };
+  let owner = options.owner;
   const service = {
     terminalId: "t2",
-    coreEndpoint: undefined,
-    ownerAddress: vi.fn(async () => options.owner),
+    coreEndpoint: options.coreEndpoint,
+    ownerAddress: vi.fn(async () => {
+      if (options.holdOwner) await options.holdOwner;
+      return owner;
+    }),
     selfAddress: vi.fn(async () => "workstation/t2"),
     selfName: vi.fn(async () => "helper-fixture"),
     inspect: vi.fn(async () => value),
-    send: vi.fn(async (_to: string, text: string) => {
-      if (options.sendFails) throw new Error("send failed");
-      sent.push(text);
+    send: vi.fn(async (to: string, text: string) => {
+      if (options.sendError) throw options.sendError;
+      sent.push({ to, text });
     }),
-    setCoreLabels: vi.fn(async (_terminal: string, next: Record<string, string>) => {
+    setCoreLabels: vi.fn(async (terminal: string, next: Record<string, string>) => {
       labels.push(next);
+      if (!options.coreEndpoint) return true;
+      await setTerminalLabels(options.coreEndpoint, terminal, next);
       return true;
     }),
   };
   const controller = registerAttendance(pi, service as never, vi.fn());
   const fire = async (name: string, ...args: unknown[]) => {
     for (const handler of handlers.get(name) ?? []) await handler(...(args as never[]));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await wait();
   };
-  return { controller, service, pi, entries, labels, sent, fire, value };
+  return {
+    controller,
+    service,
+    entries,
+    labels,
+    sent,
+    fire,
+    setOwner(next: string | undefined) {
+      owner = next;
+    },
+  };
+}
+
+async function fakeCore(initialLabels: Record<string, string> = {}) {
+  const dir = await mkdtemp(path.join(tmpdir(), "herdr-attendance-core-"));
+  const endpoint =
+    process.platform === "win32"
+      ? `\\\\.\\pipe\\herdr-attendance-${path.basename(dir)}`
+      : path.join(dir, "core.sock");
+  const server = createServer();
+  const subscribers = new Set<Socket>();
+  let labels = { ...initialLabels };
+  let sequence = 0;
+  const broadcasts: { type: string; data: unknown }[] = [];
+  const writes: Record<string, string>[] = [];
+  const reply = (socket: Socket, id: unknown, result: unknown) =>
+    socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
+  const broadcast = (type: string, data: unknown) => {
+    broadcasts.push({ type, data });
+    const frame = `${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "event",
+      params: { seq: ++sequence, terminal: "t2", type, data },
+    })}\n`;
+    for (const socket of subscribers) socket.write(frame);
+  };
+  server.on("connection", (socket) => {
+    let buffer = "";
+    socket.on("error", () => {});
+    socket.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString();
+      let newline: number;
+      while ((newline = buffer.indexOf("\n")) !== -1) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        const request = JSON.parse(line) as {
+          id?: unknown;
+          method?: string;
+          params?: Record<string, unknown>;
+        };
+        if (request.method === "events.subscribe") {
+          subscribers.add(socket);
+          socket.on("close", () => subscribers.delete(socket));
+          reply(socket, request.id, {
+            seq: ++sequence,
+            terminals: [
+              {
+                address: "t2",
+                state: "live",
+                status: { state: "working" },
+                labels: { ...labels },
+              },
+            ],
+          });
+        } else if (request.method === "terminal.get") {
+          reply(socket, request.id, { labels: { ...labels } });
+        } else if (request.method === "terminal.label") {
+          const next = { ...(request.params?.labels as Record<string, string>) };
+          writes.push(next);
+          Object.assign(labels, next);
+          reply(socket, request.id, { labels: { ...labels } });
+          broadcast("labels", { labels: { ...labels } });
+        }
+      }
+    });
+  });
+  server.listen(endpoint);
+  await once(server, "listening");
+  return {
+    endpoint,
+    labels: () => ({ ...labels }),
+    writes,
+    broadcasts,
+    subscribers: () => subscribers.size,
+    broadcastMissedEmpty() {
+      const frame = `${JSON.stringify({
+        jsonrpc: "2.0",
+        method: "missed",
+        params: { seq: ++sequence, terminals: [] },
+      })}\n`;
+      for (const socket of subscribers) socket.write(frame);
+    },
+    async close() {
+      for (const socket of subscribers) socket.destroy();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
 }
 
 describe("helper attendance", () => {
-  it("treats interactive and untagged RPC input as user chat, not self-wake or owner tags", () => {
+  it("starts only on untagged user input and matches the actual owner for tagged input", () => {
     expect(startsAttendance({ source: "interactive", text: "hello" })).toBe(true);
     expect(startsAttendance({ source: "rpc", text: "hello" })).toBe(true);
-    expect(startsAttendance({ source: "rpc", text: '<hc from="workstation/t1">task</hc>' })).toBe(
+    expect(
+      startsAttendance({
+        source: "interactive",
+        text: '<hc from="workstation/t1 owner">task</hc>',
+      }),
+    ).toBe(false);
+    expect(
+      startsAttendance({ source: "rpc", text: '<hc from="workstation/t1 owner">task</hc>' }),
+    ).toBe(false);
+    expect(startsAttendance({ source: "extension", text: "wake" })).toBe(false);
+    expect(isOwnerInput('<hc from="workstation/t1 owner">task</hc>', "herdr:workstation/t1")).toBe(
+      true,
+    );
+    expect(
+      isOwnerInput('<hc from="workstation/t9 sibling">task</hc>', "herdr:workstation/t1"),
+    ).toBe(false);
+    expect(isOwnerInput('<hc from="workstation/t1 owner">task</hc>', "herdr:workstation/t2")).toBe(
       false,
     );
-    expect(startsAttendance({ source: "extension", text: "wake" })).toBe(false);
-    expect(isOwnerTaggedInput('<hc from="workstation/t1">task</hc>')).toBe(true);
     expect(isOwnerTaggedInput('user mentions <hc from="x"> later')).toBe(false);
   });
 
@@ -90,15 +233,44 @@ describe("helper attendance", () => {
   });
 
   it("does not start attendance for an agent without an owner", async () => {
-    const h = harness();
+    const h = await harness();
     await h.fire("input", { type: "input", source: "rpc", text: "hello" });
     expect(h.controller.attended()).toBe(false);
     expect(h.labels).toEqual([]);
     expect(h.sent).toEqual([]);
   });
 
-  it("starts one stretch for user input and ends it on an owner write", async () => {
-    const h = harness({ owner: "herdr:workstation/t1" });
+  it("reserves a pending start synchronously and cancels it on an owner message", async () => {
+    let resolveOwner!: () => void;
+    const holdOwner = new Promise<void>((resolve) => {
+      resolveOwner = resolve;
+    });
+    const h = await harness({ owner: "herdr:workstation/t1", holdOwner });
+    await h.fire("input", { type: "input", source: "rpc", text: "hello" });
+    expect(h.controller.attended()).toBe(true);
+    expect(h.labels).toEqual([]);
+    // A sibling tag does not cancel the pending user start.
+    await h.fire("input", {
+      type: "input",
+      source: "rpc",
+      text: '<hc from="workstation/t9 sibling">sibling</hc>',
+    });
+    expect(h.controller.attended()).toBe(true);
+    // A real owner write cancels it before any attendance label is written.
+    await h.fire("input", {
+      type: "input",
+      source: "extension",
+      text: '<hc from="workstation/t1 owner">owner write</hc>',
+    });
+    resolveOwner();
+    await wait(10);
+    expect(h.controller.attended()).toBe(false);
+    expect(h.labels).toEqual([]);
+    expect(h.sent).toEqual([]);
+  });
+
+  it("starts one stretch for user input and ends it only on an actual owner write", async () => {
+    const h = await harness({ owner: "herdr:workstation/t1" });
     await h.fire("input", { type: "input", source: "rpc", text: "hello" });
     expect(h.controller.attended()).toBe(true);
     const start = h.labels.find((label) => label["herdr.attendance-id"]);
@@ -106,6 +278,19 @@ describe("helper attendance", () => {
     expect(start?.["herdr.attendance-request"]).toBe("");
     await h.fire("input", { type: "input", source: "rpc", text: "another user message" });
     expect(h.labels.filter((label) => label["herdr.attendance-id"])).toHaveLength(1);
+    // Sibling and child agent tags do not end attendance.
+    await h.fire("input", {
+      type: "input",
+      source: "rpc",
+      text: '<hc from="workstation/t9 sibling">sibling</hc>',
+    });
+    await h.fire("input", {
+      type: "input",
+      source: "rpc",
+      text: '<hc from="workstation/t2 child">child</hc>',
+    });
+    expect(h.controller.attended()).toBe(true);
+    expect(h.labels.at(-1)).not.toMatchObject({ "herdr.attendance-id": "" });
     await h.fire("input", {
       type: "input",
       source: "extension",
@@ -118,49 +303,131 @@ describe("helper attendance", () => {
     });
   });
 
-  it("marks done once, clears both labels, and includes the timeline and working document", async () => {
-    const h = harness({
+  it("marks done from a real Core labels frame once and includes the working document", async () => {
+    const core = await fakeCore();
+    const h = await harness({
       owner: "herdr:workstation/t1",
+      coreEndpoint: core.endpoint,
       inspection: { workingDocument: "/work/draft.md" },
     });
+    try {
+      await until(() => core.subscribers() === 1);
+      await h.fire("input", { type: "input", source: "rpc", text: "hello" });
+      await until(() => Boolean(core.labels()[ATTENDANCE_ID_LABEL]));
+      const token = core.labels()[ATTENDANCE_ID_LABEL];
+      expect(token).toBeTruthy();
+      if (!token) throw new Error("missing attendance token");
+      await h.controller.setWorkingDocument("/work/current.md");
+      await until(() => core.labels()[WORKING_DOCUMENT_LABEL] === "/work/current.md");
+      // A Core snapshot omitting this terminal is a label outage, not leaving attendance.
+      core.broadcastMissedEmpty();
+      await wait(20);
+      expect(h.controller.attended()).toBe(true);
+      expect(h.sent).toEqual([]);
+      expect(core.labels()[ATTENDANCE_ID_LABEL]).toBe(token);
+      // The user's Mark as done reaches the helper through the real Core labels event.
+      await setTerminalLabels(core.endpoint, "t2", { [ATTENDANCE_REQUEST_LABEL]: token });
+      await until(() => h.sent.length === 1);
+      expect(h.controller.attended()).toBe(false);
+      expect(h.sent[0].to).toBe("herdr:workstation/t1");
+      expect(h.sent[0].text).toContain("User marked helper-fixture as done.");
+      expect(h.sent[0].text).toContain("/work/current.md");
+      await until(
+        () =>
+          core.labels()[ATTENDANCE_ID_LABEL] === "" &&
+          core.labels()[ATTENDANCE_REQUEST_LABEL] === "",
+      );
+      expect(h.sent).toHaveLength(1);
+    } finally {
+      await h.fire("session_shutdown");
+      await core.close();
+    }
+  });
+
+  it("does not consume a Mark as done request when ownership changed or cannot be verified", async () => {
+    const h = await harness({ owner: "herdr:workstation/t1" });
     await h.fire("input", { type: "input", source: "rpc", text: "hello" });
-    const token = h.labels.find((label) => label["herdr.attendance-id"])?.["herdr.attendance-id"];
+    const token = h.labels.find((label) => label[ATTENDANCE_ID_LABEL])?.[ATTENDANCE_ID_LABEL];
     expect(token).toBeTruthy();
     if (!token) throw new Error("missing attendance token");
-    await h.controller.setWorkingDocument("/work/current.md");
+    h.setOwner(undefined);
     await h.controller.request(token);
+    expect(h.controller.attended()).toBe(true);
+    expect(h.sent).toEqual([]);
+    // Ownership transfer invalidates the stretch instead of consuming under the new owner.
+    h.setOwner("herdr:workstation/t9");
     await h.controller.request(token);
     expect(h.controller.attended()).toBe(false);
-    expect(h.service.send).toHaveBeenCalledTimes(1);
-    expect(h.sent[0]).toContain("User marked helper-fixture as done.");
-    expect(h.sent[0]).toContain("working document: /work/current.md");
-    expect(h.sent[0]).toContain("status:");
+    expect(h.sent).toEqual([]);
     expect(h.labels.at(-1)).toMatchObject({
-      "herdr.attendance-id": "",
-      "herdr.attendance-request": "",
+      [ATTENDANCE_ID_LABEL]: "",
+      [ATTENDANCE_REQUEST_LABEL]: "",
     });
-    expect(h.labels.some((label) => label["herdr.working-document"] === "/work/current.md")).toBe(
-      true,
-    );
   });
 
-  it("keeps a failed handoff as a pending session entry for retry", async () => {
-    const h = harness({ owner: "herdr:workstation/t1", sendFails: true });
+  it("keeps a known not-submitted handoff for retry after reload using its recorded owner", async () => {
+    const error = new ResourceError("HERDR_NOT_SUBMITTED", "herdr:workstation/t1", "not-applied");
+    const h = await harness({ owner: "herdr:workstation/t1", sendError: error });
     await h.fire("input", { type: "input", source: "rpc", text: "hello" });
-    const token = h.labels.find((label) => label["herdr.attendance-id"])?.["herdr.attendance-id"];
+    const token = h.labels.find((label) => label[ATTENDANCE_ID_LABEL])?.[ATTENDANCE_ID_LABEL];
     expect(token).toBeTruthy();
     if (!token) throw new Error("missing attendance token");
     await h.controller.request(token);
-    expect(h.controller.attended()).toBe(false);
     const pending = h.entries.find((entry) => entry.customType === "herdr-attendance-handoff");
-    expect(pending?.data).toMatchObject({
-      to: "herdr:workstation/t1",
-      status: "pending",
-    });
+    expect(pending?.data).toMatchObject({ to: "herdr:workstation/t1", status: "pending" });
+    const branch = h.entries.map((entry) => ({
+      type: "custom",
+      customType: entry.customType,
+      data: entry.data,
+    }));
+    const reloaded = await harness({ owner: "herdr:workstation/t1" });
+    await reloaded.fire(
+      "session_start",
+      {},
+      {
+        sessionManager: { getBranch: () => branch },
+      },
+    );
+    await until(() => reloaded.sent.length === 1);
+    expect(reloaded.sent[0].to).toBe("herdr:workstation/t1");
+    expect(reloaded.sent[0].text).toContain("User marked helper-fixture as done.");
   });
 
-  it("restores a persisted attended stretch and clears labels on shutdown", async () => {
-    const h = harness({ owner: "herdr:workstation/t1" });
+  it("never blindly replays a handoff whose delivery outcome is unknown", async () => {
+    const h = await harness({
+      owner: "herdr:workstation/t1",
+      sendError: new Error("socket closed during send"),
+    });
+    await h.fire("input", { type: "input", source: "rpc", text: "hello" });
+    const token = h.labels.find((label) => label[ATTENDANCE_ID_LABEL])?.[ATTENDANCE_ID_LABEL];
+    expect(token).toBeTruthy();
+    if (!token) throw new Error("missing attendance token");
+    await h.controller.request(token);
+    const pending = h.entries.find((entry) => entry.customType === "herdr-attendance-handoff");
+    expect(pending?.data).toMatchObject({ to: "herdr:workstation/t1", status: "unknown" });
+    const branch = h.entries.map((entry) => ({
+      type: "custom",
+      customType: entry.customType,
+      data: entry.data,
+    }));
+    const reloaded = await harness({ owner: "herdr:workstation/t1" });
+    await reloaded.fire(
+      "session_start",
+      {},
+      {
+        sessionManager: { getBranch: () => branch },
+      },
+    );
+    await wait(30);
+    expect(reloaded.sent).toEqual([]);
+  });
+
+  it("preserves a valid Mark as done request on restore and invalidates a transferred owner", async () => {
+    const core = await fakeCore({
+      [ATTENDANCE_ID_LABEL]: "saved-token",
+      [ATTENDANCE_REQUEST_LABEL]: "saved-token",
+    });
+    const h = await harness({ owner: "herdr:workstation/t1", coreEndpoint: core.endpoint });
     const context = {
       sessionManager: {
         getBranch: () => [
@@ -172,18 +439,27 @@ describe("helper attendance", () => {
         ],
       },
     };
-    await h.fire("session_start", {}, context);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(h.controller.attended()).toBe(true);
-    expect(h.labels.at(-1)).toMatchObject({
-      "herdr.attendance-id": "saved-token",
-      "herdr.attendance-request": "",
-    });
-    await h.fire("session_shutdown");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(h.labels.at(-1)).toMatchObject({
-      "herdr.attendance-id": "",
-      "herdr.attendance-request": "",
+    try {
+      await until(() => core.subscribers() === 1);
+      await h.fire("session_start", {}, context);
+      await until(() => h.sent.length === 1);
+      expect(h.sent[0].text).toContain("User marked helper-fixture as done.");
+      expect(h.sent).toHaveLength(1);
+      expect(core.labels()[ATTENDANCE_ID_LABEL]).toBe("");
+      expect(core.labels()[ATTENDANCE_REQUEST_LABEL]).toBe("");
+    } finally {
+      await h.fire("session_shutdown");
+      await core.close();
+    }
+
+    const moved = await harness({ owner: "herdr:workstation/t9" });
+    await moved.fire("session_start", {}, context);
+    await wait(10);
+    expect(moved.controller.attended()).toBe(false);
+    expect(moved.sent).toEqual([]);
+    expect(moved.labels.at(-1)).toMatchObject({
+      [ATTENDANCE_ID_LABEL]: "",
+      [ATTENDANCE_REQUEST_LABEL]: "",
     });
   });
 });
