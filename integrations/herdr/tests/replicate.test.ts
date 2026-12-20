@@ -2644,6 +2644,24 @@ describe("replica watcher", () => {
       replica.withUser = false;
       await settle();
       expect(h.sent).toHaveLength(0);
+      // Mark as done while the helper ended in error also has only the handoff notice.
+      replica.withUser = true;
+      replica.failed = true;
+      replica.status = "error";
+      await settle();
+      replica.withUser = false;
+      await settle();
+      expect(h.sent).toHaveLength(0);
+      // The same holds when the attended stop was a pending question.
+      replica.withUser = true;
+      replica.failed = false;
+      replica.pendingQuestion = "Which file?";
+      replica.status = "waiting";
+      await settle();
+      replica.withUser = false;
+      await settle();
+      expect(h.sent).toHaveLength(0);
+      delete replica.pendingQuestion;
       replica.status = "working";
       replica.busy = true;
       await settle();

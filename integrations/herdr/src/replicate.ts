@@ -1506,8 +1506,10 @@ export class ReplicaWatcher {
         } else if (wasWithUser) {
           wasWithUser = false;
           const ownerWrote = this.waiter.service.recentSend(target.listed, withUserSince);
-          if ((status === "idle" && !ownerWrote) || status === "working") {
-            // Mark as done (idle) uses its own handoff notice; an owner write starts new work.
+          const handoffStop =
+            !ownerWrote && (status === "idle" || status === "error" || status === "waiting");
+          if (!failedWake && (handoffStop || status === "working")) {
+            // Mark as done has its own handoff notice; an owner write starts new work.
             after = current;
             rememberBaseline(current);
             idleSince = undefined;
