@@ -50,7 +50,7 @@ test("a helper tells its owner what the user did in its mini GUI, in order, and 
         call("orphan", { owner: false, expect: 0, actions: [{ action: "stop" }] }),
         assistantMessage([text("Done.", once)]),
       ],
-    }).run("Report what the user did.");
+    }).run('<hc from="workstation/t1">Report what the user did.</hc>');
     await ide.record(result.artifacts.directory);
 
     expect(getToolExecution(result, "owned").isError).toBe(false);
@@ -68,6 +68,42 @@ test("a helper tells its owner what the user did in its mini GUI, in order, and 
     expect(sent[2].message).toContain("stopped");
 
     expect(getToolExecutionDetails(getToolExecution(result, "orphan"))).toEqual({ sent: [] });
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 120000);
+
+// Contract: an untagged message in the helper's own chat starts an attended stretch, so its mini GUI
+// actions stay with the user instead of being forwarded to the owner.
+test("an attended helper drops what the user did in its mini GUI", async () => {
+  const ide = await currentIde();
+  await mkdir(path.join(root, ".tmp"), { recursive: true });
+  const cwd = await mkdtemp(path.join(root, ".tmp", "herdr-user-action-attended-"));
+  try {
+    const result = await new PiIntegrationTest({
+      testName: "herdr-user-action-attended",
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      isolateUserResources: true,
+      rawMode: false,
+      extensions: [ide.extension, path.join(root, "tests/fixtures/user-action-bridge.ts")],
+      tools: ["herdr_user_action_fixture"],
+      timeoutMs: 90000,
+      conversation: [
+        call("attended", {
+          expect: 0,
+          actions: [
+            { action: "send", text: "try the other way" },
+            { action: "stop", turn: 2 },
+          ],
+        }),
+        assistantMessage([text("Done.", once)]),
+      ],
+    }).run("Report what the user did.");
+    await ide.record(result.artifacts.directory);
+
+    expect(getToolExecution(result, "attended").isError).toBe(false);
+    expect(getToolExecutionDetails(getToolExecution(result, "attended"))).toEqual({ sent: [] });
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
