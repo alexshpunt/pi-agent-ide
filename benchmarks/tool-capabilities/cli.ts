@@ -150,6 +150,7 @@ async function coverage(command: string): Promise<Inventory> {
       properties: {
         name: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
         task: { type: "string", minLength: 1 },
+        workingDocument: { type: "string", minLength: 1 },
       },
       required: ["name", "task"],
     },
@@ -171,6 +172,7 @@ async function coverage(command: string): Promise<Inventory> {
         },
         fallbackModel: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] },
         folder: { type: "string", minLength: 1 },
+        workingDocument: { type: "string", minLength: 1 },
         askUser: { type: "boolean" },
       },
       required: ["name", "task", "profile"],
