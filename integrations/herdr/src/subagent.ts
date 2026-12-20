@@ -127,6 +127,13 @@ export function registerSubagent(
             description: "Absolute folder the sub-agent works in. Default: your directory.",
           }),
         ),
+        workingDocument: Type.Optional(
+          Type.String({
+            minLength: 1,
+            description:
+              "Path of the document the sub-agent keeps current; shown in stop, handoff and exit notices.",
+          }),
+        ),
         machine: Type.Optional(
           Type.String({
             description:
@@ -188,6 +195,9 @@ export function registerSubagent(
         );
       if (!params.task.trim())
         throw failure("HERDR_INVALID_TASK", "herdr:", "Describe the sub-agent's task.");
+      const workingDocument = params.workingDocument?.trim() || undefined;
+      if (workingDocument && /[\r\n]/u.test(workingDocument))
+        throw failure("HERDR_INVALID_PATH", "herdr:", "Give a single-line working-document path.");
       const askUser = !headless && params.askUser === true;
       const folder = params.folder ?? ctx.cwd;
       if (!path.isAbsolute(folder) && !/^[A-Za-z]:[\\/]/u.test(folder))
@@ -275,6 +285,8 @@ export function registerSubagent(
           source,
           `Sub-agent ${params.name} in ${source} did not start (${outcome}${detail}). Read it for the error and close it with delete.`,
         );
+      if (workingDocument)
+        await watcher.service.setWorkingDocument(receipt.terminal, workingDocument);
       const details: SubagentDetails = {
         terminal: receipt.terminal,
         name: params.name,
@@ -284,6 +296,7 @@ export function registerSubagent(
         profile: params.profile,
         folder,
         outcome,
+        ...(workingDocument && { workingDocument }),
         herdrReceipts: receipts,
         ...(askUser ? { askUser: true as const } : {}),
         ...(typeof receipt.model === "string" ? { model: receipt.model } : {}),
@@ -297,6 +310,7 @@ export function registerSubagent(
           kind: "subagent",
           since,
           restored: false,
+          ...(workingDocument && { workingDocument }),
         },
         ctx.cwd,
       );

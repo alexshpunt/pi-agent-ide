@@ -28,6 +28,7 @@ import {
   address,
   failure,
   historyText,
+  sameTerminal,
   subtreeAddress,
   subtreeSummary,
   type RecoveryReceipt,
@@ -42,6 +43,7 @@ import { parkedAddress } from "./parked.ts";
 import { registerRecovery } from "./recovery.ts";
 import { registerCheckpoint } from "./checkpoint.ts";
 import { registerUserActions } from "./user-action.ts";
+import { registerAttendance, workingDocumentAddress } from "./attendance.ts";
 import { registerReloadAll } from "./reload-all.ts";
 import { registerOpenForms } from "./open-forms.ts";
 
@@ -93,7 +95,8 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
     owner = "stopped";
   });
   const service = new HerdrService(pi, () => owner);
-  registerUserActions(pi, service);
+  const attendance = registerAttendance(pi, service);
+  registerUserActions(pi, service, undefined, () => attendance.attended());
   registerRecovery(pi);
   registerAgentIdeSettings(pi, "pi-agent-herdr", [
     {
@@ -464,6 +467,37 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 "Write a plain text message with path and content.",
               );
             const receipts: RecoveryReceipt[] = [];
+            const docTerminal = workingDocumentAddress(source);
+            if (docTerminal) {
+              if (!service.terminalId || !sameTerminal(docTerminal, service.terminalId))
+                throw failure(
+                  "HERDR_INVALID_ADDRESS",
+                  source,
+                  "Write a working document to your own herdr:<terminal>/working-document.",
+                );
+              let working: { path: string; labelApplied: boolean };
+              try {
+                working = await attendance.setWorkingDocument(input.content);
+              } catch (error) {
+                throw failure(
+                  "HERDR_INVALID_PATH",
+                  source,
+                  error instanceof Error ? error.message : String(error),
+                );
+              }
+              return {
+                source,
+                summary: working.labelApplied
+                  ? `Working document set to ${working.path}.`
+                  : `Working document saved as ${working.path} in this session, but its Herdr label could not be updated.`,
+                data: {
+                  kind: "herdr-working-document",
+                  path: working.path,
+                  effect: working.labelApplied ? "applied" : "unknown",
+                },
+                script: { source, path: working.path },
+              };
+            }
             if (await service.isBroadcast(source)) {
               const outcomes = await service.broadcast(source, input.content, receipts);
               return {

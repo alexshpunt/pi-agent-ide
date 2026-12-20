@@ -20,9 +20,9 @@ After the agents, `herdr:` lists your parked helpers under `Parked:`, one line e
 
 The timeline starts at the last assistant reply and includes subsequent reasoning and calls. Calls marked `(running)` or `(failed)` describe their current state. Tool results appear in history only. An unchanged reply is replaced with a short notice on a repeated read. Reloading Pi clears this per-session cursor.
 
-An agent that is `asleep` has no running Pi process but retains its session. `waking` means Herdr is starting Pi again. Both statuses show the last known status and when the agent fell asleep, if Herdr recorded them. If wake failed, the timeline shows the reason. Neither status is `exited`.
+An agent that is `asleep` has no running Pi process but retains its session. `waking` means Herdr is starting Pi again. Both statuses show the last known status and when the agent fell asleep, if Herdr recorded them. If wake failed, the timeline shows the reason. Neither status is `exited`. A timeline and stop or exit notice also show the helper's current working-document path when it has one.
 
-Other statuses are `exited`, `waiting` for the user's answer, `working`, `error`, and `idle`, in that priority. A waiting read includes the question and options. A recorded error is shown with its timeline, cut to about 300 characters with both ends kept. Once you have read an error and the idle agent has replied after it, later reads and stop notices leave it out; a new or unanswered error is shown again.
+Other statuses are `exited`, `with user` while the user is chatting in a helper's own conversation, `waiting` for the user's answer, `working`, `error`, and `idle`, in that priority. A waiting read includes the question and options. While a helper is `with user`, its own stops, errors and questions stay in its conversation and do not wake the owner; only an exit or a failed wake still reaches the owner. The user can mark the helper as done from its menu; the helper then sends one waking handoff message with its timeline and current working document, and its further stops go to the owner as usual. A recorded error is shown with its timeline, cut to about 300 characters with both ends kept. Once you have read an error and the idle agent has replied after it, later reads and stop notices leave it out; a new or unanswered error is shown again.
 
 Agent lists and list searches use the same status words. Herdr's `blocked` maps to `waiting` and `done` maps to `idle`. An open dialog can keep a timeline waiting while the agent works in the background; an untitled dialog asks you to answer in Pi. Codemode calls omit their scripts from the compact timeline; read history for their full arguments.
 
@@ -35,6 +35,8 @@ The `herdr-read-budget` IDE setting defaults to 3000 characters and accepts inte
 Followed replicas, sub-agents and tamed helpers send one reminder when they remain idle after their stop notice. The `herdr-idle-reminder-seconds` IDE setting defaults to 300; set it to 0 to disable reminders. A helper that resumes work can generate another reminder after its next stop. A helper waiting for a user's answer does not generate an idle reminder. A reminder is one line: the helper's address, how long it has been stopped and what it waits for. Its timeline is the one in the stop notice before it.
 
 Read the timeline in a stop notice. A notice from one helper names it in its message tag and first line only. Answer questions the helper sends you or steer it back to unfinished parts of its assignment. Let it wait only for a concrete reason, such as a pending check for that assignment. If it has finished, check the result and follow [Closing](#closing).
+
+A helper with the user is not reporting to its owner. Typing in the helper's chat (interactive input or an untagged RPC message) starts an attended stretch; an owner message ends it. While attended, per-message GUI actions are not forwarded and stops are not delivered, including errors and questions. An exit or failed wake is still delivered. The helper's current working document is the last value set by its owner at launch (`workingDocument` on `replicate` or `subagent`) or written by the helper to its own `herdr:<terminal>/working-document`; setting it again replaces the previous path.
 
 ## Stop notices
 
@@ -82,7 +84,7 @@ By default the call waits. A new message to you during the wait moves it to the 
 
 ## Replicas
 
-`replicate({name, task})` copies your current session and starts the copy in its own Herdr space, with the same model, thinking level and directory. The copy receives a task message: it is a replica, completes only its assignment, changes only the files the assignment covers, does not commit or change Git state, does not ask the user, and stops with a final message about what it did, the files it changed and what is left. The tool returns the replica's address, such as `herdr:workstation/t9`.
+`replicate({name, task, workingDocument})` copies your current session and starts the copy in its own Herdr space, with the same model, thinking level and directory. The optional `workingDocument` is a single-line path shown in its stop, handoff and exit notices and may be changed by the helper. The copy receives a task message: it is a replica, completes only its assignment, changes only the files the assignment covers, does not commit or change Git state, does not ask the user, and stops with a final message about what it did, the files it changed and what is left. The tool returns the replica's address, such as `herdr:workstation/t9`.
 
 There is no worktree, branch or automatic join: the replica's changes appear in your directory as it makes them. Give each replica that changes files its own area, and commit the combined result yourself after checking it.
 

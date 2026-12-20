@@ -29,6 +29,14 @@ export interface StopFrame {
   wake: boolean;
   /** Live agents the exited helper owned: nobody follows them now. */
   orphans?: DescendantNode[];
+  /** The helper's current working-document path. */
+  workingDocument?: string;
+}
+
+/** One line naming the working document when the helper has one. */
+export function workingDocumentLine(path: string | undefined): string | undefined {
+  const trimmed = path?.trim();
+  return trimmed ? `Working document: ${trimmed}` : undefined;
 }
 
 /** The live descendants an exited helper left behind, and what its owner can do about them. */
@@ -54,18 +62,29 @@ export function stopHead(frame: StopFrame): string {
 
 /** Last line of a stop notice: what the parent can do now. */
 export function stopHint(frame: StopFrame): string {
+  const doc = workingDocumentLine(frame.workingDocument ?? frame.value?.inspection.workingDocument);
   if (frame.failedWake)
-    return `The helper is still asleep and followed. Read ${frame.source} before retrying.`;
+    return [doc, `The helper is still asleep and followed. Read ${frame.source} before retrying.`]
+      .filter(Boolean)
+      .join("\n");
   if (frame.final) {
     const guidance = frame.closed ? closedHelperGuidance : exitedHelperGuidance;
-    return frame.orphans?.length
-      ? `${guidance}\n${orphanNote(frame.source, frame.orphans)}`
-      : guidance;
+    return [
+      doc,
+      frame.orphans?.length ? `${guidance}\n${orphanNote(frame.source, frame.orphans)}` : guidance,
+    ]
+      .filter(Boolean)
+      .join("\n");
   }
-  if (frame.status === "waiting") return waitingHelperGuidance;
-  if (frame.status === "interrupted by shutdown")
-    return "Herdr continues the interrupted turn on recovery; do not send the task again.";
-  return frame.wake ? stoppedHelperGuidance : quietHelperGuidance;
+  const guidance =
+    frame.status === "waiting"
+      ? waitingHelperGuidance
+      : frame.status === "interrupted by shutdown"
+        ? "Herdr continues the interrupted turn on recovery; do not send the task again."
+        : frame.wake
+          ? stoppedHelperGuidance
+          : quietHelperGuidance;
+  return [doc, guidance].filter(Boolean).join("\n");
 }
 
 /**
