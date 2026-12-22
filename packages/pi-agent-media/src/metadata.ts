@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { finiteNumber, mainStreams, runFfprobe, type ProbeData } from "./probe.ts";
+import { finiteNumber, mainStreams, runFfprobe } from "./probe.ts";
 
 const PROBE_TIMEOUT_MS = 15_000;
 
@@ -33,19 +33,25 @@ export async function probeMediaBytes(
   bytes: Uint8Array,
   options: MediaMetadataOptions = {},
 ): Promise<MediaMetadata> {
-  const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
-  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-
   // A file rather than a pipe: ffprobe has to seek to an index at the end of an MP4.
   const directory = await mkdtemp(join(tmpdir(), "pi-agent-media-probe-"));
-  let data: ProbeData;
   try {
     const path = join(directory, "source");
     await writeFile(path, bytes);
-    data = await runFfprobe(path, { ffprobePath: "ffprobe", env: process.env, signal });
+    return await probeMediaFile(path, options);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+/** Read container and stream metadata of a local file without loading or decoding it. */
+export async function probeMediaFile(
+  path: string,
+  options: MediaMetadataOptions = {},
+): Promise<MediaMetadata> {
+  const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const data = await runFfprobe(path, { ffprobePath: "ffprobe", env: process.env, signal });
 
   const { video, audio } = mainStreams(data);
   return {

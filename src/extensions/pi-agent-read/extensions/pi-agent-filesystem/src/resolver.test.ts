@@ -5,7 +5,7 @@ import path from "node:path";
 import { ResourceError } from "pi-agent-resource";
 import { afterEach, expect, test } from "vitest";
 
-import { createFilesystemWriteResolver } from "./resolver.ts";
+import { createFilesystemReadResolver, createFilesystemWriteResolver } from "./resolver.ts";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -63,6 +63,58 @@ test("creating a file refuses to replace a peer's creation after observing absen
   });
   expect(await readFile(filePath, "utf8")).toBe("their new file\n");
 });
+
+test("a write refuses a changed file also when the host could convert it from its path", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "pi-agent-filesystem-"));
+  directories.push(directory);
+  const filePath = path.join(directory, "shared.txt");
+  await writeFile(filePath, "first\n");
+  const fromPath = createFilesystemWriteResolver({
+    convert: () => Promise.resolve([{ type: "text", text: "from bytes" }]),
+    convertFile: () => Promise.resolve([{ type: "text", text: "from the path" }]),
+  });
+  const attempt = await fromPath.tryResolve(filePath, { cwd: directory });
+  if (attempt.kind !== "resolved" || attempt.resource.write === undefined)
+    throw new Error("not a writable file");
+  await attempt.resource.read?.({});
+  await writeFile(filePath, "their edit\n");
+
+  await expect(
+    attempt.resource.write([{ type: "text", text: "my edit\n" }], {}),
+  ).rejects.toMatchObject({ code: "RESOURCE_CHANGED", effect: "not-applied" });
+  expect(await readFile(filePath, "utf8")).toBe("their edit\n");
+});
+
+test("a slow conversion from the path does not hold back a write of the file", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "pi-agent-filesystem-"));
+  directories.push(directory);
+  const filePath = path.join(directory, "shared.txt");
+  await writeFile(filePath, "first\n");
+  // The conversion from the path stays pending until the write is done.
+  let finishProbe = (_text: string): void => undefined;
+  const probe = new Promise<string>((resolve) => (finishProbe = resolve));
+  let probeStarted = (): void => undefined;
+  const probing = new Promise<void>((resolve) => (probeStarted = resolve));
+  const host = {
+    convert: () => Promise.resolve([{ type: "text" as const, text: "from bytes" }] as const),
+    convertFile: async () => {
+      probeStarted();
+      return [{ type: "text" as const, text: await probe }] as const;
+    },
+  };
+  const reader = await createFilesystemReadResolver(host).tryResolve(filePath, { cwd: directory });
+  const writer = await createFilesystemWriteResolver(host).tryResolve(filePath, { cwd: directory });
+  if (reader.kind !== "resolved" || writer.kind !== "resolved") throw new Error("not resolved");
+  const reading = reader.resource.read?.({});
+  await probing;
+
+  await writer.resource.write?.([{ type: "text", text: "second\n" }], {});
+
+  expect(await readFile(filePath, "utf8")).toBe("second\n");
+  finishProbe("from the path");
+  await expect(reading).resolves.toEqual([{ type: "text", text: "from the path" }]);
+});
+
 test("a directory read lists its entries; directory names end with a slash", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "pi-agent-filesystem-"));
   directories.push(directory);

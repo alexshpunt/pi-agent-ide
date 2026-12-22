@@ -31,9 +31,10 @@ budgets belong to the caller.
 
 ## Metadata
 
-`probeMediaBytes(bytes, { signal? })` reads the container, duration and the main video and audio
-streams of already acquired bytes with `ffprobe`, without decoding media. It uses a temporary
-file, the same format whitelist as extraction and a 15 s deadline.
+`probeMediaFile(path, { signal? })` reads the container, duration and the main video and audio
+streams of a local file with `ffprobe`, without loading or decoding it.
+`probeMediaBytes(bytes, { signal? })` does the same for already acquired bytes through a temporary
+file. Both use the same format whitelist as extraction and a 15 s deadline.
 
 ## Limits and failure
 
