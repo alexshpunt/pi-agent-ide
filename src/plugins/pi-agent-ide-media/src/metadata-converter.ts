@@ -41,6 +41,7 @@ export function createMediaMetadataConverter(current: () => MediaRouteSupport): 
     }
     return { kind: "converted", content: [{ type: "text", text: lines.join("\n") }] };
   };
+
   return {
     id: "media-metadata",
     description: "Audio or video metadata; listen and watch deliver the content.",

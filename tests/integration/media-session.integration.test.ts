@@ -259,6 +259,7 @@ test("read of a local or HTTP media file on the media route points to the tools"
     }
   });
 }, 180_000);
+
 test("read of a local media file over 2 GiB answers from its path without loading it", async () => {
   await withMediaSession(async ({ cwd, fake, pi }) => {
     // Sparse files: past the 2 GiB limit of Node's `readFile`, a few KiB on disk.

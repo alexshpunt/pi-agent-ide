@@ -83,9 +83,11 @@ function resolveFilesystemSource(
         entries = names;
       });
     // A writable resource always loads the bytes: a later write compares the file with them.
-    const host =
-      capability === "read" ? contentHost : { convert: contentHost.convert.bind(contentHost) };
-    return readFilesystemContent(filePath, host, signal, (bytes) => {
+    if (capability === "read") {
+      const content = await convertFromPath(filePath, contentHost, signal);
+      if (content !== undefined) return content;
+    }
+    return readFilesystemContent(filePath, contentHost, signal, (bytes) => {
       sourceBytes = bytes;
     }).catch((error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") sourceBytes = null;
@@ -171,26 +173,24 @@ async function readFilesystemContent(
   capture: (bytes: Uint8Array) => void,
 ) {
   throwIfAborted(signal);
-  const context = signal === undefined ? {} : { signal };
   // A write truncates the file before it writes the new text; reading under the same lock never
   // sees another Pi process's half-written file.
-  const acquired = await withFileWriteLock(filePath, signal, async () => {
-    const content = await convertFromPath(filePath, contentHost, signal);
-    if (content !== undefined) return { content };
-    return {
-      bytes: await readFile(filePath, {
-        encoding: null,
-        ...(signal !== undefined && { signal }),
-      }),
-    };
-  });
+  const bytes = await withFileWriteLock(filePath, signal, () =>
+    readFile(filePath, {
+      encoding: null,
+      ...(signal !== undefined && { signal }),
+    }),
+  );
   throwIfAborted(signal);
-  if (acquired.content !== undefined) return acquired.content;
-  capture(acquired.bytes);
-  return contentHost.convert({ source: filePath, bytes: acquired.bytes }, context);
+  capture(bytes);
+  return contentHost.convert({ source: filePath, bytes }, signal === undefined ? {} : { signal });
 }
 
-/** Content of a file a converter opens by itself; undefined when the file has to be loaded. */
+/**
+ * Content of a file a converter opens by itself; undefined when the file has to be loaded. It
+ * takes no write lock: the lock guards text writes, which no converter claims from a path, and a
+ * probe can outlast the age at which another process breaks the lock.
+ */
 async function convertFromPath(
   filePath: string,
   contentHost: FilesystemContentHost,
@@ -201,19 +201,23 @@ async function convertFromPath(
   // such as a missing file are left to the read that follows.
   const stats = await stat(filePath).catch(() => undefined);
   if (!stats?.isFile()) return undefined;
-  const head = Buffer.alloc(Math.min(stats.size, CONTENT_FILE_HEAD_BYTES));
+  const head = await readFileHead(filePath, Math.min(stats.size, CONTENT_FILE_HEAD_BYTES));
+  throwIfAborted(signal);
+  return contentHost.convertFile(
+    { source: filePath, path: filePath, size: stats.size, head },
+    signal === undefined ? {} : { signal },
+  );
+}
+
+async function readFileHead(filePath: string, length: number): Promise<Uint8Array> {
+  const head = Buffer.alloc(length);
   const handle = await open(filePath, "r");
-  let length: number;
   try {
-    length = (await handle.read(head, 0, head.length, 0)).bytesRead;
+    const { bytesRead } = await handle.read(head, 0, length, 0);
+    return head.subarray(0, bytesRead);
   } finally {
     await handle.close();
   }
-  throwIfAborted(signal);
-  return contentHost.convertFile(
-    { source: filePath, path: filePath, size: stats.size, head: head.subarray(0, length) },
-    signal === undefined ? {} : { signal },
-  );
 }
 
 function isFilesystemSource(source: string): boolean {
