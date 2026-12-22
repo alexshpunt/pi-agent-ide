@@ -20,6 +20,9 @@ const SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/i;
 const GLOBAL_TYPE_CONFIGURATION =
   /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig[^/]*\.json)$/;
 const PACKAGE_TYPE_CONFIGURATION = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$/;
+/** Paths that can leave a test file without a runner. */
+const TEST_RUNNER_INPUT =
+  /\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)(?:vitest[^/]*\.config\.[cm]?[jt]s|package\.json)$/;
 
 function readManifest(root: string, directory: string): Manifest {
   return JSON.parse(readFileSync(path.join(root, directory, "package.json"), "utf8")) as Manifest;
@@ -116,6 +119,9 @@ export function planChecks(paths: string[], root = process.cwd()): Check[] {
   affectedPackageNames(workspace, affectedNames);
 
   const commands: Check[] = [];
+  if (paths.some((name) => TEST_RUNNER_INPUT.test(name))) {
+    commands.push({ args: ["run", "check:test-runners"] });
+  }
   if (lintPaths.length > 0) {
     // Explicit file arguments can change Oxlint's type-aware results.
     commands.push({
