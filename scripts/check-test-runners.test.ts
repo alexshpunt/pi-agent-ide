@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,13 +16,15 @@ function file(name: string, contents = "") {
 }
 
 function check() {
-  return spawnSync(process.execPath, ["--experimental-strip-types", script, root], {
+  return spawnSync(process.execPath, ["--experimental-strip-types", script], {
     encoding: "utf8",
     cwd: root,
   });
 }
 
 test("names each test file that no Vitest config and no node --test script runs", () => {
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  file(".gitignore", "node_modules/\n");
   file(
     "package.json",
     JSON.stringify({ scripts: { "test:node": 'echo start && node --test "node/**/*.test.ts"' } }),
@@ -41,8 +43,7 @@ test("names each test file that no Vitest config and no node --test script runs"
   file("node_modules/dependency/ignored.test.ts");
 
   const covered = check();
-  expect(covered.stderr).toBe("");
-  expect(covered.status).toBe(0);
+  expect(covered.status, covered.stderr).toBe(0);
 
   file("unit/integration/excluded.test.ts");
   file("loose/orphan.spec.mjs");

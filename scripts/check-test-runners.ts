@@ -1,24 +1,33 @@
 // Fails when a test file is matched by no Vitest config and no `node --test` script, so that
 // nothing would ever run it. The coverage comes from those configs and scripts themselves.
-import { globSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { createVitest } from "vitest/node";
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const VITEST_CONFIG = /^vitest(?:\.[\w-]+)*\.config\.[cm]?[jt]s$/u;
+const manifestSchema = Type.Object({
+  scripts: Type.Optional(Type.Record(Type.String(), Type.String())),
+});
 
-const root = realpathSync(process.argv[2] ?? process.cwd());
+const root = process.cwd();
 
-/** Every file of the repository, without dependencies, build output and dot directories. */
-function repositoryFiles(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const file = path.join(directory, entry.name);
-    if (!entry.isDirectory()) return [file];
-    const skipped =
-      entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === "dist";
-    return skipped ? [] : repositoryFiles(file);
-  });
+/** Every tracked and untracked file of the repository that is not ignored. */
+function repositoryFiles(): string[] {
+  return (
+    execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+      encoding: "utf8",
+    })
+      .split("\0")
+      .filter(Boolean)
+      .map((file) => path.resolve(root, file))
+      // The index still lists a file that was deleted without staging the deletion.
+      .filter((file) => existsSync(file))
+  );
 }
 
 async function vitestFiles(config: string): Promise<string[]> {
@@ -33,9 +42,9 @@ async function vitestFiles(config: string): Promise<string[]> {
 
 /** Files named by the `node --test` commands among the scripts of one package.json. */
 function nodeTestFiles(manifest: string): string[] {
-  const { scripts = {} } = JSON.parse(readFileSync(manifest, "utf8")) as {
-    scripts?: Record<string, string>;
-  };
+  const parsed: unknown = JSON.parse(readFileSync(manifest, "utf8"));
+  if (!Value.Check(manifestSchema, parsed)) throw new Error(`Invalid scripts in ${manifest}`);
+  const { scripts = {} } = parsed;
   const directory = path.dirname(manifest);
   return Object.values(scripts)
     .flatMap((script) => script.split(/&&|\|\||;/u))
@@ -51,7 +60,7 @@ function nodeTestFiles(manifest: string): string[] {
     });
 }
 
-const files = repositoryFiles(root);
+const files = repositoryFiles();
 const covered = new Set(
   files.filter((file) => path.basename(file) === "package.json").flatMap(nodeTestFiles),
 );
