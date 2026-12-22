@@ -504,7 +504,6 @@ Use **Diff presentation** in the Agent IDE settings UI to choose Full, Compact, 
 | `ide.lint`      | Lint toolchain integration                       |
 | `ide.changes`   | Git changes, staging, and undo support           |
 | `ide.lsp`       | `lsp_search`, diagnostics, and compiler feedback |
-| `ide.media`     | `listen`, `watch` and media `read` metadata      |
 
 ## Dependency examples
 

@@ -7,7 +7,6 @@ import {
 } from "pi-agent-resource";
 
 import { type BrowserHtmlLoader, createSystemBrowserHtmlLoader } from "./browser-loader.ts";
-import { createWebOperationSignal, sendWebRequest } from "./acquire.ts";
 
 type WebContentHost = Pick<ContentHost, "convert">;
 
@@ -109,12 +108,23 @@ async function readWebContent(
   settings: ResolverSettings,
   parentSignal: AbortSignal | undefined,
 ): Promise<AgentContent> {
-  const operation = createWebOperationSignal(parentSignal, settings.timeoutMs);
+  const operation = createOperationSignal(parentSignal, settings.timeoutMs);
   let browserEligible = true;
 
   try {
     operation.signal.throwIfAborted();
-    const response = await sendWebRequest(url, operation.signal, settings.fetchResource);
+    const response = await settings.fetchResource(url, {
+      method: "GET",
+      redirect: "follow",
+      signal: operation.signal,
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (compatible; Pi-LPT/1.0; +https://github.com/alexshpunt/sasha-pi)",
+        Accept:
+          "text/html,application/xhtml+xml,application/pdf,application/json,text/plain,image/*,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.5",
+      },
+    });
 
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -206,7 +216,7 @@ async function readBrowserContent(
   settings: ResolverSettings,
   parentSignal: AbortSignal | undefined,
 ): Promise<AgentContent> {
-  const operation = createWebOperationSignal(parentSignal, settings.timeoutMs);
+  const operation = createOperationSignal(parentSignal, settings.timeoutMs);
 
   try {
     operation.signal.throwIfAborted();
@@ -367,8 +377,57 @@ function isEmptyTextContent(content: AgentContent): boolean {
   return content.every((block) => block.type === "text" && block.text.trim().length === 0);
 }
 
+interface OperationSignal {
+  readonly signal: AbortSignal;
+  dispose(): void;
+}
+
+function createOperationSignal(
+  parent: AbortSignal | undefined,
+  timeoutMs: number,
+): OperationSignal {
+  const controller = new AbortController();
+  const abortFromParent = (): void => {
+    controller.abort(abortReason(parent));
+  };
+  const timeout = setTimeout(() => {
+    controller.abort(timeoutError(timeoutMs));
+  }, timeoutMs);
+  timeout.unref();
+
+  if (parent?.aborted === true) {
+    abortFromParent();
+  } else {
+    parent?.addEventListener("abort", abortFromParent, { once: true });
+  }
+
+  return {
+    signal: controller.signal,
+    dispose(): void {
+      clearTimeout(timeout);
+      parent?.removeEventListener("abort", abortFromParent);
+    },
+  };
+}
+
 function claimsHttpScheme(source: string): boolean {
   return /^https?:/iu.test(source);
+}
+
+function abortReason(signal: AbortSignal | undefined): Error {
+  return signal?.reason instanceof Error ? signal.reason : abortError();
+}
+
+function abortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+function timeoutError(timeoutMs: number): Error {
+  const error = new Error(`Web read timed out after ${timeoutMs}ms`);
+  error.name = "TimeoutError";
+  return error;
 }
 
 function errorMessage(error: unknown): string {

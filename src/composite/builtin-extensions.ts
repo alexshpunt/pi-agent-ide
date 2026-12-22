@@ -149,10 +149,6 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     "ide.core",
     "read.core",
   ]),
-  builtin("ide.media", () => import("#src/plugins/pi-agent-ide-media/index.ts"), [
-    "ide.core",
-    "read.core",
-  ]),
 ];
 
 /** Defer module loading until the selected built-in is registered. */

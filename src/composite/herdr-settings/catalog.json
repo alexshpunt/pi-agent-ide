@@ -475,13 +475,6 @@
       "description": "Show diagnostic findings through read views and sources.",
       "dependencies": ["ide.core", "read.core"],
       "defaultEnabled": true
-    },
-    {
-      "id": "ide.media",
-      "name": "Audio and video input",
-      "description": "Listen to audio and watch video through routes that support media tool results.",
-      "dependencies": ["ide.core", "read.core"],
-      "defaultEnabled": true
     }
   ],
   "presets": [
@@ -515,8 +508,7 @@
         "ide.processes",
         "ide.debugger",
         "ide.terminal",
-        "ide.diagnostics",
-        "ide.media"
+        "ide.diagnostics"
       ]
     }
   ]
