@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ReplicaWatcher, type ReplicaMessageDetails } from "#herdr/replicate.ts";
 import { HerdrService, PROFILES, address, profilesText } from "#herdr/service.ts";
 import { overlaps, registerSubagent } from "#herdr/subagent.ts";
@@ -307,6 +307,9 @@ describe("subagent", () => {
   });
 
   it("lets a sub-agent ask the user only with askUser and reports its wait for the answer", async () => {
+    // Only a visible session offers askUser; the session running the test may be headless.
+    vi.stubEnv("HERDR_HEADLESS", undefined);
+    onTestFinished(() => void vi.unstubAllEnvs());
     let question: string | undefined;
     const replies = () => ({
       "agent.subagent": () => ({ outcome: "started", terminal: "t5" }),
