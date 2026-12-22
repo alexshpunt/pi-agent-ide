@@ -36,7 +36,10 @@ export default function javaPublicFixture(pi: ExtensionAPI): void {
           .filter((block) => block.type === "text")
           .map((block) => block.text)
           .join("\n");
-        const anchor = /(?:^|\n)(4#[A-F\d]+)\|/u.exec(fileText)?.[1];
+        // Line 4 of the public Java test's program, as its anchored `HASH|text` row.
+        const anchor = fileText
+          .split("\n")
+          .find((line) => line.endsWith("int result = subtotal + 1;"));
         if (anchor === undefined) throw new Error("The Java source read returned no line-4 anchor");
         await call("insert", { path: `${source}/source`, after: anchor, text: "breakpoint" });
         const started = await call("insert", { path: source, text: "start" });
