@@ -96,9 +96,9 @@ In Codemode, a `raw:` Read returns `{ bytes }`, the base64 of every requested by
 
 `listen` gives the model the sound of a local or HTTP(S) audio or video file. `watch` gives it timestamped frames of a video with the sound of the same interval. Both take `source`, `start` and `duration` in seconds; `watch` also takes `fps`. They need FFmpeg and ffprobe.
 
-The tools exist only on a model route that is known to accept the media. Today that is `openai-codex/gpt-6.3-astra` over the Codex Responses API. On other routes `read` of a video or audio file returns its metadata and says that frames and audio are not delivered.
+The tools exist only on a model route that is known to accept the media. Today that is `openai-codex/gpt-6.3-astra` over the Codex Responses API. `read` of a video or audio file, local or HTTP(S), returns its metadata; on other routes it also says that frames and audio are not delivered.
 
-The media goes into the model request beside the tool result, which holds a text receipt: what was sent, which interval it covers, and what was left out and why. The session file and logs never hold the media itself. It is sent again with later requests while the process runs; after a restart or `/reload` only the receipt remains.
+The media goes into the model request beside the tool result, which holds a text receipt: what was sent, which interval it covers, and what was left out and why. The session file and logs never hold the media itself. It is sent again with later requests of the same session; after `/reload`, a fork, a resume or a restart only the receipt remains. When the provider rejects a request that carries media, that media is not sent again.
 
 One tool result carries at most 20 frames within the shared pixel budget, so a long interval lowers `fps` to stay covered. Audio is capped at 300 seconds per call and the whole request at 50 MB.
 

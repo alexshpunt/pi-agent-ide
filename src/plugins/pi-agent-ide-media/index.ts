@@ -174,7 +174,7 @@ export default async function registerIdeMedia(pi: ExtensionAPI): Promise<void> 
           MEDIA_LIMITS.requestBytes -
           MEDIA_LIMITS.requestMarginBytes -
           requestBytes -
-          store.unsentBytes(),
+          store.unmeasuredBytes(),
       },
     });
     const text = receipt(delivery);

@@ -22,8 +22,8 @@ export interface Clip {
   confirmed: boolean;
   /** Part of the last provider request. */
   inRequest: boolean;
-  /** Part of any provider request. */
-  sent: boolean;
+  /** Added after the last provider request, so its size is not measured yet. */
+  unmeasured: boolean;
 }
 
 const REJECTED_NOTE =
@@ -59,7 +59,7 @@ export class MediaStore {
       droppedNote: null,
       confirmed: false,
       inRequest: false,
-      sent: false,
+      unmeasured: true,
     });
     let total = this.#clips.reduce((sum, item) => sum + mediaBytes(item.media), 0);
     for (const item of this.#clips) {
@@ -74,8 +74,11 @@ export class MediaStore {
   }
 
   /** Bytes added since the last request; they are not part of its measured size. */
-  unsentBytes(): number {
-    return this.#clips.reduce((sum, clip) => sum + (clip.sent ? 0 : mediaBytes(clip.media)), 0);
+  unmeasuredBytes(): number {
+    return this.#clips.reduce(
+      (sum, clip) => sum + (clip.unmeasured ? mediaBytes(clip.media) : 0),
+      0,
+    );
   }
 
   framesFor(callId: string): number {
@@ -86,7 +89,7 @@ export class MediaStore {
   requested(clips: ReadonlySet<Clip>): void {
     for (const clip of this.#clips) {
       clip.inRequest = clips.has(clip);
-      if (clip.inRequest) clip.sent = true;
+      clip.unmeasured = false;
     }
   }
 

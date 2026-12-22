@@ -58,9 +58,10 @@ export function isAudioOrVideo(bytes: Uint8Array): boolean {
   if (tag.slice(4, 8) === "ftyp") return !IMAGE_BRANDS.has(tag.slice(8, 12));
   if (tag.startsWith("RIFF")) return tag.slice(8) === "WAVE" || tag.slice(8) === "AVI ";
   if (tag.startsWith("FORM")) return tag.slice(8) === "AIFF" || tag.slice(8) === "AIFC";
+  // The first FLAC block is STREAMINFO, type 0; its top bit only says whether it is also the last.
+  if (tag.startsWith("fLaC")) return ((head[4] ?? 0xff) & 0x7f) === 0;
   if (
     tag.startsWith("OggS\u0000") ||
-    tag.startsWith("fLaC\u0000") ||
     tag.startsWith("\u001a\u0045\u00df\u00a3") ||
     tag.startsWith("FLV\u0001") ||
     tag.startsWith("caff\u0000\u0001") ||

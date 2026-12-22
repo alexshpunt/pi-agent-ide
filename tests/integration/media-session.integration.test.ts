@@ -1,4 +1,6 @@
+import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { requiredValue } from "pi-agent-invariant";
@@ -220,15 +222,40 @@ export default (pi) => pi.registerTool({ name: "listen", label: "Listen", descri
     );
 }, 180_000);
 
-test("read of a media file on the media route points to the tools", async () => {
+test("read of a local or HTTP media file on the media route points to the tools", async () => {
   await withMediaSession(async ({ cwd, fake, pi }) => {
     const bytes = await readFile(path.join(cwd, "clip.mp4"));
-    fake.replies.push({
-      calls: [{ id: "call_media", name: "read", arguments: { path: "clip.mp4" } }],
+    const files = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "video/mp4" });
+      response.end(bytes);
     });
-    await pi.prompt("Read it.");
-    const request = requiredValue(fake.requests.at(-1));
-    expect(outputText(request, "call_media")).toContain(`${bytes.byteLength} bytes`);
-    expect(outputText(request, "call_media")).not.toContain(`${ASTRA.provider}/${ASTRA.modelId}`);
+    files.listen(0, "127.0.0.1");
+    await once(files, "listening");
+    const address = files.address();
+    if (!address || typeof address === "string") throw new Error("Missing file server address");
+    try {
+      fake.replies.push({
+        calls: [
+          { id: "call_local", name: "read", arguments: { path: "clip.mp4" } },
+          {
+            id: "call_url",
+            name: "read",
+            arguments: { path: `http://127.0.0.1:${address.port}/clip.mp4` },
+          },
+        ],
+      });
+      await pi.prompt("Read both.");
+      const request = requiredValue(fake.requests.at(-1));
+      for (const id of ["call_local", "call_url"]) {
+        const text = outputText(request, id);
+        expect(text).toContain(`${bytes.byteLength} bytes`);
+        expect(text).toContain("640x360");
+        expect(text).toContain("watch");
+        expect(text).toContain("listen");
+        expect(text).not.toContain(`${ASTRA.provider}/${ASTRA.modelId}`);
+      }
+    } finally {
+      files.close();
+    }
   });
 }, 180_000);

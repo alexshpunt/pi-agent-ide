@@ -102,6 +102,8 @@ export function fitDelivery(input: {
     frameMissing.push("request size limit");
   }
 
+  // Frames dropped here lower the rate of what the model gets.
+  const kept = extraction.frames.length === 0 ? 1 : frames.length / extraction.frames.length;
   const delivery: Delivery = {
     tool: input.tool,
     source: requested.source,
@@ -115,7 +117,7 @@ export function fitDelivery(input: {
         : {
             sent: frames.length,
             requestedFps: requested.fps,
-            fps: decoded.fps ?? requested.fps,
+            fps: (decoded.fps ?? requested.fps) * kept,
             firstSeconds: frames[0]?.seconds ?? null,
             lastSeconds: frames.at(-1)?.seconds ?? null,
             missing:
@@ -151,7 +153,7 @@ export function receipt(delivery: Delivery): string {
       const rate =
         frames.fps < frames.requestedFps - 1e-6
           ? `${rounded(frames.fps)} per second (lowered from ${rounded(frames.requestedFps)} ` +
-            `to stay within ${MEDIA_LIMITS.frames} frames)`
+            "to fit the limits)"
           : `${rounded(frames.fps)} per second`;
       lines.push(
         `Frames: ${frames.sent} sent, ${rate}, from ${seconds(frames.firstSeconds ?? 0)} ` +

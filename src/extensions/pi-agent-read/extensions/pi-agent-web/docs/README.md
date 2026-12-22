@@ -43,6 +43,8 @@ Failed requests (including HTTP errors, network errors, and timeouts), failed HT
 
 Responses with an explicitly unsupported binary Content-Type do not enter content conversion. The provider reads at most 4 KiB, cancels the body, and returns a successful text report containing the requested URL, safe response headers, attachment metadata, and a hex/ASCII preview. It omits redirect-bearing and cookie headers and never exposes the final signed download URL.
 
+`audio/*` and `video/*` responses up to 32 MiB are the exception: the body is downloaded and offered to the content converters, so a media converter can describe the file. A larger body, or one that no converter takes, gets the same report.
+
 ## Search
 
 `search({ query: "extensions", path: "https://pi.dev/" })` fetches and searches the same converted text as Read. No earlier Read is needed. Results keep the requested URL, including after a redirect.
