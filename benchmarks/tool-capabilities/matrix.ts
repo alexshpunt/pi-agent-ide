@@ -32,7 +32,7 @@ const groups: [string[], string[]][] = [
   // The launch/close cases require a successful close. provider.integration.test.ts
   // checks deadline and size refusals in both native and Codemode deletes.
   [["herdr.helper-broadcast"], ["herdr-helper-broadcast"]],
-  // The fixture requires an explicit askUser boolean; headless schema and inheritance need separate checks.
+  // The fixture requires an explicit askUser boolean; headless inheritance needs a separate check.
   [["herdr.profile-subagent"], ["herdr-subagent"]],
   [["herdr.replicate-message"], ["herdr-replica"]],
   [["herdr.wait-agents"], ["herdr-wait"]],

@@ -9,6 +9,7 @@ import { parseArguments } from "./options.ts";
 import { capabilityCases } from "./cases.ts";
 import { capabilityPrompt } from "./prompts.ts";
 import { capabilityMatrix } from "./matrix.ts";
+import { checkHerdrContracts } from "./herdr-contract.ts";
 import {
   connectorCatalog,
   connectorEnvironment,
@@ -19,7 +20,6 @@ import {
 } from "./connectors.ts";
 import {
   checkCoverage,
-  schemaShape,
   parseEvents,
   validateRoute,
   servedIdentity,
@@ -129,100 +129,12 @@ async function coverage(command: string): Promise<Inventory> {
       "Live tool schemas changed. Review matrix/cases and explicitly record the reviewed contracts.",
     );
   if (problems.length) throw Error(problems.join("\n"));
-  const herdr = await herdrInventory(repository, command);
-  const herdrSchemas: Record<string, unknown> = {
-    park: {
-      type: "object",
-      additionalProperties: false,
-      properties: { terminal: { type: "string", minLength: 1 } },
-      required: ["terminal"],
-    },
-    restore: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        bookmark: { type: "string", minLength: 1 },
-        message: { type: "string", minLength: 1 },
-      },
-      required: ["bookmark"],
-    },
-    replicate: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        name: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
-        task: { type: "string", minLength: 1 },
-        workingDocument: { type: "string", minLength: 1 },
-      },
-      required: ["name", "task"],
-    },
-    subagent: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        name: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
-        task: { type: "string", minLength: 1 },
-        profile: { type: "string", minLength: 1 },
-        requestId: { type: "string", minLength: 1 },
-        machine: { type: "string" },
-        model: { type: "string", minLength: 1 },
-        thinking: {
-          anyOf: ["off", "minimal", "low", "medium", "high", "xhigh"].map((value) => ({
-            type: "string",
-            const: value,
-          })),
-        },
-        fallbackModel: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] },
-        folder: { type: "string", minLength: 1 },
-        workingDocument: { type: "string", minLength: 1 },
-        askUser: { type: "boolean" },
-      },
-      required: ["name", "task", "profile"],
-    },
-    tame: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        terminal: { type: "string", minLength: 1 },
-        action: {
-          anyOf: [
-            { type: "string", const: "claim" },
-            { type: "string", const: "release" },
-            { type: "string", const: "status" },
-          ],
-        },
-      },
-      required: ["terminal"],
-    },
-    wait_for_agents: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        path: {
-          anyOf: [
-            { type: "string", minLength: 1 },
-            { type: "array", items: { type: "string", minLength: 1 }, minItems: 1, maxItems: 20 },
-          ],
-        },
-        background: { type: "boolean" },
-      },
-      required: ["path"],
-    },
-  };
-  if (herdr.tools.length !== Object.keys(herdrSchemas).length)
-    throw Error("Herdr inventory is incomplete");
-  for (const tool of herdr.tools) {
-    if (JSON.stringify(tool.parameters) !== JSON.stringify(schemaShape(herdrSchemas[tool.name])))
-      throw Error(`Herdr schema changed: ${tool.name}`);
-    if (tool.name !== "wait_for_agents" && tool.exposure !== "direct")
-      throw Error(`Herdr direct tool exposure changed: ${tool.name}`);
-    if (
-      tool.name === "wait_for_agents" &&
-      (tool.namespace !== "Herdr" || tool.exposure !== "deferred")
-    )
-      throw Error("Herdr wait discovery changed");
-  }
-  console.log(`Herdr inventory: ${herdr.tools.length} tools. No model calls.`);
+  const herdrTools = await checkHerdrContracts((headless) =>
+    herdrInventory(repository, command, headless),
+  );
+  console.log(
+    `Herdr inventory: ${herdrTools} tools, visible and headless sessions. No model calls.`,
+  );
   const webSearch = await webSearchInventory(repository, command);
   const webFields: Record<string, string[]> = {
     web_search: ["query", "limit", "background"],
