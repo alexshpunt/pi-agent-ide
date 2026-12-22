@@ -1,15 +1,14 @@
-import { stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-import { MediaDecodeError, MediaSourceError } from "./contract.ts";
+import { MediaDecodeError } from "./contract.ts";
 import { runTool } from "./process.ts";
 
 const MEDIA_FORMAT_WHITELIST =
   "aac,ac3,aiff,alac,amr,ape,asf,avi,caf,flac,flv,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mp3,mpeg,mpegts,ogg,wav,wv";
 
 export interface MediaMetadataOptions {
-  readonly cwd?: string;
   readonly signal?: AbortSignal;
   readonly ffprobePath?: string;
   readonly env?: NodeJS.ProcessEnv;
@@ -28,7 +27,6 @@ export interface MediaProbeStream {
 }
 
 export interface MediaMetadata {
-  readonly source: string;
   readonly container: string | null;
   readonly durationSeconds: number | null;
   readonly startSeconds: number;
@@ -62,53 +60,51 @@ interface ProbeData {
   readonly streams?: readonly ProbeStreamData[];
 }
 
-/** Read container and stream metadata without decoding frames or audio. */
-export async function probeMediaMetadata(
-  source: string,
+/** Read container and stream metadata of already acquired bytes without decoding media. */
+export async function probeMediaBytes(
+  bytes: Uint8Array,
   options: MediaMetadataOptions = {},
 ): Promise<MediaMetadata> {
-  const cwd = options.cwd ?? process.cwd();
-  const sourcePath = source.startsWith("~/")
-    ? join(homedir(), source.slice(2))
-    : resolve(cwd, source);
-  let info;
-  try {
-    info = await stat(sourcePath);
-  } catch (error) {
-    throw new MediaSourceError(`Media source does not exist: ${sourcePath}`, { cause: error });
-  }
-  if (!info.isFile()) throw new MediaSourceError(`Expected a regular media file: ${sourcePath}`);
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 15_000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-  const result = await runTool(
-    options.ffprobePath ?? "ffprobe",
-    [
-      "-v",
-      "error",
-      "-hide_banner",
-      "-protocol_whitelist",
-      "file",
-      "-format_whitelist",
-      MEDIA_FORMAT_WHITELIST,
-      "-of",
-      "json",
-      "-show_format",
-      "-show_streams",
-      sourcePath,
-    ],
-    {
-      signal,
-      env: options.env ?? process.env,
-      toolLabel: "ffprobe",
-      maxStdoutBytes: 8 * 1024 * 1024,
-    },
-  );
+  // A file rather than a pipe: ffprobe has to seek to an index at the end of an MP4.
+  const directory = await mkdtemp(join(tmpdir(), "pi-agent-media-probe-"));
+  let result;
+  try {
+    const path = join(directory, "source");
+    await writeFile(path, bytes);
+    result = await runTool(
+      options.ffprobePath ?? "ffprobe",
+      [
+        "-v",
+        "error",
+        "-hide_banner",
+        "-protocol_whitelist",
+        "file",
+        "-format_whitelist",
+        MEDIA_FORMAT_WHITELIST,
+        "-of",
+        "json",
+        "-show_format",
+        "-show_streams",
+        path,
+      ],
+      {
+        signal,
+        env: options.env ?? process.env,
+        toolLabel: "ffprobe",
+        maxStdoutBytes: 8 * 1024 * 1024,
+      },
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
   let data: ProbeData;
   try {
     data = JSON.parse(Buffer.from(result.stdout).toString("utf8")) as ProbeData;
   } catch (error) {
     throw new MediaDecodeError(
-      `ffprobe returned invalid JSON for ${sourcePath}: ${error instanceof Error ? error.message : String(error)}`,
+      `ffprobe returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   const streams = data.streams ?? [];
@@ -117,11 +113,10 @@ export async function probeMediaMetadata(
   );
   const audioStream = streams.find((stream) => stream.codec_type === "audio");
   return {
-    source: sourcePath,
     container: data.format?.format_name ?? null,
     durationSeconds: finite(data.format?.duration),
     startSeconds: finite(data.format?.start_time) ?? 0,
-    sizeBytes: finite(data.format?.size) ?? info.size,
+    sizeBytes: bytes.byteLength,
     bitRate: finite(data.format?.bit_rate),
     video: videoStream
       ? {

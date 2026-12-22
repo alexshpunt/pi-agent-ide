@@ -1,122 +1,96 @@
-import {
-  DEFAULT_MEDIA_BUDGETS,
-  buildMediaBlocks,
-  fitMediaToRequestBudget,
-  type MediaBlock,
-  type MediaBudgetLimits,
-} from "./budget.ts";
-import { lookupMediaCapabilities, mediaRouteKey, type MediaRouteEntry } from "./capabilities.ts";
-import type { MediaStore } from "./store.ts";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 
-type PayloadPart = MediaBlock;
-interface PayloadItem {
-  type?: string;
-  call_id?: string;
-  output?: unknown;
-  [key: string]: unknown;
-}
-interface PayloadBody {
-  model?: string;
-  input?: unknown;
-  [key: string]: unknown;
-}
-interface ModelLike {
-  readonly id: string;
-  readonly provider: string;
-  readonly api: string;
-}
+import type { MediaRouteCapabilities } from "./capabilities.ts";
+import type { Clip } from "./store.ts";
 
-export interface MediaAdapterOptions {
-  readonly budgets?: MediaBudgetLimits;
-  readonly entries?: readonly MediaRouteEntry[];
-  readonly currentRouteKey?: string;
-}
+export type MediaBlock =
+  | { readonly type: "input_text"; readonly text: string }
+  | { readonly type: "input_image"; readonly detail: "auto"; readonly image_url: string }
+  | { readonly type: "input_audio"; readonly audio_url: string };
 
-export interface MediaAdapterResult {
+const Payload = Type.Object({ input: Type.Array(Type.Unknown()) });
+const ToolOutput = Type.Object({
+  type: Type.Union([Type.Literal("function_call_output"), Type.Literal("custom_tool_call_output")]),
+  call_id: Type.String(),
+  output: Type.Union([Type.String(), Type.Array(Type.Unknown())]),
+});
+
+const OVER_REQUEST_LIMIT = "Media from this call is not attached: the request size limit is full.";
+
+export interface AttachedMedia {
+  /** The payload to send; the original one when no tool result has media. */
   readonly payload: unknown;
   readonly changed: boolean;
+  /** Clips whose media the payload now carries. */
+  readonly clips: ReadonlySet<Clip>;
+  /** Serialized size of the request without the media. */
+  readonly baseBytes: number;
 }
 
 /**
- * Attach pending frames and audio from memory to matching function_call_output items.
- * Only media of the current route's capabilities is serialized; unknown routes send nothing.
+ * Add stored media to the output of the tool call that produced it, in an OpenAI Responses payload.
+ * Pi has no content type for audio or for text interleaved with images in a tool result.
+ * The newest media gets the room under `maxBytes` first.
  */
-export function attachMediaToProviderPayload(
+export function attachMedia(
   payload: unknown,
-  model: ModelLike | undefined,
-  store: MediaStore,
-  options: MediaAdapterOptions = {},
-): MediaAdapterResult {
-  if (store.size === 0 || !payload || typeof payload !== "object") {
-    return { payload, changed: false };
-  }
-  const budgets = options.budgets ?? DEFAULT_MEDIA_BUDGETS;
-  const capabilities = lookupMediaCapabilities(model, options.entries);
-  const routeKey = model ? mediaRouteKey(model) : undefined;
-  if (!capabilities || !routeKey) return { payload, changed: false };
-  if (!capabilities.mixedToolOutput || (!capabilities.images && !capabilities.audio)) {
-    return { payload, changed: false };
-  }
-  const body = payload as PayloadBody;
-  if (!Array.isArray(body.input)) return { payload, changed: false };
-  const rawInput = body.input as unknown[];
-  const baseBytes = Buffer.byteLength(JSON.stringify(body));
-  let remaining = Math.max(0, budgets.maxRequestBytes - baseBytes);
-  const input = rawInput.map((rawItem): unknown => {
-    if (!rawItem || typeof rawItem !== "object") return rawItem;
-    const item = rawItem as PayloadItem;
-    if (
-      (item.type !== "function_call_output" && item.type !== "custom_tool_call_output") ||
-      typeof item.call_id !== "string"
-    )
-      return rawItem;
-    const clips = store.get(item.call_id);
-    if (!clips?.length) return rawItem;
-    const baseOutput = normalizeOutput(item.output);
-    const added: PayloadPart[] = [];
-    let requestNotice: string | undefined;
-    for (const clip of clips) {
-      if (
-        options.currentRouteKey !== undefined
-          ? clip.routeKey !== options.currentRouteKey
-          : clip.routeKey !== routeKey
-      )
-        continue;
-      const allowedFrames = capabilities.images ? clip.frames : [];
-      const allowedAudio = capabilities.audio ? clip.audio : null;
-      const fit = fitMediaToRequestBudget(allowedFrames, allowedAudio, remaining);
-      if (fit.droppedFrames > 0 || fit.droppedAudioSeconds > 0) {
-        const reasons: string[] = [];
-        if (fit.droppedFrames > 0)
-          reasons.push(`${fit.droppedFrames} frames dropped: budget (request size)`);
-        if (fit.droppedAudioSeconds > 0)
-          reasons.push(`${fit.droppedAudioSeconds}s audio dropped: budget (request size)`);
-        requestNotice = `Media request budget: ${reasons.join("; ")}`;
+  clipsFor: (callId: string) => readonly Clip[],
+  capabilities: MediaRouteCapabilities | undefined,
+  maxBytes: number,
+): AttachedMedia {
+  const baseBytes = Buffer.byteLength(JSON.stringify(payload ?? null));
+  const unchanged = { payload, changed: false, clips: new Set<Clip>(), baseBytes };
+  if (!capabilities?.mixedToolOutput || !Value.Check(Payload, payload)) return unchanged;
+
+  let room = maxBytes - baseBytes;
+  const included = new Set<Clip>();
+  const input = [...payload.input];
+  let changed = false;
+  for (let index = input.length - 1; index >= 0; index--) {
+    const item = input[index];
+    if (!Value.Check(ToolOutput, item)) continue;
+    const blocks: MediaBlock[][] = [];
+    for (const clip of [...clipsFor(item.call_id)].reverse()) {
+      let added = clipBlocks(clip, capabilities);
+      if (clip.media !== null) {
+        const size = Buffer.byteLength(JSON.stringify(added));
+        if (size <= room) {
+          room -= size;
+          included.add(clip);
+        } else added = [{ type: "input_text", text: OVER_REQUEST_LIMIT }];
       }
-      const blocks: PayloadPart[] = buildMediaBlocks(fit.frames, fit.audio);
-      if (blocks.length > 0) {
-        const bytes = Buffer.byteLength(JSON.stringify(blocks));
-        if (bytes <= remaining) {
-          added.push(...blocks);
-          remaining -= bytes;
-        }
-      }
+      blocks.unshift(added);
     }
-    if (added.length === 0 && !requestNotice) return rawItem;
-    const output = [...baseOutput, ...added];
-    if (requestNotice !== undefined) output.push({ type: "input_text", text: requestNotice });
-    return { ...item, output };
-  });
-  if (input.every((item, index) => item === rawInput[index])) return { payload, changed: false };
-  return { payload: { ...body, input }, changed: true };
+    if (blocks.length === 0) continue;
+    const output =
+      typeof item.output === "string" ? [{ type: "input_text", text: item.output }] : item.output;
+    input[index] = { ...item, output: [...output, ...blocks.flat()] };
+    changed = true;
+  }
+  if (!changed) return unchanged;
+  return { payload: { ...payload, input }, changed, clips: included, baseBytes };
 }
 
-function normalizeOutput(output: unknown): PayloadPart[] {
-  if (typeof output === "string") return [{ type: "input_text", text: output }];
-  if (Array.isArray(output)) {
-    return output.filter(
-      (part): part is PayloadPart => typeof part === "object" && part !== null && "type" in part,
+function clipBlocks(clip: Clip, capabilities: MediaRouteCapabilities): MediaBlock[] {
+  if (clip.media === null) return [{ type: "input_text", text: clip.droppedNote ?? "" }];
+  const blocks: MediaBlock[] = [];
+  if (clip.label !== null) blocks.push({ type: "input_text", text: clip.label });
+  if (capabilities.images)
+    for (const frame of clip.media.frames)
+      blocks.push(
+        { type: "input_text", text: `Frame at ${seconds(frame.seconds)}` },
+        { type: "input_image", detail: "auto", image_url: frame.dataUrl },
+      );
+  const audio = clip.media.audio;
+  if (capabilities.audio && audio !== null)
+    blocks.push(
+      { type: "input_text", text: `Soundtrack starting at ${seconds(audio.startSeconds)}` },
+      { type: "input_audio", audio_url: audio.dataUrl },
     );
-  }
-  return [];
+  return blocks;
+}
+
+export function seconds(value: number): string {
+  return `${Number(value.toFixed(3))}s`;
 }

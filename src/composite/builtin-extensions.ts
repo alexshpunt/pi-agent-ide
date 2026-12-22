@@ -46,12 +46,6 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     ["read.filesystem"],
   ),
   builtin(
-    "read.filesystem.media",
-    () =>
-      import("#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-media/index.ts"),
-    ["read.filesystem"],
-  ),
-  builtin(
     "read.filesystem.text",
     () =>
       import("#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-text/index.ts"),
@@ -155,7 +149,10 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     "ide.core",
     "read.core",
   ]),
-  builtin("ide.media", () => import("#src/plugins/pi-agent-ide-media/index.ts"), ["ide.core"]),
+  builtin("ide.media", () => import("#src/plugins/pi-agent-ide-media/index.ts"), [
+    "ide.core",
+    "read.core",
+  ]),
 ];
 
 /** Defer module loading until the selected built-in is registered. */

@@ -16,7 +16,7 @@ export {
   type MediaRequest,
 } from "./contract.ts";
 export {
-  probeMediaMetadata,
+  probeMediaBytes,
   type MediaMetadata,
   type MediaMetadataOptions,
   type MediaProbeStream,

@@ -40,10 +40,6 @@ export interface ModelRouteLike {
   readonly api: string;
 }
 
-export function mediaRouteKey(route: ModelRouteLike): string {
-  return `${route.provider}|${route.id}|${route.api}`;
-}
-
 export function lookupMediaCapabilities(
   model: ModelRouteLike | undefined,
   entries: readonly MediaRouteEntry[] = MEDIA_ROUTE_ENTRIES,

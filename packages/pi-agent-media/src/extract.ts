@@ -32,8 +32,7 @@ const EPSILON = 1e-6;
 
 const MEDIA_FORMAT_WHITELIST =
   "aac,ac3,aiff,alac,amr,ape,asf,avi,caf,flac,flv,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mp3,mpeg,mpegts,ogg,wav,wv";
-const FRAME_SCALE =
-  "scale='min(512,iw)':'min(512,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+const DEFAULT_MAX_FRAME_EDGE = 512;
 
 interface Settings {
   readonly cwd: string;
@@ -42,6 +41,8 @@ interface Settings {
   readonly maxDecodeTimeMs: number;
   readonly maxOutputBytes: number;
   readonly maxDurationSeconds: number;
+  readonly maxFrames: number | undefined;
+  readonly maxFrameEdge: number;
   readonly downloadTimeoutMs: number;
   readonly tempDirectory: string;
   readonly ffmpegPath: string;
@@ -95,10 +96,14 @@ export async function extractMedia(
     const effectiveDuration = Math.min(request.durationSeconds, settings.maxDurationSeconds);
     const budgetTruncated = effectiveDuration < request.durationSeconds - EPSILON;
     const effectiveEnd = request.startSeconds + effectiveDuration;
+    const sampling = sampleRate(request, effectiveEnd, probe, settings.maxFrames);
     const expectedFrameCount =
-      request.fps === undefined
+      sampling === null
         ? 0
-        : Math.max(0, Math.ceil(effectiveDuration * request.fps - 1e-9));
+        : Math.min(
+            settings.maxFrames ?? Number.POSITIVE_INFINITY,
+            Math.max(0, Math.ceil(effectiveDuration * sampling - 1e-9)),
+          );
     const gaps: MediaGap[] = [];
     const addGap = (media: MediaGap["media"], reason: MediaGapReason): void => {
       if (!gaps.some((gap) => gap.media === media && gap.reason === reason)) {
@@ -110,7 +115,7 @@ export async function extractMedia(
     if (probe.audio === undefined) addGap("audio", "no audio track");
 
     let frames: MediaFrame[] = [];
-    if (request.fps === undefined) {
+    if (sampling === null) {
       // Frames were not requested.
     } else if (probe.video !== undefined) {
       const framesDir = join(tempDir, "frames");
@@ -120,7 +125,7 @@ export async function extractMedia(
         probe,
         requestStart: request.startSeconds,
         effectiveDuration,
-        fps: request.fps,
+        fps: sampling,
         expectedFrameCount,
         framesDir,
         settings,
@@ -180,7 +185,11 @@ export async function extractMedia(
       throw new MediaOutputLimitError(settings.maxOutputBytes);
     }
 
-    const coverage = buildCoverage(request, frames, audio, expectedFrameCount, gaps);
+    const coverage = buildCoverage(request, frames, audio, gaps, {
+      expectedFrameCount,
+      fps: sampling,
+      fileSeconds: probe.fileEndSeconds ?? null,
+    });
     return {
       request: {
         source: request.source,
@@ -196,6 +205,22 @@ export async function extractMedia(
     deadline?.dispose();
     await rm(tempDir, { recursive: true, force: true });
   }
+}
+
+/** Null when frames are not requested. */
+function sampleRate(
+  request: MediaRequest,
+  effectiveEnd: number,
+  probe: MediaProbe,
+  maxFrames: number | undefined,
+): number | null {
+  if (request.fps === undefined) return null;
+  if (maxFrames === undefined) return request.fps;
+  const videoEnd = probe.video?.endSeconds ?? probe.fileEndSeconds ?? effectiveEnd;
+  const videoStart = Math.max(request.startSeconds, probe.video?.startSeconds ?? 0);
+  const sampled = Math.min(effectiveEnd, videoEnd) - videoStart;
+  if (sampled * request.fps <= maxFrames + EPSILON) return request.fps;
+  return maxFrames / sampled;
 }
 
 function validateRequest(request: MediaRequest): void {
@@ -236,6 +261,9 @@ function resolveSettings(options: MediaExtractionOptions): Settings {
       options.maxDurationSeconds ?? DEFAULT_MAX_DURATION_SECONDS,
       "maxDurationSeconds",
     ),
+    maxFrames:
+      options.maxFrames === undefined ? undefined : positive(options.maxFrames, "maxFrames"),
+    maxFrameEdge: positive(options.maxFrameEdge ?? DEFAULT_MAX_FRAME_EDGE, "maxFrameEdge"),
     downloadTimeoutMs: positive(
       options.downloadTimeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS,
       "downloadTimeoutMs",
@@ -375,6 +403,10 @@ interface DecodeFramesInput {
 
 async function decodeFrames(input: DecodeFramesInput): Promise<MediaFrame[]> {
   if (input.expectedFrameCount === 0) return [];
+  const edge = Math.floor(input.settings.maxFrameEdge);
+  const frameScale =
+    `scale='min(${edge},iw)':'min(${edge},ih)':` +
+    "force_original_aspect_ratio=decrease:force_divisible_by=2";
   const absStart = input.probe.formatStartSeconds + input.requestStart;
   const absEnd = absStart + input.effectiveDuration;
   const start = fixed(absStart);
@@ -409,7 +441,7 @@ async function decodeFrames(input: DecodeFramesInput): Promise<MediaFrame[]> {
       "-map",
       "0:V:0",
       "-vf",
-      `${select},${FRAME_SCALE},showinfo`,
+      `${select},${frameScale},showinfo`,
       "-frames:v",
       String(input.expectedFrameCount),
       "-fps_mode",
@@ -564,8 +596,8 @@ function buildCoverage(
   request: MediaRequest,
   frames: readonly MediaFrame[],
   audio: MediaAudioClip | null,
-  expectedFrameCount: number,
   gaps: readonly MediaGap[],
+  sampled: { expectedFrameCount: number; fps: number | null; fileSeconds: number | null },
 ): MediaCoverage {
   const starts: number[] = [];
   const ends: number[] = [];
@@ -590,7 +622,9 @@ function buildCoverage(
       startSeconds: starts.length > 0 ? Math.min(...starts) : null,
       endSeconds: ends.length > 0 ? Math.max(...ends) : null,
       frameCount: frames.length,
-      expectedFrameCount,
+      expectedFrameCount: sampled.expectedFrameCount,
+      fps: sampled.fps,
+      fileSeconds: sampled.fileSeconds,
       audioSeconds: audio?.durationSeconds ?? 0,
       audioStartSeconds: audio?.audibleStartSeconds ?? null,
       audioEndSeconds: audio?.audibleEndSeconds ?? null,

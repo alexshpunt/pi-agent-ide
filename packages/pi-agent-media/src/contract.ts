@@ -63,6 +63,10 @@ export interface MediaCoverage {
     readonly endSeconds: number | null;
     readonly frameCount: number;
     readonly expectedFrameCount: number;
+    /** Sampling rate used: the requested rate, or a lower one that fits `maxFrames`. */
+    readonly fps: number | null;
+    /** Length of the file, when the container reports it. */
+    readonly fileSeconds: number | null;
     readonly audioSeconds: number;
     readonly audioStartSeconds: number | null;
     readonly audioEndSeconds: number | null;
@@ -85,6 +89,10 @@ export interface MediaExtractionOptions {
   readonly maxDecodeTimeMs?: number;
   readonly maxOutputBytes?: number;
   readonly maxDurationSeconds?: number;
+  /** Most frames to return. A longer interval is sampled at a lower rate so it stays covered. */
+  readonly maxFrames?: number;
+  /** Longest frame side in pixels (default 512). */
+  readonly maxFrameEdge?: number;
   readonly downloadTimeoutMs?: number;
   readonly tempDirectory?: string;
   readonly ffmpegPath?: string;

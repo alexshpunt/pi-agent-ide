@@ -29,10 +29,6 @@ export const moduleLabels = {
   "read.filesystem.jq": ["JSON queries", "Query local JSON files through jq read views."],
   "read.filesystem.image": ["Local images", "Read local images as visual content."],
   "read.filesystem.pdf": ["Local PDFs", "Extract readable content from local PDF documents."],
-  "read.filesystem.media": [
-    "Media metadata",
-    "Return audio and video metadata and point to listen and watch.",
-  ],
   "read.filesystem.text": ["Local text", "Read local text files with their source coordinates."],
   "read.web": ["Web sources", "Read remote sources over HTTP and HTTPS."],
   "read.web.html": ["Web pages", "Extract readable content from HTML pages."],
