@@ -94,7 +94,7 @@ In Codemode, a `raw:` Read returns `{ bytes }`, the base64 of every requested by
 
 ## Listen and watch
 
-`listen` gives the model a soundtrack and `watch` gives it timestamped frames of a local or HTTP(S) video or audio file. Both take `source`, `start` and `duration` in seconds; `watch` also takes `fps`. They need FFmpeg and ffprobe.
+`listen` gives the model the sound of a local or HTTP(S) audio or video file. `watch` gives it timestamped frames of a video with the sound of the same interval. Both take `source`, `start` and `duration` in seconds; `watch` also takes `fps`. They need FFmpeg and ffprobe.
 
 The tools exist only on a model route that is known to accept the media. Today that is `openai-codex/gpt-6.3-astra` over the Codex Responses API. On other routes `read` of a video or audio file returns its metadata and says that frames and audio are not delivered.
 

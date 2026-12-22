@@ -189,7 +189,8 @@ test("an unsupported route has no media tools and read says the media was not de
     expect(carriesMedia(request)).toBe(false);
     const media = outputText(request, "call_media");
     expect(media).toContain("640x360");
-    expect(media).toContain("not delivered");
+    // The result names the route that cannot take the media.
+    expect(media).toContain(`${OTHER.provider}/${OTHER.modelId}`);
     // A TypeScript file has the extension of an MPEG transport stream and is still text.
     expect(outputText(request, "call_code")).toContain("export const answer = 42;");
   });
@@ -228,6 +229,6 @@ test("read of a media file on the media route points to the tools", async () => 
     await pi.prompt("Read it.");
     const request = requiredValue(fake.requests.at(-1));
     expect(outputText(request, "call_media")).toContain(`${bytes.byteLength} bytes`);
-    expect(outputText(request, "call_media")).not.toContain("not delivered");
+    expect(outputText(request, "call_media")).not.toContain(`${ASTRA.provider}/${ASTRA.modelId}`);
   });
 }, 180_000);

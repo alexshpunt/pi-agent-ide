@@ -2,17 +2,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { MediaDecodeError } from "./contract.ts";
-import { runTool } from "./process.ts";
+import { finiteNumber, mainStreams, runFfprobe, type ProbeData } from "./probe.ts";
 
-const MEDIA_FORMAT_WHITELIST =
-  "aac,ac3,aiff,alac,amr,ape,asf,avi,caf,flac,flv,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mp3,mpeg,mpegts,ogg,wav,wv";
+const PROBE_TIMEOUT_MS = 15_000;
 
 export interface MediaMetadataOptions {
   readonly signal?: AbortSignal;
-  readonly ffprobePath?: string;
-  readonly env?: NodeJS.ProcessEnv;
-  readonly timeoutMs?: number;
 }
 
 export interface MediaProbeStream {
@@ -29,35 +24,8 @@ export interface MediaProbeStream {
 export interface MediaMetadata {
   readonly container: string | null;
   readonly durationSeconds: number | null;
-  readonly startSeconds: number;
-  readonly sizeBytes: number | null;
-  readonly bitRate: number | null;
   readonly video: MediaProbeStream | null;
   readonly audio: MediaProbeStream | null;
-}
-
-interface ProbeStreamData {
-  readonly codec_type?: string;
-  readonly codec_name?: string;
-  readonly width?: number;
-  readonly height?: number;
-  readonly r_frame_rate?: string;
-  readonly avg_frame_rate?: string;
-  readonly channels?: number;
-  readonly sample_rate?: string;
-  readonly duration?: string;
-  readonly start_time?: string;
-  readonly disposition?: { readonly attached_pic?: number };
-}
-interface ProbeData {
-  readonly format?: {
-    readonly format_name?: string;
-    readonly duration?: string;
-    readonly start_time?: string;
-    readonly size?: string;
-    readonly bit_rate?: string;
-  };
-  readonly streams?: readonly ProbeStreamData[];
 }
 
 /** Read container and stream metadata of already acquired bytes without decoding media. */
@@ -65,93 +33,50 @@ export async function probeMediaBytes(
   bytes: Uint8Array,
   options: MediaMetadataOptions = {},
 ): Promise<MediaMetadata> {
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? 15_000);
+  const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+
   // A file rather than a pipe: ffprobe has to seek to an index at the end of an MP4.
   const directory = await mkdtemp(join(tmpdir(), "pi-agent-media-probe-"));
-  let result;
+  let data: ProbeData;
   try {
     const path = join(directory, "source");
     await writeFile(path, bytes);
-    result = await runTool(
-      options.ffprobePath ?? "ffprobe",
-      [
-        "-v",
-        "error",
-        "-hide_banner",
-        "-protocol_whitelist",
-        "file",
-        "-format_whitelist",
-        MEDIA_FORMAT_WHITELIST,
-        "-of",
-        "json",
-        "-show_format",
-        "-show_streams",
-        path,
-      ],
-      {
-        signal,
-        env: options.env ?? process.env,
-        toolLabel: "ffprobe",
-        maxStdoutBytes: 8 * 1024 * 1024,
-      },
-    );
+    data = await runFfprobe(path, { ffprobePath: "ffprobe", env: process.env, signal });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-  let data: ProbeData;
-  try {
-    data = JSON.parse(Buffer.from(result.stdout).toString("utf8")) as ProbeData;
-  } catch (error) {
-    throw new MediaDecodeError(
-      `ffprobe returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-  const streams = data.streams ?? [];
-  const videoStream = streams.find(
-    (stream) => stream.codec_type === "video" && stream.disposition?.attached_pic !== 1,
-  );
-  const audioStream = streams.find((stream) => stream.codec_type === "audio");
+
+  const { video, audio } = mainStreams(data);
   return {
     container: data.format?.format_name ?? null,
-    durationSeconds: finite(data.format?.duration),
-    startSeconds: finite(data.format?.start_time) ?? 0,
-    sizeBytes: bytes.byteLength,
-    bitRate: finite(data.format?.bit_rate),
-    video: videoStream
+    durationSeconds: finiteNumber(data.format?.duration) ?? null,
+    video: video
       ? {
-          codec: videoStream.codec_name ?? null,
-          durationSeconds: finite(videoStream.duration),
-          startSeconds: finite(videoStream.start_time),
-          width: videoStream.width ?? null,
-          height: videoStream.height ?? null,
-          fps: parseRate(videoStream.avg_frame_rate) ?? parseRate(videoStream.r_frame_rate),
+          codec: video.codec_name ?? null,
+          durationSeconds: finiteNumber(video.duration) ?? null,
+          startSeconds: finiteNumber(video.start_time) ?? null,
+          width: video.width ?? null,
+          height: video.height ?? null,
+          fps: parseRate(video.avg_frame_rate) ?? parseRate(video.r_frame_rate),
         }
       : null,
-    audio: audioStream
+    audio: audio
       ? {
-          codec: audioStream.codec_name ?? null,
-          durationSeconds: finite(audioStream.duration),
-          startSeconds: finite(audioStream.start_time),
-          channels: audioStream.channels ?? null,
-          sampleRate: finite(audioStream.sample_rate),
+          codec: audio.codec_name ?? null,
+          durationSeconds: finiteNumber(audio.duration) ?? null,
+          startSeconds: finiteNumber(audio.start_time) ?? null,
+          channels: audio.channels ?? null,
+          sampleRate: finiteNumber(audio.sample_rate) ?? null,
         }
       : null,
   };
 }
 
-function finite(value: string | number | undefined): number | null {
-  if (value === undefined) return null;
-  const number = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(number) ? number : null;
-}
-
+/** A rate as ffprobe writes it, such as `30000/1001`; null when unknown. */
 function parseRate(value: string | undefined): number | null {
   if (!value) return null;
   const [numerator, denominator] = value.split("/");
-  const top = Number(numerator);
-  const bottom = denominator === undefined ? 1 : Number(denominator);
-  if (!Number.isFinite(top) || !Number.isFinite(bottom) || bottom === 0) return null;
-  const rate = top / bottom;
+  const rate = Number(numerator) / Number(denominator ?? 1);
   return Number.isFinite(rate) && rate > 0 ? rate : null;
 }

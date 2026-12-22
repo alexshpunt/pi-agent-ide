@@ -12,6 +12,9 @@ export const MEDIA_LIMITS = {
   /** Longest frame side that keeps that many frames within the shared pixel budget. */
   frameEdge: Math.floor(Math.sqrt(IDE_OUTPUT_LIMITS.pixels / IDE_OUTPUT_LIMITS.images)),
   audioSeconds: 300,
+  /** What `watch` samples and covers when a call names no rate or duration. */
+  watchFps: 2,
+  watchSeconds: 30,
   /** OpenAI documents 50 MB per request; the subscription route documents no limit of its own. */
   requestBytes: 50_000_000,
   /** Room for what joins the request after its size was measured. */
@@ -93,9 +96,9 @@ export function fitDelivery(input: {
     frameMissing.push(`limit of ${MEDIA_LIMITS.frames} frames per tool result`);
   }
   const frameBytes = frames.reduce((sum, frame) => sum + frame.dataUrl.length, 0);
-  if (frameBytes > room.bytes - audioBytes) {
-    const fits = Math.floor(((room.bytes - audioBytes) / frameBytes) * frames.length);
-    frames = spread(frames, Math.max(0, fits));
+  const frameRoom = Math.max(0, room.bytes - audioBytes);
+  if (frameBytes > frameRoom) {
+    frames = spread(frames, Math.floor((frameRoom / frameBytes) * frames.length));
     frameMissing.push("request size limit");
   }
 

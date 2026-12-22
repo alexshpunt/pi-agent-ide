@@ -36,10 +36,13 @@ export function providerCallId(toolCallId: string): string {
   return toolCallId.split("|")[0] ?? toolCallId;
 }
 
-export function mediaBytes(media: ClipMedia | null): number {
+/** Payload bytes of a block around its data URL. */
+const BLOCK_BYTES = 160;
+
+function mediaBytes(media: ClipMedia | null): number {
   if (media === null) return 0;
-  const frames = media.frames.reduce((sum, frame) => sum + frame.dataUrl.length + 160, 0);
-  return frames + (media.audio === null ? 0 : media.audio.dataUrl.length + 160);
+  const frames = media.frames.reduce((sum, frame) => sum + frame.dataUrl.length + BLOCK_BYTES, 0);
+  return frames + (media.audio === null ? 0 : media.audio.dataUrl.length + BLOCK_BYTES);
 }
 
 export class MediaStore {
@@ -68,10 +71,6 @@ export class MediaStore {
 
   clipsFor(callId: string): readonly Clip[] {
     return this.#clips.filter((clip) => clip.callId === callId);
-  }
-
-  get size(): number {
-    return this.#clips.length;
   }
 
   /** Bytes added since the last request; they are not part of its measured size. */

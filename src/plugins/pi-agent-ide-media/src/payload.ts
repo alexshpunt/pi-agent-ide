@@ -39,9 +39,11 @@ export function attachMedia(
   capabilities: MediaRouteCapabilities | undefined,
   maxBytes: number,
 ): AttachedMedia {
-  const baseBytes = Buffer.byteLength(JSON.stringify(payload ?? null));
-  const unchanged = { payload, changed: false, clips: new Set<Clip>(), baseBytes };
+  const unchanged = { payload, changed: false, clips: new Set<Clip>(), baseBytes: 0 };
+  // A route without media tools needs no size: serializing a long history is not free.
   if (!capabilities?.mixedToolOutput || !Value.Check(Payload, payload)) return unchanged;
+
+  const baseBytes = Buffer.byteLength(JSON.stringify(payload));
 
   let room = maxBytes - baseBytes;
   const included = new Set<Clip>();
@@ -68,7 +70,7 @@ export function attachMedia(
     input[index] = { ...item, output: [...output, ...blocks.flat()] };
     changed = true;
   }
-  if (!changed) return unchanged;
+  if (!changed) return { ...unchanged, baseBytes };
   return { payload: { ...payload, input }, changed, clips: included, baseBytes };
 }
 

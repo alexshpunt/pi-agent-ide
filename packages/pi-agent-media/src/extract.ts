@@ -21,6 +21,13 @@ import {
   type MediaRequest,
 } from "./contract.ts";
 import { runTool } from "./process.ts";
+import {
+  MEDIA_FORMAT_WHITELIST,
+  finiteNumber,
+  mainStreams,
+  runFfprobe,
+  type ProbeStream,
+} from "./probe.ts";
 
 const DEFAULT_MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MAX_DECODE_TIME_MS = 45_000;
@@ -30,8 +37,6 @@ const DEFAULT_DOWNLOAD_TIMEOUT_MS = 60_000;
 const MIN_MP3_BYTES = 400;
 const EPSILON = 1e-6;
 
-const MEDIA_FORMAT_WHITELIST =
-  "aac,ac3,aiff,alac,amr,ape,asf,avi,caf,flac,flv,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mp3,mpeg,mpegts,ogg,wav,wv";
 const DEFAULT_MAX_FRAME_EDGE = 512;
 
 interface Settings {
@@ -61,18 +66,6 @@ interface MediaProbe {
   readonly fileEndSeconds: number | undefined;
   readonly video: StreamTiming | undefined;
   readonly audio: StreamTiming | undefined;
-}
-
-interface ProbeStream {
-  readonly codec_type?: string;
-  readonly start_time?: string;
-  readonly duration?: string;
-  readonly disposition?: { readonly attached_pic?: number };
-}
-
-interface ProbeData {
-  readonly format?: { readonly start_time?: string; readonly duration?: string };
-  readonly streams?: readonly ProbeStream[];
 }
 
 /** Extract frames and audio of one interval from a local file or direct HTTP(S) URL. */
@@ -324,44 +317,14 @@ async function probeMedia(
   settings: Settings,
   signal: AbortSignal,
 ): Promise<MediaProbe> {
-  const result = await runTool(
-    settings.ffprobePath,
-    [
-      "-v",
-      "error",
-      "-hide_banner",
-      "-protocol_whitelist",
-      "file",
-      "-format_whitelist",
-      MEDIA_FORMAT_WHITELIST,
-      "-of",
-      "json",
-      "-show_format",
-      "-show_streams",
-      sourcePath,
-    ],
-    {
-      signal,
-      env: settings.env,
-      toolLabel: "ffprobe",
-      maxStdoutBytes: 8 * 1024 * 1024,
-    },
-  );
-  let data: ProbeData;
-  try {
-    data = JSON.parse(Buffer.from(result.stdout).toString("utf8")) as ProbeData;
-  } catch (error) {
-    throw new MediaDecodeError(
-      `ffprobe returned invalid JSON for ${sourcePath}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+  const data = await runFfprobe(sourcePath, {
+    ffprobePath: settings.ffprobePath,
+    env: settings.env,
+    signal,
+  });
   const formatStartSeconds = finiteNumber(data.format?.start_time) ?? 0;
   const formatDuration = finiteNumber(data.format?.duration);
-  const streams = data.streams ?? [];
-  const videoStream = streams.find(
-    (stream) => stream.codec_type === "video" && stream.disposition?.attached_pic !== 1,
-  );
-  const audioStream = streams.find((stream) => stream.codec_type === "audio");
+  const { video: videoStream, audio: audioStream } = mainStreams(data);
   const video =
     videoStream === undefined
       ? undefined
@@ -662,12 +625,6 @@ function createDecodeDeadline(parent: AbortSignal | undefined, timeoutMs: number
       parent?.removeEventListener("abort", abortFromParent);
     },
   };
-}
-
-function finiteNumber(value: unknown): number | undefined {
-  if (value === undefined || value === null || value === "") return undefined;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function fixed(value: number): string {

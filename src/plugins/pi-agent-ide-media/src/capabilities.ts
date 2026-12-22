@@ -6,13 +6,10 @@ export interface MediaRouteCapabilities {
   readonly nativeVideo: boolean;
 }
 
-export interface MediaRouteKey {
+export interface MediaRouteEntry {
   readonly provider: string;
   readonly model: string;
   readonly api: string;
-}
-
-export interface MediaRouteEntry extends MediaRouteKey {
   readonly capabilities: MediaRouteCapabilities;
 }
 
@@ -42,10 +39,9 @@ export interface ModelRouteLike {
 
 export function lookupMediaCapabilities(
   model: ModelRouteLike | undefined,
-  entries: readonly MediaRouteEntry[] = MEDIA_ROUTE_ENTRIES,
 ): MediaRouteCapabilities | undefined {
   if (!model) return undefined;
-  const entry = entries.find(
+  const entry = MEDIA_ROUTE_ENTRIES.find(
     (candidate) =>
       candidate.provider === model.provider &&
       candidate.model === model.id &&

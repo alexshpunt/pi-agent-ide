@@ -35,7 +35,7 @@ import {
   mediaInventory,
   type Inventory,
 } from "./inventory.ts";
-import { lookupMediaCapabilities } from "#src/plugins/pi-agent-ide-media/src/capabilities.ts";
+import { MEDIA_ROUTE_ENTRIES } from "#src/plugins/pi-agent-ide-media/src/capabilities.ts";
 import {
   assertTuiInvocation,
   assertTuiHistoryInvocation,
@@ -364,11 +364,7 @@ async function report(
 }
 
 function takesMedia(model: string): boolean {
-  const slash = model.indexOf("/");
-  const provider = model.slice(0, slash);
-  return Boolean(
-    lookupMediaCapabilities({ provider, id: model.slice(slash + 1), api: `${provider}-responses` }),
-  );
+  return MEDIA_ROUTE_ENTRIES.some((route) => `${route.provider}/${route.model}` === model);
 }
 
 function shellQuote(value: string): string {

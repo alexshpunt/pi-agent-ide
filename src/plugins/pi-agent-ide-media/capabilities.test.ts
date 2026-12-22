@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  lookupMediaCapabilities,
+  mediaToolSupport,
+  type MediaRouteCapabilities,
+} from "./src/capabilities.ts";
+import { attachMedia } from "./src/payload.ts";
+import { MediaStore } from "./src/store.ts";
+
+const ASTRA = { provider: "openai-codex", id: "gpt-6.3-astra", api: "openai-codex-responses" };
+const ALL: MediaRouteCapabilities = {
+  images: true,
+  audio: true,
+  mixedToolOutput: true,
+  nativeVideo: false,
+};
+
+describe("media route capabilities", () => {
+  it("knows the subscription Astra route", () => {
+    expect(lookupMediaCapabilities(ASTRA)).toEqual(ALL);
+  });
+
+  it("promises nothing when the provider, model or API differs", () => {
+    for (const other of [
+      { ...ASTRA, provider: "openai" },
+      { ...ASTRA, id: "gpt-6.3" },
+      { ...ASTRA, api: "openai-responses" },
+    ]) {
+      expect(lookupMediaCapabilities(other)).toBeUndefined();
+    }
+    expect(mediaToolSupport(undefined)).toEqual({ listen: false, watch: false });
+  });
+
+  it("offers a tool only where its media fits into a mixed tool result", () => {
+    expect(mediaToolSupport({ ...ALL, audio: false })).toEqual({ listen: false, watch: true });
+    expect(mediaToolSupport({ ...ALL, images: false })).toEqual({ listen: true, watch: false });
+    expect(mediaToolSupport({ ...ALL, mixedToolOutput: false })).toEqual({
+      listen: false,
+      watch: false,
+    });
+  });
+
+  it("sends nothing of a modality the route cannot take", () => {
+    const store = new MediaStore(1_000_000);
+    store.add({
+      callId: "call",
+      label: null,
+      media: {
+        frames: [{ seconds: 0, dataUrl: "data:image/jpeg;base64,AA==" }],
+        audio: { startSeconds: 0, dataUrl: "data:audio/mpeg;base64,AA==" },
+      },
+    });
+    const payload = { input: [{ type: "function_call_output", call_id: "call", output: "" }] };
+    const sent = (capabilities: MediaRouteCapabilities): string =>
+      JSON.stringify(
+        attachMedia(payload, (id) => store.clipsFor(id), capabilities, 1_000_000).payload,
+      );
+
+    expect(sent({ ...ALL, audio: false })).not.toContain("data:audio");
+    expect(sent({ ...ALL, audio: false })).toContain("data:image");
+    expect(sent({ ...ALL, images: false })).not.toContain("data:image");
+    expect(sent({ ...ALL, images: false })).toContain("data:audio");
+  });
+});

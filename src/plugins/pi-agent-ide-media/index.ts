@@ -7,26 +7,34 @@ import { isContextOverflow, isRetryableAssistantError } from "@earendil-works/pi
 import { extractMedia } from "pi-agent-media";
 import { connectContentConverter } from "pi-agent-resource";
 
-import { lookupMediaCapabilities, mediaToolSupport } from "./src/capabilities.ts";
+import {
+  lookupMediaCapabilities,
+  mediaToolSupport,
+  type MediaToolSupport,
+  type ModelRouteLike,
+} from "./src/capabilities.ts";
 import { fitDelivery, MEDIA_LIMITS, receipt, type MediaTool } from "./src/delivery.ts";
 import { createMediaMetadataConverter } from "./src/metadata-converter.ts";
 import { attachMedia } from "./src/payload.ts";
 import { MediaStore, providerCallId } from "./src/store.ts";
 import { MEDIA_NAMESPACE, registerMediaTool, type MediaParameters } from "./src/tools.ts";
 
-const DEFAULT_WATCH_FPS = 2;
-const MAX_DEFAULT_WATCH_SECONDS = 30;
+function routeName(model: ModelRouteLike | undefined): string {
+  return model ? `${model.provider}/${model.id}` : "the current model";
+}
 
 export default async function registerIdeMedia(pi: ExtensionAPI): Promise<void> {
   const store = new MediaStore(MEDIA_LIMITS.requestBytes);
   /** Nested tool call ID to the call the model made. */
   const roots = new Map<string, string>();
   const exposed = { listen: false, watch: false };
-  let route = "the current model";
+  let route = routeName(undefined);
+  /** What the route takes, also when another extension owns a tool name. */
+  let routeSupport: MediaToolSupport = mediaToolSupport(undefined);
   let requestBytes = 0;
   let warned = false;
 
-  const converter = createMediaMetadataConverter(() => ({ route, support: exposed }));
+  const converter = createMediaMetadataConverter(() => ({ route, support: routeSupport }));
   for (const provider of ["filesystem", "web"])
     await connectContentConverter(pi, {
       target: { provider, capability: "read" },
@@ -39,12 +47,12 @@ export default async function registerIdeMedia(pi: ExtensionAPI): Promise<void> 
    * to start when two extensions register the same tool name while loading.
    */
   function applyRoute(ctx: ExtensionContext, model: ExtensionContext["model"]): void {
-    route = model ? `${model.provider}/${model.id}` : "the current model";
-    const support = mediaToolSupport(lookupMediaCapabilities(model));
+    route = routeName(model);
+    routeSupport = mediaToolSupport(lookupMediaCapabilities(model));
     for (const tool of ["listen", "watch"] as const) {
-      if (support[tool] === exposed[tool] || foreignTool(ctx, tool)) continue;
-      registerMediaTool(pi, tool, support[tool], run);
-      exposed[tool] = support[tool];
+      if (routeSupport[tool] === exposed[tool] || foreignTool(ctx, tool)) continue;
+      registerMediaTool(pi, tool, routeSupport[tool], run);
+      exposed[tool] = routeSupport[tool];
     }
   }
 
@@ -122,7 +130,7 @@ export default async function registerIdeMedia(pi: ExtensionAPI): Promise<void> 
   ) {
     const model = ctx.model;
     const capabilities = lookupMediaCapabilities(model);
-    const current = model ? `${model.provider}/${model.id}` : "the current model";
+    const current = routeName(model);
     if (!capabilities || !mediaToolSupport(capabilities)[tool]) {
       const missing = tool === "watch" ? ["Frames", "Audio"] : ["Audio"];
       const text = missing
@@ -131,16 +139,16 @@ export default async function registerIdeMedia(pi: ExtensionAPI): Promise<void> 
       return { content: [{ type: "text" as const, text }], details: { route: current } };
     }
 
-    const fps = tool === "watch" ? (parameters.fps ?? DEFAULT_WATCH_FPS) : undefined;
+    const fps = tool === "watch" ? (parameters.fps ?? MEDIA_LIMITS.watchFps) : undefined;
+    const defaultSeconds =
+      fps === undefined
+        ? MEDIA_LIMITS.audioSeconds
+        : Math.min(MEDIA_LIMITS.watchSeconds, MEDIA_LIMITS.frames / fps);
     const extraction = await extractMedia(
       {
         source: parameters.source,
         startSeconds: parameters.start ?? 0,
-        durationSeconds:
-          parameters.duration ??
-          (fps === undefined
-            ? MEDIA_LIMITS.audioSeconds
-            : Math.min(MAX_DEFAULT_WATCH_SECONDS, MEDIA_LIMITS.frames / fps)),
+        durationSeconds: parameters.duration ?? defaultSeconds,
         ...(fps === undefined ? {} : { fps }),
       },
       {

@@ -8,16 +8,21 @@ import {
   makeVideo,
   mediaParts,
   outputParts,
-  outputText,
   sessionText,
   startFakeCodex,
   startPi,
   toolNames,
   writeAgentDir,
+  type MediaPart,
 } from "#integration/support/media-route.ts";
 
-const frameTimes = (text: string): number[] =>
-  [...text.matchAll(/Frame at ([\d.]+)s/g)].map((match) => Number(match[1]));
+/** The time named in the text part before each frame of one result. */
+const frameTimes = (parts: readonly MediaPart[]): number[] =>
+  parts.flatMap((part, index) =>
+    part.type === "input_image"
+      ? [Number(/([\d.]+)s/.exec(parts[index - 1]?.text ?? "")?.[1])]
+      : [],
+  );
 
 test("watch and listen deliver their own interval with their own result, natively and from Codemode", async () => {
   await withTempWorkspace(async (cwd) => {
@@ -69,7 +74,7 @@ test("watch and listen deliver their own interval with their own result, nativel
         ),
       );
       expect(listen.frames).toHaveLength(0);
-      expect(frameTimes(outputText(sent, "call_watch"))).toEqual([1, 1.5, 2, 2.5]);
+      expect(frameTimes(outputParts(sent, "call_watch"))).toEqual([1, 1.5, 2, 2.5]);
 
       // A later turn still has the media under the same calls, for follow-up questions.
       await pi.prompt("And what else?");
@@ -97,7 +102,7 @@ test("watch and listen deliver their own interval with their own result, nativel
       const script = mediaParts(outputParts(scripted, "call_script"));
       expect(script.frames).toHaveLength(2);
       expect(script.audio).toHaveLength(2);
-      expect(frameTimes(outputText(scripted, "call_script"))).toEqual([2, 2.5]);
+      expect(frameTimes(outputParts(scripted, "call_script"))).toEqual([2, 2.5]);
       // The neighbouring results keep only their own media.
       expect(outputParts(scripted, "call_watch")).toEqual(outputParts(sent, "call_watch"));
     } finally {

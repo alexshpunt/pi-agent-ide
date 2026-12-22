@@ -25,7 +25,7 @@ export function createMediaMetadataConverter(current: () => MediaRouteSupport): 
           input.bytes,
           context.signal === undefined ? {} : { signal: context.signal },
         );
-        lines.push(...describe(metadata, current()));
+        lines.push(...describe(metadata, input.bytes.byteLength, current()));
       } catch (error) {
         context.signal?.throwIfAborted();
         const reason = error instanceof Error ? error.message : String(error);
@@ -85,10 +85,14 @@ function isTransportStream(bytes: Uint8Array): boolean {
   );
 }
 
-function describe(metadata: MediaMetadata, current: MediaRouteSupport): string[] {
+function describe(
+  metadata: MediaMetadata,
+  sizeBytes: number,
+  current: MediaRouteSupport,
+): string[] {
   const facts = [metadata.container ?? "unknown container"];
   if (metadata.durationSeconds !== null) facts.push(seconds(metadata.durationSeconds));
-  if (metadata.sizeBytes !== null) facts.push(`${metadata.sizeBytes} bytes`);
+  facts.push(`${sizeBytes} bytes`);
   const { video, audio } = metadata;
   const { route, support } = current;
   const lines = [

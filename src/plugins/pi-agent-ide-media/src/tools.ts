@@ -112,14 +112,16 @@ export function registerMediaTool(
         duration: Type.Optional(
           Type.Number({
             exclusiveMinimum: 0,
-            description: `Seconds to watch (default ${MEDIA_LIMITS.frames} frames' worth).`,
+            description:
+              `Seconds to watch (default ${MEDIA_LIMITS.frames} frames' worth, ` +
+              `at most ${MEDIA_LIMITS.watchSeconds}).`,
           }),
         ),
         fps: Type.Optional(
           Type.Number({
             minimum: 0.1,
             maximum: 12,
-            description: "Frames per second (default 2).",
+            description: `Frames per second (default ${MEDIA_LIMITS.watchFps}).`,
           }),
         ),
       },
