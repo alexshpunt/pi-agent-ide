@@ -153,20 +153,6 @@ export async function piRuntime(
   throw Error(`Cannot find the SDK for ${command}`);
 }
 
-/** Route identity only: the inventory never calls the model. */
-const mediaRouteModel = {
-  provider: "openai-codex",
-  id: "gpt-6.3-astra",
-  name: "gpt-6.3-astra",
-  api: "openai-codex-responses" as const,
-  baseUrl: "http://127.0.0.1:9",
-  reasoning: false,
-  input: ["text" as const, "image" as const],
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-  contextWindow: 272_000,
-  maxTokens: 1024,
-};
-
 /** Load the IDE without a prompt or model call and collect real tool structures. */
 export async function toolInventory(repository: string, command = "pi"): Promise<Inventory> {
   return ideInventory(repository, command, "ide");
@@ -198,15 +184,10 @@ export async function webSearchInventory(repository: string, command = "pi"): Pr
   return ideInventory(repository, command, "web-search");
 }
 
-/** Load the IDE on a route that takes media, where `listen` and `watch` register. */
-export async function mediaInventory(repository: string, command = "pi"): Promise<Inventory> {
-  return ideInventory(repository, command, "av");
-}
-
 async function ideInventory(
   repository: string,
   command: string,
-  integration: "ide" | "herdr" | "web-search" | "av",
+  integration: "ide" | "herdr" | "web-search",
 ): Promise<Inventory> {
   const runtime = await piRuntime(command);
   const sdk = (await import(pathToFileURL(runtime.sdk).href)) as typeof PiSdk;
@@ -261,7 +242,6 @@ async function ideInventory(
       resourceLoader: loader,
       settingsManager,
       sessionManager: SessionManager.inMemory(root),
-      ...(integration === "av" ? { model: mediaRouteModel } : {}),
     }));
     await session.bindExtensions({});
     if (!api) throw Error("Inventory observer did not load");
@@ -276,9 +256,7 @@ async function ideInventory(
               )
             : integration === "web-search"
               ? ["web_search", "image_search", "wait_for_web_searches"].includes(tool.name)
-              : integration === "av"
-                ? tool.namespace?.name === "ide_media"
-                : tool.namespace?.name.startsWith("ide_") && tool.exposure !== "hidden",
+              : tool.namespace?.name.startsWith("ide_") && tool.exposure !== "hidden",
         )
         .map((tool) => ({
           name: tool.name,
