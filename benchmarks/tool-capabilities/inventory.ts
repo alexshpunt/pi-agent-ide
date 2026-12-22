@@ -172,9 +172,25 @@ export async function toolInventory(repository: string, command = "pi"): Promise
   return ideInventory(repository, command, "ide");
 }
 
-/** Load the optional Herdr integration with the IDE and inspect its registered tool schemas. */
-export async function herdrInventory(repository: string, command = "pi"): Promise<Inventory> {
-  return ideInventory(repository, command, "herdr");
+/**
+ * Load the optional Herdr integration with the IDE and inspect its registered tool schemas, as a
+ * headless or a visible session registers them.
+ */
+export async function herdrInventory(
+  repository: string,
+  command: string,
+  headless: boolean,
+): Promise<Inventory> {
+  // Herdr reads this when it registers its tools. The calling session must not decide the result.
+  const previous = process.env.HERDR_HEADLESS;
+  if (headless) process.env.HERDR_HEADLESS = "1";
+  else delete process.env.HERDR_HEADLESS;
+  try {
+    return await ideInventory(repository, command, "herdr");
+  } finally {
+    if (previous === undefined) delete process.env.HERDR_HEADLESS;
+    else process.env.HERDR_HEADLESS = previous;
+  }
 }
 
 /** Load optional web search with the IDE and inspect its registered tool schemas. */
