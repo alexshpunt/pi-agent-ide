@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -23,8 +23,6 @@ function check() {
 }
 
 test("names each test file that no Vitest config and no node --test script runs", () => {
-  execFileSync("git", ["init", "-q"], { cwd: root });
-  file(".gitignore", "node_modules/\n");
   file(
     "package.json",
     JSON.stringify({ scripts: { "test:node": 'echo start && node --test "node/**/*.test.ts"' } }),

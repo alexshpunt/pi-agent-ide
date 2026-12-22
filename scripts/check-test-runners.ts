@@ -1,7 +1,6 @@
 // Fails when a test file is matched by no Vitest config and no `node --test` script, so that
 // nothing would ever run it. The coverage comes from those configs and scripts themselves.
-import { execFileSync } from "node:child_process";
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Type } from "typebox";
@@ -10,23 +9,19 @@ import { createVitest } from "vitest/node";
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const VITEST_CONFIG = /^vitest(?:\.[\w-]+)*\.config\.[cm]?[jt]s$/u;
+const DEPENDENCIES_AND_BUILD_OUTPUT = ["**/node_modules", "**/dist"];
 const manifestSchema = Type.Object({
   scripts: Type.Optional(Type.Record(Type.String(), Type.String())),
 });
 
 const root = process.cwd();
 
-/** Every tracked and untracked file of the repository that is not ignored. */
+/** Every path of the repository, without dependencies, build output and dot directories. */
 function repositoryFiles(): string[] {
-  return (
-    execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-      encoding: "utf8",
-    })
-      .split("\0")
-      .filter(Boolean)
-      .map((file) => path.resolve(root, file))
-      // The index still lists a file that was deleted without staging the deletion.
-      .filter((file) => existsSync(file))
+  // Git cannot list them: the pre-push check runs on a copy of the sources without `.git`.
+  // Glob itself skips dot directories.
+  return globSync("**/*", { cwd: root, exclude: DEPENDENCIES_AND_BUILD_OUTPUT }).map((file) =>
+    path.resolve(root, file),
   );
 }
 
