@@ -164,6 +164,8 @@ Both default to `false`. A project boolean overrides the global boolean, includi
 
 The UI tab's **Problem reports** option (`pi-agent-ide-problem-reports`, on by default) controls the panel that offers a prefilled GitHub issue after an internal Pi Agent IDE error. The panel appears when a module fails to load, when an IDE tool, hook or background task fails with a programming error (`TypeError`, `ReferenceError`, `RangeError` and similar, not an expected failure such as a missing file), when an IDE component fails to draw, and at the next start after Pi crashed with a stack inside the Pi Agent IDE package. Nothing is sent: **Open issue** opens the GitHub form with the report filled in, **Copy report** copies it. `/agent-ide-problem open|copy|close|off` performs the same actions in every mode; the panel buttons take clicks only in fullscreen mode. **Don't show again** and `off` save `false` for this option in the global config. The change applies without a reload.
 
+In RPC mode, which GUI clients use, Pi draws no panels. Each problem is then sent once as an error notification that names it, gives the reason and the consequence, and links the issues page. `/agent-ide-problem` acts on the latest one.
+
 Turning the panel off does not change error handling: a module that fails to load is still skipped while the other modules load, and a component that fails to draw still shows a one-line notice instead of ending Pi. Pi's crash log is read from `crashes.json` in the agent directory; the crashes already offered are recorded in `problem-report/pi-agent-ide.json` there.
 
 ## Search timeout
