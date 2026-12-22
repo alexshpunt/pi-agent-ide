@@ -15,6 +15,7 @@ import {
   writeAgentDir,
   type MediaPart,
 } from "#integration/support/media-route.ts";
+import { MEDIA_LIMITS } from "#src/plugins/pi-agent-ide-media/src/delivery.ts";
 
 /** The time named in the text part before each frame of one result. */
 const frameTimes = (parts: readonly MediaPart[]): number[] =>
@@ -56,7 +57,7 @@ test("watch and listen deliver their own interval with their own result, nativel
       // The audio is the real audio of exactly the requested interval of each call.
       const watched = await extractMedia(
         { source: "clip.mp4", startSeconds: 1, durationSeconds: 2, fps: 2 },
-        { cwd, maxFrameEdge: 447 },
+        { cwd, maxFrameEdge: MEDIA_LIMITS.frameEdge },
       );
       const heard = await extractMedia(
         { source: "clip.mp4", startSeconds: 4, durationSeconds: 1.5 },

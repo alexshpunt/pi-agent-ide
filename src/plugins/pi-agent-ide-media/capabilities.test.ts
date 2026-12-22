@@ -16,6 +16,8 @@ const ALL: MediaRouteCapabilities = {
   nativeVideo: false,
 };
 
+const LIMITS = { requestBytes: 1_000_000, frames: 20 };
+
 describe("media route capabilities", () => {
   it("knows the subscription Astra route", () => {
     expect(lookupMediaCapabilities(ASTRA)).toEqual(ALL);
@@ -54,12 +56,29 @@ describe("media route capabilities", () => {
     const payload = { input: [{ type: "function_call_output", call_id: "call", output: "" }] };
     const sent = (capabilities: MediaRouteCapabilities): string =>
       JSON.stringify(
-        attachMedia(payload, (id) => store.clipsFor(id), capabilities, 1_000_000).payload,
+        attachMedia(payload, (id) => store.clipsFor(id), capabilities, LIMITS).payload,
       );
 
     expect(sent({ ...ALL, audio: false })).not.toContain("data:audio");
     expect(sent({ ...ALL, audio: false })).toContain("data:image");
     expect(sent({ ...ALL, images: false })).not.toContain("data:image");
     expect(sent({ ...ALL, images: false })).toContain("data:audio");
+  });
+
+  it("counts the images a result already holds against its frame limit", () => {
+    const store = new MediaStore(1_000_000);
+    const frame = (second: number) => ({ seconds: second, dataUrl: "data:image/jpeg;base64,AA==" });
+    store.add({
+      callId: "call",
+      label: null,
+      media: { frames: [0, 1, 2, 3].map(frame), audio: null },
+    });
+    const native = { type: "input_image", image_url: "data:image/png;base64,AA==" };
+    const output = Array.from({ length: LIMITS.frames - 2 }, () => native);
+    const payload = { input: [{ type: "function_call_output", call_id: "call", output }] };
+
+    const attached = attachMedia(payload, (id) => store.clipsFor(id), ALL, LIMITS);
+
+    expect(JSON.stringify(attached.payload).match(/"input_image"/g)).toHaveLength(LIMITS.frames);
   });
 });

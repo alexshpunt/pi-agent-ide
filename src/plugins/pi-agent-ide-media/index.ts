@@ -103,7 +103,7 @@ export default async function registerIdeMedia(pi: ExtensionAPI): Promise<void> 
       event.payload,
       (callId) => store.clipsFor(callId),
       lookupMediaCapabilities(ctx.model),
-      MEDIA_LIMITS.requestBytes,
+      MEDIA_LIMITS,
     );
     requestBytes = attached.baseBytes;
     store.requested(attached.clips);

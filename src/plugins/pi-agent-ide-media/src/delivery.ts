@@ -3,7 +3,7 @@ import type { MediaExtraction, MediaGap } from "pi-agent-media";
 import { IDE_OUTPUT_LIMITS } from "#src/composite/output-limits.ts";
 
 import type { MediaRouteCapabilities } from "./capabilities.ts";
-import { seconds } from "./payload.ts";
+import { seconds, spread } from "./payload.ts";
 import type { ClipMedia } from "./store.ts";
 
 export const MEDIA_LIMITS = {
@@ -184,16 +184,6 @@ function gapReason(gap: MediaGap, fileSeconds: number | null): string {
   if (gap.reason === "stream starts later") return "the stream starts later";
   if (gap.reason === "too short") return "the interval is too short";
   return gap.reason;
-}
-
-/** Keep `count` items spread evenly over the list. */
-function spread<T>(items: readonly T[], count: number): T[] {
-  if (count >= items.length) return [...items];
-  return items.filter(
-    (_, index) =>
-      Math.floor((index * count) / items.length) !==
-      Math.floor(((index - 1) * count) / items.length),
-  );
 }
 
 function toDataUrl(mediaType: string, bytes: Uint8Array): string {

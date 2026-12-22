@@ -18,6 +18,15 @@ const ToolOutput = Type.Object({
 
 const OVER_REQUEST_LIMIT = "Media from this call is not attached: the request size limit is full.";
 
+const ImagePart = Type.Object({ type: Type.Literal("input_image") });
+
+export interface AttachLimits {
+  /** Size of the whole serialized request. */
+  readonly requestBytes: number;
+  /** Images of one tool result, counting those it already holds. */
+  readonly frames: number;
+}
+
 export interface AttachedMedia {
   /** The payload to send; the original one when no tool result has media. */
   readonly payload: unknown;
@@ -31,13 +40,13 @@ export interface AttachedMedia {
 /**
  * Add stored media to the output of the tool call that produced it, in an OpenAI Responses payload.
  * Pi has no content type for audio or for text interleaved with images in a tool result.
- * The newest media gets the room under `maxBytes` first.
+ * The newest media gets the room in the request first.
  */
 export function attachMedia(
   payload: unknown,
   clipsFor: (callId: string) => readonly Clip[],
   capabilities: MediaRouteCapabilities | undefined,
-  maxBytes: number,
+  limits: AttachLimits,
 ): AttachedMedia {
   const unchanged = { payload, changed: false, clips: new Set<Clip>(), baseBytes: 0 };
   // A route without media tools needs no size: serializing a long history is not free.
@@ -45,28 +54,33 @@ export function attachMedia(
 
   const baseBytes = Buffer.byteLength(JSON.stringify(payload));
 
-  let room = maxBytes - baseBytes;
+  let room = limits.requestBytes - baseBytes;
   const included = new Set<Clip>();
   const input = [...payload.input];
   let changed = false;
   for (let index = input.length - 1; index >= 0; index--) {
     const item = input[index];
     if (!Value.Check(ToolOutput, item)) continue;
+    const clips = clipsFor(item.call_id);
+    if (clips.length === 0) continue;
+
+    const output =
+      typeof item.output === "string" ? [{ type: "input_text", text: item.output }] : item.output;
+    // A script result can already hold images, such as those of its Read calls.
+    let frameRoom = limits.frames - output.filter((part) => Value.Check(ImagePart, part)).length;
     const blocks: MediaBlock[][] = [];
-    for (const clip of [...clipsFor(item.call_id)].reverse()) {
-      let added = clipBlocks(clip, capabilities);
+    for (const clip of [...clips].reverse()) {
+      let added = clipBlocks(clip, capabilities, frameRoom);
       if (clip.media !== null) {
         const size = Buffer.byteLength(JSON.stringify(added));
         if (size <= room) {
           room -= size;
+          frameRoom -= added.filter((block) => block.type === "input_image").length;
           included.add(clip);
         } else added = [{ type: "input_text", text: OVER_REQUEST_LIMIT }];
       }
       blocks.unshift(added);
     }
-    if (blocks.length === 0) continue;
-    const output =
-      typeof item.output === "string" ? [{ type: "input_text", text: item.output }] : item.output;
     input[index] = { ...item, output: [...output, ...blocks.flat()] };
     changed = true;
   }
@@ -74,16 +88,28 @@ export function attachMedia(
   return { payload: { ...payload, input }, changed, clips: included, baseBytes };
 }
 
-function clipBlocks(clip: Clip, capabilities: MediaRouteCapabilities): MediaBlock[] {
+function clipBlocks(
+  clip: Clip,
+  capabilities: MediaRouteCapabilities,
+  frameRoom: number,
+): MediaBlock[] {
   if (clip.media === null) return [{ type: "input_text", text: clip.droppedNote ?? "" }];
   const blocks: MediaBlock[] = [];
   if (clip.label !== null) blocks.push({ type: "input_text", text: clip.label });
-  if (capabilities.images)
-    for (const frame of clip.media.frames)
+  if (capabilities.images) {
+    const frames = spread(clip.media.frames, Math.max(0, frameRoom));
+    for (const frame of frames)
       blocks.push(
         { type: "input_text", text: `Frame at ${seconds(frame.seconds)}` },
         { type: "input_image", detail: "auto", image_url: frame.dataUrl },
       );
+    const omitted = clip.media.frames.length - frames.length;
+    if (omitted > 0)
+      blocks.push({
+        type: "input_text",
+        text: `${omitted} frames of this call are not attached: the result is at its image limit.`,
+      });
+  }
   const audio = clip.media.audio;
   if (capabilities.audio && audio !== null)
     blocks.push(
@@ -91,6 +117,16 @@ function clipBlocks(clip: Clip, capabilities: MediaRouteCapabilities): MediaBloc
       { type: "input_audio", audio_url: audio.dataUrl },
     );
   return blocks;
+}
+
+/** Keep `count` items spread evenly over the list. */
+export function spread<T>(items: readonly T[], count: number): T[] {
+  if (count >= items.length) return [...items];
+  return items.filter(
+    (_, index) =>
+      Math.floor((index * count) / items.length) !==
+      Math.floor(((index - 1) * count) / items.length),
+  );
 }
 
 export function seconds(value: number): string {
