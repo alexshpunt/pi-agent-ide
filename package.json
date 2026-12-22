@@ -252,6 +252,7 @@
     "pi-agent-filesystem-jq": "workspace:^",
     "pi-agent-image": "workspace:^",
     "pi-agent-invariant": "workspace:^",
+    "pi-agent-media": "workspace:^",
     "pi-agent-pdf": "workspace:^",
     "pi-agent-read": "workspace:^",
     "pi-agent-resource": "workspace:^",
