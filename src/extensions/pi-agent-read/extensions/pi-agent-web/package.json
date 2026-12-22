@@ -5,6 +5,12 @@
   "imports": {
     "#src/*": "./src/*"
   },
+  "exports": {
+    "./api/acquire": {
+      "types": "./src/acquire.ts",
+      "default": "./src/acquire.ts"
+    }
+  },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.5.2",
     "defuddle": "^0.19.1",
