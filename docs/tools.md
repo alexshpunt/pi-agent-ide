@@ -92,6 +92,18 @@ Use `read({path: "raw:sample.bin", offset: 0, limit: 64})` to inspect original f
 
 In Codemode, a `raw:` Read returns `{ bytes }`, the base64 of every requested byte; the Read panel shows the bounded hex view. This is read-only; byte editing and byte diff are not included.
 
+## Listen and watch
+
+`listen` gives the model a soundtrack and `watch` gives it timestamped frames of a local or HTTP(S) video or audio file. Both take `source`, `start` and `duration` in seconds; `watch` also takes `fps`. They need FFmpeg and ffprobe.
+
+The tools exist only on a model route that is known to accept the media. Today that is `openai-codex/gpt-6.3-astra` over the Codex Responses API. On other routes `read` of a video or audio file returns its metadata and says that frames and audio are not delivered.
+
+The media goes into the model request beside the tool result, which holds a text receipt: what was sent, which interval it covers, and what was left out and why. The session file and logs never hold the media itself. It is sent again with later requests while the process runs; after a restart or `/reload` only the receipt remains.
+
+One tool result carries at most 20 frames within the shared pixel budget, so a long interval lowers `fps` to stay covered. Audio is capped at 300 seconds per call and the whole request at 50 MB.
+
+If another extension registers `listen` or `watch`, Pi Agent IDE keeps that tool, registers none of its own under that name and tells you once.
+
 ## Diagnostics
 
 `diagnostics({ path: "src/app.ts" })` checks one local or `ssh://` file. It accepts only `path`, not Read's `offset`, `limit` or `views`. The tool is available initially. It returns lint and language-server findings with nearby source context and reports pending, unavailable or snapshot states without treating them as completed clean checks. A repeated call checks the current file; an issued report remains a snapshot.
