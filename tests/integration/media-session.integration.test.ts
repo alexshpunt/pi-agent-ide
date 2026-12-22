@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { expect, test } from "vitest";
@@ -256,6 +256,38 @@ test("read of a local or HTTP media file on the media route points to the tools"
       }
     } finally {
       files.close();
+    }
+  });
+}, 180_000);
+test("read of a local media file over 2 GiB answers from its path without loading it", async () => {
+  await withMediaSession(async ({ cwd, fake, pi }) => {
+    // Sparse files: past the 2 GiB limit of Node's `readFile`, a few KiB on disk.
+    const size = 2 ** 31 + 4096;
+    const large = path.join(cwd, "large.mp4");
+    const broken = path.join(cwd, "broken.mp4");
+    await copyFile(path.join(cwd, "clip.mp4"), large);
+    await writeFile(broken, "\u0000\u0000\u0000\u0018ftypisom\u0000\u0000\u0002\u0000NOT-AS-TEXT");
+    await truncate(large, size);
+    await truncate(broken, size);
+    try {
+      fake.replies.push({
+        calls: [
+          { id: "call_large", name: "read", arguments: { path: "large.mp4" } },
+          { id: "call_broken", name: "read", arguments: { path: "broken.mp4" } },
+        ],
+      });
+      await pi.prompt("Read both.");
+      const request = requiredValue(fake.requests.at(-1));
+      const text = outputText(request, "call_large");
+      expect(text).toContain(`${size} bytes`);
+      expect(text).toContain("640x360");
+      const unparsed = outputText(request, "call_broken");
+      expect(unparsed).toContain(`${size} bytes`);
+      expect(unparsed).not.toContain("NOT-AS-TEXT");
+      expect(carriesMedia(request)).toBe(false);
+    } finally {
+      await rm(large, { force: true });
+      await rm(broken, { force: true });
     }
   });
 }, 180_000);

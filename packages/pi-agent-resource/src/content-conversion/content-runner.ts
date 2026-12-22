@@ -2,6 +2,7 @@ import {
   isContentConversionAttempt,
   isContentConversionContext,
   isContentConverterRegistration,
+  isContentFile,
   isContentInput,
   isContentTarget,
 } from "./validation.ts";
@@ -11,6 +12,7 @@ import type {
   ContentConverter,
   ContentConverterRegistration,
   ContentDescription,
+  ContentFile,
   ContentInput,
   ContentTarget,
 } from "./content-converter.ts";
@@ -27,6 +29,11 @@ export interface ContentRunner {
   register(registration: ContentConverterRegistration): void;
   listDescriptions(): readonly ContentDescription[];
   convert(input: ContentInput, context: ContentConversionContext): Promise<AgentContent>;
+  /** Content of a file a converter takes from its path; undefined when its bytes are needed. */
+  convertFile(
+    file: ContentFile,
+    context: ContentConversionContext,
+  ): Promise<AgentContent | undefined>;
 }
 
 export class UnsupportedContentError extends Error {
@@ -52,6 +59,47 @@ export function createContentRunner(target: ContentTarget): ContentRunner {
     [...converters].sort(
       (left, right) => left.priority - right.priority || left.order - right.order,
     );
+
+  /** The content of the first converter in order that takes the source. */
+  const firstConverted = async (
+    context: ContentConversionContext,
+    tryConverter: (converter: ContentConverter) => Promise<unknown> | undefined,
+  ): Promise<AgentContent | undefined> => {
+    if (!isContentConversionContext(context)) {
+      throw new TypeError("Invalid content conversion context");
+    }
+
+    throwIfAborted(context.signal);
+    const snapshot = snapshotConverters();
+
+    for (const { converter } of snapshot) {
+      throwIfAborted(context.signal);
+      const pending = tryConverter(converter);
+
+      if (pending === undefined) {
+        continue;
+      }
+
+      const attempt: unknown = await pending;
+      throwIfAborted(context.signal);
+
+      if (!isContentConversionAttempt(attempt)) {
+        throw new TypeError(`Content converter ${converter.id} returned an invalid outcome`);
+      }
+
+      if (attempt.kind === "not-handled") {
+        continue;
+      }
+
+      if (attempt.kind === "failed") {
+        throw attempt.error;
+      }
+
+      return attempt.content;
+    }
+
+    return undefined;
+  };
 
   return {
     target: stableTarget,
@@ -92,34 +140,22 @@ export function createContentRunner(target: ContentTarget): ContentRunner {
         throw new TypeError("Invalid content input");
       }
 
-      if (!isContentConversionContext(context)) {
-        throw new TypeError("Invalid content conversion context");
+      const content = await firstConverted(context, (converter) =>
+        converter.tryConvert(input, context),
+      );
+
+      if (content === undefined) {
+        throw new UnsupportedContentError(input.source, stableTarget);
       }
 
-      throwIfAborted(context.signal);
-      const snapshot = snapshotConverters();
-
-      for (const { converter } of snapshot) {
-        throwIfAborted(context.signal);
-        const attempt: unknown = await converter.tryConvert(input, context);
-        throwIfAborted(context.signal);
-
-        if (!isContentConversionAttempt(attempt)) {
-          throw new TypeError(`Content converter ${converter.id} returned an invalid outcome`);
-        }
-
-        if (attempt.kind === "not-handled") {
-          continue;
-        }
-
-        if (attempt.kind === "failed") {
-          throw attempt.error;
-        }
-
-        return attempt.content;
+      return content;
+    },
+    async convertFile(file, context): Promise<AgentContent | undefined> {
+      if (!isContentFile(file)) {
+        throw new TypeError("Invalid content file");
       }
 
-      throw new UnsupportedContentError(input.source, stableTarget);
+      return firstConverted(context, (converter) => converter.tryConvertFile?.(file, context));
     },
   };
 }

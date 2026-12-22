@@ -63,6 +63,27 @@ test("creating a file refuses to replace a peer's creation after observing absen
   });
   expect(await readFile(filePath, "utf8")).toBe("their new file\n");
 });
+
+test("a write refuses a changed file also when the host could convert it from its path", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "pi-agent-filesystem-"));
+  directories.push(directory);
+  const filePath = path.join(directory, "shared.txt");
+  await writeFile(filePath, "first\n");
+  const fromPath = createFilesystemWriteResolver({
+    convert: () => Promise.resolve([{ type: "text", text: "from bytes" }]),
+    convertFile: () => Promise.resolve([{ type: "text", text: "from the path" }]),
+  });
+  const attempt = await fromPath.tryResolve(filePath, { cwd: directory });
+  if (attempt.kind !== "resolved" || attempt.resource.write === undefined)
+    throw new Error("not a writable file");
+  await attempt.resource.read?.({});
+  await writeFile(filePath, "their edit\n");
+
+  await expect(
+    attempt.resource.write([{ type: "text", text: "my edit\n" }], {}),
+  ).rejects.toMatchObject({ code: "RESOURCE_CHANGED", effect: "not-applied" });
+  expect(await readFile(filePath, "utf8")).toBe("their edit\n");
+});
 test("a directory read lists its entries; directory names end with a slash", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "pi-agent-filesystem-"));
   directories.push(directory);

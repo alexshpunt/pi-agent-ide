@@ -1,5 +1,15 @@
-import { probeMediaBytes, type MediaMetadata, type MediaProbeStream } from "pi-agent-media";
-import type { ContentConverter } from "pi-agent-resource";
+import {
+  probeMediaBytes,
+  probeMediaFile,
+  type MediaMetadata,
+  type MediaMetadataOptions,
+  type MediaProbeStream,
+} from "pi-agent-media";
+import type {
+  ContentConversionAttempt,
+  ContentConversionContext,
+  ContentConverter,
+} from "pi-agent-resource";
 
 import type { MediaToolSupport } from "./capabilities.ts";
 import { seconds } from "./payload.ts";
@@ -14,24 +24,43 @@ export interface MediaRouteSupport {
  * Files are recognised by content only: a name such as `.ts` says nothing about it.
  */
 export function createMediaMetadataConverter(current: () => MediaRouteSupport): ContentConverter {
+  const answer = async (
+    source: string,
+    sizeBytes: number,
+    probe: (options: MediaMetadataOptions) => Promise<MediaMetadata>,
+    context: ContentConversionContext,
+  ): Promise<ContentConversionAttempt> => {
+    const lines = [`Media file: ${source}`];
+    try {
+      const metadata = await probe(context.signal === undefined ? {} : { signal: context.signal });
+      lines.push(...describe(metadata, sizeBytes, current()));
+    } catch (error) {
+      context.signal?.throwIfAborted();
+      const reason = error instanceof Error ? error.message : String(error);
+      lines.push(`${sizeBytes} bytes. Metadata unavailable: ${reason}`);
+    }
+    return { kind: "converted", content: [{ type: "text", text: lines.join("\n") }] };
+  };
   return {
     id: "media-metadata",
     description: "Audio or video metadata; listen and watch deliver the content.",
     async tryConvert(input, context) {
       if (!isAudioOrVideo(input.bytes)) return { kind: "not-handled" };
-      const lines = [`Media file: ${input.source}`];
-      try {
-        const metadata = await probeMediaBytes(
-          input.bytes,
-          context.signal === undefined ? {} : { signal: context.signal },
-        );
-        lines.push(...describe(metadata, input.bytes.byteLength, current()));
-      } catch (error) {
-        context.signal?.throwIfAborted();
-        const reason = error instanceof Error ? error.message : String(error);
-        lines.push(`${input.bytes.byteLength} bytes. Metadata unavailable: ${reason}`);
-      }
-      return { kind: "converted", content: [{ type: "text", text: lines.join("\n") }] };
+      return answer(
+        input.source,
+        input.bytes.byteLength,
+        (options) => probeMediaBytes(input.bytes, options),
+        context,
+      );
+    },
+    async tryConvertFile(file, context) {
+      if (!isAudioOrVideo(file.head)) return { kind: "not-handled" };
+      return answer(
+        file.source,
+        file.size,
+        (options) => probeMediaFile(file.path, options),
+        context,
+      );
     },
   };
 }
@@ -70,6 +99,8 @@ export function isAudioOrVideo(bytes: Uint8Array): boolean {
   )
     return true;
   if (tag.startsWith("ID3")) return (head[3] ?? 0xff) <= 4 && head[4] === 0;
+  // A GIF also starts with G, and the image converter must keep it.
+  if (tag.startsWith("GIF8")) return false;
   // MPEG audio and ADTS AAC frame headers.
   if (head[0] === 0xff && [0xfb, 0xfa, 0xf3, 0xf2, 0xf1, 0xf9].includes(head[1] ?? 0)) return true;
   return isTransportStream(bytes);

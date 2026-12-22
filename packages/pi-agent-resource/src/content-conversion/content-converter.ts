@@ -13,6 +13,18 @@ export interface ContentInput {
   readonly mediaType?: string;
 }
 
+/** How many leading bytes of a file `ContentFile.head` holds, unless the file is shorter. */
+export const CONTENT_FILE_HEAD_BYTES = 4096;
+
+/** A local file that a converter may open itself, so the provider does not load it. */
+export interface ContentFile {
+  readonly source: string;
+  /** Local path of the file. */
+  readonly path: string;
+  readonly size: number;
+  readonly head: Uint8Array;
+}
+
 export interface ContentConversionContext {
   readonly signal?: AbortSignal;
 }
@@ -32,6 +44,14 @@ export interface ContentConverter {
   readonly description: string;
   tryConvert(
     input: ContentInput,
+    context: ContentConversionContext,
+  ): Promise<ContentConversionAttempt>;
+  /**
+   * Convert a local file without loading it; `not-handled` leaves it to `tryConvert`. This runs
+   * before any `tryConvert`, so claim only what `head` identifies and no other converter takes.
+   */
+  tryConvertFile?(
+    file: ContentFile,
     context: ContentConversionContext,
   ): Promise<ContentConversionAttempt>;
 }

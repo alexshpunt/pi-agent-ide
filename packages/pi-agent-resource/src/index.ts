@@ -67,9 +67,12 @@ export type {
   ContentConverter,
   ContentConverterRegistration,
   ContentDescription,
+  ContentFile,
   ContentInput,
   ContentTarget,
 } from "./content-conversion/content-converter.ts";
+
+export { CONTENT_FILE_HEAD_BYTES } from "./content-conversion/content-converter.ts";
 
 export { renderContentDescription } from "./content-conversion/content-description.ts";
 
