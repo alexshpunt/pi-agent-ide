@@ -13,8 +13,9 @@ budgets belong to the caller.
 - `frames`: each frame has `sampleTimeSeconds` (the sampling grid time on the original file),
   `ptsSeconds` (the real decoded PTS on the original file, normalized so the container's
   `format.start_time` is 0) and `ptsOffsetSeconds = ptsSeconds - sampleTimeSeconds`. Frames
-  are upright (rotation is applied), scaled to fit 512x512 with even dimensions, and carry no
-  container metadata.
+  are upright (rotation is applied), scaled to fit a square of `maxFrameEdge` pixels (512 by
+  default) with even dimensions, and carry no container metadata. With `maxFrames`, an interval
+  that would hold more frames at `fps` is sampled at a lower rate, so the frames still cover it.
 - `audio`: MP3 (`audio/mpeg`, 44.1 kHz stereo 128 kbps) aligned to the requested start of the
   file timeline: missing audio before the first track sample is leading silence. The clip ends
   at the earlier of the requested end, the audio track end and the file end. `audibleStartSeconds`
@@ -22,10 +23,17 @@ budgets belong to the caller.
   when the file has no audio track, nothing in the interval is audible, or the clipped audio
   encodes to less than 400 bytes of MP3.
 - `coverage`: `requested` repeats the request; `decoded` reports the decoded span, frame count,
-  expected frame count and audio seconds; `gaps` lists `{ media, reason }` for every missing or
+  expected frame count, sampling rate used (`fps`), file length (`fileSeconds`) and audio
+  seconds; `gaps` lists `{ media, reason }` for every missing or
   shortened part. Reasons are `no audio track`, `no video track`, `end of file`, `budget`,
   `stream starts later` and `too short` (an overlapping audio interval decoded to less than 400
   bytes of MP3). Track absence is recorded even when frames were not requested.
+
+## Metadata
+
+`probeMediaBytes(bytes, { signal? })` reads the container, duration and the main video and audio
+streams of already acquired bytes with `ffprobe`, without decoding media. It uses a temporary
+file, the same format whitelist as extraction and a 15 s deadline.
 
 ## Limits and failure
 

@@ -15,4 +15,10 @@ export {
   type MediaGapReason,
   type MediaRequest,
 } from "./contract.ts";
+export {
+  probeMediaBytes,
+  type MediaMetadata,
+  type MediaMetadataOptions,
+  type MediaProbeStream,
+} from "./metadata.ts";
 export { extractMedia } from "./extract.ts";

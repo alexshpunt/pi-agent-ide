@@ -1,0 +1,82 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { finiteNumber, mainStreams, runFfprobe, type ProbeData } from "./probe.ts";
+
+const PROBE_TIMEOUT_MS = 15_000;
+
+export interface MediaMetadataOptions {
+  readonly signal?: AbortSignal;
+}
+
+export interface MediaProbeStream {
+  readonly codec: string | null;
+  readonly durationSeconds: number | null;
+  readonly startSeconds: number | null;
+  readonly width?: number | null;
+  readonly height?: number | null;
+  readonly fps?: number | null;
+  readonly channels?: number | null;
+  readonly sampleRate?: number | null;
+}
+
+export interface MediaMetadata {
+  readonly container: string | null;
+  readonly durationSeconds: number | null;
+  readonly video: MediaProbeStream | null;
+  readonly audio: MediaProbeStream | null;
+}
+
+/** Read container and stream metadata of already acquired bytes without decoding media. */
+export async function probeMediaBytes(
+  bytes: Uint8Array,
+  options: MediaMetadataOptions = {},
+): Promise<MediaMetadata> {
+  const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+
+  // A file rather than a pipe: ffprobe has to seek to an index at the end of an MP4.
+  const directory = await mkdtemp(join(tmpdir(), "pi-agent-media-probe-"));
+  let data: ProbeData;
+  try {
+    const path = join(directory, "source");
+    await writeFile(path, bytes);
+    data = await runFfprobe(path, { ffprobePath: "ffprobe", env: process.env, signal });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+
+  const { video, audio } = mainStreams(data);
+  return {
+    container: data.format?.format_name ?? null,
+    durationSeconds: finiteNumber(data.format?.duration) ?? null,
+    video: video
+      ? {
+          codec: video.codec_name ?? null,
+          durationSeconds: finiteNumber(video.duration) ?? null,
+          startSeconds: finiteNumber(video.start_time) ?? null,
+          width: video.width ?? null,
+          height: video.height ?? null,
+          fps: parseRate(video.avg_frame_rate) ?? parseRate(video.r_frame_rate),
+        }
+      : null,
+    audio: audio
+      ? {
+          codec: audio.codec_name ?? null,
+          durationSeconds: finiteNumber(audio.duration) ?? null,
+          startSeconds: finiteNumber(audio.start_time) ?? null,
+          channels: audio.channels ?? null,
+          sampleRate: finiteNumber(audio.sample_rate) ?? null,
+        }
+      : null,
+  };
+}
+
+/** A rate as ffprobe writes it, such as `30000/1001`; null when unknown. */
+function parseRate(value: string | undefined): number | null {
+  if (!value) return null;
+  const [numerator, denominator] = value.split("/");
+  const rate = Number(numerator) / Number(denominator ?? 1);
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}

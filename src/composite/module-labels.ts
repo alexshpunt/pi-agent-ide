@@ -74,4 +74,8 @@ export const moduleLabels = {
     "Diagnostic views",
     "Show diagnostic findings through read views and sources.",
   ],
+  "ide.media": [
+    "Audio and video input",
+    "Listen to audio and watch video through routes that support media tool results.",
+  ],
 } as const;

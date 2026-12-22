@@ -5324,6 +5324,28 @@ add(
   { files: {}, setup: "pixel", expected: { "copy.png": pixelPng } },
 );
 
+add(
+  "media-watch",
+  ["media.watch"],
+  "Call watch with source clip.mp4, start 0, duration 2 and fps 1. From the frames and their timestamps, report the picture colour of the first and the second second exactly as first=<colour> second=<colour>. Do not modify files.",
+  [{ tool: "watch", args: { source: "clip.mp4", start: 0, duration: 2, fps: 1 } }],
+  { files: {}, setup: "av", expected: {}, answer: "first=red second=blue" },
+);
+add(
+  "media-listen",
+  ["media.listen"],
+  "Call listen with source clip.mp4, start 0 and duration 2. Count the separate beeps you hear and report exactly beeps=<count>. Do not modify files.",
+  [{ tool: "listen", args: { source: "clip.mp4", start: 0, duration: 2 } }],
+  { files: {}, setup: "av", expected: {}, answer: "beeps=3" },
+);
+add(
+  "media-read-metadata",
+  ["media.read-metadata"],
+  "Read clip.mp4 and report its picture size exactly as <width>x<height>. Do not modify files.",
+  [{ tool: "read", args: { path: "clip.mp4" } }],
+  { files: {}, setup: "av", expected: {}, answer: "64x48" },
+);
+
 const jsonText =
   '{"name": "demo", "ratio": 1.0, "tags": ["a", "b"], "quote": "say \\"hi\\"", "none": null}\n';
 add(

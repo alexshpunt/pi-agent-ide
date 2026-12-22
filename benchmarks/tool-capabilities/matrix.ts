@@ -15,6 +15,10 @@ import type { Capability } from "./validation.ts";
 // Batch/line-shift setup Inserts leave selector spelling free; outcomes establish their placement.
 const groups: [string[], string[]][] = [
   [["read.resource-truncation-recovery"], ["read-resource-truncation-recovery"]],
+  // Only routes in the media capability table have these tools; other profiles are unavailable.
+  [["media.watch"], ["media-watch"]],
+  [["media.listen"], ["media-listen"]],
+  [["media.read-metadata"], ["media-read-metadata"]],
   [["web-search.read", "web-search.search"], ["web-search-resource"]],
   [["web-search.image-read"], ["image-search-resource"]],
   // Interrupted delivery is covered by recovered-helper.integration.test.ts, not these paid routes.
