@@ -43,6 +43,8 @@ export type {
   ContentHost,
   ContentHostReady,
   ContentInput,
+  ContentProgramResult,
+  ContentRemoteFile,
   ContentRunner,
   ContentTarget,
   CustomContent,

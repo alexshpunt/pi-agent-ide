@@ -4,6 +4,7 @@ import {
   isContentConverterRegistration,
   isContentFile,
   isContentInput,
+  isContentRemoteFile,
   isContentTarget,
 } from "./validation.ts";
 
@@ -14,6 +15,7 @@ import type {
   ContentDescription,
   ContentFile,
   ContentInput,
+  ContentRemoteFile,
   ContentTarget,
 } from "./content-converter.ts";
 import type { AgentContent } from "#src/content.ts";
@@ -32,6 +34,11 @@ export interface ContentRunner {
   /** Content of a file a converter takes from its path; undefined when its bytes are needed. */
   convertFile(
     file: ContentFile,
+    context: ContentConversionContext,
+  ): Promise<AgentContent | undefined>;
+  /** `convertFile` for a file on another machine. */
+  convertRemoteFile(
+    file: ContentRemoteFile,
     context: ContentConversionContext,
   ): Promise<AgentContent | undefined>;
 }
@@ -156,6 +163,15 @@ export function createContentRunner(target: ContentTarget): ContentRunner {
       }
 
       return firstConverted(context, (converter) => converter.tryConvertFile?.(file, context));
+    },
+    async convertRemoteFile(file, context): Promise<AgentContent | undefined> {
+      if (!isContentRemoteFile(file)) {
+        throw new TypeError("Invalid remote content file");
+      }
+
+      return firstConverted(context, (converter) =>
+        converter.tryConvertRemoteFile?.(file, context),
+      );
     },
   };
 }

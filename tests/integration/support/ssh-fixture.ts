@@ -53,7 +53,12 @@ export async function startSshFixture(
   tools: Readonly<Record<string, string>> = {},
   environment: Readonly<Record<string, string>> = {},
   network?: { readonly server: string; readonly proxy: string; readonly pidNamespace?: boolean },
-  policy: { readonly agentForwarding?: boolean; readonly multiplex?: boolean } = {},
+  policy: {
+    readonly agentForwarding?: boolean;
+    readonly multiplex?: boolean;
+    /** Replaces the system directories of the remote PATH, such as to hide an installed program. */
+    readonly systemPath?: string;
+  } = {},
 ): Promise<SshFixture> {
   const parent = path.join(os.tmpdir(), ".tmp");
   await mkdir(parent, { recursive: true, mode: 0o755 });
@@ -128,7 +133,9 @@ export async function startSshFixture(
         `AllowAgentForwarding ${policy.agentForwarding ? "yes" : "no"}`,
         "X11Forwarding no",
         "LogLevel ERROR",
-        `SetEnv PATH=${toolsDirectory}:/usr/local/bin:/usr/bin:/bin ${Object.entries(environment)
+        `SetEnv PATH=${toolsDirectory}:${policy.systemPath ?? "/usr/local/bin:/usr/bin:/bin"} ${Object.entries(
+          environment,
+        )
           .map(([key, template]) => {
             const value = template.replaceAll("{workspace}", workspace);
             if (

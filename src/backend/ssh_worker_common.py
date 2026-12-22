@@ -83,6 +83,18 @@ def read_range(platform, request):
                 "totalBytes": size, "revision": revision}
 
 
+def head_of(stream_source, path, limit):
+    """The first bytes of a regular file, so the controller can tell its type without reading it.
+
+    A file that cannot be opened has no head: the read that follows reports why.
+    """
+    try:
+        with stream_source(path) as (_size, _revision, read, _seek, _current):
+            return {"head": encoded(read(min(limit, 65536)))}
+    except (OSError, OperationError):
+        return {}
+
+
 def run_session(platform):
     """Serve sequential bounded requests until stdin closes; streaming uses a separate worker."""
     while True:

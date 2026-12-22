@@ -12,6 +12,7 @@ import type {
   ContentDescription,
   ContentFile,
   ContentInput,
+  ContentRemoteFile,
   ContentTarget,
 } from "./content-converter.ts";
 import type { AgentContent } from "#src/content.ts";
@@ -24,6 +25,11 @@ export interface ContentHost {
   /** Content of a file a converter takes from its path; undefined when its bytes are needed. */
   convertFile(
     file: ContentFile,
+    context: ContentConversionContext,
+  ): Promise<AgentContent | undefined>;
+  /** `convertFile` for a file on another machine. */
+  convertRemoteFile(
+    file: ContentRemoteFile,
     context: ContentConversionContext,
   ): Promise<AgentContent | undefined>;
 }
@@ -85,6 +91,9 @@ export function createContentHost(pi: ExtensionAPI, target: ContentTarget): Cont
     },
     convertFile(file, context): Promise<AgentContent | undefined> {
       return runner.convertFile(file, context);
+    },
+    convertRemoteFile(file, context): Promise<AgentContent | undefined> {
+      return runner.convertRemoteFile(file, context);
     },
   };
   const stopLookup = pi.events.on(CONTENT_HOST_LOOKUP_EVENT, (request) => {

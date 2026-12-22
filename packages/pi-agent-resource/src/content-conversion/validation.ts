@@ -10,6 +10,7 @@ import type {
   ContentConverterRegistration,
   ContentFile,
   ContentInput,
+  ContentRemoteFile,
   ContentTarget,
 } from "./content-converter.ts";
 
@@ -40,6 +41,16 @@ const fileSchema = Type.Object(
   },
   objectOptions,
 );
+const remoteFileSchema = Type.Object(
+  {
+    source: nonEmptyStringSchema,
+    machine: nonEmptyStringSchema,
+    size: Type.Integer({ minimum: 0 }),
+    head: Type.Unknown(),
+    run: functionSchema,
+  },
+  objectOptions,
+);
 const contextSchema = Type.Object(
   {
     signal: Type.Optional(Type.Unknown()),
@@ -52,6 +63,7 @@ const converterSchema = Type.Object(
     description: nonEmptyStringSchema,
     tryConvert: functionSchema,
     tryConvertFile: Type.Optional(functionSchema),
+    tryConvertRemoteFile: Type.Optional(functionSchema),
   },
   objectOptions,
 );
@@ -106,6 +118,13 @@ export function isContentFile(value: unknown): value is ContentFile {
   return (
     safeCheck(fileSchema, value) &&
     safeEvaluate(() => (value as ContentFile).head instanceof Uint8Array)
+  );
+}
+
+export function isContentRemoteFile(value: unknown): value is ContentRemoteFile {
+  return (
+    safeCheck(remoteFileSchema, value) &&
+    safeEvaluate(() => (value as ContentRemoteFile).head instanceof Uint8Array)
   );
 }
 

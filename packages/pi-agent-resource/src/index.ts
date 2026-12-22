@@ -69,6 +69,8 @@ export type {
   ContentDescription,
   ContentFile,
   ContentInput,
+  ContentProgramResult,
+  ContentRemoteFile,
   ContentTarget,
 } from "./content-conversion/content-converter.ts";
 

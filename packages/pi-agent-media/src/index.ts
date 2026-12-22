@@ -18,8 +18,10 @@ export {
 export {
   probeMediaBytes,
   probeMediaFile,
+  probeMediaWith,
   type MediaMetadata,
   type MediaMetadataOptions,
   type MediaProbeStream,
 } from "./metadata.ts";
 export { extractMedia } from "./extract.ts";
+export type { FfprobeRun } from "./probe.ts";

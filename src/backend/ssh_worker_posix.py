@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import time
 
-from ssh_worker_common import MAX_BYTES, OperationError, encoded
+from ssh_worker_common import MAX_BYTES, OperationError, encoded, head_of
 
 active_process = None
 effect = "not-applied"
@@ -474,7 +474,10 @@ def perform(request):
     if operation == "stat":
         info = os.stat(path)
         kind = "directory" if stat.S_ISDIR(info.st_mode) else "file" if stat.S_ISREG(info.st_mode) else "other"
-        return {"kind": kind, "size": info.st_size, "mode": stat.S_IMODE(info.st_mode)}
+        reply = {"kind": kind, "size": info.st_size, "mode": stat.S_IMODE(info.st_mode)}
+        if kind == "file" and "headBytes" in request:
+            reply.update(head_of(stream_source, path, request["headBytes"]))
+        return reply
     if operation == "read":
         data, snapshot = read_snapshot(path)
         return {"bytes": encoded(data), "version": snapshot}
