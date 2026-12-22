@@ -204,7 +204,7 @@
   },
   "scripts": {
     "prepare": "husky install",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:paths && pnpm check:boundaries && pnpm check:imports && pnpm check:catalog && pnpm check:capabilities && pnpm check:byte-exact-edit && pnpm check:package",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:paths && pnpm check:boundaries && pnpm check:imports && pnpm check:test-runners && pnpm check:catalog && pnpm check:capabilities && pnpm check:byte-exact-edit && pnpm check:package",
     "check:boundaries": "oxnode scripts/check-package-boundaries.ts",
     "check:imports": "oxnode scripts/check-import-extensions.ts",
     "check:catalog": "oxnode scripts/generate-tool-catalog.ts --check",
@@ -212,6 +212,7 @@
     "check:byte-exact-edit": "node benchmarks/byte-exact-edit/cli.ts --check",
     "check:package": "oxnode scripts/build-public-package.ts",
     "check:paths": "oxnode scripts/check-no-machine-paths.ts && node --experimental-strip-types scripts/check-no-task-evidence.ts",
+    "check:test-runners": "oxnode scripts/check-test-runners.ts",
     "dev:export-agent-interface": "oxnode scripts/dev/export-agent-interface.ts",
     "docs:catalog": "oxnode scripts/generate-tool-catalog.ts",
     "docs:herdr-settings": "oxnode scripts/generate-herdr-settings-catalog.ts",

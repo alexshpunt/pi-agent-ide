@@ -176,3 +176,9 @@ test("configuration and lockfile changes affect all checked packages", () => {
     ["./integrations/data", "./integrations/linear", "./integrations/other"],
   );
 });
+
+test("checks that each test file has a runner when tests or their runners change", () => {
+  for (const changed of ["src/deleted.test.ts", "vitest.integration.config.mjs"]) {
+    assert.deepEqual(checks([changed])[0], ["run", "check:test-runners"], changed);
+  }
+});
