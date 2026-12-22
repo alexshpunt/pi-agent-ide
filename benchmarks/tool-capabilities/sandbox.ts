@@ -269,6 +269,7 @@ export async function prepareTrial(
       await writeFile(target, contents);
     }
     if (task.setup === "pixel") await writeFile(path.join(cwd, "pixel.png"), pixelPng);
+    if (task.setup === "av") await writeAvFixture(cwd);
     if (task.setup === "media") {
       await cp(path.join(source, "assets/banner.png"), path.join(cwd, "sample.png"));
       const stream = "BT /F1 18 Tf 72 720 Td (PDF-MARKER) Tj ET";
@@ -367,6 +368,44 @@ export async function fixtureFiles(
         : await readFile(path.join(root, file));
   }
   return entries;
+}
+
+/** A red second then a blue second, with three separate beeps. */
+async function writeAvFixture(cwd: string): Promise<void> {
+  const colour = (name: string) => [
+    "-f",
+    "lavfi",
+    "-i",
+    `color=${name}:size=64x48:rate=10:duration=1`,
+  ];
+  const made = await runProcess(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      ...colour("red"),
+      ...colour("blue"),
+      "-f",
+      "lavfi",
+      "-i",
+      "aevalsrc=sin(2*PI*600*t)*lt(mod(t+0.5\\,0.7)\\,0.2):d=2",
+      "-filter_complex",
+      "[0:v][1:v]concat=n=2:v=1[v]",
+      "-map",
+      "[v]",
+      "-map",
+      "2:a",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:v",
+      "libx264",
+      "-c:a",
+      "aac",
+      path.join(cwd, "clip.mp4"),
+    ],
+    { timeoutMs: 60_000 },
+  );
+  if (made.code !== 0) throw Error(`Media fixture failed: ${made.stderr}`);
 }
 
 /** A one-pixel PNG that Read returns unchanged, for the `pixel` setup. */

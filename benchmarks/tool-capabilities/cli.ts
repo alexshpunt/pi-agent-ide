@@ -32,8 +32,10 @@ import {
   toolInventory,
   unityInventory,
   webSearchInventory,
+  mediaInventory,
   type Inventory,
 } from "./inventory.ts";
+import { lookupMediaCapabilities } from "#src/plugins/pi-agent-ide-media/src/capabilities.ts";
 import {
   assertTuiInvocation,
   assertTuiHistoryInvocation,
@@ -239,6 +241,23 @@ async function coverage(command: string): Promise<Inventory> {
       throw Error("Web search query is not required");
   }
   console.log(`Web search inventory: ${webSearch.tools.length} tools. No model calls.`);
+  const media = await mediaInventory(repository, command);
+  const mediaFields: Record<string, string[]> = {
+    listen: ["source", "start", "duration"],
+    watch: ["source", "start", "duration", "fps"],
+  };
+  if (media.tools.length !== Object.keys(mediaFields).length)
+    throw Error("Media inventory is incomplete");
+  for (const tool of media.tools) {
+    const schema = tool.parameters as { properties?: Record<string, unknown>; required?: string[] };
+    const fields = mediaFields[tool.name];
+    const properties = Object.keys(schema.properties ?? {})
+      .sort()
+      .join();
+    if (!fields || fields.toSorted().join() !== properties || !schema.required?.includes("source"))
+      throw Error(`Media schema changed: ${tool.name}`);
+  }
+  console.log(`Media inventory: ${media.tools.length} tools. No model calls.`);
   const unity = await unityInventory(repository, command);
   const byName = new Map(unity.tools.map((tool) => [tool.name, tool]));
   const requiredFields: Record<string, string[]> = {
@@ -344,6 +363,14 @@ async function report(
   );
 }
 
+function takesMedia(model: string): boolean {
+  const slash = model.indexOf("/");
+  const provider = model.slice(0, slash);
+  return Boolean(
+    lookupMediaCapabilities({ provider, id: model.slice(slash + 1), api: `${provider}-responses` }),
+  );
+}
+
 function shellQuote(value: string): string {
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
@@ -385,6 +412,12 @@ async function attempt(
     if (connectorRun?.unavailable) {
       result.status = "unavailable";
       result.reasons.push(connectorRun.unavailable);
+      return result;
+    }
+    // Only a route in the media capability table has listen and watch.
+    if (task.setup === "av" && (connectorRun || !takesMedia(profile.model))) {
+      result.status = "unavailable";
+      result.reasons.push(`No media capability for ${profile.model}`);
       return result;
     }
     const connector = connectorRun?.prepared;
