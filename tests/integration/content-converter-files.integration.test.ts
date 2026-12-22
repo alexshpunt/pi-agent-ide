@@ -245,8 +245,9 @@ socket.on("close", () => process.stdout.end(() => process.exit(0)));
 
     controller.abort();
 
-    expect(await settled).toBe("rejected");
+    // The program must end with the abort. Its own time limit would also end it, much later.
     await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5_000 });
+    expect(await settled).toBe("rejected");
   }, 60_000);
 
   test("reads a file that no converter takes as before", async () => {
