@@ -4,7 +4,8 @@ export type MediaGapReason =
   | "no video track"
   | "end of file"
   | "budget"
-  | "stream starts later";
+  | "stream starts later"
+  | "too short";
 
 export interface MediaRequest {
   /** Local path or direct HTTP(S) URL. Relative paths resolve from the options cwd. */

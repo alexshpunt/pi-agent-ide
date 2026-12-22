@@ -351,7 +351,11 @@ test("does not let a downloaded playlist open another URL", async () => {
   expect(hits.get("/secret.mp4") ?? 0).toBe(before);
 });
 
-test("cancellation mid-decode kills the decoder and removes temporary files", async () => {
+test("cancellation mid-decode kills the decoder and removes temporary files", async (context) => {
+  context.skip(
+    process.platform !== "linux",
+    "The surviving-process check reads /proc, which exists only on Linux",
+  );
   const cancelRoot = await mkdtemp(join(scratchRoot, "cancel-"));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 80);
@@ -366,10 +370,8 @@ test("cancellation mid-decode kills the decoder and removes temporary files", as
     clearTimeout(timer);
   }
   expect(await readdir(cancelRoot)).toEqual([]);
-  if (process.platform === "linux") {
-    const found = await processesContaining(paths.slow);
-    expect(found).toEqual([]);
-  }
+  const found = await processesContaining(paths.slow);
+  expect(found).toEqual([]);
 });
 
 test("cancellation mid-download stops the request and removes temporary files", async () => {

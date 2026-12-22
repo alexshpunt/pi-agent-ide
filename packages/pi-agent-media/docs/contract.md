@@ -19,11 +19,13 @@ budgets belong to the caller.
   file timeline: missing audio before the first track sample is leading silence. The clip ends
   at the earlier of the requested end, the audio track end and the file end. `audibleStartSeconds`
   and `audibleEndSeconds` report where real samples lie on the file timeline. `audio` is null
-  when the file has no audio track or nothing in the interval is audible.
+  when the file has no audio track, nothing in the interval is audible, or the clipped audio
+  encodes to less than 400 bytes of MP3.
 - `coverage`: `requested` repeats the request; `decoded` reports the decoded span, frame count,
   expected frame count and audio seconds; `gaps` lists `{ media, reason }` for every missing or
-  shortened part. Reasons are `no audio track`, `no video track`, `end of file`, `budget` and
-  `stream starts later`. Track absence is recorded even when frames were not requested.
+  shortened part. Reasons are `no audio track`, `no video track`, `end of file`, `budget`,
+  `stream starts later` and `too short` (an overlapping audio interval decoded to less than 400
+  bytes of MP3). Track absence is recorded even when frames were not requested.
 
 ## Limits and failure
 
@@ -39,7 +41,8 @@ budgets belong to the caller.
 
 - URLs are acquired only through `pi-agent-web`'s shared HTTP acquisition (`acquireWebBytes`),
   with its redirect following, headers and timeout. There is no browser fallback.
-- `ffmpeg` and `ffprobe` are taken from `PATH`, receive only the downloaded/local file, and run
-  with `-protocol_whitelist file` and a media demuxer format whitelist so a playlist or
+- `ffmpeg` and `ffprobe` are taken from `PATH`; both must be FFmpeg 5.1 or newer, because frame
+  extraction uses `-fps_mode` (added in 5.1). They receive only the downloaded/local file, and
+  run with `-protocol_whitelist file` and a media demuxer format whitelist so a playlist or
   container cannot make the decoder open another file or a network URL.
 - No base64 or media bytes are logged by this module.

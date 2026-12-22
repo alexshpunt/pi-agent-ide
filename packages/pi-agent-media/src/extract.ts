@@ -158,6 +158,7 @@ export async function extractMedia(
           settings,
           signal: deadline.signal,
         });
+        if (audio === null) addGap("audio", "too short");
       }
       if (probe.audio.startSeconds > request.startSeconds + EPSILON) {
         addGap("audio", "stream starts later");

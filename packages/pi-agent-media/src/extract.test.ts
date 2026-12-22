@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -57,5 +57,36 @@ test.skipIf(process.platform === "win32")(
         { env: { PATH: bin }, tempDirectory: root },
       ),
     ).rejects.toMatchObject({ name: "MediaToolMissingError", program: "ffmpeg" });
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "records a too short gap when an overlapping clip encodes to under 400 bytes",
+  async () => {
+    const { root, source } = await scratch();
+    const bin = join(root, "bin");
+    await mkdir(bin);
+    const fakeProbe = join(bin, "ffprobe");
+    await writeFile(
+      fakeProbe,
+      `#!${process.execPath}\n` +
+        `process.stdout.write(JSON.stringify({format:{start_time:"0",duration:"1"},` +
+        `streams:[{codec_type:"audio",start_time:"0",duration:"1"}]}));\n`,
+    );
+    const fakeFfmpeg = join(bin, "ffmpeg");
+    await writeFile(
+      fakeFfmpeg,
+      `#!${process.execPath}\nprocess.stdout.write(Buffer.alloc(399));\n`,
+    );
+    await chmod(fakeProbe, 0o755);
+    await chmod(fakeFfmpeg, 0o755);
+    const result = await extractMedia(
+      { source, startSeconds: 0, durationSeconds: 1 },
+      { env: { PATH: bin }, tempDirectory: root },
+    );
+    expect(result.audio).toBeNull();
+    expect(result.coverage.gaps.filter((gap) => gap.media === "audio")).toEqual([
+      { media: "audio", reason: "too short" },
+    ]);
   },
 );

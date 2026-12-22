@@ -294,6 +294,9 @@ jobs:
       - name: Install integration Chromium
         run: pnpm test:integration:install-browser --with-deps
 
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Run integration shard
         run: bash scripts/test-integration-ci.sh "${{ matrix.shard }}/4"
 
