@@ -16,6 +16,8 @@ import { startSshFixture, type SshFixture } from "./support/ssh-fixture.ts";
 
 /** Larger than any read that loads a file's bytes may be. */
 const LARGE = 40 * 1024 * 1024;
+/** More than a read receives when it takes the file head and program output, far below {@link LARGE}. */
+const MOST_RECEIVED = 256 * 1024;
 /** The first bytes of a file that the fixture converter takes. */
 const MAGIC = "FIXTURE-DATA\n";
 /** Arguments that a shell or an option parser on the target would change. */
@@ -208,7 +210,7 @@ socket.on("close", () => process.stdout.end(() => process.exit(0)));
       arguments: [...ARGUMENTS, path.join(target().workspace, name)],
     });
     expect(await receivedBytes()).toBeGreaterThan(CONTENT_FILE_HEAD_BYTES);
-    expect(await receivedBytes()).toBeLessThan(256 * 1024);
+    expect(await receivedBytes()).toBeLessThan(MOST_RECEIVED);
   });
 
   test("tells the converter that the target has no such program, without transferring the file", async () => {
@@ -219,7 +221,7 @@ socket.on("close", () => process.stdout.end(() => process.exit(0)));
 
     expect(JSON.parse(text)).toMatchObject({ missing: true, size: LARGE });
     expect(JSON.parse(text)).toHaveProperty("machine", expect.stringContaining("box"));
-    expect(await receivedBytes()).toBeLessThan(256 * 1024);
+    expect(await receivedBytes()).toBeLessThan(MOST_RECEIVED);
   });
 
   test("stops the program on the target when the read is cancelled", async () => {
