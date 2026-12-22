@@ -1,5 +1,8 @@
-import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionToolContext, Theme } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+
+import { envelopePattern } from "#src/composite/script-values/result-reference.ts";
 
 import { MEDIA_LIMITS, type MediaTool } from "./delivery.ts";
 
@@ -38,6 +41,19 @@ const namespace = {
   description: "Deliver audio and video content to the model.",
 };
 
+/** The receipt without the reference envelope, which only the model uses. */
+function renderReceipt(
+  result: { content: readonly { type: string; text?: string }[] },
+  _options: unknown,
+  theme: Theme,
+): Text {
+  const receipt = result.content
+    .flatMap((part) => (part.type === "text" ? (part.text ?? "") : []))
+    .join("\n")
+    .replace(envelopePattern, "");
+  return new Text(theme.fg("toolOutput", receipt), 0, 0);
+}
+
 /**
  * Register one media tool. `available` is false on a route that cannot take its media from a tool
  * result: the tool is then hidden, and registering it again as available activates it.
@@ -73,6 +89,7 @@ export function registerMediaTool(
         },
         { additionalProperties: false },
       ),
+      renderResult: renderReceipt,
       execute: (id, parameters, signal, _update, ctx) => run("listen", id, parameters, signal, ctx),
     });
     return;
@@ -108,6 +125,7 @@ export function registerMediaTool(
       },
       { additionalProperties: false },
     ),
+    renderResult: renderReceipt,
     execute: (id, parameters, signal, _update, ctx) => run("watch", id, parameters, signal, ctx),
   });
 }
