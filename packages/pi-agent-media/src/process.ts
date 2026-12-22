@@ -102,14 +102,8 @@ export function runTool(
         return;
       }
       if (code !== 0) {
-        finish(() =>
-          reject(
-            new MediaDecodeError(
-              `${options.toolLabel} exited with ${code === null ? `signal ${closeSignal ?? "unknown"}` : `code ${code}`}` +
-                (stderrText.trim().length > 0 ? `: ${stderrTail(stderrText)}` : ""),
-            ),
-          ),
-        );
+        const exit = code === null ? `signal ${closeSignal ?? "unknown"}` : `code ${code}`;
+        finish(() => reject(toolFailure(options.toolLabel, exit, stderrText)));
         return;
       }
       const stdout = new Uint8Array(stdoutBytes);
@@ -121,6 +115,14 @@ export function runTool(
       finish(() => resolve({ stdout, stderr: stderrText, code: 0 }));
     });
   });
+}
+
+/** The error of a media tool that ended with a failure. */
+export function toolFailure(toolLabel: string, exit: string, stderr: string): MediaDecodeError {
+  return new MediaDecodeError(
+    `${toolLabel} exited with ${exit}` +
+      (stderr.trim().length > 0 ? `: ${stderrTail(stderr)}` : ""),
+  );
 }
 
 function stderrTail(text: string): string {

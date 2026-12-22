@@ -1,6 +1,8 @@
 import {
   probeMediaBytes,
   probeMediaFile,
+  probeMediaWith,
+  type FfprobeRun,
   type MediaMetadata,
   type MediaMetadataOptions,
   type MediaProbeStream,
@@ -9,6 +11,7 @@ import type {
   ContentConversionAttempt,
   ContentConversionContext,
   ContentConverter,
+  ContentRemoteFile,
 } from "pi-agent-resource";
 
 import type { MediaToolSupport } from "./capabilities.ts";
@@ -27,13 +30,15 @@ export function createMediaMetadataConverter(current: () => MediaRouteSupport): 
   const answer = async (
     source: string,
     sizeBytes: number,
-    probe: (options: MediaMetadataOptions) => Promise<MediaMetadata>,
+    probe: (options: MediaMetadataOptions) => Promise<MediaMetadata | string>,
     context: ContentConversionContext,
   ): Promise<ContentConversionAttempt> => {
     const lines = [`Media file: ${source}`];
     try {
       const metadata = await probe(context.signal === undefined ? {} : { signal: context.signal });
-      lines.push(...describe(metadata, sizeBytes, current()));
+      // A string says why there is nothing to describe.
+      if (typeof metadata === "string") lines.push(metadata);
+      else lines.push(...describe(metadata, sizeBytes, current()));
     } catch (error) {
       context.signal?.throwIfAborted();
       const reason = error instanceof Error ? error.message : String(error);
@@ -63,6 +68,40 @@ export function createMediaMetadataConverter(current: () => MediaRouteSupport): 
         context,
       );
     },
+    async tryConvertRemoteFile(file, context) {
+      const type = mediaTypeOf(file.head);
+      if (type === undefined) return { kind: "not-handled" };
+      return answer(
+        file.source,
+        file.size,
+        async (options) => {
+          try {
+            return await probeMediaWith(remoteFfprobe(file), file.source, options);
+          } catch (error) {
+            if (!(error instanceof NoRemoteFfprobe)) throw error;
+            return `${type}, ${file.size} bytes. ffprobe is missing on ${file.machine}.`;
+          }
+        },
+        context,
+      );
+    },
+  };
+}
+
+class NoRemoteFfprobe extends Error {}
+
+function remoteFfprobe(file: ContentRemoteFile): FfprobeRun {
+  return async (args, options) => {
+    const result = await file.run("ffprobe", args, {
+      signal: options.signal,
+      maxBytes: options.maxStdoutBytes,
+    });
+    if (result === undefined) throw new NoRemoteFfprobe();
+    return {
+      stdout: result.stdout,
+      stderr: Buffer.from(result.stderr).toString("utf8"),
+      code: result.exitCode,
+    };
   };
 }
 
@@ -82,29 +121,45 @@ const IMAGE_BRANDS = new Set([
 const ASF_HEADER = "3026b2758e66cf11";
 
 export function isAudioOrVideo(bytes: Uint8Array): boolean {
-  if (bytes.length < 12) return false;
+  return mediaTypeOf(bytes) !== undefined;
+}
+
+/** The media type of an audio or video file, from its first bytes. */
+function mediaTypeOf(bytes: Uint8Array): string | undefined {
+  if (bytes.length < 12) return undefined;
   const head = Buffer.from(bytes.subarray(0, 12));
   const tag = head.toString("latin1");
-  if (tag.slice(4, 8) === "ftyp") return !IMAGE_BRANDS.has(tag.slice(8, 12));
-  if (tag.startsWith("RIFF")) return tag.slice(8) === "WAVE" || tag.slice(8) === "AVI ";
-  if (tag.startsWith("FORM")) return tag.slice(8) === "AIFF" || tag.slice(8) === "AIFC";
+  if (tag.slice(4, 8) === "ftyp") {
+    const brand = tag.slice(8, 12);
+    if (IMAGE_BRANDS.has(brand)) return undefined;
+    if (brand === "M4A ") return "audio/mp4";
+    return brand === "qt  " ? "video/quicktime" : "video/mp4";
+  }
+  if (tag.startsWith("RIFF")) {
+    if (tag.slice(8) === "WAVE") return "audio/wav";
+    return tag.slice(8) === "AVI " ? "video/x-msvideo" : undefined;
+  }
+  if (tag.startsWith("FORM"))
+    return tag.slice(8) === "AIFF" || tag.slice(8) === "AIFC" ? "audio/aiff" : undefined;
   // The first FLAC block is STREAMINFO, type 0; its top bit only says whether it is also the last.
-  if (tag.startsWith("fLaC")) return ((head[4] ?? 0xff) & 0x7f) === 0;
-  if (
-    tag.startsWith("OggS\u0000") ||
-    tag.startsWith("\u001a\u0045\u00df\u00a3") ||
-    tag.startsWith("FLV\u0001") ||
-    tag.startsWith("caff\u0000\u0001") ||
-    tag.startsWith("#!AMR") ||
-    head.subarray(0, 8).toString("hex") === ASF_HEADER
-  )
-    return true;
-  if (tag.startsWith("ID3")) return (head[3] ?? 0xff) <= 4 && head[4] === 0;
+  if (tag.startsWith("fLaC")) return ((head[4] ?? 0xff) & 0x7f) === 0 ? "audio/flac" : undefined;
+  if (tag.startsWith("OggS\u0000")) return "audio/ogg";
+  // Matroska and WebM share the EBML header.
+  if (tag.startsWith("\u001a\u0045\u00df\u00a3")) return "video/x-matroska";
+  if (tag.startsWith("FLV\u0001")) return "video/x-flv";
+  if (tag.startsWith("caff\u0000\u0001")) return "audio/x-caf";
+  if (tag.startsWith("#!AMR")) return "audio/amr";
+  if (head.subarray(0, 8).toString("hex") === ASF_HEADER) return "video/x-ms-asf";
+  if (tag.startsWith("ID3"))
+    return (head[3] ?? 0xff) <= 4 && head[4] === 0 ? "audio/mpeg" : undefined;
   // A GIF also starts with G, and the image converter must keep it.
-  if (tag.startsWith("GIF8")) return false;
+  if (tag.startsWith("GIF8")) return undefined;
   // MPEG audio and ADTS AAC frame headers.
-  if (head[0] === 0xff && [0xfb, 0xfa, 0xf3, 0xf2, 0xf1, 0xf9].includes(head[1] ?? 0)) return true;
-  return isTransportStream(bytes);
+  if (head[0] === 0xff) {
+    if ([0xfb, 0xfa, 0xf3, 0xf2].includes(head[1] ?? 0)) return "audio/mpeg";
+    if (head[1] === 0xf1 || head[1] === 0xf9) return "audio/aac";
+  }
+  return isTransportStream(bytes) ? "video/mp2t" : undefined;
 }
 
 /** MPEG-TS has only a sync byte, the letter G, so also require it to look binary. */

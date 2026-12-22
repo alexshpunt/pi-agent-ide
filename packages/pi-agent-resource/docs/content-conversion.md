@@ -41,6 +41,8 @@ A converter may add `tryConvertFile` for a type that needs no bytes in memory, s
 
 This runs before any byte conversion, so a converter claims from the head only what no other converter takes. A provider that needs the original bytes, such as a writable resource that compares them before a write, does not call `convertFile`.
 
+A file on another machine has no local path. Its provider calls `convertRemoteFile`, which asks `tryConvertRemoteFile` of each converter under the same rules and never `tryConvertFile`. The `ContentRemoteFile` names the machine and has `run(program, args, { signal, maxBytes })`, which starts a program there without a shell; `args` gets the path the file has on that machine. `run` resolves to `undefined` when the machine has no such program. The read resource of an SSH target takes the head from the same request as the file's metadata, so a file no converter takes costs no extra round trip.
+
 ## Description metadata
 
 Every converter has one required, provider-neutral, single-line description. `ContentHost.listDescriptions()` returns fresh `{ id, description }` values for that exact target in conversion order.

@@ -1,5 +1,5 @@
 import { MediaDecodeError } from "./contract.ts";
-import { runTool } from "./process.ts";
+import { runTool, toolFailure } from "./process.ts";
 
 /** Container formats the tools may open; playlists and other referencing formats are left out. */
 export const MEDIA_FORMAT_WHITELIST =
@@ -28,8 +28,59 @@ export interface ProbeData {
   readonly streams?: readonly ProbeStream[];
 }
 
+/**
+ * Runs `ffprobe` where the file is. `args` gets the path the file has there. The run stops when
+ * `signal` aborts and may reject or report a non-zero `code` when `ffprobe` fails.
+ */
+export type FfprobeRun = (
+  args: (path: string) => readonly string[],
+  options: { readonly signal: AbortSignal; readonly maxStdoutBytes: number },
+) => Promise<{ readonly stdout: Uint8Array; readonly stderr: string; readonly code: number }>;
+
+const probeArgs = (path: string): readonly string[] => [
+  "-v",
+  "error",
+  "-hide_banner",
+  "-protocol_whitelist",
+  "file",
+  "-format_whitelist",
+  MEDIA_FORMAT_WHITELIST,
+  "-of",
+  "json",
+  "-show_format",
+  "-show_streams",
+  path,
+];
+
+/** Container and stream facts of the file `run` probes; `name` is how errors call it. */
+export async function readProbe(
+  run: FfprobeRun,
+  name: string,
+  signal: AbortSignal,
+): Promise<ProbeData> {
+  const result = await run(probeArgs, { signal, maxStdoutBytes: 8 * 1024 * 1024 });
+  if (result.code !== 0) throw toolFailure("ffprobe", `code ${result.code}`, result.stderr);
+  try {
+    return JSON.parse(Buffer.from(result.stdout).toString("utf8")) as ProbeData;
+  } catch (error) {
+    throw new MediaDecodeError(
+      `ffprobe returned invalid JSON for ${name}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/** Runs `ffprobe` on this machine for a local path. */
+export function localFfprobe(
+  path: string,
+  ffprobePath: string,
+  env: NodeJS.ProcessEnv,
+): FfprobeRun {
+  return (args, options) =>
+    runTool(ffprobePath, args(path), { ...options, env, toolLabel: "ffprobe" });
+}
+
 /** Container and stream facts of a local file, without decoding it. */
-export async function runFfprobe(
+export function runFfprobe(
   path: string,
   options: {
     readonly ffprobePath: string;
@@ -37,36 +88,7 @@ export async function runFfprobe(
     readonly signal: AbortSignal;
   },
 ): Promise<ProbeData> {
-  const result = await runTool(
-    options.ffprobePath,
-    [
-      "-v",
-      "error",
-      "-hide_banner",
-      "-protocol_whitelist",
-      "file",
-      "-format_whitelist",
-      MEDIA_FORMAT_WHITELIST,
-      "-of",
-      "json",
-      "-show_format",
-      "-show_streams",
-      path,
-    ],
-    {
-      signal: options.signal,
-      env: options.env,
-      toolLabel: "ffprobe",
-      maxStdoutBytes: 8 * 1024 * 1024,
-    },
-  );
-  try {
-    return JSON.parse(Buffer.from(result.stdout).toString("utf8")) as ProbeData;
-  } catch (error) {
-    throw new MediaDecodeError(
-      `ffprobe returned invalid JSON for ${path}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+  return readProbe(localFfprobe(path, options.ffprobePath, options.env), path, options.signal);
 }
 
 /** The first audio stream and the first video stream that is not a cover picture. */

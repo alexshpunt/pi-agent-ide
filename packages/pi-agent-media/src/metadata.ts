@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { finiteNumber, mainStreams, runFfprobe } from "./probe.ts";
+import { finiteNumber, localFfprobe, mainStreams, readProbe, type FfprobeRun } from "./probe.ts";
 
 const PROBE_TIMEOUT_MS = 15_000;
 
@@ -45,13 +45,29 @@ export async function probeMediaBytes(
 }
 
 /** Read container and stream metadata of a local file without loading or decoding it. */
-export async function probeMediaFile(
+export function probeMediaFile(
   path: string,
+  options: MediaMetadataOptions = {},
+): Promise<MediaMetadata> {
+  return probeMediaWith(localFfprobe(path, "ffprobe", process.env), path, options);
+}
+
+/**
+ * The same for a file `run` probes, such as one on another machine; `name` is how errors call it.
+ * The same deadline applies.
+ */
+export async function probeMediaWith(
+  run: FfprobeRun,
+  name: string,
   options: MediaMetadataOptions = {},
 ): Promise<MediaMetadata> {
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-  const data = await runFfprobe(path, { ffprobePath: "ffprobe", env: process.env, signal });
+  const data = await readProbe(run, name, signal).catch((error: unknown) => {
+    // A run can fail its own way when the signal stops it; report why it was stopped.
+    signal.throwIfAborted();
+    throw error;
+  });
 
   const { video, audio } = mainStreams(data);
   return {

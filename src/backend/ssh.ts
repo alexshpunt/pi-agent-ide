@@ -5,6 +5,7 @@ import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 
 import { remoteLocation, type SshTargetOs } from "./identity.ts";
+import { sshNativePath } from "./native-path.ts";
 // Static imports: a running Pi keeps the code it loaded. A lazy import after the checkout or
 // package changes could pair a newer module with this one and the workers it already read.
 import { runOwnedSshCommand } from "./owned-command.ts";
@@ -115,6 +116,7 @@ const statSchema = Type.Object({
   kind: Type.Union([Type.Literal("file"), Type.Literal("directory"), Type.Literal("other")]),
   size: Type.Integer({ minimum: 0 }),
   mode: Type.Integer({ minimum: 0 }),
+  head: Type.Optional(Type.String()),
 });
 const lstatSchema = Type.Object({
   kind: Type.Union([
@@ -215,11 +217,23 @@ export class SshBackend {
     }
   }
 
-  /** Inspect remote type and permissions without downloading content. */
-  async stat(filePath: string, context: BackendOperationContext = {}) {
-    const data = await this.request({ operation: "stat", path: filePath }, false, context);
+  /** Inspect remote type and permissions without downloading content.
+   * With `headBytes`, the same round trip also returns that many leading bytes of a regular file;
+   * a file that cannot be read has no head.
+   */
+  async stat(
+    filePath: string,
+    context: BackendOperationContext = {},
+    options: { readonly headBytes?: number } = {},
+  ) {
+    const data = await this.request(
+      { operation: "stat", path: filePath, headBytes: options.headBytes },
+      false,
+      context,
+    );
     this.checked(statSchema, data, filePath, false);
-    return data;
+    const { head, ...info } = data;
+    return head === undefined ? info : { ...info, head: Buffer.from(head, "base64") };
   }
   /** Inspect the entry itself without following links or reading content.
    * Identity is target-scoped; revision covers metadata, not a guarded content snapshot.
@@ -718,6 +732,36 @@ export class SshBackend {
         effect: "unknown",
       },
     );
+  }
+
+  /** Run a read-only program on the target, without a shell. `args` gets the file's path in the
+   * form that programs there accept. Resolves undefined when the target has no such program.
+   */
+  async runOnFile(
+    program: string,
+    filePath: string,
+    args: (nativePath: string) => readonly string[],
+    context: BackendOperationContext & { readonly maxBytes: number },
+  ) {
+    try {
+      return await runOwnedSshCommand(
+        { ...this.target, workspace: neutralDirectory(this.target) },
+        program,
+        args(sshNativePath(filePath, targetOs(this.target))),
+        remoteLocation(this.target.id, filePath).source,
+        {
+          signal: context.signal,
+          timeoutMs: context.timeoutMs ?? 30_000,
+          maxBytes: context.maxBytes,
+          closeInput: true,
+          effect: "not-applied",
+        },
+      );
+    } catch (error) {
+      // The neutral directory always exists, so only the program can be missing.
+      if (error instanceof SshBackendError && error.code === "ENOENT") return undefined;
+      throw error;
+    }
   }
 
   /** Perform a read-only formatter discovery probe in the target's pooled file worker. */
