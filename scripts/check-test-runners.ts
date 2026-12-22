@@ -35,6 +35,12 @@ async function vitestFiles(config: string): Promise<string[]> {
   }
 }
 
+/** The words of one shell command, without the quotes around them. */
+function commandWords(command: string): string[] {
+  const words = command.match(/"[^"]*"|'[^']*'|\S+/gu) ?? [];
+  return words.map((word) => word.replace(/^(["'])(.*)\1$/u, "$2"));
+}
+
 /** Files named by the `node --test` commands among the scripts of one package.json. */
 function nodeTestFiles(manifest: string): string[] {
   const parsed: unknown = JSON.parse(readFileSync(manifest, "utf8"));
@@ -44,9 +50,7 @@ function nodeTestFiles(manifest: string): string[] {
   return Object.values(scripts)
     .flatMap((script) => script.split(/&&|\|\||;/u))
     .flatMap((command) => {
-      const [program, ...words] = (command.match(/"[^"]*"|'[^']*'|\S+/gu) ?? []).map((word) =>
-        word.replace(/^(["'])(.*)\1$/u, "$2"),
-      );
+      const [program, ...words] = commandWords(command);
       if (program !== "node" || !words.includes("--test")) return [];
       return words
         .filter((word) => !word.startsWith("-"))
