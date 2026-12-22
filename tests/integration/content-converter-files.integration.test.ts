@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { remoteLocation } from "#src/backend/identity.ts";
 import { SshBackendRegistry } from "#src/backend/registry.ts";
 import { createSshResourceResolver } from "#src/backend/resource-resolver.ts";
+import { createFilesystemReadResolver } from "#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/src/resolver.ts";
 import { startSshFixture, type SshFixture } from "./support/ssh-fixture.ts";
 
 /** Larger than any read that loads a file's bytes may be. */
@@ -20,15 +21,26 @@ const MAGIC = "FIXTURE-DATA\n";
 /** Arguments that a shell or an option parser on the target would change. */
 const ARGUMENTS = ["-v", "--", "two words", `'one' "two"`, "$HOME; & `id` | *", "café ü 漢", ""];
 
-/** Takes files that start with {@link MAGIC} and describes them with `program` on their machine. */
+/**
+ * Takes files that start with {@link MAGIC}: it names a local file by its path, and describes a
+ * file on an SSH target with `program` there.
+ */
 function fixtureConverter(program: string): ContentConverter {
+  const takes = (head: Uint8Array) => Buffer.from(head).toString("latin1").startsWith(MAGIC);
   return {
     id: "fixture",
     description: "fixture",
     tryConvert: () => Promise.resolve({ kind: "not-handled" }),
+    tryConvertFile(file) {
+      if (!takes(file.head)) return Promise.resolve({ kind: "not-handled" });
+      const report = { path: file.path, size: file.size };
+      return Promise.resolve({
+        kind: "converted",
+        content: [{ type: "text", text: JSON.stringify(report) }],
+      });
+    },
     async tryConvertRemoteFile(file, context) {
-      if (!Buffer.from(file.head).toString("latin1").startsWith(MAGIC))
-        return { kind: "not-handled" };
+      if (!takes(file.head)) return { kind: "not-handled" };
       const result = await file.run(program, (nativePath) => [...ARGUMENTS, nativePath], {
         signal: context.signal,
         maxBytes: 4096,
@@ -64,6 +76,56 @@ function alive(pid: number): boolean {
     return false;
   }
 }
+
+/** A content host with the fixture converter before a converter that reads bytes as text. */
+function contentRunner(program: string) {
+  const runner = createContentRunner({ provider: "filesystem", capability: "read" });
+  runner.register({ target: runner.target, converter: fixtureConverter(program), priority: 150 });
+  runner.register({
+    target: runner.target,
+    priority: 200,
+    converter: {
+      id: "text",
+      description: "text",
+      tryConvert: ({ bytes }) =>
+        Promise.resolve({
+          kind: "converted",
+          content: [{ type: "text", text: Buffer.from(bytes).toString("utf8") }],
+        }),
+    },
+  });
+  return runner;
+}
+
+async function readText(
+  resolver: ReturnType<typeof createSshResourceResolver>,
+  source: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const context = { cwd: "/", ...(signal === undefined ? {} : { signal }) };
+  const resolved = await resolver.tryResolve(source, context);
+  if (resolved.kind !== "resolved") throw new Error(`Not resolved: ${resolved.kind}`);
+  const content = await resolved.resource.read?.(context);
+  const block = content?.[0];
+  if (block?.type !== "text") throw new Error("Expected text content");
+  return block.text;
+}
+
+describe("a content converter for local files", () => {
+  test("gets a file that it takes by its path, without the file being loaded", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "pi-ide-local-converter-"));
+    try {
+      const file = path.join(directory, `take 'one' "two" $HOME; café.bin`);
+      await fixtureFile(file, LARGE);
+
+      const text = await readText(createFilesystemReadResolver(contentRunner("unused")), file);
+
+      expect(JSON.parse(text)).toEqual({ path: file, size: LARGE });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("a content converter for files on an SSH target", () => {
   let fixture: SshFixture | undefined;
@@ -123,35 +185,15 @@ socket.on("close", () => process.stdout.end(() => process.exit(0)));
 
   /** Read a file of the fixture through the SSH resolver and the content converters. */
   async function read(file: string, program = "fixture-report", signal?: AbortSignal) {
-    const runner = createContentRunner({ provider: "filesystem", capability: "read" });
-    runner.register({ target: runner.target, converter: fixtureConverter(program), priority: 150 });
-    runner.register({
-      target: runner.target,
-      priority: 200,
-      converter: {
-        id: "text",
-        description: "text",
-        tryConvert: ({ bytes }) =>
-          Promise.resolve({
-            kind: "converted",
-            content: [{ type: "text", text: Buffer.from(bytes).toString("utf8") }],
-          }),
-      },
-    });
     const registry = new SshBackendRegistry([
       { id: "box", host: "fixture", workspace: target().workspace, configFile: target().config },
     ]);
     const { source } = remoteLocation("box", path.join(target().workspace, file));
-    const context = { cwd: "/", ...(signal === undefined ? {} : { signal }) };
-    const resolved = await createSshResourceResolver(registry, runner, "read").tryResolve(
+    return readText(
+      createSshResourceResolver(registry, contentRunner(program), "read"),
       source,
-      context,
+      signal,
     );
-    if (resolved.kind !== "resolved") throw new Error(`Not resolved: ${resolved.kind}`);
-    const content = await resolved.resource.read?.(context);
-    const block = content?.[0];
-    if (block?.type !== "text") throw new Error("Expected text content");
-    return block.text;
   }
 
   test("runs a program on the file with its arguments unchanged, without transferring it", async () => {
