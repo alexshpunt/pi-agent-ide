@@ -65,6 +65,37 @@ describe("media route capabilities", () => {
     expect(sent({ ...ALL, images: false })).toContain("data:audio");
   });
 
+  it("adds media to the output of a grammar tool call and keeps its type and call", () => {
+    const store = new MediaStore(1_000_000);
+    const frame = "data:image/jpeg;base64,AA==";
+    store.add({
+      callId: "script",
+      label: null,
+      media: { frames: [{ seconds: 0, dataUrl: frame }], audio: null },
+    });
+    const other = { type: "custom_tool_call_output", call_id: "other", output: "other result" };
+    const payload = {
+      input: [other, { type: "custom_tool_call_output", call_id: "script", output: "receipt" }],
+    };
+
+    const attached = attachMedia(payload, (id) => store.clipsFor(id), ALL, LIMITS);
+
+    expect(attached.payload).toMatchObject({
+      input: [
+        other,
+        {
+          type: "custom_tool_call_output",
+          call_id: "script",
+          output: [
+            { type: "input_text", text: "receipt" },
+            { type: "input_text", text: "Frame at 0s" },
+            { type: "input_image", detail: "auto", image_url: frame },
+          ],
+        },
+      ],
+    });
+  });
+
   it("counts the images a result already holds against its frame limit", () => {
     const store = new MediaStore(1_000_000);
     const frame = (second: number) => ({ seconds: second, dataUrl: "data:image/jpeg;base64,AA==" });
