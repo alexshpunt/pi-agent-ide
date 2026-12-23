@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const API = "https://api.github.com/repos/alexshpunt/pi-agent-ide";
 const ATTEMPTS = 61;
 const INTERVAL_MS = 10_000;
+const UNKNOWN_COMMIT_MESSAGE = "No commit found for SHA";
 
 type PublishOptions = {
   fetcher?: typeof fetch;
@@ -15,6 +16,20 @@ type PublishOptions = {
 async function errorMessage(response: Response): Promise<string | undefined> {
   const body = (await response.json().catch(() => undefined)) as { message?: unknown } | undefined;
   return typeof body?.message === "string" ? body.message : undefined;
+}
+
+/**
+ * Return for a lookup answer that means the pushed commit has not reached GitHub yet:
+ * 404, or a 422 that says so. Throw for any other failure.
+ */
+async function assertCommitPending(response: Response): Promise<void> {
+  if (response.status === 404) return;
+
+  // 422 also covers permanent errors, so only the message tells them apart.
+  const message = response.status === 422 ? await errorMessage(response) : undefined;
+  if (message?.includes(UNKNOWN_COMMIT_MESSAGE)) return;
+
+  throw new Error(`Commit lookup failed: HTTP ${response.status}${message ? `: ${message}` : ""}`);
 }
 
 /** Wait for GitHub to receive a checked revision, then record its successful gate. */
@@ -44,16 +59,7 @@ export async function publishGateStatus(
       found = true;
       break;
     }
-    // GitHub answers 404 or this 422 until the pushed commit reaches it. 422 also covers
-    // permanent errors, so only the message tells them apart.
-    if (response.status !== 404) {
-      const message = response.status === 422 ? await errorMessage(response) : undefined;
-      if (!message?.includes("No commit found for SHA")) {
-        throw new Error(
-          `Commit lookup failed: HTTP ${response.status}${message ? `: ${message}` : ""}`,
-        );
-      }
-    }
+    await assertCommitPending(response);
     if (attempt + 1 < attempts) await wait(INTERVAL_MS);
   }
   if (!found) throw new Error("The checked revision did not appear on GitHub");
