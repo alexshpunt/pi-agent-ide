@@ -395,7 +395,11 @@ export class CiNotices {
             old.projects = request.projects;
             return ["already-requested", old];
           }
-          if (signature(old.runs) === signature(request.runs)) return ["already-delivered", old];
+          // Only a delivered result is final: after "did not start", the 48 hour limit or an
+          // unreadable run list, a repeat asks again.
+          const reported = old.runs.length > 0 && !unfinished(old.runs).length;
+          if (reported && signature(old.runs) === signature(request.runs))
+            return ["already-delivered", old];
         }
         draft.requests = [
           ...(draft.requests ?? []).filter((item) => !sameTarget(item, input)),

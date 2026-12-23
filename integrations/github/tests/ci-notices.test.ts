@@ -12,7 +12,7 @@ import { GithubContext } from "#github/context.ts";
 import { runBroker } from "#github/broker/broker.ts";
 import { connectCiListener } from "#github/broker/listener.ts";
 import type { BrokerState } from "#github/broker/store.ts";
-import { CI_NOTICE_ENTRY, CiNoticeClient } from "#github/ci-notice.ts";
+import { CI_NOTICE_ENTRY, CiNoticeClient, parseNoticeAddress } from "#github/ci-notice.ts";
 import type { CiGithubClient } from "#github/broker/github.ts";
 import type { NoticeReply } from "#github/broker/notices.ts";
 
@@ -297,7 +297,8 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
       sendMessage: (message: (typeof sent)[number]) => sent.push(message),
       appendEntry: () => {},
     };
-    connectCiListener(pi as never, new CiNoticeClient(pi as never));
+    const client = new CiNoticeClient(pi as never);
+    connectCiListener(pi as never, client);
     const fire = async (name: string) => {
       for (const handler of handlers.get(name) ?? [])
         await handler(
@@ -320,6 +321,11 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
     await fire("agent_end");
     return {
       sent,
+      async request(source: string) {
+        const address = parseNoticeAddress(source);
+        if (!address) throw new Error(`Not a CI notice address: ${source}`);
+        return client.request(address);
+      },
       pendingWork() {
         const items: unknown[] = [];
         events.get("agent:pending-work")?.({
@@ -341,6 +347,7 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
 
   return {
     resume,
+    dir,
     socketPath,
     stateFile,
     clock,
@@ -512,6 +519,8 @@ it("says that CI did not start when no run appears within 10 minutes", async () 
   await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
   expect(messages[0].message).toContain(HEAD);
   expect(await w.ask("status", "session-1", commit)).toMatchObject({ state: "sent" });
+  // No result was delivered, so the same request waits again.
+  expect(await w.ask("request", "session-1", commit)).toMatchObject({ state: "requested" });
 });
 
 it("closes a request that is still unfinished after 48 hours", async () => {
@@ -523,6 +532,11 @@ it("closes a request that is still unfinished after 48 hours", async () => {
   w.clock.now += 48 * 60 * MINUTE + 1;
   await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
   expect(messages[0].message).toContain(runUrl(1));
+  // The run is still unfinished: a repeat waits for it again.
+  expect(await w.ask("request", "session-1", commit)).toMatchObject({ state: "requested" });
+  w.complete(w.finish(1));
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(messages).toHaveLength(2), WAIT);
 });
 
 it("keeps one request per session and target, and cancels only that one", async () => {
@@ -752,6 +766,29 @@ it("shows the notice address on cards and merge results only where the broker ac
     checks: notice("pulls/7"),
     pull: notice("pulls/7"),
   });
+});
+
+it("asks with the folder's projects only from the folder's manager", async () => {
+  const w = await world();
+  await writeFile(
+    join(w.dir, ".linear-project"),
+    JSON.stringify({ workspace: "acme", project: "p1", listen: "ci" }),
+  );
+  w.github.runs = [w.run(1, { status: "in_progress", conclusion: null })];
+  await w.start();
+  const source = `github://acme/repo/commits/${HEAD}/ci-notice`;
+  for (const [session, guest] of [
+    ["executor", "1"],
+    ["manager", "0"],
+  ]) {
+    vi.stubEnv("HERDR_GUEST", guest);
+    await (await w.resume(session)).request(source);
+  }
+  const state = JSON.parse(await readFile(w.stateFile, "utf8")) as BrokerState;
+  expect(state.requests?.map((request) => [request.session, request.projects])).toEqual([
+    ["executor", []],
+    ["manager", ["p1"]],
+  ]);
 });
 
 it("marks the message when the project already got the red notice for this commit", async () => {

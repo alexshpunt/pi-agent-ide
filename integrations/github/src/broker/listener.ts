@@ -4,6 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   brokerSocketPath,
   CI_NOTICE_ENTRY,
+  isManagerSession,
   projectsIn,
   type CiNoticeClient,
 } from "#github/ci-notice.ts";
@@ -125,11 +126,7 @@ export function connectCiListener(pi: ExtensionAPI, notices: CiNoticeClient): vo
     // Deliveries can only be acknowledged after persistence, and a one-shot run cannot be woken.
     if (!ctx.sessionManager.getSessionFile()) return;
     if (ctx.mode !== "tui" && ctx.mode !== "rpc") return;
-    // Project messages go to the manager only: RPC clients must be the long-lived Herdr pane
-    // rather than a subprocess inheriting its environment.
-    const managed =
-      process.env.HERDR_GUEST !== "1" &&
-      (ctx.mode === "tui" || process.env.PI_HERDR_RPC_OWNER === String(process.ppid));
+    const managed = isManagerSession(ctx.mode);
     const session = ctx.sessionManager.getSessionId();
     const current = generation;
     function checkIdle(): void {

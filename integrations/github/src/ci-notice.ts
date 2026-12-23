@@ -32,6 +32,13 @@ export async function projectsIn(cwd: string): Promise<string[]> {
   ];
 }
 
+/** Whether a saved TUI or RPC session is the manager of its folder, which gets the project's
+ * messages. RPC clients must be the long-lived Herdr pane rather than a subprocess inheriting
+ * its environment. */
+export const isManagerSession = (mode: string) =>
+  process.env.HERDR_GUEST !== "1" &&
+  (mode === "tui" || process.env.PI_HERDR_RPC_OWNER === String(process.ppid));
+
 /** Marks a session that asked for a CI notice, so that a resumed session listens again. */
 export const CI_NOTICE_ENTRY = "github-ci-notice";
 
@@ -152,7 +159,7 @@ const runsText = (runs: NoticeRun[]) =>
 export class CiNoticeClient {
   readonly #pi: ExtensionAPI;
   readonly #waiting = new Map<string, { summary: string; startedAt: number }>();
-  #session: { id: string; cwd: string } | undefined;
+  #session: { id: string; cwd: string; manager: boolean } | undefined;
   /** Set by the listener: connect to the broker if it is not connected. */
   listen: () => void = () => {};
 
@@ -176,7 +183,11 @@ export class CiNoticeClient {
       // A later message can wake only a long-lived session that saves what it receives.
       this.#session =
         ctx.sessionManager.getSessionFile() && (ctx.mode === "tui" || ctx.mode === "rpc")
-          ? { id: ctx.sessionManager.getSessionId(), cwd: ctx.cwd }
+          ? {
+              id: ctx.sessionManager.getSessionId(),
+              cwd: ctx.cwd,
+              manager: isManagerSession(ctx.mode),
+            }
           : undefined;
     });
   }
@@ -217,7 +228,8 @@ export class CiNoticeClient {
       {
         action,
         session: this.#session.id,
-        projects: await projectsIn(this.#session.cwd),
+        // The broker marks a red result its project was told about; only the manager was.
+        projects: this.#session.manager ? await projectsIn(this.#session.cwd) : [],
         repository: address.repository,
         target: address.target,
       },
