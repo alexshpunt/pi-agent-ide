@@ -393,9 +393,9 @@ function pendingOf(h: ReturnType<typeof harness>): PendingItem[] {
 
 describe("a helper whose Pi exited", () => {
   /** A helper of an App that takes ownership reports; `reports` holds the notices it admitted. */
-  function helper(reports: OwnershipReport[] = []) {
+  function helper(reports: OwnershipReport[] = [], terminal = "t9") {
     const replica = {
-      terminal: "t9",
+      terminal,
       status: "working",
       reply: "x",
       listed: true,
@@ -411,11 +411,11 @@ describe("a helper whose Pi exited", () => {
   const followed = (h: ReturnType<typeof harness>) =>
     until(() => h.entries.some((item) => item.customType === "herdr-helper-identity"));
   /** Follow a working helper, end its Pi with its terminal and wait for the notice. */
-  async function exitedHelper() {
+  async function exitedHelper(terminal?: string) {
     const reports: OwnershipReport[] = [];
-    const replica = helper(reports);
+    const replica = helper(reports, terminal);
     const h = harness(replica);
-    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    h.watcher.follow({ terminal: replica.terminal, name: "r", restored: false }, "/repo");
     await followed(h);
     await until(() => pendingOf(h)[0]?.state === "working");
     replica.finished = true;
@@ -437,11 +437,11 @@ describe("a helper whose Pi exited", () => {
   });
 
   /** The owner's session up to its helper: the launch, and what the watch saved of it. */
-  const watchedEntries = (h: ReturnType<typeof harness>) => [
+  const watchedEntries = (h: ReturnType<typeof harness>, terminal = "t9") => [
     {
       type: "custom",
       customType: "herdr-helper-tamed",
-      data: { terminal: "t9", name: "r", owner: "owner" },
+      data: { terminal, name: "r", owner: "owner" },
     },
     ...h.entries.map((entry) => ({ ...entry, type: "custom" })),
   ];
@@ -470,12 +470,13 @@ describe("a helper whose Pi exited", () => {
     return h;
   };
   /** An owner whose session holds the helper's exit notice, as before a reload. */
-  async function reportedExit() {
-    const exited = await exitedHelper();
+  async function reportedExit(terminal?: string) {
+    const exited = await exitedHelper(terminal);
     await until(() => pendingOf(exited.h).length === 0);
     exited.h.watcher.stopAll();
     const notice = savedNotice(exited.reports[0], "owner");
-    return { ...exited, notice, entries: [...watchedEntries(exited.h), notice] };
+    const entries = [...watchedEntries(exited.h, terminal), notice];
+    return { ...exited, notice, entries };
   }
 
   it.each([
@@ -544,8 +545,9 @@ describe("a helper whose Pi exited", () => {
     }
   });
 
-  it("is deleted right after a reload without a read", async () => {
-    const { replica, reports, entries } = await reportedExit();
+  // A follow keeps the address with its machine; the owner may name the terminal without it.
+  it.each(["t9", "local/t9"])("is deleted right after a reload without a read: %s", async (at) => {
+    const { replica, reports, entries } = await reportedExit(at);
     const next = reloaded(replica, entries);
     try {
       expect(await next.service.remove("herdr:t9")).toEqual({ kind: "code", code: 1 });

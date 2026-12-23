@@ -181,6 +181,17 @@ export function profilesText(profiles: Profile[]): string {
 /** True when a requested terminal names a listed one; a bare terminal matches it on any machine. */
 export const sameTerminal = (listed: string, requested: string) =>
   listed === requested || (!requested.includes("/") && listed.endsWith(`/${requested}`));
+/** The key of the one helper at `terminal`, which may be named without its machine. */
+const keyOfTerminal = (
+  helpers: ReadonlyMap<string, WatchedHelper> | undefined,
+  terminal: string,
+): string | undefined => {
+  if (helpers?.has(terminal)) return terminal;
+  const matches = [...(helpers ?? [])].filter(([, helper]) =>
+    sameTerminal(helper.terminal, terminal),
+  );
+  return matches.length === 1 ? matches[0][0] : undefined;
+};
 /**
  * Mark `text` as sent by another agent, in the form `hc send` gives a message from a terminal process:
  * `<hc from="t7 reviewer">text</hc>`. `agent.send` and the launch tasks reach Pi through its own API,
@@ -863,12 +874,7 @@ export class HerdrService {
   }
 
   watchedKey(terminal: string): string | undefined {
-    const helpers = this.watched.get(this.owner());
-    if (helpers?.has(terminal)) return terminal;
-    const matches = [...(helpers ?? [])].filter(([, helper]) =>
-      sameTerminal(helper.terminal, terminal),
-    );
-    return matches.length === 1 ? matches[0][0] : undefined;
+    return keyOfTerminal(this.watched.get(this.owner()), terminal);
   }
 
   watchedTerminal(key: string): string {
@@ -992,7 +998,10 @@ export class HerdrService {
    */
   private async exitedHelper(source: string, terminal: string) {
     const owner = this.owner();
-    const key = this.watchedKey(terminal) ?? terminal;
+    const key =
+      this.watchedKey(terminal) ??
+      keyOfTerminal(this.reportedExits.get(owner), terminal) ??
+      terminal;
     const known = () =>
       this.watched.get(owner)?.get(key) ?? this.reportedExits.get(owner)?.get(key);
     const helper = known();
@@ -1431,7 +1440,8 @@ export class HerdrService {
     // After a reload an exited helper is not watched until it is followed again. The App saying that
     // it exited, under the same ownership check, stands in for the read until then.
     const unwatched =
-      !this.watchedKey(target.terminal) && this.reportedExits.get(owner)?.has(target.terminal)
+      !this.watchedKey(target.terminal) &&
+      keyOfTerminal(this.reportedExits.get(owner), target.terminal) !== undefined
         ? await this.exitedHelper(source, target.terminal)
         : undefined;
     const { terminal, identity, ended } =
