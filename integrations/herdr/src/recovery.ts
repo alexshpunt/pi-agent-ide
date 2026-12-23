@@ -26,7 +26,8 @@ type RecoveryItem = Key & {
   error?: unknown;
   evidence?: unknown;
 };
-type RecoveryApi = {
+/** The App's record of tracked requests, reported later until acknowledged. */
+export type RecoveryApi = {
   list(): Promise<unknown>;
   ack(request: { items: Key[] }): Promise<void>;
 };
@@ -55,6 +56,14 @@ const isItem = (value: unknown): value is RecoveryItem => {
       (item.state === "error" && "error" in item))
   );
 };
+
+/** Drop the record of a request that was answered where it was made, so it is not reported again. */
+export async function acknowledge(api: RecoveryApi, request: string): Promise<void> {
+  const list = await api.list();
+  if (!Array.isArray(list)) return;
+  const item = (list as unknown[]).filter(isItem).find((entry) => entry.id === request);
+  if (item) await api.ack({ items: [{ id: item.id, revision: item.revision }] });
+}
 
 const lifecycleOf = (value: Record<string, unknown> | undefined): AgentLifecycle => ({
   state: typeof value?.state === "string" ? value.state : undefined,

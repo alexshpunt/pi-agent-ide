@@ -26,6 +26,7 @@ import {
   selectParked,
   type ParkedItem,
 } from "./parked.ts";
+import { acknowledge, type RecoveryApi } from "./recovery.ts";
 import {
   ReadCursor,
   agentStatusOf,
@@ -58,11 +59,7 @@ export interface Bridge {
     args: Record<string, unknown>,
     options: { toolCallId: string | null },
   ): Promise<{ id: string; revision?: string; result: unknown }>;
-  /** The App's record of tracked requests, reported later until acknowledged. */
-  recovery?: {
-    list(): Promise<{ id: string; revision: string }[]>;
-    ack(request: { items: { id: string; revision: string }[] }): Promise<unknown>;
-  };
+  recovery?: RecoveryApi;
 }
 export interface HistoryItem {
   index: number;
@@ -254,11 +251,13 @@ const REMOVE_REFUSALS: readonly (readonly [sentence: string, code: string])[] = 
 ];
 /** How the App begins its refusal to look up a terminal it holds nothing to inspect in. */
 const UNINSPECTABLE = "Cannot inspect ";
+/** How the core says it holds no such terminal, inside the App's texts. */
+const NO_TERMINAL = "terminal not found";
 /** The code of the refusal in the App's answer to closing `terminal`, if the answer is one. */
 function refusalCode(terminal: string, reason: string): string | undefined {
   // The App looks the terminal up first; it fails here for a closed one and for an unreachable core.
   if (reason.startsWith(`${UNINSPECTABLE}${terminal}: `))
-    return reason.includes("terminal not found") ? "HERDR_UNKNOWN_AGENT" : "HERDR_DELETE_REFUSED";
+    return reason.includes(NO_TERMINAL) ? "HERDR_UNKNOWN_AGENT" : "HERDR_DELETE_REFUSED";
   return REMOVE_REFUSALS.find(([sentence]) => reason.startsWith(sentence))?.[1];
 }
 /**
@@ -591,8 +590,7 @@ export class HerdrService {
     const recovery = this.bridge()?.recovery;
     if (!request || !recovery) return;
     try {
-      const item = (await recovery.list()).find((entry) => entry.id === request);
-      if (item) await recovery.ack({ items: [{ id: item.id, revision: item.revision }] });
+      await acknowledge(recovery, request);
     } catch {
       /* The record stays, and recovery reports it. */
     }
@@ -1544,8 +1542,7 @@ export class HerdrService {
         `Read ${source} in this session before closing it.`,
       );
     await this.refuseLiveChildren(source, terminal, receipts, ended !== undefined);
-    // Where nothing is left to close, ending the follow is the delete. The App would refuse the request,
-    // and a refusal of a tracked request reads as an unknown outcome, so it is not sent.
+    // Where nothing is left to close, ending the follow is the delete; the App would refuse the request.
     const result = finishedWithoutPi(ended)
       ? ended
       : await this.closeTerminal(source, { terminal, ...identity }, receipts);
@@ -1731,7 +1728,7 @@ export class HerdrService {
         // Nothing to close: the App found no such terminal, or it vanished while being closed.
         if (
           refusal?.code === "HERDR_UNKNOWN_AGENT" ||
-          /^agent\.remove: .*terminal not found/u.test(reason)
+          (reason.startsWith("agent.remove: ") && reason.includes(NO_TERMINAL))
         ) {
           forget(item.terminal);
           return { ...base, action: "already-gone" };

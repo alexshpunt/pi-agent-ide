@@ -147,12 +147,19 @@ export const trackedCommand = (
 export const trackedBridge = (
   command: (name: string, args: Record<string, unknown>) => Promise<unknown>,
 ) => {
-  const records = new Map<string, { id: string; revision: string; operation: string }>();
+  type Failed = { id: string; revision: string; operation: string; session: string; state: string };
+  const records = new Map<string, Failed>();
   return {
     version: 1,
     command,
     commandTracked: trackedCommand(command, (id, operation) =>
-      records.set(id, { id, revision: `revision-of-${id}`, operation }),
+      records.set(id, {
+        id,
+        revision: `revision-of-${id}`,
+        operation,
+        session: "owner",
+        state: "unknown",
+      }),
     ),
     recovery: {
       list: async () => [...records.values()],
