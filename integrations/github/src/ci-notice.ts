@@ -92,7 +92,9 @@ function askBroker(
     });
     socket.on("error", () => fail("The CI broker is not reachable."));
     socket.on("close", () =>
-      fail("The CI broker on this machine is too old for CI notices: it closed the request."),
+      fail(
+        "The CI broker closed the connection without an answer: it is restarting, or too old for CI notices. Repeating adds no second request.",
+      ),
     );
   });
 }

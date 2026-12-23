@@ -242,9 +242,18 @@ export class CiNotices {
     }
   }
 
+  /** What a session still waits for: an open request, or a message it has not saved yet. */
   open(session: string): { address: string; sha: string; requestedAt: number }[] {
-    return this.#open()
-      .filter((request) => request.session === session)
+    const { requests = [], pending } = this.#options.store.state;
+    const unsaved = new Set(
+      pending.filter((notice) => notice.session === session).map((notice) => notice.address),
+    );
+    return requests
+      .filter(
+        (request) =>
+          request.session === session &&
+          (request.sentAt === undefined || unsaved.has(addressOf(request))),
+      )
       .map((request) => ({
         address: addressOf(request),
         sha: request.sha,
@@ -591,8 +600,12 @@ export class CiNotices {
       const item = draft.requests?.find((other) => this.#same(other, request));
       if (!item || item.sentAt !== undefined) return;
       const runs = merge(item.runs, request.runs);
-      // An event may have added an unfinished run while the message was composed.
-      if (unfinished(runs).length > unfinished(request.runs).length) return;
+      // An event may have added a run while the message was composed: the next read includes it.
+      if (
+        runs.length > request.runs.length ||
+        unfinished(runs).length > unfinished(request.runs).length
+      )
+        return;
       item.runs = runs;
       item.sentAt = this.#now();
       delete item.retryAt;

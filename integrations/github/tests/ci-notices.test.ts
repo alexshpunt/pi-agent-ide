@@ -6,6 +6,9 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { parseGithubAddress } from "#github/address.ts";
+import { GithubBackend } from "#github/backend.ts";
+import { GithubContext } from "#github/context.ts";
 import { runBroker } from "#github/broker/broker.ts";
 import { connectCiListener } from "#github/broker/listener.ts";
 import type { BrokerState } from "#github/broker/store.ts";
@@ -84,6 +87,9 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
     listReads: 0,
     /** A run list is answered only after this, with what it held when asked. */
     listAnswer: Promise.resolve(),
+    jobReads: 0,
+    /** A job list is answered only after this. */
+    jobsAnswer: Promise.resolve(),
   };
   const run = (id: number, fields: Partial<Run> = {}): Run => ({
     id,
@@ -120,7 +126,11 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
         return { data: { workflow_runs: runs } };
       }
       const jobs = /\/actions\/runs\/(\d+)\/attempts\/\d+\/jobs/.exec(route);
-      if (jobs) return { data: { jobs: github.jobs.get(Number(jobs[1])) ?? [] } };
+      if (jobs) {
+        github.jobReads++;
+        await github.jobsAnswer;
+        return { data: { jobs: github.jobs.get(Number(jobs[1])) ?? [] } };
+      }
       const single = /\/actions\/runs\/(\d+)$/.exec(route);
       if (single) return { data: github.runs.find((item) => item.id === Number(single[1])) };
       const pull = /\/pulls\/(\d+)$/.exec(route);
@@ -331,6 +341,7 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
 
   return {
     resume,
+    socketPath,
     stateFile,
     clock,
     github,
@@ -367,6 +378,22 @@ it("wakes a resumed session and shows the request as pending work until then", a
     expect(state.pending).toEqual([]);
   }, WAIT);
   expect(session.pendingWork()).toEqual([]);
+});
+
+it("keeps a resumed session waiting until it saves a message sent while it was closed", async () => {
+  const w = await world();
+  w.github.runs = [w.run(1)];
+  await w.start();
+  expect(await w.ask("request", "session-1", commit)).toMatchObject({ state: "finished" });
+  await vi.waitFor(async () => {
+    const state = JSON.parse(await readFile(w.stateFile, "utf8")) as BrokerState;
+    expect(state.pending).toHaveLength(1);
+  }, WAIT);
+  const session = await w.resume("session-1");
+  await vi.waitFor(() => expect(session.sent).toHaveLength(1), WAIT);
+  await vi.waitFor(() => expect(session.pendingWork()).toHaveLength(1), WAIT);
+  await session.persist();
+  await vi.waitFor(() => expect(session.pendingWork()).toEqual([]), WAIT);
 });
 
 it("sends one message with every result after the last of two workflows", async () => {
@@ -621,6 +648,110 @@ it("keeps a completion that arrives while the request reads the run list", async
   expect(await reply).toMatchObject({ state: "requested" });
   w.clock.now += 31_000;
   await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+});
+
+it("includes a follow-up run that finishes while the message is composed", async () => {
+  const w = await world();
+  w.github.runs = [w.run(1, { status: "in_progress", conclusion: null })];
+  await w.start();
+  const messages = await w.listen("session-1");
+  await w.ask("request", "session-1", commit);
+  let answer = () => {};
+  w.github.jobsAnswer = new Promise((resolve) => (answer = resolve));
+  w.complete(w.finish(1, "failure"));
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(w.github.jobReads).toBe(1), WAIT);
+  const followUp = w.run(2, { updated_at: new Date(w.clock.now).toISOString() });
+  w.github.runs.push(followUp);
+  w.complete(followUp);
+  await vi.waitFor(async () => {
+    const state = JSON.parse(await readFile(w.stateFile, "utf8")) as BrokerState;
+    expect(state.seq).toBe(2);
+  }, WAIT);
+  answer();
+  await quiet();
+  expect(messages).toHaveLength(0);
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+  expect(messages[0].message).toContain(runUrl(2));
+});
+
+it("shows the notice address on cards and merge results only where the broker accepts it", async () => {
+  const w = await world({ allBranches: false });
+  vi.stubEnv("PI_GITHUB_BROKER_SOCKET", w.socketPath);
+  cleanups.push(() => vi.unstubAllEnvs());
+  const web = "https://github.com/acme/repo";
+  const pull = {
+    number: 7,
+    html_url: `${web}/pull/7`,
+    title: "Change",
+    state: "open",
+    body: "",
+    head: { sha: HEAD, ref: "topic" },
+    base: { sha: NEWER, ref: "main" },
+  };
+  const resources: Record<string, unknown> = {
+    [`GET /repos/acme/repo/commits/${HEAD}`]: { sha: HEAD, html_url: `${web}/commit/${HEAD}` },
+    "GET /repos/acme/repo/actions/runs/5": { id: 5, event: "push", html_url: runUrl(5) },
+    "GET /repos/acme/repo/actions/runs/6": { id: 6, event: "pull_request", html_url: runUrl(6) },
+    "GET /repos/acme/repo/pulls/7": pull,
+    "PUT /repos/acme/repo/pulls/7/merge": { merged: true, sha: NEWER },
+  };
+  const client = async () =>
+    ({
+      rest: async (method: string, route: string) => ({ data: resources[`${method} ${route}`] }),
+    }) as never;
+  const context = new GithubContext(client);
+  const backend = new GithubBackend(client);
+  const address = (source: string) => {
+    const parsed = parseGithubAddress(source);
+    if (!parsed) throw new Error(`Not an address: ${source}`);
+    return parsed;
+  };
+  const line = (content: string | undefined) =>
+    content?.split("\n").find((text) => text.startsWith("CI notice: "));
+  const lines = async () => {
+    const merge = await backend.perform(
+      address("github://acme/repo/pulls/7/merge"),
+      JSON.stringify({ sha: HEAD, merge_method: "squash" }),
+      ".",
+      undefined,
+      async () => true,
+    );
+    return {
+      commit: line((await context.read(`${web}/commit/${HEAD}`, "."))?.content),
+      run: line((await context.read(runUrl(5), "."))?.content),
+      pullRun: line((await context.read(runUrl(6), "."))?.content),
+      checks: line((await context.read(`${web}/pull/7/checks`, "."))?.content),
+      pull: line((await backend.read(address("github://acme/repo/pulls/7"), ".")).content),
+      merge: merge.ciNotice,
+    };
+  };
+  const notice = (path: string) => `CI notice: github://acme/repo/${path}/ci-notice`;
+
+  // Without a broker nothing new is shown.
+  expect(Object.values(await lines()).filter(Boolean)).toEqual([]);
+  await w.start();
+  const defaultBranchOnly = {
+    commit: notice(`commits/${HEAD}`),
+    run: notice("actions/runs/5"),
+    pullRun: undefined,
+    checks: undefined,
+    pull: undefined,
+    merge: notice(`commits/${NEWER}`),
+  };
+  expect(await lines()).toEqual(defaultBranchOnly);
+  w.receiver.allBranches = true;
+  w.stream()?.end();
+  await vi.waitFor(async () => {
+    expect(await w.ask("offers", "session-1")).toMatchObject({ allBranches: true });
+  }, WAIT);
+  expect(await lines()).toEqual({
+    ...defaultBranchOnly,
+    pullRun: notice("actions/runs/6"),
+    checks: notice("pulls/7"),
+    pull: notice("pulls/7"),
+  });
 });
 
 it("marks the message when the project already got the red notice for this commit", async () => {
