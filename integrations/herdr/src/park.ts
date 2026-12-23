@@ -145,7 +145,10 @@ export function registerPark(pi: ExtensionAPI, watcher: ReplicaWatcher, owner: (
           receipts,
         );
       } catch (error) {
-        throw parkError(error, source, unknownAdvice);
+        throw (
+          (await service.refusedBeforeDispatch(source, error)) ??
+          parkError(error, source, unknownAdvice)
+        );
       }
       const result = object(reply);
       const bookmark = text(result?.bookmark);
@@ -244,7 +247,10 @@ export function registerPark(pi: ExtensionAPI, watcher: ReplicaWatcher, owner: (
           receipts,
         );
       } catch (error) {
-        throw parkError(error, source, unknownAdvice);
+        throw (
+          (await service.refusedBeforeDispatch(source, error)) ??
+          parkError(error, source, unknownAdvice)
+        );
       }
       const result = object(reply);
       const terminal = text(result?.terminal);

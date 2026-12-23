@@ -379,6 +379,52 @@ describe("park", () => {
   });
 });
 
+describe("an App answer given before it dispatched the request", () => {
+  const answered = (message: string) => () =>
+    Object.assign(new Error(message), {
+      code: "HERDR_OUTCOME_UNKNOWN",
+      effect: "unknown",
+      requestId: "request-fixture",
+    });
+  const placement =
+    "The caller placement or core connection changed. Inspect Herdr before retrying.";
+
+  it.each([
+    placement,
+    "Do not manage the calling Pi through its own Herdr agent tool.",
+    "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying. The orchestration extension is outdated. Run reload_pi.",
+  ])('refuses the park for "%s" and keeps following', async (message) => {
+    const h = harness({ "agent.park": answered(message) });
+    await h.launched();
+    await expect(h.run("park", { terminal: "laptop/t5" })).rejects.toMatchObject({
+      code: "HERDR_PARK_REFUSED",
+      effect: "not-applied",
+    });
+    expect(h.watcher.count).toBe(1);
+    h.watcher.stopAll();
+  });
+
+  it("refuses the restore and follows nothing", async () => {
+    const h = harness({
+      "agent.parked": () => ({ items: [item({})] }),
+      "agent.restore": answered(placement),
+    });
+    await expect(h.run("restore", { bookmark: BOOKMARK })).rejects.toMatchObject({
+      code: "HERDR_PARK_REFUSED",
+      effect: "not-applied",
+    });
+    expect(h.watcher.count).toBe(0);
+  });
+
+  it("refuses to forget a bookmark", async () => {
+    const h = harness({ "agent.parked.forget": answered(placement) });
+    await expect(h.service.forgetParked(`herdr:parked/${BOOKMARK}`)).rejects.toMatchObject({
+      code: "HERDR_PARK_REFUSED",
+      effect: "not-applied",
+    });
+  });
+});
+
 describe("restore", () => {
   const listed = (extra: Args = {}) => ({ "agent.parked": () => ({ items: [item(extra)] }) });
 

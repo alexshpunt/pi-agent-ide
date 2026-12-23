@@ -319,18 +319,31 @@ const SEND_REFUSALS: ReadonlyMap<string, string> = new Map([
   ].map((sentence) => [sentence, "HERDR_SEND_REFUSED"] as const),
 ]);
 /** What the App may append to a sentence: its warning last, after the advice of the GUI v2 route. */
-const SEND_SUFFIXES = [
+const APP_SUFFIXES = [
   " The orchestration extension is outdated. Run reload_pi.",
   " Inspect the agent before resending.",
 ];
+const bareSentence = (reason: string): string =>
+  APP_SUFFIXES.reduce(
+    (text, suffix) => (text.endsWith(suffix) ? text.slice(0, -suffix.length) : text),
+    reason,
+  );
+/**
+ * The answers the App gives to a request of this Pi before it dispatches it. A park, a restore and a
+ * forget are dispatched straight to the parking code, which refuses with its own codes, so only these
+ * reach them as an unknown outcome.
+ */
+const DISPATCH_REFUSALS: ReadonlySet<string> = new Set([
+  "The caller placement or core connection changed. Inspect Herdr before retrying.",
+  "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying.",
+  "Do not manage the calling Pi through its own Herdr agent tool.",
+]);
 /**
  * The refusal behind the App's answer to a message for `terminal`, or undefined when nothing proves
  * that the message was not delivered.
  */
 function sendRefusal(source: string, terminal: string, reason: string): ResourceError | undefined {
-  let sentence = reason;
-  for (const suffix of SEND_SUFFIXES)
-    if (sentence.endsWith(suffix)) sentence = sentence.slice(0, -suffix.length);
+  const sentence = bareSentence(reason);
   // The App looks the terminal up first, as it does before closing one.
   const code = reason.startsWith(`${UNINSPECTABLE}${terminal}: `)
     ? reason.includes(NO_TERMINAL)
@@ -678,6 +691,15 @@ export class HerdrService {
       throw refusal;
     }
   }
+  /** The refusal behind a failed park, restore or forget that the App never dispatched. */
+  async refusedBeforeDispatch(source: string, error: unknown): Promise<ResourceError | undefined> {
+    if (!(error instanceof ResourceError) || error.code !== "HERDR_OUTCOME_UNKNOWN")
+      return undefined;
+    const { reason, request } = appReply(error);
+    if (!DISPATCH_REFUSALS.has(bareSentence(reason))) return undefined;
+    await this.settleRecord(request);
+    return failure("HERDR_PARK_REFUSED", source, `Nothing changed. App: ${appReason(reason)}`);
+  }
   private async settleRecord(request: string | undefined): Promise<void> {
     const recovery = this.bridge()?.recovery;
     if (!request || !recovery) return;
@@ -815,7 +837,8 @@ export class HerdrService {
     try {
       reply = await this.command("agent.parked.forget", { id }, source, null, receipts);
     } catch (error) {
-      const refused = parkRefusal(error, source);
+      const refused =
+        parkRefusal(error, source) ?? (await this.refusedBeforeDispatch(source, error));
       if (refused) throw refused;
       if (error instanceof Error && /Unsupported Herdr bridge command/iu.test(error.message))
         throw parkUnsupported(source);
