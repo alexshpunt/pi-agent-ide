@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { mkdir, open, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { CiState } from "./ci-state.ts";
+import type { NoticeRequest } from "./notices.ts";
 import type { GithubEvent } from "./transport.ts";
 
 export interface PendingCi {
@@ -18,6 +19,9 @@ export interface PendingCi {
   unheardNotified?: boolean;
   unheardCancelled?: boolean;
   alarmSource?: "receiver";
+  /** A "CI finished" message: only this session gets it, and `address` names its request. */
+  session?: string;
+  address?: string;
 }
 
 export interface BranchRecord {
@@ -34,6 +38,9 @@ export interface BrokerState {
   branches: Partial<Record<string, BranchRecord>>;
   pending: PendingCi[];
   deploys?: GithubEvent[];
+  requests?: NoticeRequest[];
+  /** The commit of the last red notice by repository and project. */
+  redNotices?: Partial<Record<string, string>>;
 }
 
 /** An atomic state file commits the stream cursor together with derived state and pending messages. */

@@ -20,6 +20,7 @@ import {
   type CiRepository,
   type CiRun as ApiRun,
 } from "./github.ts";
+import { CiNotices, recordRed } from "./notices.ts";
 import { discoverRoutes, type RepositoryRoute } from "./routes.ts";
 import { BrokerStore, type BranchRecord, type BrokerState, type PendingCi } from "./store.ts";
 import { advanceUnheard, cancelUnheard, clearReceiverAlarms, migratePending } from "./unheard.ts";
@@ -40,6 +41,8 @@ export interface BrokerOptions {
   url: string;
   token: string;
   signal: AbortSignal;
+  /** Clock of the "CI finished" requests; tests move it. */
+  now?: () => number;
 }
 
 const failures = new Set(["failure", "timed_out", "startup_failure"]);
@@ -286,6 +289,8 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
         ),
         { kind: transition.kind, repository: keyOf(route) },
       );
+    if (transition?.kind === "red" && representative)
+      recordRed(state, keyOf(route), route.project, representative.run.head_sha);
     branch.state = result.state;
     branch.head = head;
     branch.complete ||= complete;
@@ -370,12 +375,28 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     for (const pending of outgoing) socket.sendCi(pending.project, pending);
   }
 
+  const ciNotices = new CiNotices({
+    client: options.client,
+    store,
+    serial,
+    signal: options.signal,
+    deliver: (notice) => socket.sendSession(notice.session, notice),
+    now: options.now,
+  });
+
   socket = await createBrokerSocket({
     path: options.socketPath,
-    onSubscribe: (client: BrokerClient, projects: string[], deploy: boolean) =>
+    onNotice: (input) => ciNotices.handle(input),
+    onSubscribe: (client: BrokerClient, projects: string[], deploy: boolean, session?: string) =>
       serial(async () => {
         for (const event of store.state.pending)
-          if (projects.includes(event.project)) client.send(queuedDelivery(event));
+          if (
+            event.session === undefined
+              ? projects.includes(event.project)
+              : event.session === session
+          )
+            client.send(queuedDelivery(event));
+        if (session) client.send({ type: "ci-notice-open", requests: ciNotices.open(session) });
         if (deploy)
           for (const event of store.state.deploys ?? []) client.send({ type: "deploy", ...event });
       }),
@@ -422,6 +443,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
 
   let checkingUnheard = false;
   const unheardTimer = setInterval(() => {
+    void ciNotices.tick().catch((error: unknown) => console.error("CI notice check failed", error));
     if (checkingUnheard) return;
     checkingUnheard = true;
     void serial(async () => {
@@ -461,7 +483,11 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       token: options.token,
       signal: options.signal,
       getLastSeq: () => store.state.seq,
-      onConnected: () => serial(reconcile),
+      onConnected: (receiver) => {
+        // Before reconciliation: its failure must not delay the notices.
+        ciNotices.connected(receiver.allBranches);
+        return serial(reconcile);
+      },
       onReset: () => {
         batchRoutes = undefined;
         return serial(reconcile);
@@ -567,6 +593,12 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
             if (result.state.status === "green" && branch.complete) branch.lastGreen = sha;
             state.branches[keyOf(route)] = branch;
           }
+          if (
+            event.event === "workflow_run" &&
+            object(event.payload) &&
+            event.payload.action === "completed"
+          )
+            ciNotices.recordRun(state, event.repository, event.payload.workflow_run);
           let deployEvent: GithubEvent | undefined;
           if (
             event.event === "push" &&
@@ -600,6 +632,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     });
   } finally {
     clearInterval(unheardTimer);
+    await ciNotices.idle();
     await queue;
     await socket.close();
   }

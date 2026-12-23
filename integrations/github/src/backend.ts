@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { discoverGithub } from "./discovery.ts";
 import { githubScalarText } from "./api.ts";
+import { ciNoticeLine } from "./ci-notice.ts";
 import type { GithubObjectPage, GithubObjectSearch } from "./search.ts";
 import type { GithubCollaboration } from "./collaboration.ts";
 import { Value } from "typebox/value";
@@ -24,6 +25,8 @@ export interface GithubReceipt {
   readonly url?: string;
   readonly id?: string;
   readonly effect: "applied";
+  /** The `CI notice:` line of a merge commit. */
+  readonly ciNotice?: string;
 }
 /** User approval for one exact remote action. Headless callers must deny dangerous effects. */
 export type GithubApproval = (source: string, action: string) => Promise<boolean>;
@@ -212,7 +215,12 @@ export class GithubBackend {
         };
       }
       if (address.facet) fail("GH_UNSUPPORTED_FACET", address.source);
-      return { content: this.#card(address, route, data), editable: false };
+      const number = Number(data.number);
+      const notice =
+        route.kind === "pull request" && Number.isSafeInteger(number)
+          ? await ciNoticeLine(address.owner, address.repo, "pull", number, signal)
+          : undefined;
+      return { content: this.#card(address, route, data, notice), editable: false };
     }
     const collection = collectionRoute(address);
     if (collection && !address.facet) {
@@ -405,7 +413,17 @@ export class GithubBackend {
       }
       if (!source || !parseGithubAddress(source))
         fail("GH_INVALID_RECEIPT", address.source, "unknown");
-      return { source, ...(url ? { url } : {}), ...(id ? { id } : {}), effect: "applied" };
+      const ciNotice =
+        route.kind === "merge" && typeof data.sha === "string"
+          ? await ciNoticeLine(address.owner, address.repo, "commit", data.sha, signal)
+          : undefined;
+      return {
+        source,
+        ...(url ? { url } : {}),
+        ...(id ? { id } : {}),
+        ...(ciNotice ? { ciNotice } : {}),
+        effect: "applied",
+      };
     } catch {
       fail("GH_INVALID_RECEIPT", address.source, "unknown");
     }
@@ -431,7 +449,12 @@ export class GithubBackend {
       actions: actions.map((value) => githubSource(address, value)),
     });
   }
-  #card(address: GithubAddress, route: GithubEntityRoute, data: Record<string, unknown>): string {
+  #card(
+    address: GithubAddress,
+    route: GithubEntityRoute,
+    data: Record<string, unknown>,
+    notice?: string,
+  ): string {
     const path = address.parts.join("/");
     const links = [
       `Fields: ${githubSource(address, path, "fields")}`,
@@ -511,6 +534,7 @@ export class GithubBackend {
       ...(typeof data.state === "string" ? [`State: ${data.state}`] : []),
       ...(typeof data.draft === "boolean" ? [`Draft: ${data.draft}`] : []),
       ...context,
+      ...(notice ? [notice] : []),
       ...(typeof author === "string" && author ? [`Author: ${author}`] : []),
       ...(typeof data.updated_at === "string" && data.updated_at
         ? [`Updated: ${data.updated_at}`]

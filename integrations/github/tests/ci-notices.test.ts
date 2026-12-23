@@ -1,0 +1,529 @@
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, type ServerResponse } from "node:http";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { runBroker } from "#github/broker/broker.ts";
+import type { CiGithubClient } from "#github/broker/github.ts";
+import type { NoticeReply } from "#github/broker/notices.ts";
+
+const HEAD = "a".repeat(40);
+const NEWER = "b".repeat(40);
+const MINUTE = 60_000;
+const START = Date.parse("2026-03-01T10:00:00Z");
+const WAIT = { timeout: 6_000, interval: 25 };
+// Longer than the broker's one-second timer, to see that nothing is sent.
+const quiet = () => new Promise((resolve) => setTimeout(resolve, 1_300));
+
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+interface Run {
+  id: number;
+  run_attempt: number;
+  name: string;
+  head_sha: string;
+  head_branch: string;
+  head_repository: { full_name: string };
+  event: string;
+  status: string;
+  conclusion: string | null;
+  updated_at: string;
+  html_url: string;
+  workflow_id: number;
+  created_at: string;
+}
+
+function fixtureClient(value: unknown): CiGithubClient {
+  return value as CiGithubClient;
+}
+
+const runUrl = (id: number) => `https://github.com/acme/repo/actions/runs/${id}`;
+
+/** GitHub, the receiver and a clock, with real brokers on one socket and state file. */
+async function world(options: { allBranches?: boolean; project?: boolean } = {}) {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const dir = await mkdtemp(join(tmpdir(), "ci-notices-"));
+  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  if (options.project) {
+    const repo = join(dir, "repo");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", repo]);
+    execFileSync("git", [
+      "-C",
+      repo,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/acme/repo.git",
+    ]);
+    await writeFile(
+      join(repo, ".linear-project"),
+      JSON.stringify({ workspace: "acme", project: "p1" }),
+    );
+  }
+  const socketPath = join(dir, "broker.sock");
+  const stateFile = join(dir, "state.json");
+  const clock = { now: START };
+  const github = {
+    runs: [] as Run[],
+    jobs: new Map<number, { id: number; name: string; conclusion: string; steps: [] }[]>(),
+    pulls: new Map<number, string>(),
+    refs: new Map<string, string>(),
+    failListReads: 0,
+    listReads: 0,
+  };
+  const run = (id: number, fields: Partial<Run> = {}): Run => ({
+    id,
+    run_attempt: 1,
+    workflow_id: id,
+    name: `workflow-${id}`,
+    head_sha: HEAD,
+    head_branch: "main",
+    head_repository: { full_name: "acme/repo" },
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+    created_at: new Date(START - 10 * MINUTE).toISOString(),
+    updated_at: new Date(clock.now - 10 * MINUTE).toISOString(),
+    html_url: runUrl(id),
+    ...fields,
+  });
+  const client = fixtureClient({
+    graphql: async () => ({
+      r0: { defaultBranchRef: { name: "main", target: { oid: "c".repeat(40) } } },
+    }),
+    rest: async (_method: string, route: string) => {
+      if (route.startsWith("/installation/repositories"))
+        return { data: { repositories: [{ full_name: "acme/repo", default_branch: "main" }] } };
+      const list = /\/actions\/runs\?head_sha=([0-9a-f]{40})/.exec(route);
+      if (list) {
+        github.listReads++;
+        if (github.failListReads > 0) {
+          github.failListReads--;
+          throw new Error("fixture read failure");
+        }
+        return { data: { workflow_runs: github.runs.filter((item) => item.head_sha === list[1]) } };
+      }
+      const jobs = /\/actions\/runs\/(\d+)\/attempts\/\d+\/jobs/.exec(route);
+      if (jobs) return { data: { jobs: github.jobs.get(Number(jobs[1])) ?? [] } };
+      const single = /\/actions\/runs\/(\d+)$/.exec(route);
+      if (single) return { data: github.runs.find((item) => item.id === Number(single[1])) };
+      const pull = /\/pulls\/(\d+)$/.exec(route);
+      if (pull) return { data: { head: { sha: github.pulls.get(Number(pull[1])) } } };
+      const ref = /\/git\/ref\/heads\/(.+)$/.exec(route);
+      if (ref) return { data: { object: { sha: github.refs.get(ref[1]) } } };
+      // The default-branch status of a managed repository.
+      if (route.includes("/actions/workflows") && !route.includes("/runs"))
+        return { data: { total_count: 1, workflows: [{ id: 1, state: "active" }] } };
+      if (route.includes("/runs?"))
+        return {
+          data: {
+            total_count: 1,
+            workflow_runs: [run(1, { head_sha: "c".repeat(40), workflow_id: 1 })],
+          },
+        };
+      if (route.includes("/compare/")) return { data: { total_commits: 0, commits: [] } };
+      if (route.includes("/pulls?")) return { data: [] };
+      throw new Error(`Unexpected route ${route}`);
+    },
+    request: async () => ({ bytes: new TextEncoder().encode("##[error]fixture failure") }),
+  });
+
+  const receiver = { allBranches: options.allBranches ?? true, connections: 0 };
+  let stream: ServerResponse | undefined;
+  let seq = 0;
+  const server = createServer((_request, response) => {
+    stream = response;
+    receiver.connections++;
+    response.writeHead(200, {
+      "content-type": "text/event-stream",
+      ...(receiver.allBranches ? { "x-workflow-run-branches": "all" } : {}),
+    });
+    response.write(": connected\n\n");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  cleanups.push(
+    () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+      }),
+  );
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("server unavailable");
+
+  /** A completed run arrives on the stream. */
+  const complete = (item: Run) => {
+    const event = {
+      seq: ++seq,
+      delivery: `d${seq}`,
+      event: "workflow_run",
+      receivedAt: new Date(clock.now).toISOString(),
+      repository: "acme/repo",
+      defaultBranch: "main",
+      payload: { action: "completed", workflow_run: item },
+    };
+    stream?.write(`id: ${seq}\nevent: github\ndata: ${JSON.stringify(event)}\n\n`);
+  };
+  const finish = (id: number, conclusion = "success") => {
+    const item = github.runs.find((other) => other.id === id);
+    if (!item) throw new Error(`No run ${id}`);
+    Object.assign(item, {
+      status: "completed",
+      conclusion,
+      updated_at: new Date(clock.now).toISOString(),
+    });
+    return item;
+  };
+
+  async function start() {
+    const abort = new AbortController();
+    const before = receiver.connections;
+    const running = runBroker({
+      client,
+      roots: [dir],
+      workspace: "acme",
+      stateFile,
+      socketPath,
+      url: `http://127.0.0.1:${address && typeof address !== "string" ? address.port : 0}`,
+      token: "token",
+      signal: abort.signal,
+      now: () => clock.now,
+    });
+    let stopped = false;
+    const stop = async () => {
+      if (stopped) return;
+      stopped = true;
+      abort.abort();
+      await running;
+    };
+    cleanups.push(stop);
+    await vi.waitFor(() => expect(receiver.connections).toBeGreaterThan(before), WAIT);
+    // The stream capability is known once the broker has read the response headers.
+    await vi.waitFor(async () => {
+      expect(await ask("offers", "session-1")).toMatchObject({ allBranches: receiver.allBranches });
+    }, WAIT);
+    return stop;
+  }
+
+  async function ask(
+    action: "offers" | "request" | "status" | "cancel",
+    session: string,
+    target?: { kind: "commit" | "pull" | "run"; ref: string },
+    repository = "acme/repo",
+  ): Promise<NoticeReply> {
+    const socket = connect(socketPath);
+    socket.setEncoding("utf8");
+    try {
+      await once(socket, "connect");
+      socket.write(
+        `${JSON.stringify({ type: "ci-notice", action, session, projects: ["p1"], repository, target })}\n`,
+      );
+      let buffer = "";
+      while (!buffer.includes("\n")) buffer += String((await once(socket, "data"))[0]);
+      return JSON.parse(buffer.slice(0, buffer.indexOf("\n"))) as NoticeReply;
+    } finally {
+      socket.destroy();
+    }
+  }
+
+  /** The messages a session receives while it listens. */
+  async function listen(session: string, projects: string[] = []) {
+    const messages: { id: string; message: string; address: string }[] = [];
+    let buffer = "";
+    const socket = connect(socketPath);
+    socket.setEncoding("utf8");
+    socket.on("error", () => {});
+    socket.on("data", (chunk: string) => {
+      buffer += chunk;
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const frame = JSON.parse(line) as { type: string; session?: string } & (typeof messages)[0];
+        if (frame.type !== "ci" || (projects.length ? !!frame.session : frame.session !== session))
+          continue;
+        // Delivery is at least once: a session keeps one message per id.
+        if (!messages.some((message) => message.id === frame.id)) messages.push(frame);
+        socket.write(`${JSON.stringify({ type: "ack", id: frame.id })}\n`);
+      }
+    });
+    await once(socket, "connect");
+    socket.write(`${JSON.stringify({ type: "subscribe", projects, session })}\n`);
+    cleanups.push(() => socket.destroy());
+    return messages;
+  }
+
+  return {
+    clock,
+    github,
+    receiver,
+    run,
+    finish,
+    complete,
+    start,
+    ask,
+    listen,
+    stream: () => stream,
+  };
+}
+
+const commit = { kind: "commit", ref: HEAD } as const;
+
+it("sends one message with every result after the last of two workflows", async () => {
+  const w = await world();
+  w.github.runs = [
+    w.run(1, { status: "in_progress", conclusion: null }),
+    w.run(2, { status: "queued", conclusion: null }),
+  ];
+  w.github.jobs.set(2, [
+    { id: 20, name: "unit", conclusion: "failure", steps: [] },
+    { id: 21, name: "lint", conclusion: "success", steps: [] },
+  ]);
+  await w.start();
+  const messages = await w.listen("session-1");
+  const reply = await w.ask("request", "session-1", commit);
+  expect(reply).toMatchObject({ ok: true, state: "requested", sha: HEAD });
+  w.complete(w.finish(1));
+  await quiet();
+  expect(messages).toHaveLength(0);
+  w.complete(w.finish(2, "failure"));
+  await quiet();
+  // A follow-up run may still appear for 30 seconds.
+  expect(messages).toHaveLength(0);
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+  const [{ message, address }] = messages;
+  expect(address).toBe(`github://acme/repo/commits/${HEAD}/ci-notice`);
+  expect(message).toContain("failure");
+  expect(message).toContain(HEAD);
+  expect(message).toContain(runUrl(1));
+  expect(message).toContain(`${runUrl(2)}/job/20`);
+  expect(message).not.toContain("/job/21");
+  await quiet();
+  expect(messages).toHaveLength(1);
+});
+
+it("keeps the request open for a follow-up run that starts within 30 seconds", async () => {
+  const w = await world();
+  w.github.runs = [w.run(1, { status: "in_progress", conclusion: null })];
+  await w.start();
+  const messages = await w.listen("session-1");
+  await w.ask("request", "session-1", commit);
+  w.complete(w.finish(1));
+  w.github.runs.push(w.run(2, { status: "in_progress", conclusion: null }));
+  w.clock.now += 31_000;
+  await quiet();
+  expect(messages).toHaveLength(0);
+  w.complete(w.finish(2));
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+  expect(messages[0].message).toContain(runUrl(2));
+});
+
+it.each([
+  { conclusion: "success", jobs: [], outcome: "success" },
+  { conclusion: "skipped", jobs: [], outcome: "skipped" },
+  { conclusion: "timed_out", jobs: [], outcome: "failure" },
+  { conclusion: "cancelled", jobs: [], outcome: "cancelled" },
+  {
+    conclusion: "failure",
+    jobs: [{ id: 30, name: "e2e (non-blocking)", conclusion: "failure", steps: [] as [] }],
+    outcome: "success",
+  },
+])(
+  "answers a finished $conclusion run at once as $outcome",
+  async ({ conclusion, jobs, outcome }) => {
+    const w = await world();
+    w.github.runs = [w.run(1, { conclusion })];
+    w.github.jobs.set(1, jobs);
+    w.github.refs.set("main", NEWER);
+    await w.start();
+    const messages = await w.listen("session-1");
+    expect(await w.ask("request", "session-1", commit)).toMatchObject({ state: "finished" });
+    await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+    expect(messages[0].message.split("\n")[0]).toContain(outcome);
+    // A cancelled run says which newer commit replaced it.
+    expect(messages[0].message.includes(NEWER)).toBe(conclusion === "cancelled");
+  },
+);
+
+it("follows a single run and the head of a pull request", async () => {
+  const w = await world();
+  w.github.pulls.set(7, HEAD);
+  w.github.runs = [
+    w.run(1, { status: "in_progress", conclusion: null, head_branch: "topic" }),
+    w.run(2, { status: "in_progress", conclusion: null, head_branch: "topic" }),
+  ];
+  await w.start();
+  const messages = await w.listen("session-1");
+  await w.ask("request", "session-1", { kind: "run", ref: "1" });
+  expect(await w.ask("request", "session-1", { kind: "pull", ref: "7" })).toMatchObject({
+    state: "requested",
+    sha: HEAD,
+  });
+  w.complete(w.finish(1));
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+  expect(messages[0].address).toBe("github://acme/repo/actions/runs/1/ci-notice");
+  expect(messages[0].message).not.toContain(runUrl(2));
+  w.complete(w.finish(2));
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(messages).toHaveLength(2), WAIT);
+  expect(messages[1].address).toBe("github://acme/repo/pulls/7/ci-notice");
+  expect(messages[1].message).toContain("#7");
+  expect(messages[1].message).toContain(HEAD);
+});
+
+it("says that CI did not start when no run appears within 10 minutes", async () => {
+  const w = await world();
+  await w.start();
+  const messages = await w.listen("session-1");
+  expect(await w.ask("request", "session-1", commit)).toMatchObject({ state: "requested" });
+  w.clock.now += 9 * MINUTE;
+  await quiet();
+  expect(messages).toHaveLength(0);
+  w.clock.now += 2 * MINUTE;
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+  expect(messages[0].message).toContain(HEAD);
+  expect(await w.ask("status", "session-1", commit)).toMatchObject({ state: "sent" });
+});
+
+it("closes a request that is still unfinished after 48 hours", async () => {
+  const w = await world();
+  w.github.runs = [w.run(1, { status: "in_progress", conclusion: null })];
+  await w.start();
+  const messages = await w.listen("session-1");
+  await w.ask("request", "session-1", commit);
+  w.clock.now += 48 * 60 * MINUTE + 1;
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+  expect(messages[0].message).toContain(runUrl(1));
+});
+
+it("keeps one request per session and target, and cancels only that one", async () => {
+  const w = await world();
+  w.github.runs = [w.run(1, { status: "in_progress", conclusion: null })];
+  await w.start();
+  const first = await w.listen("session-1");
+  const second = await w.listen("session-2");
+  await w.ask("request", "session-1", commit);
+  await w.ask("request", "session-2", commit);
+  expect(await w.ask("request", "session-1", commit)).toMatchObject({ state: "already-requested" });
+  expect(await w.ask("cancel", "session-2", commit)).toMatchObject({ state: "cancelled" });
+  expect(await w.ask("status", "session-2", commit)).toMatchObject({ state: "none" });
+  w.complete(w.finish(1));
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(first).toHaveLength(1), WAIT);
+  expect(second).toHaveLength(0);
+  expect(await w.ask("request", "session-1", commit)).toMatchObject({
+    state: "already-delivered",
+  });
+  await quiet();
+  expect(first).toHaveLength(1);
+  // A rerun is new CI, so it can be asked for again.
+  Object.assign(w.github.runs[0], { run_attempt: 2, status: "in_progress", conclusion: null });
+  expect(await w.ask("request", "session-1", commit)).toMatchObject({ state: "requested" });
+});
+
+it("keeps one message when the request is repeated during the 30 second wait", async () => {
+  const w = await world();
+  w.github.runs = [w.run(1, { status: "in_progress", conclusion: null })];
+  await w.start();
+  const messages = await w.listen("session-1");
+  await w.ask("request", "session-1", commit);
+  w.complete(w.finish(1));
+  w.clock.now += 5_000;
+  expect(await w.ask("request", "session-1", commit)).toMatchObject({ state: "already-requested" });
+  w.clock.now += 26_000;
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+  await quiet();
+  expect(messages).toHaveLength(1);
+});
+
+it("delivers what finished while the broker was down", async () => {
+  const w = await world();
+  w.github.runs = [w.run(1, { status: "in_progress", conclusion: null })];
+  const stop = await w.start();
+  await w.ask("request", "session-1", commit);
+  await stop();
+  // No event for this completion ever arrives.
+  w.finish(1);
+  w.clock.now += 5 * MINUTE;
+  await w.start();
+  const messages = await w.listen("session-1");
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+  expect(messages[0].message).toContain(runUrl(1));
+}, 20_000);
+
+it("retries a failed run list instead of losing the message", async () => {
+  const w = await world();
+  w.github.runs = [w.run(1, { status: "in_progress", conclusion: null })];
+  await w.start();
+  const messages = await w.listen("session-1");
+  await w.ask("request", "session-1", commit);
+  w.github.failListReads = 1;
+  w.complete(w.finish(1));
+  w.clock.now += 31_000;
+  const reads = w.github.listReads;
+  await vi.waitFor(() => expect(w.github.listReads).toBeGreaterThan(reads), WAIT);
+  await quiet();
+  expect(messages).toHaveLength(0);
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+});
+
+it("refuses a repository the App does not have", async () => {
+  const w = await world();
+  await w.start();
+  expect(await w.ask("request", "session-1", commit, "acme/other")).toMatchObject({ ok: false });
+  expect(await w.ask("status", "session-1", commit, "acme/other")).toMatchObject({ state: "none" });
+});
+
+it("offers only default-branch notices until the receiver sends every branch", async () => {
+  const w = await world({ allBranches: false });
+  w.github.pulls.set(7, NEWER);
+  w.github.runs = [
+    w.run(1, { status: "in_progress", conclusion: null }),
+    w.run(2, { status: "in_progress", conclusion: null, head_sha: NEWER, head_branch: "topic" }),
+  ];
+  await w.start();
+  const messages = await w.listen("session-1");
+  const pull = { kind: "pull", ref: "7" } as const;
+  const branch = { kind: "commit", ref: NEWER } as const;
+  expect(await w.ask("request", "session-1", pull)).toMatchObject({ ok: false });
+  expect(await w.ask("request", "session-1", branch)).toMatchObject({ ok: false });
+  expect(await w.ask("request", "session-1", commit)).toMatchObject({ state: "requested" });
+  w.complete(w.finish(1));
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+  // The receiver is deployed: the next connection says so.
+  w.receiver.allBranches = true;
+  w.stream()?.end();
+  await vi.waitFor(async () => {
+    expect(await w.ask("offers", "session-1")).toMatchObject({ allBranches: true });
+  }, WAIT);
+  expect(await w.ask("request", "session-1", pull)).toMatchObject({ state: "requested" });
+});
+
+it("says that the red was already reported to the project for this commit", async () => {
+  const w = await world({ project: true });
+  await w.start();
+  const project = await w.listen("manager", ["p1"]);
+  const red = w.run(5, { conclusion: "failure", created_at: new Date(START).toISOString() });
+  w.github.runs = [red];
+  w.github.jobs.set(5, [{ id: 50, name: "unit", conclusion: "failure", steps: [] }]);
+  w.complete(red);
+  // The project gets its red notice first.
+  await vi.waitFor(() => expect(project).toHaveLength(1), WAIT);
+  const messages = await w.listen("session-1");
+  await w.ask("request", "session-1", commit);
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+  expect(messages[0].message.split("\n")[0]).toContain("already reported");
+});

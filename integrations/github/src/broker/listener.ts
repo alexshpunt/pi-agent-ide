@@ -1,9 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readNearestLinearProject } from "pi-agent-ide/api/linear-project";
+import { brokerSocketPath, CI_NOTICE_ENTRY, type CiNoticeClient } from "#github/ci-notice.ts";
 
 const RECONNECT_DELAY_MS = 1_000;
 // Stereo's individual startup waits are limited to 60 seconds; this is a
@@ -13,9 +12,21 @@ const IDLE_RECHECK_MS = 1_000;
 const MAX_FRAME_LENGTH = 1024 * 1024;
 const CI_MESSAGE_TYPE = "github-ci-broker";
 
-type CiEvent = { type: "ci"; id: string; project: string; message: string };
+type CiEvent = {
+  type: "ci";
+  id: string;
+  project: string;
+  message: string;
+  /** A "CI finished" message of this session's own request. */
+  session?: string;
+  address?: string;
+};
+type OpenNotices = {
+  type: "ci-notice-open";
+  requests: { address: string; sha: string; requestedAt: number }[];
+};
 
-async function projectsIn(cwd: string): Promise<string[]> {
+export async function projectsIn(cwd: string): Promise<string[]> {
   let value: unknown;
   try {
     const binding = await readNearestLinearProject(cwd);
@@ -40,7 +51,7 @@ async function projectsIn(cwd: string): Promise<string[]> {
   ];
 }
 
-function parseEvent(line: string): CiEvent | undefined {
+function parseEvent(line: string): CiEvent | OpenNotices | undefined {
   let value: unknown;
   try {
     value = JSON.parse(line);
@@ -49,6 +60,10 @@ function parseEvent(line: string): CiEvent | undefined {
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const event = value as Record<string, unknown>;
+  if (event.type === "ci-notice-open")
+    return Array.isArray(event.requests)
+      ? { type: event.type, requests: event.requests as OpenNotices["requests"] }
+      : undefined;
   if (
     event.type !== "ci" ||
     typeof event.id !== "string" ||
@@ -97,8 +112,9 @@ async function persistedIds(path: string | undefined): Promise<Set<string>> {
   return ids;
 }
 
-/** Subscribe a Pi session in an opted-in manager folder to broker CI messages. */
-export function connectCiListener(pi: ExtensionAPI): void {
+/** Subscribe a Pi session to broker CI messages: an opted-in manager folder for its projects, and
+ * any session for the CI notices it asked for. */
+export function connectCiListener(pi: ExtensionAPI, notices: CiNoticeClient): void {
   let socket: Socket | undefined;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   let grace: ReturnType<typeof setTimeout> | undefined;
@@ -116,19 +132,20 @@ export function connectCiListener(pi: ExtensionAPI): void {
     grace = undefined;
     socket?.destroy();
     socket = undefined;
+    notices.listen = () => {};
   }
 
   pi.on("session_start", async (_event, ctx) => {
     stop();
-    if (process.env.HERDR_GUEST === "1") return;
-    // Deliveries can only be acknowledged after persistence; RPC clients must also
-    // be the long-lived Herdr pane rather than a subprocess inheriting its environment.
+    // Deliveries can only be acknowledged after persistence, and a one-shot run cannot be woken.
     if (!ctx.sessionManager.getSessionFile()) return;
-    if (
-      ctx.mode !== "tui" &&
-      !(ctx.mode === "rpc" && process.env.PI_HERDR_RPC_OWNER === String(process.ppid))
-    )
-      return;
+    if (ctx.mode !== "tui" && ctx.mode !== "rpc") return;
+    // Project messages go to the manager only: RPC clients must be the long-lived Herdr pane
+    // rather than a subprocess inheriting its environment.
+    const managed =
+      process.env.HERDR_GUEST !== "1" &&
+      (ctx.mode === "tui" || process.env.PI_HERDR_RPC_OWNER === String(process.ppid));
+    const session = ctx.sessionManager.getSessionId();
     const current = generation;
     function checkIdle(): void {
       if (current !== generation || ready) return;
@@ -143,11 +160,22 @@ export function connectCiListener(pi: ExtensionAPI): void {
     }
     grace = setTimeout(checkIdle, STARTUP_GRACE_MS);
     grace.unref();
-    const projects = await projectsIn(ctx.cwd);
-    if (current !== generation || projects.length === 0) return;
-    const socketPath =
-      process.env.PI_GITHUB_BROKER_SOCKET ||
-      join(homedir(), ".local/state/pi-agent-github/broker.sock");
+    let projects: string[] = [];
+    let connected = false;
+    let found = false;
+    const listen = () => {
+      if (connected || !found || current !== generation) return;
+      connected = true;
+      connect();
+    };
+    let asked = ctx.sessionManager
+      .getEntries()
+      .some((entry) => entry.type === "custom" && entry.customType === CI_NOTICE_ENTRY);
+    notices.listen = () => {
+      asked = true;
+      listen();
+    };
+    const socketPath = brokerSocketPath();
     // Session-scoped, not connection-scoped: reconnects can replay events while
     // Pi is still processing the follow-up from the previous connection.
     const pending = new Map<string, { event: CiEvent; sent: boolean }>();
@@ -160,6 +188,7 @@ export function connectCiListener(pi: ExtensionAPI): void {
           if (current !== generation) return;
           for (const [id, item] of pending) {
             if (ids.has(id)) {
+              if (item.event.address) notices.done(item.event.address);
               if (socket && !socket.destroyed) {
                 socket.write(`${JSON.stringify({ type: "ack", id })}\n`);
                 pending.delete(id);
@@ -190,7 +219,7 @@ export function connectCiListener(pi: ExtensionAPI): void {
       socket = connection;
       connection.setEncoding("utf8");
       connection.on("connect", () => {
-        connection.write(`${JSON.stringify({ type: "subscribe", projects })}\n`);
+        connection.write(`${JSON.stringify({ type: "subscribe", projects, session })}\n`);
         schedule?.();
       });
       let buffer = "";
@@ -201,7 +230,17 @@ export function connectCiListener(pi: ExtensionAPI): void {
           const line = buffer.slice(0, newline);
           buffer = buffer.slice(newline + 1);
           const event = parseEvent(line);
-          if (!event || !projects.includes(event.project)) continue;
+          if (!event) continue;
+          if (event.type === "ci-notice-open") {
+            notices.restore(event.requests);
+            continue;
+          }
+          if (
+            event.session === undefined
+              ? !projects.includes(event.project)
+              : event.session !== session
+          )
+            continue;
           if (!pending.has(event.id)) pending.set(event.id, { event, sent: false });
           schedule?.();
         }
@@ -215,7 +254,9 @@ export function connectCiListener(pi: ExtensionAPI): void {
         reconnect.unref();
       });
     }
-    connect();
+    projects = managed ? await projectsIn(ctx.cwd) : [];
+    found = true;
+    if (projects.length > 0 || asked) listen();
   });
   // A completed first task permits delivery; the grace also wakes idle managers.
   pi.on("agent_end", async () => {

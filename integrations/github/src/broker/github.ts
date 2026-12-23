@@ -52,7 +52,7 @@ export interface CiChange {
   taskIds: string[];
 }
 
-const repoPath = ({ owner, name }: CiRepository) =>
+export const repoPath = ({ owner, name }: CiRepository) =>
   `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
 
 /** Fetch all default branch heads in one operation. Runs require the REST Actions API:
