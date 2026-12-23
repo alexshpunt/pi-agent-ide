@@ -70,18 +70,6 @@ interface DetailedRun {
   details: CiFailure[];
 }
 
-/** Whether the state keeps a run of a later commit than `head`, so `head` is a late arrival. A
- * head without a run among `runs`, such as one whose CI still runs, is the newest there is. */
-function overtaken(head: string, runs: DetailedRun[], state: CiState): boolean {
-  const own = runs.findLast(({ run }) => run.head_sha === head);
-  if (!own) return false;
-  const run = normalRun(own.run, own.details);
-  return state.workflows.some(
-    (kept) =>
-      kept.workflowId !== String(deployWorkflowId) && kept.headSha !== head && newer(kept, run),
-  );
-}
-
 interface RunHistory {
   runs: DetailedRun[];
   complete: boolean;
@@ -117,6 +105,18 @@ function validRun(value: unknown): value is ApiRun {
     typeof value.status === "string" &&
     (typeof value.conclusion === "string" || value.conclusion === null) &&
     typeof value.html_url === "string"
+  );
+}
+
+/** Whether the state keeps a run of a later commit than `head`, so `head` is a late arrival. A
+ * head without a run among `runs`, such as one whose CI still runs, is the newest there is. */
+function overtaken(head: string, runs: DetailedRun[], state: CiState): boolean {
+  const own = runs.findLast(({ run }) => run.head_sha === head);
+  if (!own) return false;
+  const run = normalRun(own.run, own.details);
+  return state.workflows.some(
+    (kept) =>
+      kept.workflowId !== String(deployWorkflowId) && kept.headSha !== head && newer(kept, run),
   );
 }
 
@@ -311,7 +311,11 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     known: DetailedRun[],
   ): Promise<void> {
     if (branch.state.status !== "green") return;
-    const latest = branch.state.workflows.toSorted((a, b) => (newer(a, b) ? -1 : 1));
+    // A run older than the held commit cannot replace it, so its commit is not worth a request.
+    const held = branch.lastGreenAt;
+    const latest = branch.state.workflows
+      .filter((run) => !held || Date.parse(run.createdAt) >= Date.parse(held))
+      .toSorted((a, b) => (newer(a, b) ? -1 : 1));
     for (const sha of new Set(latest.map((run) => run.headSha)))
       if (await advanceLastGreen(route, branch, sha, known)) return;
   }

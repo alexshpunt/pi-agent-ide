@@ -331,6 +331,7 @@ describe("CI broker history of a repository bound after its start", () => {
     expect(notices(green)).toEqual(["red", "green"]);
   });
 });
+
 /** A run of `workflow` for the commit of push number `push`. */
 function ofPush(
   push: number,
@@ -392,5 +393,16 @@ describe("CI broker last green commit", () => {
     broker.github.runs = [ofPush(2, 1, "running"), ...broker.github.runs];
     const deployed = await broker.send("receiver_deploy", { sha: "sha-2", status: "succeeded" });
     expect(branch(deployed)?.lastGreen).toBe("sha-1");
+  });
+
+  it("does not take the replaced version of a deploy for green when its CI failed", async () => {
+    broker.github.runs = [ofPush(1, 1, "failure")];
+
+    const deployed = await broker.send("receiver_deploy", {
+      sha: "sha-2",
+      previousSha: "sha-1",
+      status: "failed",
+    });
+    expect(branch(deployed)?.lastGreen).toBeUndefined();
   });
 });
