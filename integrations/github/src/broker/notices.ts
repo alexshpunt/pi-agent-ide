@@ -17,7 +17,8 @@ const NO_RUN_MS = 10 * 60_000;
 const CAP_MS = 48 * 3_600_000;
 // A session resumed later than this is rare, and the records must not grow without bound.
 const KEEP_MS = 7 * 86_400_000;
-// One failed read must not leave a request waiting for the 48 hour limit when no event comes.
+// One failed read must not leave a request waiting for the 48 hour limit when no event comes. A
+// due request gives up after these; the read owed after a reconnect repeats the last one.
 const RETRY_MS = [30_000, 2 * 60_000, 10 * 60_000];
 // The App gains or loses repositories rarely, and every agent shares the rate limit.
 const REPOSITORIES_MS = 10 * 60_000;
@@ -53,6 +54,9 @@ export interface NoticeRequest {
   /** Set after a failed read of a due request. */
   retryAt?: number;
   retries?: number;
+  /** A read owed since the stream connected, for webhooks that may be lost: kept until one
+   * succeeds. */
+  owed?: { since: number; at: number; failures: number };
   /** Set once the message exists; the request stays for a week to answer a repeat. */
   sentAt?: number;
 }
@@ -228,6 +232,11 @@ export class CiNotices {
   /** The stream connected, possibly to another receiver: read what may have been lost. */
   connected(allBranches: boolean): void {
     this.#allBranches = allBranches;
+    const since = this.#now();
+    void this.#commit((draft) => {
+      for (const request of draft.requests ?? [])
+        if (request.sentAt === undefined) request.owed = { since, at: since, failures: 0 };
+    }).catch((error: unknown) => console.error("CI notice reconnect check failed", error));
     for (const request of this.#open()) this.#enqueue(request);
   }
 
@@ -500,6 +509,11 @@ export class CiNotices {
 
   /** When the run list must be read next, from stored times, so that a restart keeps it. */
   #due(request: NoticeRequest): number {
+    return Math.min(this.#limit(request), request.owed?.at ?? Number.POSITIVE_INFINITY);
+  }
+
+  /** When the request's own runs and limits ask for a read. */
+  #limit(request: NoticeRequest): number {
     if (request.retryAt !== undefined) return request.retryAt;
     if (!request.runs.length) return request.requestedAt + NO_RUN_MS;
     if (this.#decide(request) === "unsupported") return 0;
@@ -525,6 +539,8 @@ export class CiNotices {
         if (!this.#open().some(matches)) return;
         let list = known;
         let error: unknown;
+        // A list that was fetched before a reconnect does not pay the read owed for it.
+        const readAt = known ? undefined : this.#now();
         try {
           list ??= (await this.#runs(repository, kind, request.ref, sha)).list;
         } catch (failure) {
@@ -533,7 +549,7 @@ export class CiNotices {
         }
         for (const item of this.#open().filter(matches)) {
           if (this.#options.signal.aborted) return;
-          if (list) await this.#settle(item, list);
+          if (list) await this.#settle(item, list, readAt);
           else await this.#retry(item, error);
         }
       })
@@ -545,7 +561,7 @@ export class CiNotices {
   }
 
   /** Close the request if this run list answers it, else keep what it shows. */
-  async #settle(request: NoticeRequest, list: NoticeRun[]): Promise<void> {
+  async #settle(request: NoticeRequest, list: NoticeRun[], readAt?: number): Promise<void> {
     const seen = { ...request, runs: merge(request.runs, list) };
     const decision = this.#decide(seen);
     if (decision === "wait") {
@@ -555,25 +571,33 @@ export class CiNotices {
         item.runs = merge(item.runs, list);
         delete item.retryAt;
         delete item.retries;
+        if (item.owed && readAt !== undefined && readAt >= item.owed.since) delete item.owed;
       });
       return;
     }
     await this.#close(seen, await this.#message(seen, decision));
   }
 
-  /** After the last retry, say what is known instead of leaving the request open in silence. */
+  /** A read failed. The owed read is tried again for as long as it takes. Only a request that is
+   * due by its own limits gives up after a few retries, and says what is known instead of staying
+   * open in silence. */
   async #retry(request: NoticeRequest, error: unknown): Promise<void> {
-    if (this.#due(request) > this.#now()) return;
-    const retries = request.retries ?? 0;
-    if (retries < RETRY_MS.length) {
-      await this.#commit((draft) => {
-        const item = draft.requests?.find((other) => this.#same(other, request));
-        if (!item || item.sentAt !== undefined) return;
-        item.retries = retries + 1;
-        item.retryAt = this.#now() + RETRY_MS[retries];
-      });
-      return;
-    }
+    const gaveUp = await this.#commit((draft): boolean => {
+      const item = draft.requests?.find((other) => this.#same(other, request));
+      if (!item || item.sentAt !== undefined) return false;
+      const now = this.#now();
+      if (item.owed && item.owed.at <= now) {
+        item.owed.at = now + RETRY_MS[Math.min(item.owed.failures, RETRY_MS.length - 1)];
+        item.owed.failures++;
+      }
+      if (this.#limit(item) > now) return false;
+      const retries = item.retries ?? 0;
+      if (retries >= RETRY_MS.length) return true;
+      item.retries = retries + 1;
+      item.retryAt = now + RETRY_MS[retries];
+      return false;
+    });
+    if (!gaveUp) return;
     const reason = error instanceof Error ? error.message : String(error);
     const note = `The run list could not be read after ${RETRY_MS.length + 1} tries (${reason}). Nothing more will be sent.`;
     const known = request.runs.length > 0 && !unfinished(request.runs).length;
@@ -614,6 +638,7 @@ export class CiNotices {
       item.sentAt = this.#now();
       delete item.retryAt;
       delete item.retries;
+      delete item.owed;
       notice = {
         type: "ci",
         id: randomUUID(),

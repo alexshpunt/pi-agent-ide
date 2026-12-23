@@ -115,7 +115,7 @@ export interface NoticeAddress {
 
 export function parseNoticeAddress(source: string): NoticeAddress | undefined {
   const match =
-    /^github:\/\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(commits\/[^/?#]+|pulls\/[^/?#]+|actions\/runs\/[^/?#]+)\/ci-notice$/.exec(
+    /^github:\/\/([A-Za-z0-9_-]+\/[A-Za-z0-9._-]+)\/(commits\/[^/?#]+|pulls\/[^/?#]+|actions\/runs\/[^/?#]+)\/ci-notice$/.exec(
       source,
     );
   if (!match) return undefined;

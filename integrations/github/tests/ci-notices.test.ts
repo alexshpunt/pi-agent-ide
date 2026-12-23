@@ -232,6 +232,13 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
     return stop;
   }
 
+  /** The receiver drops the stream, and the broker connects again. */
+  async function reconnect() {
+    const before = receiver.connections;
+    stream?.end();
+    await vi.waitFor(() => expect(receiver.connections).toBeGreaterThan(before), WAIT);
+  }
+
   async function ask(
     action: "offers" | "request" | "status" | "cancel",
     session: string,
@@ -357,6 +364,7 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
     finish,
     complete,
     start,
+    reconnect,
     ask,
     listen,
     stream: () => stream,
@@ -611,11 +619,42 @@ it("retries a failed run list instead of losing the message", async () => {
   await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
 });
 
+it("keeps the read owed after a reconnect until one succeeds", async () => {
+  const w = await world();
+  w.github.runs = [1, 2].map((id) => w.run(id, { status: "in_progress", conclusion: null }));
+  await w.start();
+  const messages = await w.listen("session-1");
+  await w.ask("request", "session-1", commit);
+  // The completion of the first run is lost, and then GitHub cannot be read for a while.
+  w.finish(1);
+  w.github.failListReads = 5;
+  await w.reconnect();
+  await vi.waitFor(() => expect(w.github.failListReads).toBeLessThan(5), WAIT);
+  w.complete(w.finish(2));
+  // More failures than a due request survives do not close this one: it is not due.
+  await vi.waitFor(
+    () => {
+      w.clock.now += 11 * MINUTE;
+      expect(messages).toHaveLength(1);
+    },
+    { timeout: 20_000, interval: 100 },
+  );
+  expect(w.clock.now).toBeLessThan(START + 48 * 60 * MINUTE);
+  expect(messages[0].message).toContain(`workflow-1: success ${runUrl(1)}`);
+  expect(messages[0].message).toContain(`workflow-2: success ${runUrl(2)}`);
+}, 40_000);
+
 it("refuses a repository the App does not have", async () => {
   const w = await world();
   await w.start();
   expect(await w.ask("request", "session-1", commit, "acme/other")).toMatchObject({ ok: false });
   expect(await w.ask("status", "session-1", commit, "acme/other")).toMatchObject({ state: "none" });
+  // Enterprise-managed logins hold "_": such an owner is a question like any other.
+  const source = `github://acme_corp/repo/commits/${HEAD}/ci-notice`;
+  expect(parseNoticeAddress(source)?.repository).toBe("acme_corp/repo");
+  expect(await w.ask("status", "session-1", commit, "acme_corp/repo")).toMatchObject({
+    state: "none",
+  });
 });
 
 it("offers only default-branch notices until the receiver sends every branch", async () => {

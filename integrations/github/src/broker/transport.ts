@@ -278,7 +278,7 @@ function noticeInput(
   // A name of dots only would change the route.
   if (
     typeof repository !== "string" ||
-    !/^[A-Za-z0-9-]+\/(?!\.+$)[A-Za-z0-9._-]+$/.test(repository)
+    !/^[A-Za-z0-9_-]+\/(?!\.+$)[A-Za-z0-9._-]+$/.test(repository)
   )
     return false;
   if (typeof target.ref !== "string") return false;
