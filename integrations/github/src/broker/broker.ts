@@ -12,6 +12,7 @@ import {
 } from "./ci-state.ts";
 import { deployNoticeKind } from "./deploy-summary.ts";
 import {
+  changeLines,
   compareCi,
   failedJobs,
   failureLogs,
@@ -162,24 +163,6 @@ function withPending(
   return pending;
 }
 
-/** The changes of a notice in commit order: one line per merged PR, and one per commit without a PR. */
-function changeLines(changes: CiChange[]): string[] {
-  const lines: string[] = [];
-  // A PR of several commits comes once per commit.
-  const listed = new Set<number>();
-  for (const { commit, pullRequests, taskIds } of changes) {
-    if (!pullRequests.length)
-      lines.push(`  Commit ${commit.sha} ${commit.commit.message.split("\n")[0]}`);
-    for (const pr of pullRequests) {
-      if (listed.has(pr.number)) continue;
-      listed.add(pr.number);
-      const unnamed = taskIds.filter((id) => !new RegExp(`\\b${id}\\b`, "i").test(pr.title));
-      lines.push([`  PR #${pr.number}`, unnamed.join(", "), pr.title].filter(Boolean).join(" "));
-    }
-  }
-  return lines;
-}
-
 /** Runs one serialized broker: durable state and pending notifications commit before cursor advancement. */
 export async function runBroker(options: BrokerOptions): Promise<void> {
   const store = new BrokerStore(options.stateFile);
@@ -256,7 +239,13 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     if (!branch.lastGreen) lines.push("Last green is unknown:");
     else if (changes) lines.push(`Since last green (${branch.lastGreen}):`);
     else lines.push(`Since last green (${branch.lastGreen}): the changes could not be read`);
-    lines.push(...changeLines(changes ?? []));
+    lines.push(
+      ...changeLines(
+        changes ?? [],
+        (pr) => `  PR #${pr.number}`,
+        (commit) => `  Commit ${commit.sha} ${commit.commit.message.split("\n")[0]}`,
+      ),
+    );
     return lines.join("\n");
   }
 

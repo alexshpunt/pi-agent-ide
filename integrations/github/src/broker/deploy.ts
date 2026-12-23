@@ -3,7 +3,7 @@ import { createConnection } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { deploySummary } from "./deploy-summary.ts";
-import { compareCi, type CiGithubClient } from "./github.ts";
+import { changeLines, compareCi, type CiGithubClient } from "./github.ts";
 import { parseEvent, type GithubEvent } from "./transport.ts";
 
 const exec = promisify(execFile);
@@ -222,10 +222,8 @@ export async function deployEvent(
   if (before && after !== "unknown") {
     try {
       const [owner, name] = event.repository.split("/");
-      for (const change of await compareCi(client, { owner, name }, before, after, signal)) {
-        for (const pr of change.pullRequests)
-          context.push(`PR #${pr.number} ${pr.html_url} ${change.taskIds.join(", ")} ${pr.title}`);
-      }
+      const changes = await compareCi(client, { owner, name }, before, after, signal);
+      context.push(...changeLines(changes, (pr) => `PR #${pr.number} ${pr.html_url}`));
     } catch (error) {
       if (signal.aborted) throw error;
       context.push(

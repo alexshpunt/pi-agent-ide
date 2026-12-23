@@ -228,6 +228,26 @@ afterEach(async () => {
 });
 
 describe("CI broker changes since the last green commit", () => {
+  it("keeps on a PR's line the task IDs of all its commits", async () => {
+    await broker.complete(run(1, "success"));
+    const earlier = pull(1281, "Keep the queue short", "lpt-3100");
+    const later = pull(1282, "LPT-3108: read a CI notice", "lpt-3108");
+    // The second commit is also in the later PR, so it has the task IDs of both.
+    broker.github.changes = [
+      { sha: "a1", message: "one", pulls: [earlier] },
+      { sha: "a2", message: "two", pulls: [earlier, later] },
+    ];
+    const state = await broker.complete(run(2, "failure"));
+
+    const idsPerLine = state.pending[0].message
+      .split("\n")
+      .flatMap((line) => (line.match(/LPT-\d+/gi) ? [line.match(/LPT-\d+/gi)] : []));
+    expect(idsPerLine).toEqual([
+      ["LPT-3100", "LPT-3108"],
+      ["LPT-3100", "LPT-3108"],
+    ]);
+  });
+
   it("lists each PR once, with its task ID once, and keeps commits without a PR", async () => {
     await broker.complete(run(1, "success"));
     const several = pull(1281, "Keep the queue short", "lpt-3100");

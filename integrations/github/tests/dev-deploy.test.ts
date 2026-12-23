@@ -20,10 +20,12 @@ const client = {
     if (route.includes("/compare/"))
       return {
         data: {
-          total_commits: 1,
-          commits: [
-            { sha: "new", commit: { message: "fixture" }, html_url: "https://example.test/commit" },
-          ],
+          total_commits: 2,
+          commits: ["first", "new"].map((sha) => ({
+            sha,
+            commit: { message: "fixture" },
+            html_url: "https://example.test/commit",
+          })),
         },
       };
     if (route.includes("/pulls?"))
@@ -106,6 +108,12 @@ for (const status of ["skipped", "failed"]) {
         "fixture-output",
       ])
         expect(message?.message).toEqual(expect.stringContaining(value));
+      // Both commits are in one PR whose title names its task.
+      const prLines = message?.message
+        .split("\n")
+        .filter((line) => line.includes("https://example.test/pr"));
+      expect(prLines).toHaveLength(1);
+      expect(prLines?.[0].match(/LPT-42/gi)).toHaveLength(1);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
