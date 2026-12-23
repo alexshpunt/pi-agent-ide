@@ -285,7 +285,10 @@ test.each([
 ])("a failed request reports the adapter's detail when it %s", async (_case, format) => {
   const { client, adapter } = await connectedAdapter();
   const request = client.request("launch", {});
-  const rejected = expect(request).rejects.toThrow(/Failed to launch.*Delve is too old/u);
+  const rejected = request.then(
+    () => "resolved",
+    (error: unknown) => String(error),
+  );
   const { seq } = await readMessage(adapter);
 
   adapter.write(
@@ -300,5 +303,7 @@ test.each([
     }),
   );
 
-  await rejected;
+  const failure = await rejected;
+  expect(failure).toContain("Delve is too old");
+  expect(failure.split("Failed to launch")).toHaveLength(2);
 });
