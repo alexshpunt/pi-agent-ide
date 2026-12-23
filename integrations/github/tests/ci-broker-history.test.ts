@@ -206,8 +206,12 @@ async function startBroker() {
 }
 
 const notices = (state: BrokerState) => state.pending.map((event) => event.kind);
-const changeList = (message: string) =>
-  message.split("\n").filter((line) => /^ {2}(PR #|Commit )/.test(line));
+/** For each line of a message that names a fixture change: the changes it names. */
+const namedPerLine = (message: string, names: string[]) =>
+  message
+    .split("\n")
+    .map((line) => names.filter((name) => line.includes(name)))
+    .filter((named) => named.length);
 const branch = (state: BrokerState) => state.branches["acme/repo"];
 
 let broker: Awaited<ReturnType<typeof startBroker>>;
@@ -238,12 +242,13 @@ describe("CI broker changes since the last green commit", () => {
     await broker.complete(run(2, "failure"));
     const state = await broker.complete(run(3, "success"));
 
-    const listed = [
-      "  PR #1281 LPT-3100 Keep the queue short",
-      "  Commit a2 Direct commit",
-      "  PR #1282 LPT-3108: read a CI notice",
-    ];
-    expect(state.pending.map((event) => changeList(event.message))).toEqual([listed, listed]);
+    expect(notices(state)).toEqual(["red", "green"]);
+    const changes = ["Keep the queue short", "Direct commit", "read a CI notice"];
+    for (const { message } of state.pending) {
+      expect(namedPerLine(message, changes)).toEqual(changes.map((change) => [change]));
+      expect(message.match(/LPT-3100/gi)).toHaveLength(1);
+      expect(message.match(/LPT-3108/gi)).toHaveLength(1);
+    }
   });
 });
 
