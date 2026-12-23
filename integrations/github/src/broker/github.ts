@@ -294,3 +294,36 @@ export async function compareCi(
   }
   return changes;
 }
+
+/**
+ * The change lines of a message in commit order, one per merged PR, at the place of its first commit.
+ * `pullRequestPrefix` starts a PR line, before its task IDs and title. A commit without a PR has a
+ * line only when `commitLine` is given.
+ */
+export function changeLines(
+  changes: CiChange[],
+  pullRequestPrefix: (pullRequest: CiPullRequest) => string,
+  commitLine?: (commit: CiCommit) => string,
+): string[] {
+  const listed: (CiCommit | CiPullRequest)[] = [];
+  // A commit can be in several merged PRs and then has the IDs of all of them, so the commits of one
+  // PR can differ: its line collects the IDs of all its commits.
+  const idsByPullRequest = new Map<number, Set<string>>();
+  for (const { commit, pullRequests, taskIds } of changes) {
+    if (!pullRequests.length) listed.push(commit);
+    for (const pr of pullRequests) {
+      const ids = idsByPullRequest.get(pr.number) ?? new Set<string>();
+      if (!idsByPullRequest.has(pr.number)) listed.push(pr);
+      idsByPullRequest.set(pr.number, ids);
+      for (const id of taskIds) ids.add(id);
+    }
+  }
+
+  return listed.flatMap((item) => {
+    if ("sha" in item) return commitLine ? [commitLine(item)] : [];
+    const unnamed = [...(idsByPullRequest.get(item.number) ?? [])].filter(
+      (id) => !new RegExp(`\\b${id}\\b`, "i").test(item.title),
+    );
+    return [[pullRequestPrefix(item), unnamed.join(", "), item.title].filter(Boolean).join(" ")];
+  });
+}

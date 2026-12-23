@@ -12,6 +12,7 @@ import {
 } from "./ci-state.ts";
 import { deployNoticeKind } from "./deploy-summary.ts";
 import {
+  changeLines,
   compareCi,
   failedJobs,
   failureLogs,
@@ -238,12 +239,13 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     if (!branch.lastGreen) lines.push("Last green is unknown:");
     else if (changes) lines.push(`Since last green (${branch.lastGreen}):`);
     else lines.push(`Since last green (${branch.lastGreen}): the changes could not be read`);
-    for (const change of changes ?? []) {
-      if (!change.pullRequests.length)
-        lines.push(`  Commit ${change.commit.sha} ${change.commit.commit.message.split("\n")[0]}`);
-      for (const pr of change.pullRequests)
-        lines.push(`  PR #${pr.number} ${change.taskIds.join(", ")} ${pr.title}`);
-    }
+    lines.push(
+      ...changeLines(
+        changes ?? [],
+        (pr) => `  PR #${pr.number}`,
+        (commit) => `  Commit ${commit.sha} ${commit.commit.message.split("\n")[0]}`,
+      ),
+    );
     return lines.join("\n");
   }
 
