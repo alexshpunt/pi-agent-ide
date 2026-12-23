@@ -200,6 +200,8 @@ const SELF_LOOKUP_MS = 3000;
 const SELF_TTL_MS = 60_000;
 /** App refusals that mean the agent's Pi or session differs from the last read. */
 const staleIdentity = /PID or session changed|stale|identity.*changed|No current Pi identity/iu;
+/** How the App begins its refusal to look up a terminal it holds nothing to inspect in. */
+const UNINSPECTABLE = "Cannot inspect ";
 /** Agents see only the code, so each refusal the App makes before ending the terminal gets its own. */
 function removeFailure(source: string, terminal: string, reason: string): ResourceError {
   if (staleIdentity.test(reason))
@@ -212,7 +214,7 @@ function removeFailure(source: string, terminal: string, reason: string): Resour
     return failure("HERDR_DELETE_SELF", source, "Do not close your own terminal.");
   if (/single-pane tab/iu.test(reason)) return failure("HERDR_DELETE_SPLIT_TAB", source, reason);
   // The App looks the terminal up before ending anything; a closed terminal fails here.
-  if (reason.startsWith("Cannot inspect "))
+  if (reason.startsWith(UNINSPECTABLE))
     return failure(
       "HERDR_UNKNOWN_AGENT",
       source,
@@ -1471,7 +1473,7 @@ export class HerdrService {
     } catch (error) {
       if (error instanceof ResourceError) throw error;
       // The App cannot inspect a terminal that ended with its Pi, and nothing runs in it.
-      if (exited && error instanceof Error && error.message.startsWith("Cannot inspect ")) return;
+      if (exited && error instanceof Error && error.message.startsWith(UNINSPECTABLE)) return;
       throw failure(
         "HERDR_DELETE_FAILED",
         source,
@@ -1597,7 +1599,7 @@ export class HerdrService {
         );
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        if (reason.startsWith("Cannot inspect ") || /not found|unknown agent/iu.test(reason)) {
+        if (reason.startsWith(UNINSPECTABLE) || /not found|unknown agent/iu.test(reason)) {
           forget(item.terminal);
           return { ...base, action: "already-gone" };
         }
