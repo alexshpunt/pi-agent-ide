@@ -158,6 +158,31 @@ Any saved TUI or RPC session, with or without a project binding, can ask for one
 
 Connect to `~/.local/state/pi-agent-github/broker.sock` (or `PI_GITHUB_BROKER_SOCKET` for the Pi listener). Frames are UTF-8 newline-delimited JSON. A client sends `{"type":"subscribe","projects":["PROJECT_ID"],"events":["push"]}`; either list may be omitted. The broker sends `{"type":"ci","id":"…","project":"PROJECT_ID","message":"…"}` and retains it until `{"type":"ack","id":"…"}`. The reserved project `:alarms` receives availability alarms. Push subscribers receive `{"type":"push","seq":…, "repository":"owner/name", "defaultBranch":"…", "payload":…}`. Push delivery is live-only; clients should handle reconnects. For CI notices, `{"type":"ci-notice","action":"offers"|"request"|"status"|"cancel","session":"ID","projects":[],"repository":"owner/name","target":{"kind":"commit"|"pull"|"run","ref":"…"}}` gets one `{"type":"ci-notice-reply","ok":…}`. A `subscribe` with `"session":"ID"` receives that session's messages, which carry `session` and `address`, and first a `{"type":"ci-notice-open","requests":[…]}` frame with what the session still waits for: open requests and messages not yet acknowledged. Protocol kinds are namespaced so other broker sources can be added without changing framing.
 
+#### Notices of a local service
+
+A local service can send a short notice to the manager of a project over the same socket, without a `subscribe`:
+
+```json
+{
+  "type": "project-notice",
+  "id": "3f0c9a52-7b1e-4f53-9d0a-2c6b8e41d7aa",
+  "project": "11111111-2222-4333-8444-555555555555",
+  "message": "backup: the nightly run failed"
+}
+```
+
+`id` is chosen by the sender and `project` is a Linear project ID, both UUIDs in the lowercase 8-4-4-4-12 form. `message` is not blank and at most 4096 bytes in UTF-8; line breaks are allowed. Other fields are ignored. The manager sees the text as sent, so the text must name its source. When the notice waited for a minute or longer, the broker puts a line with its age and original time before it.
+
+The broker answers in the order of the requests. Keep the connection open until the reply arrives: a client that has already closed its sending side gets none, although its notice is stored.
+
+- `{"type":"project-notice-ack","id":"…"}`: the notice is on disk, or this `id` was accepted before. It does not say that the manager has read it.
+- `{"type":"project-notice-refused","id":"…","reason":"…"}`: the input is invalid and nothing is stored. `id` is the value sent, or `null` when it was not a string. `reason` is text for people; do not retry the same request.
+- No reply (no socket, a closed connection, or nothing after 60 seconds): the result is unknown. Send the same `id` again later.
+
+The notice goes only to a listener of its project and waits without a time limit until the manager's session acknowledges it. It raises no alarm while it waits, also for a project that no listener knows.
+
+One `id` is one notice: a new occurrence needs a new `id`, also when its text is the same. A repeated `id` gets `ack` and delivers nothing; its `project` and `message` are not compared. The broker keeps the `id` for 30 days after the manager's acknowledgement, also across restarts. After that the same `id` counts as a new notice.
+
 ## Limits
 
 - The selected credentials' repository access and permissions bound every operation. Authentication failures stop native access.

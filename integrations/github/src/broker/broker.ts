@@ -46,7 +46,7 @@ export interface BrokerOptions {
   url: string;
   token: string;
   signal: AbortSignal;
-  /** Clock of the "CI finished" requests; tests move it. */
+  /** Clock of the "CI finished" requests and of acknowledged local notices; tests move it. */
   now?: () => number;
 }
 
@@ -163,6 +163,22 @@ function withPending(
   return pending;
 }
 
+// A sender repeats a notice until it gets an answer, so an acknowledged id is kept this long.
+const LOCAL_ACK_KEEP_MS = 30 * 86_400_000;
+
+const stillKept = (acknowledgedAt: number | undefined, now: number) =>
+  acknowledgedAt !== undefined && now - acknowledgedAt < LOCAL_ACK_KEEP_MS;
+
+/** Whether a local notice with this id waits for its manager or was acknowledged recently. */
+function acceptedBefore(state: BrokerState, id: string, now: number): boolean {
+  return state.pending.some((event) => event.id === id) || stillKept(state.localAcks?.[id], now);
+}
+
+function recordLocalAck(state: BrokerState, id: string, now: number): void {
+  const kept = Object.entries(state.localAcks ?? {}).filter(([, at]) => stillKept(at, now));
+  state.localAcks = Object.fromEntries([...kept, [id, now]]);
+}
+
 /** Runs one serialized broker: durable state and pending notifications commit before cursor advancement. */
 export async function runBroker(options: BrokerOptions): Promise<void> {
   const store = new BrokerStore(options.stateFile);
@@ -179,6 +195,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     return result;
   };
   const clone = () => structuredClone(store.state);
+  const clock = options.now ?? Date.now;
   const routes = () => discoverRoutes(options.roots, options.workspace);
   let batchRoutes: Promise<RepositoryRoute[]> | undefined;
   const eventRoutes = () => (batchRoutes ??= routes());
@@ -471,6 +488,15 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
   socket = await createBrokerSocket({
     path: options.socketPath,
     onNotice: (input) => ciNotices.handle(input),
+    onProjectNotice: ({ id, project, message }) =>
+      serial(async () => {
+        if (acceptedBefore(store.state, id, clock())) return;
+        const state = clone();
+        const pending = withPending(state, project, message);
+        pending.id = id;
+        pending.source = "local";
+        await commit(state, pending);
+      }),
     onSubscribe: (client: BrokerClient, projects: string[], deploy: boolean, session?: string) =>
       serial(async () => {
         for (const event of store.state.pending)
@@ -520,6 +546,8 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     onAck: (_client: BrokerClient, id: string) =>
       serial(async () => {
         const state = clone();
+        if (state.pending.some((event) => event.id === id && event.source === "local"))
+          recordLocalAck(state, id, clock());
         state.pending = state.pending.filter((event) => event.id !== id);
         await store.save(state);
       }),
