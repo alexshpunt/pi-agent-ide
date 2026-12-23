@@ -60,6 +60,8 @@ Read the agent directly in this Pi session before writing a plain text message t
 
 Messages use steering: they arrive after the recipient's current tool calls and before its next model request. An idle recipient starts immediately. Herdr wakes an asleep recipient before delivering the message. `HERDR_WAKE_FAILED` includes the App's reason and confirms that the message was not sent. Read the terminal again before retrying: its state may have changed even though no message was sent. `HERDR_OUTCOME_UNKNOWN` does not confirm delivery or refusal; inspect the effect before retrying. It includes the App's reason if the App supplied one.
 
+When the App answers that it did not start the delivery, the write says the message was not delivered, gives the App's reason, and no recovery notice follows. `HERDR_STALE_TARGET` means the recipient's Pi or session changed since your read: read it again before sending. `HERDR_UNKNOWN_AGENT` means the terminal is gone or was named by its display name, and `HERDR_SEND_SELF` means it is your own. `HERDR_SEND_REFUSED` covers the other refusals, such as an agent that is still starting. Only answers that the App gives before delivery count; any other answer stays `HERDR_OUTCOME_UNKNOWN`, also one that says no message was sent.
+
 Every message between agents names its sender inside the text, as `hc send` does: `<hc from="laptop/t7 reviewer">text</hc>`, with the sender's terminal address and name. The extension adds the tag to your writes, to the first task of a replica or sub-agent, and to the stop reports and wait results that arrive as messages. A `<hc from="…">` tag in a message you receive tells you who wrote it and where to answer; do not add one yourself.
 
 ## Broadcasts
@@ -129,6 +131,8 @@ Only the recorded owner can park a helper of its own, a replica or sub-agent tha
 `restore` refuses without starting anything with `HERDR_PARK_UNKNOWN` (no such bookmark of yours), `HERDR_PARK_BUSY` (another restore of it is running), `HERDR_PARK_SESSION_OPEN` (a running agent already holds the session; the data names it), `HERDR_PARK_UNAVAILABLE` (its machine is disconnected, or its folder or session file is gone; the bookmark stays), `HERDR_PARK_RESTORED_BY_USER` and `HERDR_PARK_LAUNCH_FAILED` (the bookmark stays and you can try again). When the user restored a bookmark in the App, it shows `restored by the user as herdr:<terminal>` and the agent is the user's: claim it with `tame`.
 
 `delete({path: "herdr:parked/<id>"})` forgets a bookmark for good. The session file stays on disk, but nothing points at it. A bookmark of an owner that is gone stays, and the user can restore or forget it in the App.
+
+`HERDR_PARK_REFUSED` means the App refused a park, restore or forget before it started it, for example because your terminal's placement changed; nothing changed, and the text carries the App's reason.
 
 `HERDR_PARK_FAILED`, `HERDR_OUTCOME_UNKNOWN` and `HERDR_INVALID_REPLY` have an unknown effect: read `herdr:` before anything else. A Parked line for the helper means the park went through, and a running agent means it did not. Repeating `park` is safe, and repeating `restore` reuses the bookmark's request key and starts no duplicate. `HERDR_PARK_UNSUPPORTED` means Herdr App is too old: update it and reload Pi; nothing happened. A park or restore cut by a message that arrived at the same moment delays the work: the restored helper continues an interrupted turn.
 
