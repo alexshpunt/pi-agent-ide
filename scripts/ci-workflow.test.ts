@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
@@ -11,6 +11,7 @@ interface WorkflowStep {
   uses?: string;
   with?: { name?: string; path?: string; "include-hidden-files"?: boolean };
   env?: Record<string, string>;
+  shell?: string;
   run?: string;
   "continue-on-error"?: boolean;
 }
@@ -59,11 +60,61 @@ test("requires real debugger jobs and keeps them out of shared CI statistics", (
     workflow.jobs["debugger-core"]?.steps.find((step) => step.name === "Run debugger integration")
       ?.run,
   ).toContain("tests/integration/debugger*.integration.test.ts");
-  for (const name of ["Run Windows AST checks", "Run Windows debugger lifecycle"]) {
-    const step = workflow.jobs["validate-windows-core"]?.steps.find((entry) => entry.name === name);
-    expect(step, name).toBeDefined();
-    expect(step?.["continue-on-error"], name).not.toBe(true);
-  }
+});
+
+test("runs the AST tests on Windows and fails on each failed command of that step", () => {
+  const workflow = parse(
+    readFileSync(
+      path.join(findRepositoryRoot(import.meta.url), ".github/workflows/ci.yml"),
+      "utf8",
+    ),
+  ) as { jobs: Record<string, WorkflowJob> };
+  const contracts = workflow.jobs["validate-windows-core"]?.steps.find(
+    (step) => step.name === "Verify Windows source contracts",
+  );
+  expect(contracts?.["continue-on-error"]).not.toBe(true);
+  // Bash stops at the first failure; PowerShell would hide a failed type check behind later tests.
+  expect(contracts?.shell).toBe("bash");
+  expect(contracts?.run).toContain("src/plugins/pi-agent-ide-ast/tests");
+});
+
+// Files that a condition may name although Git does not track them. Each one is written
+// during the run; a path that nothing writes keeps its step skipped while the job stays green.
+const RUN_OUTPUTS = new Map([
+  [".agents/tmp/test-results/unit.xml", "written by the unit test step"],
+  [".agents/tmp/test-results/integration-*.xml", "written by the integration shards"],
+  [".tmp/prompt-snapshots/*.md", "written by the interface capture step"],
+]);
+
+// The include patterns of each `hashFiles()` call in a step condition.
+function hashedPatterns(condition: string): string[] {
+  const calls = condition.matchAll(/hashFiles\(([^)]*)\)/gu);
+  return [...calls].flatMap(([, list = ""]) =>
+    [...list.matchAll(/'([^'!][^']*)'/gu)].map(([, pattern = ""]) => pattern),
+  );
+}
+
+test("conditions steps only on tracked files and on outputs of the run", () => {
+  const root = findRepositoryRoot(import.meta.url);
+  const isTracked = (pattern: string): boolean =>
+    spawnSync("git", ["ls-files", "--", `:(glob)${pattern}`], { cwd: root, encoding: "utf8" })
+      .stdout !== "";
+  const definitions = globSync(".github/{workflows/*.yml,actions/*/action.yml}", { cwd: root });
+  const conditions = definitions.flatMap((file) => {
+    const definition = parse(readFileSync(path.join(root, file), "utf8")) as {
+      jobs?: Record<string, { steps?: WorkflowStep[] }>;
+      runs?: { steps?: WorkflowStep[] };
+    };
+    const jobs = Object.values(definition.jobs ?? { action: definition.runs ?? {} });
+    const steps = jobs.flatMap((job) => job.steps ?? []);
+    return steps.flatMap((step) =>
+      hashedPatterns(step.if ?? "").map((pattern) => ({ file, step: step.name, pattern })),
+    );
+  });
+  expect(conditions.length).toBeGreaterThan(0);
+  expect(
+    conditions.filter(({ pattern }) => !RUN_OUTPUTS.has(pattern) && !isTracked(pattern)),
+  ).toEqual([]);
 });
 
 test("retains failures while every integration shard runs on its own runner", () => {

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { expect, test } from "vitest";
 import { isSearchToolDetails } from "pi-agent-search-text/result";
 
@@ -23,7 +24,10 @@ test("groups AST matches and highlights every matched line", () => {
 
   expect(details).toMatchObject({ matchCount: 1, fileCount: 1, complete: true });
   expect(isSearchToolDetails(details)).toBe(true);
-  expect(details.files[0]).toMatchObject({ path: "src/example.ts", matchCount: 1 });
+  expect(details.files[0]).toMatchObject({
+    path: path.join("src", "example.ts"),
+    matchCount: 1,
+  });
   expect(details.files[0]?.lines).toEqual([
     {
       lineNumber: 5,

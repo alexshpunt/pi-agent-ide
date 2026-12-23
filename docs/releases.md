@@ -22,6 +22,21 @@ In CI, Vitest repeats a failed test up to two more times, for unit and integrati
 
 Real debugger integration tests and adapter/platform jobs are required: a failed debugger job fails the CI run and rejects a release candidate. They run in their own jobs and stay outside the shared CI test totals and badges.
 
+## Windows coverage
+
+On native Windows, CI checks:
+
+- `Validate Windows core`: the type check; unit tests for path identity, the Doctor inventory, the debugger (with a mocked adapter) and the AST module, including a structural search with the bundled `ast-grep`; the package check, which installs the packed archive; and two real-Pi integration files, `native-host` from source and from that installation, and `lazy-builtins` from source.
+- `Java debugger (windows-latest)`: the Java debugger lifecycle with a real adapter. The public-tool Java test is skipped on Windows.
+- `SSH platforms`: file reads, edits, transfers, terminal input and Git changes through SSH from Windows and to Windows. This workflow runs only when the SSH backend, the terminal module or its own tests change.
+
+CI does not check on Windows:
+
+- Non-Java debuggers with a real adapter, such as Python, JavaScript, Go or .NET. The debugger catalog offers these on Windows, but a passing CI run does not show that they work there.
+- AST, language server, lint, debugger and diagnostics tools through SSH from or to Windows. `SSH platforms` turns these modules off.
+- The tests in `tests/integration/ssh-windows-*.integration.test.ts`. No Windows job includes these files, and CI does not provide the targets and helpers that they need.
+- The debugger unit tests that skip on Windows: the breakpoint view test, and the Doctor checks for adapter startup and for the C#, Ruby, PHP, Lua, shell and PowerShell adapters. No AST test skips.
+
 ## Reuse full CI evidence
 
 A release has two full test gates: the pinned promotion PR and the versioned candidate PR. Every other PR and every nightly also runs fully. A later push to `main` or `develop` can reuse a successful full CI run only when its exact Git tree, CI workflow, Node/npm/pnpm pins, and Linux/Windows runner image identities match.

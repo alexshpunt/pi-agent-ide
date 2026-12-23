@@ -223,7 +223,6 @@
     "test": "pnpm test:unit",
     "security:scan": "oxnode scripts/security-scan.ts",
     "snapshot:system-prompt": "oxnode scripts/snapshot-system-prompt.ts --output .tmp/prompt-snapshots/system-prompt.txt",
-    "validate:tools:prepare": "oxnode scripts/prepare-tool-capability-workspace.ts",
     "validate:tools:models": "node benchmarks/tool-capabilities/cli.ts",
     "test:unit": "pnpm test:benchmarks && vitest run",
     "test:benchmarks": "node --test \"benchmarks/**/*.test.ts\"",
