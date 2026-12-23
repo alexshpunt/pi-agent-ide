@@ -116,7 +116,13 @@ test.runIf(process.platform !== "win32")(
         cwd,
         transport: "rpc",
         isolateUserResources: true,
-        environment: { PI_GITHUB_BROKER_SOCKET: socketPath },
+        // No GitHub connection of this machine is visible: a CI notice needs none.
+        environment: {
+          PI_GITHUB_BROKER_SOCKET: socketPath,
+          HOME: path.join(cwd, "home"),
+          PI_GITHUB_CONFIG_DIR: path.join(cwd, "home", "github"),
+          PI_CLANKER_CONFIG: path.join(cwd, "home", "no-github-app.json"),
+        },
         extensions: [probe, ide.extension, path.join(githubPackageRoot, "src/index.ts")],
         tools: ["read", "write", "delete", "bash"],
         timeoutMs: 30_000,
