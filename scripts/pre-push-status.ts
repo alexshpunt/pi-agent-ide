@@ -11,6 +11,12 @@ type PublishOptions = {
   attempts?: number;
 };
 
+/** GitHub's `message` from an error answer, if its body has a readable one. */
+async function errorMessage(response: Response): Promise<string | undefined> {
+  const body = (await response.json().catch(() => undefined)) as { message?: unknown } | undefined;
+  return typeof body?.message === "string" ? body.message : undefined;
+}
+
 /** Wait for GitHub to receive a checked revision, then record its successful gate. */
 export async function publishGateStatus(
   revision: string,
@@ -38,7 +44,16 @@ export async function publishGateStatus(
       found = true;
       break;
     }
-    if (response.status !== 404) throw new Error(`Commit lookup failed: HTTP ${response.status}`);
+    // GitHub answers 404 or this 422 until the pushed commit reaches it. 422 also covers
+    // permanent errors, so only the message tells them apart.
+    if (response.status !== 404) {
+      const message = response.status === 422 ? await errorMessage(response) : undefined;
+      if (!message?.includes("No commit found for SHA")) {
+        throw new Error(
+          `Commit lookup failed: HTTP ${response.status}${message ? `: ${message}` : ""}`,
+        );
+      }
+    }
     if (attempt + 1 < attempts) await wait(INTERVAL_MS);
   }
   if (!found) throw new Error("The checked revision did not appear on GitHub");
