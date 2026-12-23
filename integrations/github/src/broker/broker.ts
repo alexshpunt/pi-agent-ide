@@ -234,8 +234,9 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       result.state.workflows.some(
         (item) => item.runId === run.id && item.runAttempt === run.run_attempt,
       );
+    // The run of an event comes after its history, so the last match describes what just happened.
     const representative =
-      runs.find(
+      runs.findLast(
         (item) =>
           kept(item) &&
           transition?.newFailures.some((f) => f.workflowId === String(item.run.workflow_id)),

@@ -31,10 +31,11 @@ function fixtureClient(value: unknown): CiGithubClient {
   return value as CiGithubClient;
 }
 
-/** GitHub as the broker reads it: the run list of one workflow, with switchable failures. */
+/** GitHub as the broker reads it: workflows and their runs, with a switchable listing. */
 function fakeGithub() {
   const github = {
     runs: [] as CiRun[],
+    workflows: [1],
     listing: "ok" as "ok" | "fails" | "truncated",
     listReads: 0,
   };
@@ -46,8 +47,9 @@ function fakeGithub() {
       if (route.includes("/actions/workflows?")) {
         github.listReads++;
         if (github.listing === "fails") throw new Error("fixture: GitHub unavailable");
-        const total_count = github.listing === "truncated" ? 2 : 1;
-        return { data: { total_count, workflows: [{ id: 1, state: "active" }] } };
+        const workflows = github.workflows.map((id) => ({ id, state: "active" }));
+        const unlisted = github.listing === "truncated" ? 1 : 0;
+        return { data: { total_count: workflows.length + unlisted, workflows } };
       }
       if (route.includes("/runs?"))
         return { data: { total_count: github.runs.length, workflow_runs: github.runs } };
@@ -207,6 +209,15 @@ describe("CI broker history of a repository bound after its start", () => {
       action: "completed",
       workflow_run: run(2, "failure"),
     });
+    expect(notices(red)).toEqual(["red"]);
+    expect(red.pending[0]?.message).toContain(run(2, "failure").html_url);
+  });
+
+  it("describes the run of the event, not an older failure of another workflow", async () => {
+    broker.github.workflows = [2, 1];
+    broker.github.runs = [{ ...run(1, "failure"), workflow_id: 2 }];
+
+    const red = await broker.complete(run(2, "failure"));
     expect(notices(red)).toEqual(["red"]);
     expect(red.pending[0]?.message).toContain(run(2, "failure").html_url);
   });
