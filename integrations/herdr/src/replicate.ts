@@ -375,6 +375,27 @@ function savedEpochMatches(replica: Replica, data: Record<string, unknown> | und
   );
 }
 
+/**
+ * The notice about a finished terminal names no Pi (noticeTarget), so no identity can match it: its
+ * address and revision say whose exit it told of.
+ */
+function savedExitMatches(
+  replica: Replica,
+  status: unknown,
+  data: Record<string, unknown>,
+): boolean {
+  const known = replicaEpoch(replica);
+  const target = record(data.target);
+  return (
+    status === "exited" &&
+    !!known &&
+    target?.session === null &&
+    known.revision === data.revision &&
+    known.target.terminal === target.terminal &&
+    known.target.root === target.root
+  );
+}
+
 function beforeTransfer(
   epoch: OwnershipEpoch | undefined,
   key: string,
@@ -788,7 +809,12 @@ export class ReplicaWatcher {
         if (epoch && replica) {
           const unpublished =
             !replica.identity && epoch.revision === 0 && record(epoch.target)?.session === null;
-          if (!unpublished && !savedEpochMatches(replica, epoch)) continue;
+          if (
+            !unpublished &&
+            !savedEpochMatches(replica, epoch) &&
+            !savedExitMatches(replica, details.status, epoch)
+          )
+            continue;
         }
         if (!epoch && replica?.ownerTerminal) continue;
         if (
@@ -956,15 +982,18 @@ export class ReplicaWatcher {
       wakes: null,
       exitReported: replica.exitReported,
     });
-    if (admitted && epoch) {
+    if (epoch && (admitted || replica.exitReported)) {
       const { terminal, root, session, pid } = epoch.target;
-      this.service.watchHelper(replica.terminal, {
+      const watched = {
         terminal,
         root,
         session,
         ...(pid && { pid }),
         revision: epoch.revision,
-      });
+      };
+      if (admitted) this.service.watchHelper(replica.terminal, watched);
+      // Its Pi may have been restarted since, so this is no watch yet: see rememberExit.
+      else this.service.rememberExit(replica.terminal, watched);
     }
 
     // A gain arrives while the App holds the fence. Register it now; read App state next tick.

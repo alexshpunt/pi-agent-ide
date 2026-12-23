@@ -3,7 +3,64 @@
  * App and made neutral. The App keeps the terminal record, but agent.list omits it, it has no Pi
  * identity left, and the requests that need one are refused.
  */
-import type { OwnershipReport } from "#herdr/ownership-events.ts";
+import {
+  registerOwnershipEvents,
+  type OwnershipReceiver,
+  type OwnershipReport,
+} from "#herdr/ownership-events.ts";
+
+/**
+ * A notice as the owner's session holds it, saved by the extension's own receiver: the report's
+ * details and, beside them, who it was for and whose exit it told of. The App passes on the reported
+ * target with `pid: null` when it names no Pi.
+ */
+export const savedNotice = (
+  { id, target, revision, report }: OwnershipReport,
+  session: string,
+) => {
+  let start: ((event: unknown, ctx: unknown) => void) | undefined;
+  let ready: ((event: unknown) => void) | undefined;
+  let saved: { customType: string; details: unknown } | undefined;
+  let receiver: OwnershipReceiver | undefined;
+  registerOwnershipEvents(
+    {
+      on: (name: string, handler: (event: unknown, ctx: unknown) => void) => {
+        if (name === "session_start") start = handler;
+      },
+      events: {
+        on: (_: string, listener: (event: unknown) => void) => (ready = listener),
+        emit: () => {},
+      },
+      sendMessage: (message: { customType: string; details: unknown }) => (saved = message),
+    } as never,
+    { change: () => true, baseline: () => undefined, observed: () => {} },
+  );
+  start?.(undefined, {
+    mode: "rpc",
+    isIdle: () => true,
+    sessionManager: {
+      getSessionId: () => session,
+      getSessionFile: () => undefined,
+      getEntries: () => [],
+    },
+  });
+  ready?.({ provide: (value: OwnershipReceiver) => (receiver = value) });
+  receiver?.receive({
+    version: 1,
+    kind: "report",
+    id,
+    recipient: { terminal: "t1", session },
+    target: { ...target, pid: target.pid ?? null },
+    revision,
+    report,
+  });
+  if (!saved) throw new Error("the receiver saved no notice");
+  return {
+    type: "custom_message",
+    customType: saved.customType,
+    details: JSON.parse(JSON.stringify(saved.details)) as Record<string, unknown>,
+  };
+};
 export const finishedSummary = (terminal: string) => ({
   exit: { kind: "code" as const, code: 1 },
   exited: true,
