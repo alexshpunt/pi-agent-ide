@@ -25,7 +25,7 @@ interface WorkflowJob {
   strategy?: { "fail-fast": boolean; matrix: { shard: number[] } };
 }
 
-test("runs real debuggers outside blocking checks and shared CI statistics", () => {
+test("requires real debugger jobs and keeps them out of shared CI statistics", () => {
   const workflow = parse(
     readFileSync(
       path.join(findRepositoryRoot(import.meta.url), ".github/workflows/ci.yml"),
@@ -39,7 +39,13 @@ test("runs real debuggers outside blocking checks and shared CI statistics", () 
   for (const name of ["debugger-core", "java-debugger-lifecycle", "debugger-matrix"]) {
     const job = workflow.jobs[name];
     expect(job, name).toBeDefined();
-    expect(job?.["continue-on-error"], name).toBe(true);
+    expect(job?.["continue-on-error"], name).not.toBe(true);
+    // CI tooling does not report a failed job whose name says "non-blocking".
+    expect(job?.name, name).not.toContain("non-blocking");
+    expect(
+      job?.steps.some((step) => step["continue-on-error"] === true),
+      name,
+    ).toBe(false);
     expect(
       job?.steps.some((step) => step.run?.includes("debugger")),
       name,
@@ -50,21 +56,16 @@ test("runs real debuggers outside blocking checks and shared CI statistics", () 
     ).toBe(false);
   }
   expect(
-    workflow.jobs["debugger-core"]?.steps.find(
-      (step) => step.name === "Run flaky debugger integration",
-    )?.run,
+    workflow.jobs["debugger-core"]?.steps.find((step) => step.name === "Run debugger integration")
+      ?.run,
   ).toContain("tests/integration/debugger*.integration.test.ts");
-  expect(
-    workflow.jobs["validate-windows-core"]?.steps.find(
-      (step) => step.name === "Run flaky Windows debugger lifecycle",
-    )?.["continue-on-error"],
-  ).toBe(true);
-  expect(
-    workflow.jobs["validate-windows-core"]?.steps.find(
-      (step) => step.name === "Run Windows AST checks",
-    )?.["continue-on-error"],
-  ).not.toBe(true);
+  for (const name of ["Run Windows AST checks", "Run Windows debugger lifecycle"]) {
+    const step = workflow.jobs["validate-windows-core"]?.steps.find((entry) => entry.name === name);
+    expect(step, name).toBeDefined();
+    expect(step?.["continue-on-error"], name).not.toBe(true);
+  }
 });
+
 test("retains failures while every integration shard runs on its own runner", () => {
   const root = findRepositoryRoot(import.meta.url);
   const workflow = parse(readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8")) as {
@@ -252,11 +253,21 @@ test("runs each configured-startup and interface check once and records only ful
     "integration",
     "integration-namespaces",
     "integration-report",
+    "debugger-core",
+    "java-debugger-lifecycle",
+    "debugger-matrix",
   ]);
   expect(record?.if).toContain("needs.plan.outputs.full == 'true'");
   expect(record?.if).toContain("needs.validate.result == 'success'");
   expect(record?.if).toContain("needs['validate-windows-core'].result == 'success'");
-  for (const name of ["integration", "integration-namespaces", "integration-report"]) {
+  for (const name of [
+    "integration",
+    "integration-namespaces",
+    "integration-report",
+    "debugger-core",
+    "java-debugger-lifecycle",
+    "debugger-matrix",
+  ]) {
     expect(record?.needs).toContain(name);
     expect(record?.if).toContain(
       name === "integration"
