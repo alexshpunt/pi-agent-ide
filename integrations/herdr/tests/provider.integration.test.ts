@@ -65,6 +65,8 @@ test.each([false, true])(
             code: 'const result = await tools.write({ path: "herdr:t7", content: "wake-unknown-fixture" }); text(JSON.stringify(result));',
           },
         ],
+        ["send-refused-state", "herdr_fixture", { mode: "send-refused" }],
+        ["send-refused", "write", { path: "herdr:t7", content: "send-refused-fixture" }],
         ["asleep-again", "herdr_fixture", { mode: "asleep" }],
         ["asleep-send", "write", { path: "herdr:t7", content: "wake-success-fixture" }],
         ...(["deadline", "size"] as const).flatMap(
@@ -137,6 +139,7 @@ test.each([false, true])(
         "children-refused": "HERDR_DELETE_HAS_CHILDREN",
         "wake-failed": "HERDR_WAKE_FAILED",
         unavailable: "HERDR_UNAVAILABLE",
+        "send-refused": "HERDR_STALE_TARGET",
       };
       for (const [id] of operations) {
         expect(
@@ -210,6 +213,15 @@ test.each([false, true])(
           },
         },
       });
+      expect(getToolExecutionDetails(getToolExecution(result, "send-refused"))).toMatchObject({
+        metadata: {
+          semanticAction: {
+            ok: false,
+            effect: "not-applied",
+            error: { code: "HERDR_STALE_TARGET" },
+          },
+        },
+      });
       const unknown = getToolResultText(result, "wake-unknown");
       expect(unknown).toContain("HERDR_OUTCOME_UNKNOWN");
       expect(unknown).toContain("receipt-missing-fixture");
@@ -252,13 +264,14 @@ test.each([false, true])(
         "starting-fixture",
         "wake-failed-fixture",
         "wake-unknown-fixture",
+        "send-refused-fixture",
         "wake-success-fixture",
       ]);
       expect(
         requests
           .filter((request) => request.name === "agent.send")
           .map((request) => request.args.pid),
-      ).toEqual([1, 1, 2, 2, 2, 2, 2, 2]);
+      ).toEqual([1, 1, 2, 2, 2, 2, 2, 2, 2]);
       expect(
         requests.filter((request) => ["agent.stop", "agent.remove"].includes(request.name)),
       ).toEqual([

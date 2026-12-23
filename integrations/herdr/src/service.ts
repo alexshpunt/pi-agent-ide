@@ -278,8 +278,78 @@ function removeRefusal(
   };
   return failure(code, source, messages[code] ?? appReason(reason) ?? reason);
 }
-/** What a failed agent.remove says in the App's own words, with its record when the bridge kept one. */
-function removeReply(error: unknown): { reason: string; request?: string } {
+/**
+ * The answers to agent.send that the App gives before it starts the delivery, each as the whole
+ * sentence it writes. It may also have sent nothing after other answers, but only what is listed here
+ * proves it. A refusal of the headless broker is not listed: the App also asks the broker about a
+ * message it already queued, and the broker may refuse the question.
+ */
+const SEND_REFUSALS: ReadonlyMap<string, string> = new Map([
+  ...[
+    "The agent PID or session changed. Inspect it and use the current identity.",
+    "No current Pi identity in this terminal. Inspect it before acting.",
+    "The agent is no longer asleep; inspect it again",
+    "The headless helper changed; no message was sent. Inspect it again.",
+  ].map((sentence) => [sentence, "HERDR_STALE_TARGET"] as const),
+  ["Do not manage the calling Pi through its own Herdr agent tool.", "HERDR_SEND_SELF"],
+  [
+    "The selector resolved through a display name. Use the stable terminal id from agent.list.",
+    "HERDR_UNKNOWN_AGENT",
+  ],
+  ...[
+    "The caller placement or core connection changed. Inspect Herdr before retrying.",
+    "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying.",
+    "This machine's layout is unavailable. Try again when it reconnects.",
+    "The agent was interrupted during startup. Inspect its recovered session before resuming or closing it.",
+    "The agent was interrupted during startup. Inspect its recovered session before sending.",
+    "The agent is still starting. Give its first message through create, not send.",
+    "The Pi integration is unavailable; reload this Pi",
+    "The Pi identity is unavailable",
+    "The Pi follow-up message is too large",
+    "The headless message is too large; no message was sent.",
+    "The headless broker identity is unavailable; no message was sent.",
+    "The Pi identity is unavailable; no message was sent.",
+    "The Pi runtime is unavailable; no message was sent.",
+    "Cannot verify the headless helper; no message was sent.",
+    "The headless broker could not be reached before the deadline; no message was sent.",
+    "The headless broker message route is not available; the message was not sent.",
+    "The send deadline expired; no message was sent",
+    "The GUI v2 connection changed. Inspect the agent before sending again.",
+    "This Pi does not support GUI v2 message delivery. Reload it with the updated Herdr integration, or switch it to TUI.",
+  ].map((sentence) => [sentence, "HERDR_SEND_REFUSED"] as const),
+]);
+/** What the App may append to a sentence: its warning last, after the advice of the GUI v2 route. */
+const SEND_SUFFIXES = [
+  " The orchestration extension is outdated. Run reload_pi.",
+  " Inspect the agent before resending.",
+];
+/**
+ * The refusal behind the App's answer to a message for `terminal`, or undefined when nothing proves
+ * that the message was not delivered.
+ */
+function sendRefusal(source: string, terminal: string, reason: string): ResourceError | undefined {
+  let sentence = reason;
+  for (const suffix of SEND_SUFFIXES)
+    if (sentence.endsWith(suffix)) sentence = sentence.slice(0, -suffix.length);
+  // The App looks the terminal up first, as it does before closing one.
+  const code = reason.startsWith(`${UNINSPECTABLE}${terminal}: `)
+    ? reason.includes(NO_TERMINAL)
+      ? "HERDR_UNKNOWN_AGENT"
+      : "HERDR_SEND_REFUSED"
+    : SEND_REFUSALS.get(sentence);
+  if (!code) return undefined;
+  const advice: Partial<Record<string, string>> = {
+    HERDR_STALE_TARGET: `The agent in ${terminal} changed since your last read; read ${source} again before sending. `,
+    HERDR_UNKNOWN_AGENT: "Read herdr: for the current agents. ",
+  };
+  return failure(
+    code,
+    source,
+    `The message was not delivered. ${advice[code] ?? ""}App: ${appReason(reason)}`,
+  );
+}
+/** What a failed request says in the App's own words, with its record when the bridge kept one. */
+function appReply(error: unknown): { reason: string; request?: string } {
   const fields = (error ?? {}) as { appMessage?: unknown; requestId?: unknown };
   return {
     reason:
@@ -581,10 +651,32 @@ export class HerdrService {
   ): Promise<ResourceError | undefined> {
     // The bridge already says so when the request was not submitted.
     if (error instanceof ResourceError && error.code !== "HERDR_OUTCOME_UNKNOWN") return undefined;
-    const { reason, request } = removeReply(error);
+    const { reason, request } = appReply(error);
     const refusal = removeRefusal(source, terminal, reason);
     if (refusal) await this.settleRecord(request);
     return refusal;
+  }
+  /**
+   * agent.send, with an answer that proves nothing was delivered reported as a refusal. Its record is
+   * acknowledged, as for a refused removal.
+   */
+  private async deliver(
+    source: string,
+    terminal: string,
+    args: Record<string, unknown>,
+    receipts?: RecoveryReceipt[],
+  ): Promise<void> {
+    try {
+      await this.command("agent.send", args, source, null, receipts);
+    } catch (error) {
+      // Only the App's own answer counts: an untyped transport error may resemble one.
+      if (!(error instanceof ResourceError) || error.code !== "HERDR_OUTCOME_UNKNOWN") throw error;
+      const { reason, request } = appReply(error);
+      const refusal = sendRefusal(source, terminal, reason);
+      if (!refusal) throw error;
+      await this.settleRecord(request);
+      throw refusal;
+    }
   }
   private async settleRecord(request: string | undefined): Promise<void> {
     const recovery = this.bridge()?.recovery;
@@ -1271,11 +1363,10 @@ export class HerdrService {
     if (!message.trim())
       throw failure("HERDR_INVALID_MESSAGE", source, "Supply a non-empty message.");
     try {
-      await this.command(
-        "agent.send",
-        { terminal: resolved.terminal, ...identity, message: await this.tagged(message) },
+      await this.deliver(
         source,
-        null,
+        resolved.terminal,
+        { terminal: resolved.terminal, ...identity, message: await this.tagged(message) },
         receipts,
       );
       this.sendTimes.set(resolved.terminal, Date.now());
@@ -1479,16 +1570,15 @@ export class HerdrService {
         continue;
       }
       try {
-        await this.command(
-          "agent.send",
+        await this.deliver(
+          target,
+          agent.terminal,
           {
             terminal: agent.terminal,
             pid: identity.pid,
             session: identity.session,
             message: tagged,
           },
-          target,
-          null,
           receipts,
         );
         this.sends.set(`${owner}\0${agent.terminal}`, {
@@ -1565,7 +1655,7 @@ export class HerdrService {
       const refusal = await this.refusedRemoval(source, target.terminal, error);
       if (refusal) throw refusal;
       if (error instanceof ResourceError) throw error;
-      const { reason } = removeReply(error);
+      const { reason } = appReply(error);
       // A bridge that does not know the command refuses it before reaching Herdr.
       if (/Unsupported Herdr bridge command/iu.test(reason))
         throw failure(
@@ -1724,7 +1814,7 @@ export class HerdrService {
         );
       } catch (error) {
         const refusal = await this.refusedRemoval(`herdr:${item.terminal}`, item.terminal, error);
-        const { reason } = removeReply(error);
+        const { reason } = appReply(error);
         // Nothing to close: the App found no such terminal, or it vanished while being closed.
         if (
           refusal?.code === "HERDR_UNKNOWN_AGENT" ||

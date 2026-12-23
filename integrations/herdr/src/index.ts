@@ -530,7 +530,11 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 (error.code !== "HERDR_WAKE_FAILED" &&
                   error.code !== "HERDR_OUTCOME_UNKNOWN" &&
                   error.code !== "HERDR_SEND_FAILED" &&
-                  error.code !== "HERDR_NOT_SUBMITTED")
+                  error.code !== "HERDR_NOT_SUBMITTED" &&
+                  error.code !== "HERDR_SEND_REFUSED" &&
+                  error.code !== "HERDR_SEND_SELF" &&
+                  error.code !== "HERDR_STALE_TARGET" &&
+                  error.code !== "HERDR_UNKNOWN_AGENT")
               )
                 throw error;
               // This message is prepared by the Herdr provider. Generic mutation errors expose
