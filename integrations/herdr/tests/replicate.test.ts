@@ -25,8 +25,10 @@ import {
   descendantsRefusal,
   finishedInspect,
   finishedSummary,
+  leftShellSummary,
   removeRefusal,
   staleOwnership,
+  trackedCommand,
 } from "./fixtures/exited-helper.ts";
 
 type Fake = {
@@ -61,6 +63,8 @@ type Fake = {
   exit?: AgentExit;
   /** The Pi ended with its terminal; the App answers as it does for a finished terminal. */
   finished?: boolean;
+  /** The Pi ended and left its terminal to a shell; the App answers as it does then. */
+  leftShell?: boolean;
   /** Live agents a finished helper still owns, as agent.descendants reports them. */
   ownsLive?: boolean;
   /** Bridge commands the App does not answer for now. */
@@ -106,7 +110,7 @@ function harness(
   const events = {
     emit(_name: string, request: { provide(api: unknown): void }) {
       if (primary.bridgeUnavailable) return;
-      request.provide({
+      const bridge = {
         version: 1,
         async origin() {
           return { terminal: "local/t1", pid: 10, session: owner };
@@ -140,6 +144,17 @@ function harness(
             args.terminal !== replica.terminal
           )
             throw new Error("fixture: terminal no longer hosts this Pi");
+          if (replica.leftShell) {
+            if (name === "agent.list") return { agents: [] };
+            if (name === "agent.inspect") {
+              if (args.screen === false) return leftShellSummary(replica.terminal);
+              throw new Error("No Pi answers in this terminal yet");
+            }
+            if (name === "agent.ownership") {
+              if (args.expected) throw new Error(staleOwnership);
+              return { owner: { terminal: "t1", session: owner }, revision: replica.revision ?? 0 };
+            }
+          }
           if (replica.finished) {
             if (name === "agent.list") return { agents: [] };
             if (name === "agent.inspect")
@@ -277,7 +292,8 @@ function harness(
             };
           throw new Error(`unexpected ${name}`);
         },
-      });
+      };
+      request.provide({ ...bridge, commandTracked: trackedCommand(bridge.command) });
     },
   };
   const service = new HerdrService({ events } as never, () => owner, {
@@ -570,6 +586,26 @@ describe("a helper whose Pi exited", () => {
     const { h } = await exitedHelper();
     try {
       await expect(h.service.remove("herdr:t9")).resolves.toEqual({ kind: "code", code: 1 });
+      // Nothing is left to close, and a request the App would refuse ends with an unknown outcome.
+      expect(h.commands).not.toContain("agent.remove");
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("has its terminal closed by delete when its Pi left a shell in it", async () => {
+    const replica = helper();
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await followed(h);
+      replica.leftShell = true;
+      await h.service.remove("herdr:t9");
+      expect(h.calls.find((call) => call.name === "agent.remove")?.args).toEqual({
+        terminal: "t9",
+        pid: 7,
+        session: "replica-session",
+      });
     } finally {
       h.watcher.stopAll();
     }
