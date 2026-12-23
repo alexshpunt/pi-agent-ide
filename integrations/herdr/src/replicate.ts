@@ -124,6 +124,8 @@ export interface Replica {
   reminded?: boolean;
   reportedError?: string;
   restored: boolean;
+  /** The saved receipts hold its exit notice: nothing is pending until it is active again. */
+  exitReported?: boolean;
   root?: string;
   active?: string;
   ownerTerminal?: string;
@@ -402,6 +404,19 @@ export function replicaAssignment(name: string, task: string): string {
 type Ownership = { owner: { terminal: string; session: string } | null; revision: number };
 type Identity = { pid: number; session: string };
 
+/**
+ * How a notice names a helper that ended. The App compares a named Pi with the label its terminal
+ * kept, so for a finished terminal that lost the label it admits only a notice that names no Pi.
+ */
+function noticeTarget(
+  target: OwnershipReport["target"],
+  ended: { state?: string; session?: string | null } | undefined,
+): OwnershipReport["target"] {
+  return ended?.state === "finished" && !ended.session
+    ? { terminal: target.terminal, root: target.root, session: null }
+    : target;
+}
+
 async function ownership(
   service: AgentWaiter["service"],
   terminal: string,
@@ -450,6 +465,7 @@ export class ReplicaWatcher {
       epoch?: OwnershipEpoch;
       baseline?: string;
       transferred: boolean;
+      exitReported?: boolean;
     }
   >();
   private readonly followed = new Set<string>();
@@ -474,9 +490,11 @@ export class ReplicaWatcher {
       }
     });
     this.removePendingPublisher = publishPending(pi, () =>
-      [...this.follows.entries()].map(([terminal, follow]) =>
-        helperPendingItem(follow, `herdr:${this.service.watchedTerminal(terminal)}`),
-      ),
+      [...this.follows.entries()]
+        .filter(([, follow]) => !follow.exitReported)
+        .map(([terminal, follow]) =>
+          helperPendingItem(follow, `herdr:${this.service.watchedTerminal(terminal)}`),
+        ),
     );
   }
 
@@ -524,7 +542,10 @@ export class ReplicaWatcher {
               cancelTimer = () => clearTimeout(timer);
             }),
           ]);
-        } catch {
+        } catch (error) {
+          // An exited helper owes nothing, so the recovered list omits it.
+          if (error instanceof ResourceError && error.code === "HERDR_AGENT_EXITED")
+            return undefined;
           return "Owned agent status unavailable (inspection or ownership check failed). Read herdr: to find your agents.";
         } finally {
           cancelTimer();
@@ -779,6 +800,7 @@ export class ReplicaWatcher {
           replica.wakeFailure = details.wakeFailure;
         } else if (replica) {
           replica.after = typeof details.signature === "string" ? details.signature : undefined;
+          replica.exitReported = details.status === "exited";
           replica.transferBaseline = undefined;
           replica.idleSince = typeof details.idleSince === "number" ? details.idleSince : undefined;
           replica.reminded = details.reminded === true;
@@ -857,6 +879,7 @@ export class ReplicaWatcher {
               replica.reminded = false;
               replica.transferBaseline = undefined;
               replica.after = undefined;
+              replica.exitReported = false;
             }
           }
         }
@@ -930,13 +953,15 @@ export class ReplicaWatcher {
       status: "following",
       statusSince: Date.now(),
       wakes: null,
+      exitReported: replica.exitReported,
     });
     if (admitted && epoch) {
-      const { terminal, root, session } = epoch.target;
+      const { terminal, root, session, pid } = epoch.target;
       this.service.watchHelper(replica.terminal, {
         terminal,
         root,
         session,
+        ...(pid && { pid }),
         revision: epoch.revision,
       });
     }
@@ -1265,10 +1290,10 @@ export class ReplicaWatcher {
         );
       } catch {
         if (await relocated()) return "changed";
-        // A Pi that left its terminal for a shell has no identity to read ownership by, and never will:
-        // waiting for the read would hold its exit notice back for good.
-        const left = await this.service.retainedExit(terminal).catch(() => undefined);
-        if (left?.state === "live") return true;
+        // A Pi that ended has no identity to read ownership by, and never will, whether it left a shell
+        // or finished its terminal: waiting for the read would hold its exit notice back for good.
+        // The App checks the owner and revision again before it admits that notice.
+        if (await this.service.retainedExit(terminal).catch(() => undefined)) return true;
         if (await gone().catch(() => false)) return false;
         try {
           const latest = await this.service.inspect(`herdr:${terminal}`);
@@ -1280,6 +1305,12 @@ export class ReplicaWatcher {
       }
     }
     return false;
+  }
+
+  /** Once the owner has a helper's exit notice, the helper is no longer pending work. */
+  private exitKnown(terminal: string): void {
+    const follow = this.follows.get(terminal);
+    if (follow?.status === "exited") follow.exitReported = true;
   }
 
   private async run(
@@ -1307,6 +1338,7 @@ export class ReplicaWatcher {
         terminal: target.listed,
         root,
         session: identity.session,
+        pid: identity.pid,
         revision,
       });
     };
@@ -1449,6 +1481,7 @@ export class ReplicaWatcher {
         const equivalent = eventDriven ? sameStop : (a: string, b: string) => a === b;
         signal.throwIfAborted();
         if (transferBaseline !== undefined && stopDigest(current) === transferBaseline) {
+          this.exitKnown(replica.terminal);
           after = current;
           transferBaseline = undefined;
           continue;
@@ -1477,7 +1510,8 @@ export class ReplicaWatcher {
             )
               return;
             const follow = this.follows.get(replica.terminal);
-            if (follow?.controller.signal === signal) {
+            // An unreadable state is no sign of a new Pi, so a reported exit stands.
+            if (follow?.controller.signal === signal && !follow.exitReported) {
               enterStatus(follow, "following");
               follow.wakes = null;
             }
@@ -1683,6 +1717,7 @@ export class ReplicaWatcher {
           ((activity.moved && after !== undefined && equivalent(current, after) && !reminder) ||
             sameStopAfterRestart(after, current))
         ) {
+          this.exitKnown(replica.terminal);
           after = current;
           continue;
         }
@@ -1691,7 +1726,7 @@ export class ReplicaWatcher {
           replica,
           owner,
           signal,
-          epoch(),
+          { ...epoch(), target: noticeTarget(epoch().target, observations[0].identity) },
           renderReport(),
           {
             ...(target.listed === replica.terminal ? {} : { currentTerminal: target.listed }),
@@ -1708,8 +1743,11 @@ export class ReplicaWatcher {
         );
         if (!accepted) {
           activity.resumed = wasResumed;
+          // The App may never admit a notice about an ended terminal; do not spin on it.
+          if (final) await sleep(this.waiter.timing.pollMs, signal);
           continue;
         }
+        this.exitKnown(replica.terminal);
         activity.moved = false;
         transferBaseline = undefined;
         if (reminder) reminded = true;
@@ -1753,6 +1791,7 @@ export class ReplicaWatcher {
               idleSince,
               reminded,
               reportedError,
+              exitReported: this.follows.get(replica.terminal)?.exitReported,
             },
             cwd,
           );
@@ -1794,15 +1833,12 @@ export class ReplicaWatcher {
     const identity = retained?.session
       ? { session: retained.session, ...(retained.pid !== undefined && { pid: retained.pid }) }
       : replica.identity;
+    // An ended Pi has no identity to read ownership by: the App reads its terminal without one.
+    const expected = !retained && identity?.pid ? identity : undefined;
     let current: Ownership | undefined;
     while (!signal.aborted && owner === this.owner()) {
       try {
-        current = await ownership(
-          this.service,
-          terminal,
-          "read",
-          identity?.pid ? identity : undefined,
-        );
+        current = await ownership(this.service, terminal, "read", expected);
         break;
       } catch {
         try {
@@ -1825,7 +1861,7 @@ export class ReplicaWatcher {
     )
       return "stop";
     const epoch = {
-      target: { terminal, root, ...(identity ?? { session: null }) },
+      target: noticeTarget({ terminal, root, ...(identity ?? { session: null }) }, retained),
       revision: current.revision,
     };
     const follow = this.follows.get(replica.terminal);
@@ -1879,6 +1915,21 @@ export class ReplicaWatcher {
       if (!accepted) return "retry";
       replica.transferBaseline = undefined;
     }
+    // The run loop has not started, so the follow learns here that its helper exited, and which Pi
+    // it was, which a later delete needs.
+    if (follow?.controller.signal === signal) {
+      follow.wakes = false;
+      enterStatus(follow, "exited");
+      this.exitKnown(replica.terminal);
+    }
+    if (identity?.pid)
+      this.service.watchHelper(replica.terminal, {
+        terminal,
+        root,
+        session: identity.session,
+        pid: identity.pid,
+        revision: current.revision,
+      });
     replica.after = stopped;
     return intentionallyClosed(exit) ? "stop" : "reported";
   }
@@ -1934,6 +1985,10 @@ export class ReplicaWatcher {
         terminal = agent?.terminal ?? route?.terminal ?? terminal;
         root = route?.root ?? replica.root ?? terminal;
         if (agent && agentStatusOf(agent) !== "exited") {
+          // A Pi restarted in the terminal of a reported exit is pending work again.
+          const restarted = this.follows.get(replica.terminal);
+          if (restarted?.controller.signal === signal && restarted.exitReported)
+            enterStatus(restarted, "following");
           const physical = `herdr:${agent.terminal}`;
           const value = await service.inspect(physical).catch((error: unknown) => {
             if (!warningDue) throw error;

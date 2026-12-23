@@ -23,6 +23,7 @@ import {
   sleepState,
   statusOf,
   type AgentExit,
+  type AgentLifecycle,
   type Inspection,
   type Status,
 } from "./timeline.ts";
@@ -51,7 +52,8 @@ export type Observation = {
   value?: Inspection;
   error?: unknown;
   exit?: AgentExit;
-  identity?: { pid?: number; session?: string };
+  /** What the App still says about an agent that exited. */
+  identity?: AgentLifecycle & { pid?: number; session?: string };
 };
 export interface WaitDetails {
   requestId: string;

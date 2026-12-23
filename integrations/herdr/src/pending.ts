@@ -20,14 +20,17 @@ export interface FollowedHelper {
   /** When `status` last changed. */
   statusSince: number;
   wakes: boolean | null;
+  /** The owner has its exit notice. The follow stays, to see a restarted Pi, but nothing is pending. */
+  exitReported?: boolean;
 }
 
 /** Record a status and when it began; the same status again keeps its start. */
 export function enterStatus(
-  helper: Pick<FollowedHelper, "status" | "statusSince">,
+  helper: Pick<FollowedHelper, "status" | "statusSince" | "exitReported">,
   status: string,
   now = Date.now(),
 ): void {
+  if (status !== "exited" && helper.exitReported) helper.exitReported = false;
   if (helper.status === status) return;
   helper.status = status;
   helper.statusSince = now;

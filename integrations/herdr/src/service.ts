@@ -199,8 +199,38 @@ const SELF_LOOKUP_MS = 3000;
 const SELF_TTL_MS = 60_000;
 /** App refusals that mean the agent's Pi or session differs from the last read. */
 const staleIdentity = /PID or session changed|stale|identity.*changed|No current Pi identity/iu;
+/** App refusals that mean the terminal holds no Pi or cannot be inspected. */
+const goneTerminal = /No current Pi identity|^Cannot inspect /u;
+/** Agents see only the code, so each refusal the App makes before ending the terminal gets its own. */
+function removeFailure(source: string, terminal: string, reason: string): ResourceError {
+  if (staleIdentity.test(reason))
+    return failure(
+      "HERDR_STALE_TARGET",
+      source,
+      `The agent in ${terminal} changed since your last read; read it again.`,
+    );
+  if (/calling Pi/iu.test(reason))
+    return failure("HERDR_DELETE_SELF", source, "Do not close your own terminal.");
+  if (/single-pane tab/iu.test(reason)) return failure("HERDR_DELETE_SPLIT_TAB", source, reason);
+  // The App looks the terminal up before ending anything; a closed terminal fails here.
+  if (reason.startsWith("Cannot inspect "))
+    return failure(
+      "HERDR_UNKNOWN_AGENT",
+      source,
+      `No Pi agent at ${source}. Read herdr: for the current agents.`,
+    );
+  // An App older than this feature refuses the command in the bridge, before reaching Herdr.
+  if (/Unsupported Herdr bridge command/iu.test(reason))
+    return failure(
+      "HERDR_DELETE_UNSUPPORTED",
+      source,
+      "Update Herdr App, then reload Pi to close agents.",
+    );
+  // A failure after the App started ending the terminal may have closed the agent already.
+  return failure("HERDR_DELETE_FAILED", source, reason, "unknown");
+}
 export type HelperRoute = { terminal: string; root: string; revision: number };
-type WatchedHelper = HelperRoute & { session: string };
+type WatchedHelper = HelperRoute & { session: string; pid?: number };
 /** What a parked helper's old terminal address answers: the bookmark it became. */
 export type ParkedMark = { bookmark: string; name: string };
 type AgentIdentity = { pid: number; session: string };
@@ -721,6 +751,15 @@ export class HerdrService {
       tracked ? null : undefined,
       receipts,
     );
+    const lifecycle = value as (AgentLifecycle & { terminal?: string; pid?: unknown }) | null;
+    if (lifecycle?.exited === true && lifecycle.terminal === target.terminal && !lifecycle.pid) {
+      const reason = exitReason(lifecycle.exit);
+      throw failure(
+        "HERDR_AGENT_EXITED",
+        source,
+        `The Pi in ${target.terminal} exited${reason ? ` (${reason})` : ""}, so there is no timeline to read.`,
+      );
+    }
     if (
       !value?.inspection ||
       !Array.isArray(value.inspection.events) ||
@@ -886,7 +925,12 @@ export class HerdrService {
   private async mutationIdentity(
     source: string,
     terminal: string,
-  ): Promise<{ terminal: string; identity: AgentIdentity | undefined; revision?: number }> {
+  ): Promise<{
+    terminal: string;
+    identity: AgentIdentity | undefined;
+    revision?: number;
+    ended?: AgentLifecycle;
+  }> {
     const owner = this.owner();
     const key = this.watchedKey(terminal) ?? terminal;
     const helper = this.watched.get(owner)?.get(key);
@@ -927,6 +971,42 @@ export class HerdrService {
     )
       throw changed();
     return { terminal: physical, identity, revision: helper.revision };
+  }
+
+  /**
+   * A followed helper the App says has exited, with the identity its Pi had while it ran. It has
+   * none now, so the ownership it was followed under is all there is to check.
+   */
+  private async exitedHelper(source: string, terminal: string) {
+    const owner = this.owner();
+    const key = this.watchedKey(terminal) ?? terminal;
+    const helper = this.watched.get(owner)?.get(key);
+    if (!helper?.pid) return;
+    const ended = await this.retainedExit(helper.terminal).catch(() => undefined);
+    if (!ended) return;
+    // A Pi that left a shell may answer no ownership read without its identity.
+    const current = await this.command<{
+      owner?: { session?: string } | null;
+      revision?: number;
+    } | null>("agent.ownership", { action: "read", terminal: helper.terminal }, source).catch(
+      () => undefined,
+    );
+    if (
+      owner !== this.owner() ||
+      this.watched.get(owner)?.get(key) !== helper ||
+      (current && (current.owner?.session !== owner || current.revision !== helper.revision))
+    )
+      throw failure(
+        "HERDR_STALE_TARGET",
+        source,
+        "The helper's ownership changed. Check its current address and ownership.",
+      );
+    return {
+      terminal: helper.terminal,
+      identity: { pid: helper.pid, session: helper.session },
+      revision: helper.revision,
+      ended,
+    };
   }
 
   /** End the automatic authority granted to a followed helper. */
@@ -1332,14 +1412,23 @@ export class HerdrService {
       throw failure("UNSUPPORTED_OPERATION", source, "Delete herdr:<terminal> to close an agent.");
     this.refuseParked(source, target.terminal);
     const owner = this.owner();
-    const { terminal, identity } = await this.mutationIdentity(source, target.terminal);
+    const { terminal, identity, ended } = await this.mutationIdentity(
+      source,
+      target.terminal,
+    ).catch(async (error: unknown) => {
+      // An exited Pi has no identity left to verify; the follow recorded which one it was.
+      if (error instanceof ResourceError && error.code !== "HERDR_AGENT_EXITED") throw error;
+      const exited = await this.exitedHelper(source, target.terminal);
+      if (!exited) throw error;
+      return exited;
+    });
     if (!identity)
       throw failure(
         "HERDR_READ_FIRST",
         source,
         `Read ${source} in this session before closing it.`,
       );
-    await this.refuseLiveChildren(source, terminal, receipts);
+    await this.refuseLiveChildren(source, terminal, receipts, ended !== undefined);
     let result: { exit?: AgentExit } | null | undefined;
     try {
       result = await this.command(
@@ -1352,32 +1441,10 @@ export class HerdrService {
     } catch (error) {
       if (error instanceof ResourceError) throw error;
       const reason = error instanceof Error ? error.message : String(error);
-      // Agents see only the code, so each refusal the App makes before ending the terminal gets its own.
-      if (staleIdentity.test(reason))
-        throw failure(
-          "HERDR_STALE_TARGET",
-          source,
-          `The agent in ${target.terminal} changed since your last read; read it again.`,
-        );
-      if (/calling Pi/iu.test(reason))
-        throw failure("HERDR_DELETE_SELF", source, "Do not close your own terminal.");
-      if (/single-pane tab/iu.test(reason)) throw failure("HERDR_DELETE_SPLIT_TAB", source, reason);
-      // The App looks the terminal up before ending anything; a closed terminal fails here.
-      if (reason.startsWith("Cannot inspect "))
-        throw failure(
-          "HERDR_UNKNOWN_AGENT",
-          source,
-          `No Pi agent at ${source}. Read herdr: for the current agents.`,
-        );
-      // An App older than this feature refuses the command in the bridge, before reaching Herdr.
-      if (/Unsupported Herdr bridge command/iu.test(reason))
-        throw failure(
-          "HERDR_DELETE_UNSUPPORTED",
-          source,
-          "Update Herdr App, then reload Pi to close agents.",
-        );
-      // A failure after the App started ending the terminal may have closed the agent already.
-      throw failure("HERDR_DELETE_FAILED", source, reason, "unknown");
+      // A terminal that ended with its Pi has nothing left to close: ending the follow is the delete.
+      if (!ended || ended.state === "live" || !goneTerminal.test(reason))
+        throw removeFailure(source, target.terminal, reason);
+      result = ended;
     }
     // The resource handler closes the follow (and persists its logical key).
     // Only unattached launch pins are cleaned up here.
@@ -1394,12 +1461,15 @@ export class HerdrService {
     source: string,
     terminal: string,
     receipts?: RecoveryReceipt[],
+    exited = false,
   ): Promise<void> {
     let reply: DescendantsReply | undefined;
     try {
       reply = await this.descendants(terminal, source, receipts);
     } catch (error) {
       if (error instanceof ResourceError) throw error;
+      // The App cannot inspect a terminal that ended with its Pi, and nothing runs in it.
+      if (exited && error instanceof Error && goneTerminal.test(error.message)) return;
       throw failure(
         "HERDR_DELETE_FAILED",
         source,
