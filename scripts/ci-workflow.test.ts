@@ -11,6 +11,7 @@ interface WorkflowStep {
   uses?: string;
   with?: { name?: string; path?: string; "include-hidden-files"?: boolean };
   env?: Record<string, string>;
+  shell?: string;
   run?: string;
   "continue-on-error"?: boolean;
 }
@@ -59,11 +60,22 @@ test("requires real debugger jobs and keeps them out of shared CI statistics", (
     workflow.jobs["debugger-core"]?.steps.find((step) => step.name === "Run debugger integration")
       ?.run,
   ).toContain("tests/integration/debugger*.integration.test.ts");
-  const windowsContracts = workflow.jobs["validate-windows-core"]?.steps.find(
+});
+
+test("runs the AST tests on Windows and fails on each failed command of that step", () => {
+  const workflow = parse(
+    readFileSync(
+      path.join(findRepositoryRoot(import.meta.url), ".github/workflows/ci.yml"),
+      "utf8",
+    ),
+  ) as { jobs: Record<string, WorkflowJob> };
+  const contracts = workflow.jobs["validate-windows-core"]?.steps.find(
     (step) => step.name === "Verify Windows source contracts",
   );
-  expect(windowsContracts?.["continue-on-error"]).not.toBe(true);
-  expect(windowsContracts?.run).toContain("src/plugins/pi-agent-ide-ast/tests");
+  expect(contracts?.["continue-on-error"]).not.toBe(true);
+  // Bash stops at the first failure; PowerShell would hide a failed type check behind later tests.
+  expect(contracts?.shell).toBe("bash");
+  expect(contracts?.run).toContain("src/plugins/pi-agent-ide-ast/tests");
 });
 
 // Files that a condition may name although Git does not track them. Each one is written

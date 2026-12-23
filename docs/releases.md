@@ -34,8 +34,8 @@ CI does not check on Windows:
 
 - Non-Java debuggers with a real adapter, such as Python, JavaScript, Go or .NET. The debugger catalog offers these on Windows, but a passing CI run does not show that they work there.
 - AST, language server, lint, debugger and diagnostics tools through SSH from or to Windows. `SSH platforms` turns these modules off.
-- The tests in `tests/integration/ssh-windows-*.integration.test.ts`. Every CI run skips them: CI does not provide the Windows targets and helpers that they need.
-- Eight debugger unit tests that are skipped on Windows: the breakpoint view test and seven Doctor adapter checks. No AST test is skipped.
+- The tests in `tests/integration/ssh-windows-*.integration.test.ts`. No Windows job includes these files, and CI does not provide the targets and helpers that they need.
+- The debugger unit tests that skip on Windows: the breakpoint view test, and the Doctor checks for adapter startup and for the C#, Ruby, PHP, Lua, shell and PowerShell adapters. No AST test skips.
 
 ## Reuse full CI evidence
 

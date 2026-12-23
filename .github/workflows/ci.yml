@@ -575,6 +575,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Verify Windows source contracts
+        # The default PowerShell shell reports only the last command's exit code.
+        shell: bash
         run: |
           pnpm typecheck
           pnpm vitest run src/api/path-identity.test.ts src/doctor/inventory.test.ts src/plugins/pi-agent-ide-debugger/tests src/plugins/pi-agent-ide-ast/tests
