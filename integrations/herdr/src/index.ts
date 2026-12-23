@@ -63,6 +63,17 @@ const DELETE_REFUSALS = [
   "HERDR_STALE_TARGET",
   "HERDR_UNKNOWN_AGENT",
 ];
+/** Failed messages whose text is the instruction, returned as a result for the same reason. */
+const SEND_FAILURES: ReadonlySet<string> = new Set([
+  "HERDR_WAKE_FAILED",
+  "HERDR_OUTCOME_UNKNOWN",
+  "HERDR_SEND_FAILED",
+  "HERDR_NOT_SUBMITTED",
+  "HERDR_SEND_REFUSED",
+  "HERDR_SEND_SELF",
+  "HERDR_STALE_TARGET",
+  "HERDR_UNKNOWN_AGENT",
+]);
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -525,18 +536,7 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
             try {
               await service.send(source, input.content, receipts);
             } catch (error) {
-              if (
-                !(error instanceof ResourceError) ||
-                (error.code !== "HERDR_WAKE_FAILED" &&
-                  error.code !== "HERDR_OUTCOME_UNKNOWN" &&
-                  error.code !== "HERDR_SEND_FAILED" &&
-                  error.code !== "HERDR_NOT_SUBMITTED" &&
-                  error.code !== "HERDR_SEND_REFUSED" &&
-                  error.code !== "HERDR_SEND_SELF" &&
-                  error.code !== "HERDR_STALE_TARGET" &&
-                  error.code !== "HERDR_UNKNOWN_AGENT")
-              )
-                throw error;
+              if (!(error instanceof ResourceError) || !SEND_FAILURES.has(error.code)) throw error;
               // This message is prepared by the Herdr provider. Generic mutation errors expose
               // only the ResourceError code/source, not any provider exception message.
               return {

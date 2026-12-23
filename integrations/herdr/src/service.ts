@@ -218,6 +218,20 @@ export const senderOf = (terminal: string, name?: string) => {
 /** How long Herdr may take to name this agent before its messages carry the bare terminal id. */
 const SELF_LOOKUP_MS = 3000;
 const SELF_TTL_MS = 60_000;
+/** What the App answers when the caller of a request fails its check, before it dispatches the request. */
+const CALLER_CHANGED =
+  "The caller placement or core connection changed. Inspect Herdr before retrying.";
+const CALLER_UNCHECKED =
+  "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying.";
+const CALLER_IS_TARGET = "Do not manage the calling Pi through its own Herdr agent tool.";
+const SELECTED_BY_NAME =
+  "The selector resolved through a display name. Use the stable terminal id from agent.list.";
+/** What the App answers when the terminal no longer holds the Pi that was read. */
+const CHANGED_AGENT = [
+  "The agent PID or session changed. Inspect it and use the current identity.",
+  "No current Pi identity in this terminal. Inspect it before acting.",
+  "The agent is no longer asleep; inspect it again",
+];
 /**
  * The answers to agent.remove that the App gives before it ends anything, each as the whole sentence
  * it writes; the App may append its own warning. Every other text may follow the start of the
@@ -225,40 +239,34 @@ const SELF_TTL_MS = 60_000;
  * layout are not listed: the App also writes them after it ended the terminal.
  */
 const REMOVE_REFUSALS: readonly (readonly [sentence: string, code: string])[] = [
-  [
-    "The agent PID or session changed. Inspect it and use the current identity.",
-    "HERDR_STALE_TARGET",
-  ],
-  ["No current Pi identity in this terminal. Inspect it before acting.", "HERDR_STALE_TARGET"],
-  ["The agent is no longer asleep; inspect it again", "HERDR_STALE_TARGET"],
-  ["Do not manage the calling Pi through its own Herdr agent tool.", "HERDR_DELETE_SELF"],
+  ...CHANGED_AGENT.map((sentence) => [sentence, "HERDR_STALE_TARGET"] as const),
+  [CALLER_IS_TARGET, "HERDR_DELETE_SELF"],
   [
     "Remove only an agent in its own single-pane tab; split tabs and unrelated panes are preserved.",
     "HERDR_DELETE_SPLIT_TAB",
   ],
-  [
-    "The selector resolved through a display name. Use the stable terminal id from agent.list.",
-    "HERDR_UNKNOWN_AGENT",
-  ],
-  [
-    "The caller placement or core connection changed. Inspect Herdr before retrying.",
-    "HERDR_DELETE_REFUSED",
-  ],
-  [
-    "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying.",
-    "HERDR_DELETE_REFUSED",
-  ],
+  [SELECTED_BY_NAME, "HERDR_UNKNOWN_AGENT"],
+  [CALLER_CHANGED, "HERDR_DELETE_REFUSED"],
+  [CALLER_UNCHECKED, "HERDR_DELETE_REFUSED"],
 ];
 /** How the App begins its refusal to look up a terminal it holds nothing to inspect in. */
 const UNINSPECTABLE = "Cannot inspect ";
 /** How the core says it holds no such terminal, inside the App's texts. */
 const NO_TERMINAL = "terminal not found";
+/**
+ * The code of a failed lookup of `terminal`, which the App does before it acts on an agent. The lookup
+ * fails for a closed terminal and for an unreachable core, which reads as `unreachable`.
+ */
+function lookupRefusal(terminal: string, reason: string, unreachable: string): string | undefined {
+  if (!reason.startsWith(`${UNINSPECTABLE}${terminal}: `)) return undefined;
+  return reason.includes(NO_TERMINAL) ? "HERDR_UNKNOWN_AGENT" : unreachable;
+}
 /** The code of the refusal in the App's answer to closing `terminal`, if the answer is one. */
 function refusalCode(terminal: string, reason: string): string | undefined {
-  // The App looks the terminal up first; it fails here for a closed one and for an unreachable core.
-  if (reason.startsWith(`${UNINSPECTABLE}${terminal}: `))
-    return reason.includes(NO_TERMINAL) ? "HERDR_UNKNOWN_AGENT" : "HERDR_DELETE_REFUSED";
-  return REMOVE_REFUSALS.find(([sentence]) => reason.startsWith(sentence))?.[1];
+  return (
+    lookupRefusal(terminal, reason, "HERDR_DELETE_REFUSED") ??
+    REMOVE_REFUSALS.find(([sentence]) => reason.startsWith(sentence))?.[1]
+  );
 }
 /**
  * The refusal behind the App's answer to closing `terminal`, or undefined when nothing proves that the
@@ -285,20 +293,14 @@ function removeRefusal(
  * message it already queued, and the broker may refuse the question.
  */
 const SEND_REFUSALS: ReadonlyMap<string, string> = new Map([
+  ...[...CHANGED_AGENT, "The headless helper changed; no message was sent. Inspect it again."].map(
+    (sentence) => [sentence, "HERDR_STALE_TARGET"] as const,
+  ),
+  [CALLER_IS_TARGET, "HERDR_SEND_SELF"],
+  [SELECTED_BY_NAME, "HERDR_UNKNOWN_AGENT"],
   ...[
-    "The agent PID or session changed. Inspect it and use the current identity.",
-    "No current Pi identity in this terminal. Inspect it before acting.",
-    "The agent is no longer asleep; inspect it again",
-    "The headless helper changed; no message was sent. Inspect it again.",
-  ].map((sentence) => [sentence, "HERDR_STALE_TARGET"] as const),
-  ["Do not manage the calling Pi through its own Herdr agent tool.", "HERDR_SEND_SELF"],
-  [
-    "The selector resolved through a display name. Use the stable terminal id from agent.list.",
-    "HERDR_UNKNOWN_AGENT",
-  ],
-  ...[
-    "The caller placement or core connection changed. Inspect Herdr before retrying.",
-    "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying.",
+    CALLER_CHANGED,
+    CALLER_UNCHECKED,
     "This machine's layout is unavailable. Try again when it reconnects.",
     "The agent was interrupted during startup. Inspect its recovered session before resuming or closing it.",
     "The agent was interrupted during startup. Inspect its recovered session before sending.",
@@ -334,22 +336,18 @@ const bareSentence = (reason: string): string =>
  * reach them as an unknown outcome.
  */
 const DISPATCH_REFUSALS: ReadonlySet<string> = new Set([
-  "The caller placement or core connection changed. Inspect Herdr before retrying.",
-  "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying.",
-  "Do not manage the calling Pi through its own Herdr agent tool.",
+  CALLER_CHANGED,
+  CALLER_UNCHECKED,
+  CALLER_IS_TARGET,
 ]);
 /**
  * The refusal behind the App's answer to a message for `terminal`, or undefined when nothing proves
  * that the message was not delivered.
  */
 function sendRefusal(source: string, terminal: string, reason: string): ResourceError | undefined {
-  const sentence = bareSentence(reason);
-  // The App looks the terminal up first, as it does before closing one.
-  const code = reason.startsWith(`${UNINSPECTABLE}${terminal}: `)
-    ? reason.includes(NO_TERMINAL)
-      ? "HERDR_UNKNOWN_AGENT"
-      : "HERDR_SEND_REFUSED"
-    : SEND_REFUSALS.get(sentence);
+  const code =
+    lookupRefusal(terminal, reason, "HERDR_SEND_REFUSED") ??
+    SEND_REFUSALS.get(bareSentence(reason));
   if (!code) return undefined;
   const advice: Partial<Record<string, string>> = {
     HERDR_STALE_TARGET: `The agent in ${terminal} changed since your last read; read ${source} again before sending. `,
