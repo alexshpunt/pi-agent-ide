@@ -184,6 +184,8 @@ export async function failedJobs(
   return failures;
 }
 
+/** The error lines of each blocking failed job. A log that cannot be read, such as an expired one,
+ * leaves a line that says so: a notice must not wait for it. */
 export async function failureLogs(
   client: CiGithubClient,
   repository: CiRepository,
@@ -193,17 +195,27 @@ export async function failureLogs(
   const result: CiFailure[] = [];
   for (const { job } of details) {
     if (job.name.toLowerCase().includes("non-blocking")) continue;
-    const log = await client.request(
-      "GET",
-      `${repoPath(repository)}/actions/jobs/${job.id}/logs`,
-      undefined,
-      signal,
-    );
-    const errors = new TextDecoder()
-      .decode(log.bytes)
-      .split(/\r?\n/)
-      .filter((line) => /(?:##\[error\]|\berror\b|\bfail(?:ed|ure)\b)/i.test(line))
-      .slice(-30);
+    let errors: string[];
+    try {
+      const log = await client.request(
+        "GET",
+        `${repoPath(repository)}/actions/jobs/${job.id}/logs`,
+        undefined,
+        signal,
+      );
+      errors = new TextDecoder()
+        .decode(log.bytes)
+        .split(/\r?\n/)
+        .filter((line) => /(?:##\[error\]|\berror\b|\bfail(?:ed|ure)\b)/i.test(line))
+        .slice(-30);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      console.warn(
+        `CI job log unreadable: ${repository.owner}/${repository.name} job ${job.id}`,
+        error,
+      );
+      errors = ["The job log could not be read"];
+    }
     result.push({ job, errors });
   }
   return result;

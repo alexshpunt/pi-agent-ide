@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { emptyCiState, reconcileCiState, type CiRun, type CiTransition } from "./ci-state.ts";
+import {
+  emptyCiState,
+  reconcileCiState,
+  type CiReconciliation,
+  type CiRun,
+  type CiState,
+  type CiTransition,
+} from "./ci-state.ts";
 import { deployNoticeKind } from "./deploy-summary.ts";
 import {
   compareCi,
@@ -7,6 +14,7 @@ import {
   failureLogs,
   listRuns,
   reconcileCi,
+  type CiChange,
   type CiFailure,
   type CiGithubClient,
   type CiRepository,
@@ -35,8 +43,30 @@ export interface BrokerOptions {
 }
 
 const failures = new Set(["failure", "timed_out", "startup_failure"]);
+// Full run lists cost several GitHub requests, and all agents share the rate limit.
+const historyReadsPerConnection = 3;
 const alarmProject = ":alarms";
 const keyOf = (repo: CiRepository) => `${repo.owner}/${repo.name}`.toLowerCase();
+
+/** An incomplete history cannot prove that all workflows are green. A reported red stays red:
+ * the passing runs are stored, so the next failure is new, and a complete history still reports
+ * the recovery. */
+function withoutUnprovenGreen(previous: CiState, result: CiReconciliation): CiReconciliation {
+  if (result.state.status !== "green") return result;
+  const status = previous.status === "red" ? "red" : "unknown";
+  return { state: { ...result.state, status }, transition: null };
+}
+
+interface DetailedRun {
+  run: ApiRun;
+  details: CiFailure[];
+}
+
+interface RunHistory {
+  runs: DetailedRun[];
+  complete: boolean;
+}
+
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
@@ -141,6 +171,23 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       ? failedJobs(options.client, repo, run.id, run.run_attempt, options.signal)
       : [];
 
+  /** The commits since the last green head, or undefined when GitHub does not give them: the
+   * notice is sent without them, because a throw here would reconnect the stream on every retry. */
+  async function changesSinceGreen(
+    route: RepositoryRoute,
+    lastGreen: string,
+    head: string,
+  ): Promise<CiChange[] | undefined> {
+    if (lastGreen === head) return [];
+    try {
+      return await compareCi(options.client, route, lastGreen, head, options.signal);
+    } catch (error) {
+      if (options.signal.aborted) throw error;
+      console.warn(`CI broker comparison failed: ${route.owner}/${route.name}`, error);
+      return undefined;
+    }
+  }
+
   async function message(
     route: RepositoryRoute,
     branch: BranchRecord,
@@ -149,10 +196,9 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     details: CiFailure[],
   ): Promise<string> {
     const name = `${route.owner}/${route.name}`;
-    const changes =
-      branch.lastGreen && branch.lastGreen !== run.head_sha
-        ? await compareCi(options.client, route, branch.lastGreen, run.head_sha, options.signal)
-        : [];
+    const changes = branch.lastGreen
+      ? await changesSinceGreen(route, branch.lastGreen, run.head_sha)
+      : [];
     const lines = [
       `CI ${transition.kind === "red" ? "red" : "green again"}: ${name} ${branch.branch}`,
       `Head: ${run.head_sha}`,
@@ -170,10 +216,10 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       if (!details.length)
         for (const failure of transition.newFailures) lines.push(`Failed: ${failure.name}`);
     }
-    lines.push(
-      branch.lastGreen ? `Since last green (${branch.lastGreen}):` : "Last green is unknown:",
-    );
-    for (const change of changes) {
+    if (!branch.lastGreen) lines.push("Last green is unknown:");
+    else if (changes) lines.push(`Since last green (${branch.lastGreen}):`);
+    else lines.push(`Since last green (${branch.lastGreen}): the changes could not be read`);
+    for (const change of changes ?? []) {
       if (!change.pullRequests.length)
         lines.push(`  Commit ${change.commit.sha} ${change.commit.commit.message.split("\n")[0]}`);
       for (const pr of change.pullRequests)
@@ -182,12 +228,18 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     return lines.join("\n");
   }
 
+  async function withDetails(repo: CiRepository, runs: ApiRun[]): Promise<DetailedRun[]> {
+    const detailed: DetailedRun[] = [];
+    for (const run of runs) detailed.push({ run, details: await detailsFor(repo, run) });
+    return detailed;
+  }
+
   async function applyRuns(
     state: BrokerState,
     route: RepositoryRoute,
     branchName: string,
     head: string,
-    runs: ApiRun[],
+    runs: DetailedRun[],
     complete: boolean,
     replaceSnapshot = false,
   ): Promise<PendingCi | undefined> {
@@ -197,24 +249,27 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       old?.branch === branchName
         ? old
         : { branch: branchName, head, state: emptyCiState(), complete: false };
-    const normalized: CiRun[] = [];
-    const detailMap = new Map<number, CiFailure[]>();
-    for (const run of runs) {
-      const details = await detailsFor(route, run);
-      detailMap.set(run.id, details);
-      normalized.push(normalRun(run, details));
-    }
-    const result = reconcileCiState(branch.state, normalized, replaceSnapshot && complete);
-    // An incomplete initial page cannot prove that all workflows are green.
-    if (!complete && !branch.complete && result.state.status === "green") {
-      result.state.status = "unknown";
-      result.transition = null;
-    }
+    const reconciled = reconcileCiState(
+      branch.state,
+      runs.map(({ run, details }) => normalRun(run, details)),
+      replaceSnapshot && complete,
+    );
+    const result =
+      complete || branch.complete ? reconciled : withoutUnprovenGreen(branch.state, reconciled);
     const transition = result.transition;
+    // A run list and its webhooks arrive out of order, so a notice names only a run that the
+    // state keeps. The run of an event comes after its history: the last match is the latest news.
+    const kept = runs.filter(({ run }) =>
+      result.state.workflows.some(
+        (item) => item.runId === run.id && item.runAttempt === run.run_attempt,
+      ),
+    );
     const representative =
-      runs.find((run) =>
-        transition?.newFailures.some((f) => f.workflowId === String(run.workflow_id)),
-      ) ?? runs.at(-1);
+      kept.findLast((item) =>
+        transition?.newFailures.some((f) => f.workflowId === String(item.run.workflow_id)),
+      ) ??
+      kept.at(-1) ??
+      runs.at(-1);
     let pending: PendingCi | undefined;
     if (transition && representative)
       pending = withPending(
@@ -223,15 +278,10 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
         await message(
           route,
           branch,
-          representative,
+          representative.run,
           transition,
           transition.kind === "red"
-            ? await failureLogs(
-                options.client,
-                route,
-                detailMap.get(representative.id) ?? [],
-                options.signal,
-              )
+            ? await failureLogs(options.client, route, representative.details, options.signal)
             : [],
         ),
         { kind: transition.kind, repository: keyOf(route) },
@@ -244,7 +294,54 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     return pending;
   }
 
+  // Reads since the last reconciliation, which reads every bound repository anyway.
+  const historyReads = new Map<string, number>();
+
+  /** The run list of a repository that the last reconciliation did not complete, such as one
+   * bound after it. A failed read is not an error: the event still applies on its own. */
+  async function readHistory(route: RepositoryRoute, branchName: string): Promise<RunHistory> {
+    const unread: RunHistory = { runs: [], complete: false };
+    const key = keyOf(route);
+    const reads = historyReads.get(key) ?? 0;
+    if (reads >= historyReadsPerConnection) return unread;
+    historyReads.set(key, reads + 1);
+    const name = `${route.owner}/${route.name}`;
+    try {
+      const page = await listRuns(options.client, route, branchName, options.signal);
+      const runs = await withDetails(route, page.runs);
+      if (page.truncated) console.warn(`CI broker history incomplete: ${name}`);
+      return { runs, complete: !page.truncated };
+    } catch (error) {
+      if (options.signal.aborted) throw error;
+      console.warn(`CI broker history read failed: ${name}`, error);
+      return unread;
+    }
+  }
+
+  async function applyCompletedRun(
+    state: BrokerState,
+    route: RepositoryRoute,
+    branchName: string,
+    run: ApiRun,
+  ): Promise<PendingCi | undefined> {
+    const previous = state.branches[keyOf(route)];
+    const known = previous?.branch === branchName && previous.complete;
+    const completed = { run, details: await detailsFor(route, run) };
+    if (known) return applyRuns(state, route, branchName, run.head_sha, [completed], true);
+    const history = await readHistory(route, branchName);
+    return applyRuns(
+      state,
+      route,
+      branchName,
+      run.head_sha,
+      [...history.runs, completed],
+      history.complete,
+      true,
+    );
+  }
+
   async function reconcile(): Promise<void> {
+    historyReads.clear();
     const currentRoutes = await routes();
     const snapshots = await reconcileCi(options.client, currentRoutes, options.signal);
     console.log(`CI broker reconciliation: one GraphQL query, ${snapshots.length} repositories`);
@@ -261,7 +358,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
         route,
         snapshot.branch,
         snapshot.head,
-        page.runs,
+        await withDetails(route, page.runs),
         !page.truncated,
         true,
       );
@@ -400,15 +497,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
               run.status === "completed" &&
               (run.conclusion === "success" || failures.has(run.conclusion ?? ""))
             ) {
-              const previous = state.branches[keyOf(route)];
-              pending = await applyRuns(
-                state,
-                route,
-                event.defaultBranch,
-                run.head_sha,
-                [run],
-                previous?.complete ?? false,
-              );
+              pending = await applyCompletedRun(state, route, event.defaultBranch, run);
             }
           }
           if (
@@ -462,7 +551,10 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
                   },
                 ]
               : [];
-            const result = reconcileCiState(branch.state, [normalRun(run, details)]);
+            const reconciled = reconcileCiState(branch.state, [normalRun(run, details)]);
+            const result = branch.complete
+              ? reconciled
+              : withoutUnprovenGreen(branch.state, reconciled);
             if (result.transition)
               pending = withPending(
                 state,
