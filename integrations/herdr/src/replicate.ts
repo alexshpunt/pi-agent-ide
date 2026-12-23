@@ -1721,14 +1721,11 @@ export class ReplicaWatcher {
           continue;
         }
         const nextReportedError = errorKey(value);
-        const ended = value
-          ? undefined
-          : await this.service.retainedExit(target.listed).catch(() => undefined);
         const accepted = await this.deliver(
           replica,
           owner,
           signal,
-          { ...epoch(), target: noticeTarget(epoch().target, ended) },
+          { ...epoch(), target: noticeTarget(epoch().target, observations[0].identity) },
           renderReport(),
           {
             ...(target.listed === replica.terminal ? {} : { currentTerminal: target.listed }),
@@ -1834,31 +1831,14 @@ export class ReplicaWatcher {
     const identity = retained?.session
       ? { session: retained.session, ...(retained.pid !== undefined && { pid: retained.pid }) }
       : replica.identity;
+    // An ended Pi has no identity to read ownership by: the App reads its terminal without one.
+    const expected = !retained && identity?.pid ? identity : undefined;
     let current: Ownership | undefined;
     while (!signal.aborted && owner === this.owner()) {
       try {
-        current = await ownership(
-          this.service,
-          terminal,
-          "read",
-          identity?.pid ? identity : undefined,
-        );
+        current = await ownership(this.service, terminal, "read", expected);
         break;
       } catch {
-        // An ended Pi has no identity to read ownership by: the App reads its terminal without one,
-        // and where it does not, the recorded follow is what remains.
-        if (retained) {
-          const read = await ownership(this.service, terminal, "read", undefined).catch(
-            () => undefined,
-          );
-          if (read?.owner) current = read;
-          else if (replica.identity && replica.ownerTerminal)
-            current = {
-              owner: { session: owner, terminal: replica.ownerTerminal },
-              revision: replica.revision ?? 0,
-            };
-          if (current) break;
-        }
         try {
           const latest = await this.service.inspect(`herdr:${terminal}`);
           if (identity && latest.session !== identity.session) return "stop";

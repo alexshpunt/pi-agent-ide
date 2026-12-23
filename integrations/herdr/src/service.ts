@@ -199,7 +199,7 @@ const SELF_LOOKUP_MS = 3000;
 const SELF_TTL_MS = 60_000;
 /** App refusals that mean the agent's Pi or session differs from the last read. */
 const staleIdentity = /PID or session changed|stale|identity.*changed|No current Pi identity/iu;
-/** App refusals of agent.remove that mean the terminal holds no Pi and cannot be inspected. */
+/** App refusals that mean the terminal holds no Pi or cannot be inspected. */
 const goneTerminal = /No current Pi identity|^Cannot inspect /u;
 /** Agents see only the code, so each refusal the App makes before ending the terminal gets its own. */
 function removeFailure(source: string, terminal: string, reason: string): ResourceError {
@@ -751,9 +751,9 @@ export class HerdrService {
       tracked ? null : undefined,
       receipts,
     );
-    const ended = value as (AgentLifecycle & { terminal?: string; pid?: unknown }) | null;
-    if (ended?.exited === true && ended.terminal === target.terminal && !ended.pid) {
-      const reason = exitReason(ended.exit);
+    const lifecycle = value as (AgentLifecycle & { terminal?: string; pid?: unknown }) | null;
+    if (lifecycle?.exited === true && lifecycle.terminal === target.terminal && !lifecycle.pid) {
+      const reason = exitReason(lifecycle.exit);
       throw failure(
         "HERDR_AGENT_EXITED",
         source,
@@ -1469,7 +1469,7 @@ export class HerdrService {
     } catch (error) {
       if (error instanceof ResourceError) throw error;
       // The App cannot inspect a terminal that ended with its Pi, and nothing runs in it.
-      if (exited && error instanceof Error && error.message.startsWith("Cannot inspect ")) return;
+      if (exited && error instanceof Error && goneTerminal.test(error.message)) return;
       throw failure(
         "HERDR_DELETE_FAILED",
         source,
