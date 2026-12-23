@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HerdrService, subtreeEffect } from "#herdr/service.ts";
+import { HerdrService, subtreeEffect, subtreeSummary } from "#herdr/service.ts";
 import { trackedBridge } from "./fixtures/exited-helper.ts";
 
 type Reply = () => unknown;
@@ -231,6 +231,8 @@ describe("closing a Herdr subtree", () => {
           : { terminal: "m/t8", action: "failed", code, effect: "not-applied" },
       );
       expect(result.complete).toBe(gone);
+      // The summary names the refusal once.
+      expect(subtreeSummary(result).split(code)).toHaveLength(gone ? 1 : 2);
       expect(subtreeEffect(result)).toBe(gone ? "applied" : "not-applied");
       expect(unsettled).toEqual([]);
     },

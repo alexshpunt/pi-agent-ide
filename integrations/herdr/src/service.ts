@@ -228,25 +228,28 @@ const SELF_TTL_MS = 60_000;
  * layout are not listed: the App also writes them after it ended the terminal.
  */
 const REMOVE_REFUSALS: readonly (readonly [sentence: string, code: string])[] = [
-  ["The agent PID or session changed. Inspect it and use the current identity.", "STALE_TARGET"],
-  ["No current Pi identity in this terminal. Inspect it before acting.", "STALE_TARGET"],
-  ["The agent is no longer asleep; inspect it again", "STALE_TARGET"],
-  ["Do not manage the calling Pi through its own Herdr agent tool.", "DELETE_SELF"],
+  [
+    "The agent PID or session changed. Inspect it and use the current identity.",
+    "HERDR_STALE_TARGET",
+  ],
+  ["No current Pi identity in this terminal. Inspect it before acting.", "HERDR_STALE_TARGET"],
+  ["The agent is no longer asleep; inspect it again", "HERDR_STALE_TARGET"],
+  ["Do not manage the calling Pi through its own Herdr agent tool.", "HERDR_DELETE_SELF"],
   [
     "Remove only an agent in its own single-pane tab; split tabs and unrelated panes are preserved.",
-    "DELETE_SPLIT_TAB",
+    "HERDR_DELETE_SPLIT_TAB",
   ],
   [
     "The selector resolved through a display name. Use the stable terminal id from agent.list.",
-    "UNKNOWN_AGENT",
+    "HERDR_UNKNOWN_AGENT",
   ],
   [
     "The caller placement or core connection changed. Inspect Herdr before retrying.",
-    "DELETE_REFUSED",
+    "HERDR_DELETE_REFUSED",
   ],
   [
     "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying.",
-    "DELETE_REFUSED",
+    "HERDR_DELETE_REFUSED",
   ],
 ];
 /** How the App begins its refusal to look up a terminal it holds nothing to inspect in. */
@@ -255,7 +258,7 @@ const UNINSPECTABLE = "Cannot inspect ";
 function refusalCode(terminal: string, reason: string): string | undefined {
   // The App looks the terminal up first; it fails here for a closed one and for an unreachable core.
   if (reason.startsWith(`${UNINSPECTABLE}${terminal}: `))
-    return reason.includes("terminal not found") ? "UNKNOWN_AGENT" : "DELETE_REFUSED";
+    return reason.includes("terminal not found") ? "HERDR_UNKNOWN_AGENT" : "HERDR_DELETE_REFUSED";
   return REMOVE_REFUSALS.find(([sentence]) => reason.startsWith(sentence))?.[1];
 }
 /**
@@ -270,11 +273,11 @@ function removeRefusal(
   const code = refusalCode(terminal, reason);
   if (!code) return undefined;
   const messages: Partial<Record<string, string>> = {
-    STALE_TARGET: `The agent in ${terminal} changed since your last read; read it again.`,
-    DELETE_SELF: "Do not close your own terminal.",
-    UNKNOWN_AGENT: `No Pi agent at ${source}. Read herdr: for the current agents.`,
+    HERDR_STALE_TARGET: `The agent in ${terminal} changed since your last read; read it again.`,
+    HERDR_DELETE_SELF: "Do not close your own terminal.",
+    HERDR_UNKNOWN_AGENT: `No Pi agent at ${source}. Read herdr: for the current agents.`,
   };
-  return failure(`HERDR_${code}`, source, messages[code] ?? appReason(reason) ?? reason);
+  return failure(code, source, messages[code] ?? appReason(reason) ?? reason);
 }
 /** What a failed agent.remove says in the App's own words, with its record when the bridge kept one. */
 function removeReply(error: unknown): { reason: string; request?: string } {
@@ -1734,11 +1737,13 @@ export class HerdrService {
           return { ...base, action: "already-gone" };
         }
         const failed = refusal ?? (error instanceof ResourceError ? error : undefined);
+        const text = refusal?.message ?? appReason(reason) ?? reason;
         return {
           ...base,
           action: "failed",
           ...(failed && { code: failed.code }),
-          reason: refusal?.message ?? appReason(reason) ?? reason,
+          // The summary shows the code beside the reason, so the reason does not repeat it.
+          reason: failed ? text.replace(`${failed.code}: `, "") : text,
           effect: failed?.effect === "not-applied" ? "not-applied" : "unknown",
         };
       }
@@ -1837,7 +1842,7 @@ export type SubtreeStep = {
   terminal: string;
   name: string | null;
   action: "closed" | "released" | "already-gone" | "failed" | "skipped";
-  /** Why a close failed, as a delete of that agent alone would name it. */
+  /** The error code of a failed close; absent when the bridge gave only a text. */
   code?: string;
   reason?: string;
   effect?: "not-applied" | "unknown";
