@@ -52,6 +52,9 @@ export interface CiChange {
   taskIds: string[];
 }
 
+/** A job whose name says that its failure does not fail the commit. */
+export const isNonBlocking = (jobName: string) => jobName.toLowerCase().includes("non-blocking");
+
 export const repoPath = ({ owner, name }: CiRepository) =>
   `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
 
@@ -194,7 +197,7 @@ export async function failureLogs(
 ): Promise<CiFailure[]> {
   const result: CiFailure[] = [];
   for (const { job } of details) {
-    if (job.name.toLowerCase().includes("non-blocking")) continue;
+    if (isNonBlocking(job.name)) continue;
     let errors: string[];
     try {
       const log = await client.request(

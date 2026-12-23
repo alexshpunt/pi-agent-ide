@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { failedJobs, repoPath, type CiGithubClient, type CiRepository } from "./github.ts";
+import {
+  failedJobs,
+  isNonBlocking,
+  repoPath,
+  type CiGithubClient,
+  type CiRepository,
+} from "./github.ts";
 import type { BrokerState, BrokerStore, PendingCi } from "./store.ts";
 
 // A workflow_run chain or another follow-up run appears within seconds of the run before it.
@@ -95,6 +101,9 @@ interface ApiNoticeRun {
 
 type Decision = "wait" | "finished" | "no-run" | "cap" | "unsupported";
 
+/** A completed run of the stream, kept for a request that is still reading its run list. */
+type Arrival = [repository: string, run: ApiNoticeRun];
+
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
@@ -138,6 +147,17 @@ function merge(known: NoticeRun[], seen: NoticeRun[]): NoticeRun[] {
       runs.set(run.id, { ...old, ...run });
   }
   return [...runs.values()].sort((a, b) => a.id - b.id);
+}
+
+/** Take a run of the stream into the request that waits for it. */
+function applyRun(request: NoticeRequest, repository: string, run: ApiNoticeRun): boolean {
+  if (
+    repositoryKey(request.repository) !== repositoryKey(repository) ||
+    (request.kind === "run" ? request.ref !== String(run.id) : request.sha !== run.head_sha)
+  )
+    return false;
+  request.runs = merge(request.runs, [noticeRun(run)]);
+  return true;
 }
 
 const signature = (runs: NoticeRun[]) => runs.map((run) => `${run.id}:${run.attempt}`).join();
@@ -197,6 +217,7 @@ export class CiNotices {
   #allBranches: boolean | undefined;
   #work: Promise<void> = Promise.resolve();
   readonly #queued = new Set<string>();
+  readonly #reading = new Set<Arrival[]>();
   #repositories: { until: number; defaults: Map<string, [string, string]> } | undefined;
 
   constructor(options: NoticesOptions) {
@@ -213,14 +234,9 @@ export class CiNotices {
   /** Apply a completed run of the stream. The caller commits the state. */
   recordRun(state: BrokerState, repository: string, run: unknown): void {
     if (!apiRun(run)) return;
+    for (const arrivals of this.#reading) arrivals.push([repository, run]);
     for (const request of state.requests ?? []) {
-      if (
-        request.sentAt !== undefined ||
-        repositoryKey(request.repository) !== repositoryKey(repository) ||
-        (request.kind === "run" ? request.ref !== String(run.id) : request.sha !== run.head_sha)
-      )
-        continue;
-      request.runs = merge(request.runs, [noticeRun(run)]);
+      if (request.sentAt !== undefined || !applyRun(request, repository, run)) continue;
       delete request.retryAt;
       delete request.retries;
     }
@@ -312,6 +328,17 @@ export class CiNotices {
   }
 
   async #request(input: NoticeInput): Promise<NoticeReply> {
+    // A run may complete after GitHub answered and before the request is stored.
+    const arrivals: Arrival[] = [];
+    this.#reading.add(arrivals);
+    try {
+      return await this.#register(input, arrivals);
+    } finally {
+      this.#reading.delete(arrivals);
+    }
+  }
+
+  async #register(input: NoticeInput, arrivals: Arrival[]): Promise<NoticeReply> {
     const found = await this.#repository(input.repository);
     if (!found)
       return {
@@ -351,6 +378,7 @@ export class CiNotices {
     };
     const [state, stored] = await this.#commit(
       (draft): ["requested" | "already-requested" | "already-delivered", NoticeRequest] => {
+        for (const [repository, run] of arrivals) applyRun(request, repository, run);
         const old = draft.requests?.find((item) => sameTarget(item, input));
         if (old && old.sha === sha) {
           if (old.sentAt === undefined) {
@@ -614,8 +642,34 @@ export class CiNotices {
     return this.#finished(request);
   }
 
+  /** A run that failed only in non-blocking jobs does not fail the commit. */
+  async #failedJobs(
+    request: NoticeRequest,
+    run: NoticeRun,
+  ): Promise<{ lines: string[]; blocking: boolean }> {
+    try {
+      const jobs = await failedJobs(
+        this.#options.client,
+        coordinates(request.repository),
+        run.id,
+        run.attempt,
+        this.#options.signal,
+      );
+      return {
+        lines: jobs.map(
+          ({ job }) =>
+            `  Failed: job "${job.name}" ${run.url}/job/${job.id}${isNonBlocking(job.name) ? " (non-blocking)" : ""}`,
+        ),
+        blocking: !jobs.length || jobs.some(({ job }) => !isNonBlocking(job.name)),
+      };
+    } catch (error) {
+      if (this.#options.signal.aborted) throw error;
+      console.warn(`CI notice job list unreadable: ${request.repository} run ${run.id}`, error);
+      return { lines: ["  The failed jobs could not be read."], blocking: true };
+    }
+  }
+
   async #finished(request: NoticeRequest): Promise<string> {
-    const repository = coordinates(request.repository);
     const lines: string[] = [];
     let blocking = false;
     let passed = false;
@@ -625,27 +679,10 @@ export class CiNotices {
       if (run.conclusion === "success" || run.conclusion === "neutral") passed = true;
       if (run.conclusion === "cancelled") cancelled = true;
       if (!failed.has(run.conclusion ?? "")) continue;
-      try {
-        const jobs = await failedJobs(
-          this.#options.client,
-          repository,
-          run.id,
-          run.attempt,
-          this.#options.signal,
-        );
-        const optional = (name: string) => name.toLowerCase().includes("non-blocking");
-        for (const { job } of jobs)
-          lines.push(
-            `  Failed: job "${job.name}" ${run.url}/job/${job.id}${optional(job.name) ? " (non-blocking)" : ""}`,
-          );
-        if (jobs.length && jobs.every(({ job }) => optional(job.name))) passed = true;
-        else blocking = true;
-      } catch (error) {
-        if (this.#options.signal.aborted) throw error;
-        console.warn(`CI notice job list unreadable: ${request.repository} run ${run.id}`, error);
-        lines.push("  The failed jobs could not be read.");
-        blocking = true;
-      }
+      const jobs = await this.#failedJobs(request, run);
+      lines.push(...jobs.lines);
+      if (jobs.blocking) blocking = true;
+      else passed = true;
     }
     lines.push(...(await this.#movedOn(request)));
     const outcome = blocking ? "failure" : cancelled ? "cancelled" : passed ? "success" : "skipped";

@@ -82,6 +82,8 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
     refs: new Map<string, string>(),
     failListReads: 0,
     listReads: 0,
+    /** A run list is answered only after this, with what it held when asked. */
+    listAnswer: Promise.resolve(),
   };
   const run = (id: number, fields: Partial<Run> = {}): Run => ({
     id,
@@ -113,7 +115,9 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
           github.failListReads--;
           throw new Error("fixture read failure");
         }
-        return { data: { workflow_runs: github.runs.filter((item) => item.head_sha === list[1]) } };
+        const runs = structuredClone(github.runs.filter((item) => item.head_sha === list[1]));
+        await github.listAnswer;
+        return { data: { workflow_runs: runs } };
       }
       const jobs = /\/actions\/runs\/(\d+)\/attempts\/\d+\/jobs/.exec(route);
       if (jobs) return { data: { jobs: github.jobs.get(Number(jobs[1])) ?? [] } };
@@ -223,13 +227,14 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
     session: string,
     target?: { kind: "commit" | "pull" | "run"; ref: string },
     repository = "acme/repo",
+    projects = ["p1"],
   ): Promise<NoticeReply> {
     const socket = connect(socketPath);
     socket.setEncoding("utf8");
     try {
       await once(socket, "connect");
       socket.write(
-        `${JSON.stringify({ type: "ci-notice", action, session, projects: ["p1"], repository, target })}\n`,
+        `${JSON.stringify({ type: "ci-notice", action, session, projects, repository, target })}\n`,
       );
       let buffer = "";
       while (!buffer.includes("\n")) buffer += String((await once(socket, "data"))[0]);
@@ -598,7 +603,27 @@ it("offers only default-branch notices until the receiver sends every branch", a
   expect(await w.ask("request", "session-1", pull)).toMatchObject({ state: "requested" });
 });
 
-it("says that the red was already reported to the project for this commit", async () => {
+it("keeps a completion that arrives while the request reads the run list", async () => {
+  const w = await world();
+  w.github.runs = [w.run(1, { status: "in_progress", conclusion: null })];
+  await w.start();
+  const messages = await w.listen("session-1");
+  let answer = () => {};
+  w.github.listAnswer = new Promise((resolve) => (answer = resolve));
+  const reply = w.ask("request", "session-1", commit);
+  await vi.waitFor(() => expect(w.github.listReads).toBe(1), WAIT);
+  w.complete(w.finish(1));
+  await vi.waitFor(async () => {
+    const state = JSON.parse(await readFile(w.stateFile, "utf8")) as BrokerState;
+    expect(state.seq).toBe(1);
+  }, WAIT);
+  answer();
+  expect(await reply).toMatchObject({ state: "requested" });
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
+});
+
+it("marks the message when the project already got the red notice for this commit", async () => {
   const w = await world({ project: true });
   await w.start();
   const project = await w.listen("manager", ["p1"]);
@@ -608,8 +633,10 @@ it("says that the red was already reported to the project for this commit", asyn
   w.complete(red);
   // The project gets its red notice first.
   await vi.waitFor(() => expect(project).toHaveLength(1), WAIT);
-  const messages = await w.listen("session-1");
+  const manager = await w.listen("session-1");
+  const other = await w.listen("session-2");
   await w.ask("request", "session-1", commit);
-  await vi.waitFor(() => expect(messages).toHaveLength(1), WAIT);
-  expect(messages[0].message.split("\n")[0]).toContain("already reported");
+  await w.ask("request", "session-2", commit, "acme/repo", []);
+  await vi.waitFor(() => expect([...manager, ...other]).toHaveLength(2), WAIT);
+  expect(manager[0].message.split("\n")[0]).not.toBe(other[0].message.split("\n")[0]);
 });

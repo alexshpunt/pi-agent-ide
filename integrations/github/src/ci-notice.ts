@@ -70,7 +70,10 @@ function askBroker(
       unavailable(error);
     };
     const abort = () => fail("The CI notice request was cancelled.");
-    const timer = setTimeout(() => fail("The CI broker did not answer in time."), timeout);
+    const timer = setTimeout(
+      () => fail("The CI broker did not answer in time. Repeating adds no second request."),
+      timeout,
+    );
     signal?.addEventListener("abort", abort);
     socket.setEncoding("utf8");
     socket.on("connect", () =>
@@ -225,7 +228,7 @@ export class CiNoticeClient {
     const reply = await this.#ask("request", address, signal);
     const { source } = address;
     if (!reply.ok)
-      return { source, refused: true, text: `CI notice not requested: ${reply.error}` };
+      return { source, refused: true, text: `CI notice request failed: ${reply.error}` };
     const open = reply.address ?? source;
     const what = `${address.repository} commit ${reply.sha}${address.target?.kind === "pull" ? ` (PR #${address.target.ref})` : ""}`;
     if (reply.state === "already-delivered")
@@ -264,7 +267,7 @@ export class CiNoticeClient {
     const reply = await this.#ask("cancel", address, signal);
     const { source } = address;
     if (!reply.ok)
-      return { source, refused: true, text: `CI notice not cancelled: ${reply.error}` };
+      return { source, refused: true, text: `CI notice cancel failed: ${reply.error}` };
     this.done(reply.address ?? source);
     return {
       source,

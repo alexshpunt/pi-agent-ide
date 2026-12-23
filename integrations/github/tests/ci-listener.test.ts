@@ -208,6 +208,11 @@ it.each(["startup", "reload"])(
       expect(test.sendMessage).not.toHaveBeenCalled();
       test.setIdle(true);
       await vi.advanceTimersByTimeAsync(1_000);
+      // Delivery first reads the session file, which can take any number of event-loop turns.
+      // Wait in real time without vi.waitFor, which would also move the faked clock.
+      const deadline = performance.now() + 2_000;
+      while (test.sendMessage.mock.calls.length === 0 && performance.now() < deadline)
+        await new Promise(setImmediate);
       for (let i = 0; i < 20; i++) await new Promise(setImmediate);
       expect(test.sendMessage).toHaveBeenCalledTimes(1);
       expect(test.sendMessage).toHaveBeenCalledWith(

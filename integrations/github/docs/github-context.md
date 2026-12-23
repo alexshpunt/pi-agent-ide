@@ -16,9 +16,9 @@ Do not poll checks or set a timer to wait for CI. Where the local [event broker]
 - `github://owner/repo/pulls/<number>/ci-notice`: every run of the pull request's head at the time of the request.
 - `github://owner/repo/actions/runs/<id>/ci-notice`: that run only.
 
-A commit, pull request or run card shows its address on a `CI notice:` line when a notice can be requested. Read shows the request and Delete cancels it. A commit with no run after 10 minutes and CI that runs for 48 hours end with a message that says so. A repeat of an open or delivered request adds no second message.
+A commit, pull request or run card and the result of a merge show the address on a `CI notice:` line when a notice can be requested. Read shows the request and Delete cancels it. A commit with no run after 10 minutes and CI that runs for 48 hours end with a message that says so. A repeat of an open or delivered request adds no second message.
 
-The request is refused, and nothing is registered, without a broker, for a repository outside the GitHub App installation, and in a session a later message cannot wake (print or JSON mode). The request needs no connection of the session and no approval.
+The request is refused, and nothing is registered, without a broker, for a repository outside the GitHub App installation, and in a session a later message cannot wake (print or JSON mode). While the broker's event receiver reports only default branches, pull requests and other branches are refused too. The request needs no connection of the session and no approval.
 
 ## Projects
 

@@ -30,6 +30,12 @@ type OpenNotices = {
   requests: { address: string; sha: string; requestedAt: number }[];
 };
 
+function isOpenNotice(value: unknown): value is OpenNotices["requests"][number] {
+  if (!value || typeof value !== "object") return false;
+  const { address, sha, requestedAt } = value as Record<string, unknown>;
+  return typeof address === "string" && typeof sha === "string" && typeof requestedAt === "number";
+}
+
 function parseEvent(line: string): CiEvent | OpenNotices | undefined {
   let value: unknown;
   try {
@@ -41,7 +47,7 @@ function parseEvent(line: string): CiEvent | OpenNotices | undefined {
   const event = value as Record<string, unknown>;
   if (event.type === "ci-notice-open")
     return Array.isArray(event.requests)
-      ? { type: event.type, requests: event.requests as OpenNotices["requests"] }
+      ? { type: event.type, requests: event.requests.filter(isOpenNotice) }
       : undefined;
   if (
     event.type !== "ci" ||
