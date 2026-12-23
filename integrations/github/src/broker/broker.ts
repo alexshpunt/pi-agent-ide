@@ -238,11 +238,17 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     if (!branch.lastGreen) lines.push("Last green is unknown:");
     else if (changes) lines.push(`Since last green (${branch.lastGreen}):`);
     else lines.push(`Since last green (${branch.lastGreen}): the changes could not be read`);
+    const listed = new Set<number>();
     for (const change of changes ?? []) {
       if (!change.pullRequests.length)
         lines.push(`  Commit ${change.commit.sha} ${change.commit.commit.message.split("\n")[0]}`);
-      for (const pr of change.pullRequests)
-        lines.push(`  PR #${pr.number} ${change.taskIds.join(", ")} ${pr.title}`);
+      for (const pr of change.pullRequests) {
+        // A PR of several commits comes once per commit.
+        if (listed.has(pr.number)) continue;
+        listed.add(pr.number);
+        const ids = change.taskIds.filter((id) => !new RegExp(`\\b${id}\\b`, "i").test(pr.title));
+        lines.push([`  PR #${pr.number}`, ids.join(", "), pr.title].filter(Boolean).join(" "));
+      }
     }
     return lines.join("\n");
   }

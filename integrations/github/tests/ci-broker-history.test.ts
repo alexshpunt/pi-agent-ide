@@ -31,6 +31,17 @@ function fixtureClient(value: unknown): CiGithubClient {
   return value as CiGithubClient;
 }
 
+function pull(number: number, title: string, branch: string) {
+  return {
+    number,
+    title,
+    html_url: `https://github.com/acme/repo/pull/${number}`,
+    head: { ref: branch },
+    merged_at: "2026-01-01T00:00:00Z",
+  };
+}
+type FakePull = ReturnType<typeof pull>;
+
 /** GitHub as the broker reads it: workflows and their runs, with a switchable listing. */
 function fakeGithub() {
   const github = {
@@ -42,6 +53,8 @@ function fakeGithub() {
     head: "head",
     /** The `base...head` of every commit comparison the broker asked for. */
     compared: [] as string[],
+    /** The commits every comparison answers, each with the merged PRs that contain it. */
+    changes: [] as { sha: string; message: string; pulls: FakePull[] }[],
     /** Job logs have expired and the commit comparison is refused. */
     noticeReadsFail: false,
   };
@@ -64,7 +77,16 @@ function fakeGithub() {
       if (route.includes("/compare/")) {
         github.compared.push(decodeURIComponent(route.split("/compare/")[1].split("?")[0]));
         if (github.noticeReadsFail) throw new Error("fixture: comparison refused");
-        return { data: { total_commits: 0, commits: [] } };
+        const commits = github.changes.map(({ sha, message }) => ({
+          sha,
+          commit: { message },
+          html_url: `https://github.com/acme/repo/commit/${sha}`,
+        }));
+        return { data: { total_commits: commits.length, commits } };
+      }
+      if (route.includes("/pulls?")) {
+        const change = github.changes.find(({ sha }) => route.includes(`/commits/${sha}/`));
+        return { data: change?.pulls ?? [] };
       }
       throw new Error(`Unexpected route ${route}`);
     },
@@ -184,6 +206,8 @@ async function startBroker() {
 }
 
 const notices = (state: BrokerState) => state.pending.map((event) => event.kind);
+const changeList = (message: string) =>
+  message.split("\n").filter((line) => /^ {2}(PR #|Commit )/.test(line));
 const branch = (state: BrokerState) => state.branches["acme/repo"];
 
 let broker: Awaited<ReturnType<typeof startBroker>>;
@@ -197,6 +221,30 @@ beforeEach(async () => {
 afterEach(async () => {
   await broker.stop();
   vi.restoreAllMocks();
+});
+
+describe("CI broker changes since the last green commit", () => {
+  it("lists each PR once, with its task ID once, and keeps commits without a PR", async () => {
+    await broker.complete(run(1, "success"));
+    const several = pull(1281, "Keep the queue short", "lpt-3100");
+    const named = pull(1282, "LPT-3108: read a CI notice", "lpt-3108");
+    broker.github.changes = [
+      { sha: "a1", message: "one", pulls: [several] },
+      { sha: "a2", message: "Direct commit\n\nIts body", pulls: [] },
+      { sha: "a3", message: "two", pulls: [several] },
+      { sha: "a4", message: "three", pulls: [named] },
+      { sha: "a5", message: "four", pulls: [several] },
+    ];
+    await broker.complete(run(2, "failure"));
+    const state = await broker.complete(run(3, "success"));
+
+    const listed = [
+      "  PR #1281 LPT-3100 Keep the queue short",
+      "  Commit a2 Direct commit",
+      "  PR #1282 LPT-3108: read a CI notice",
+    ];
+    expect(state.pending.map((event) => changeList(event.message))).toEqual([listed, listed]);
+  });
 });
 
 describe("CI broker history of a repository bound after its start", () => {
