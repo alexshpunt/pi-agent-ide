@@ -42,8 +42,13 @@ export function emptyCiState(): CiState {
   return { status: "unknown", workflows: [] };
 }
 
+/** The stand-in workflow of receiver deploys, whose runs GitHub does not list. */
+export const deployWorkflowId = -1;
+
 const failingConclusions = new Set(["failure", "timed_out", "startup_failure"]);
 const passingConclusions = new Set(["success"]);
+/** A run that did nothing on purpose does not speak against its commit. */
+const harmlessConclusions = new Set(["skipped", "neutral"]);
 
 function eligible(run: CiRun): boolean {
   return (
@@ -54,7 +59,8 @@ function eligible(run: CiRun): boolean {
   );
 }
 
-function newer(a: CiRun, b: CiRun): boolean {
+/** Whether `a` is the later run: by creation, which follows the pushes, then by attempt. */
+export function newer(a: CiRun, b: CiRun): boolean {
   if (a.runId === b.runId) return a.runAttempt > b.runAttempt;
   const timeOrder = Date.parse(a.createdAt) - Date.parse(b.createdAt);
   return timeOrder === 0 || Number.isNaN(timeOrder) ? a.runId > b.runId : timeOrder > 0;
@@ -87,7 +93,9 @@ export function reconcileCiState(
 ): CiReconciliation {
   const snapshotIds = new Set(runs.filter(eligible).map((run) => run.workflowId));
   const workflows = replaceSnapshot
-    ? state.workflows.filter((run) => run.workflowId === "-1" || snapshotIds.has(run.workflowId))
+    ? state.workflows.filter(
+        (run) => run.workflowId === String(deployWorkflowId) || snapshotIds.has(run.workflowId),
+      )
     : [...state.workflows];
   for (const run of runs) {
     if (!eligible(run)) continue;
@@ -106,6 +114,14 @@ export function reconcileCiState(
     transition = { kind: "green", failures, newFailures: [] };
   }
   return { state: { status, workflows }, transition };
+}
+
+/** Whether the runs of one commit prove it green: every one has finished, none was cancelled or
+ * failed in a blocking job, and at least one passed. */
+export function provesGreen(runs: CiRun[]): boolean {
+  const judged = (run: CiRun) =>
+    eligible(run) || (run.status === "completed" && harmlessConclusions.has(run.conclusion ?? ""));
+  return runs.every(judged) && reconcileCiState(emptyCiState(), runs).state.status === "green";
 }
 
 export function processCiRun(state: CiState, run: CiRun): CiReconciliation {

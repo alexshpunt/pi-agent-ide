@@ -38,12 +38,16 @@ function fakeGithub() {
     workflows: [1],
     listing: "ok" as "ok" | "fails" | "truncated",
     listReads: 0,
+    /** The newest commit of the branch, as a reconciliation sees it. */
+    head: "head",
+    /** The `base...head` of every commit comparison the broker asked for. */
+    compared: [] as string[],
     /** Job logs have expired and the commit comparison is refused. */
     noticeReadsFail: false,
   };
   const client = fixtureClient({
     graphql: async () => ({
-      r0: { defaultBranchRef: { name: "develop", target: { oid: "head" } } },
+      r0: { defaultBranchRef: { name: "develop", target: { oid: github.head } } },
     }),
     rest: async (_method: string, route: string) => {
       if (route.includes("/actions/workflows?")) {
@@ -58,6 +62,7 @@ function fakeGithub() {
       if (route.includes("/jobs?"))
         return { data: { jobs: [{ id: 20, name: "test", conclusion: "failure" }] } };
       if (route.includes("/compare/")) {
+        github.compared.push(decodeURIComponent(route.split("/compare/")[1].split("?")[0]));
         if (github.noticeReadsFail) throw new Error("fixture: comparison refused");
         return { data: { total_commits: 0, commits: [] } };
       }
@@ -181,20 +186,20 @@ async function startBroker() {
 const notices = (state: BrokerState) => state.pending.map((event) => event.kind);
 const branch = (state: BrokerState) => state.branches["acme/repo"];
 
-describe("CI broker history of a repository bound after its start", () => {
-  let broker: Awaited<ReturnType<typeof startBroker>>;
-  beforeEach(async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    broker = await startBroker();
-    await broker.bind();
-  });
-  afterEach(async () => {
-    await broker.stop();
-    vi.restoreAllMocks();
-  });
+let broker: Awaited<ReturnType<typeof startBroker>>;
+beforeEach(async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  broker = await startBroker();
+  await broker.bind();
+});
+afterEach(async () => {
+  await broker.stop();
+  vi.restoreAllMocks();
+});
 
+describe("CI broker history of a repository bound after its start", () => {
   it("reads the history once and reports the red run and then green again", async () => {
     const red = await broker.complete(run(1, "failure"));
     expect(branch(red)?.complete).toBe(true);
@@ -324,5 +329,80 @@ describe("CI broker history of a repository bound after its start", () => {
     const green = await broker.complete(run(2, "success"));
     expect(branch(green)?.complete).toBe(true);
     expect(notices(green)).toEqual(["red", "green"]);
+  });
+});
+
+/** A run of `workflow` for the commit of push number `push`. */
+function ofPush(
+  push: number,
+  workflow: number,
+  conclusion: "success" | "failure" | "running",
+): CiRun {
+  const finished = run(push, conclusion === "running" ? "success" : conclusion);
+  return {
+    ...finished,
+    id: push * 10 + workflow,
+    workflow_id: workflow,
+    ...(conclusion === "running" ? { status: "in_progress", conclusion: null } : {}),
+  };
+}
+
+describe("CI broker last green commit", () => {
+  it("keeps the head and the last green commit on a late failure of an older run", async () => {
+    await broker.complete(run(2, "success"));
+
+    const late = await broker.complete(run(1, "failure"));
+    expect(branch(late)).toMatchObject({ head: "sha-2", lastGreen: "sha-2" });
+
+    await broker.complete(run(3, "failure"));
+    expect(broker.github.compared).toEqual(["sha-2...sha-3"]);
+  });
+
+  it("does not take the head for green while its CI still runs at a reconciliation", async () => {
+    broker.github.head = "sha-2";
+    broker.github.runs = [ofPush(2, 1, "running"), ofPush(1, 1, "success")];
+    expect(branch(await broker.reset())?.lastGreen).toBe("sha-1");
+
+    broker.github.runs = [ofPush(1, 1, "success")];
+    const red = await broker.complete(ofPush(2, 1, "failure"));
+    expect(branch(red)?.lastGreen).toBe("sha-1");
+    expect(broker.github.compared).toEqual(["sha-1...sha-2"]);
+  });
+
+  it("waits for every workflow of a commit before it takes the commit for green", async () => {
+    broker.github.workflows = [1, 2];
+    broker.github.head = "sha-2";
+    broker.github.runs = [ofPush(1, 1, "success"), ofPush(1, 2, "success")];
+    await broker.reset();
+
+    broker.github.runs = [ofPush(2, 1, "running"), ...broker.github.runs];
+    const half = await broker.complete(ofPush(2, 2, "success"));
+    expect(branch(half)?.lastGreen).toBe("sha-1");
+    expect(branch(await broker.reset())?.lastGreen).toBe("sha-1");
+
+    broker.github.runs = broker.github.runs.filter((item) => item.status === "completed");
+    const passed = await broker.complete(ofPush(2, 1, "success"));
+    expect(branch(passed)?.lastGreen).toBe("sha-2");
+  });
+
+  it("does not take a deployed commit for green while its CI still runs", async () => {
+    broker.github.head = "sha-2";
+    broker.github.runs = [ofPush(1, 1, "success")];
+    await broker.reset();
+
+    broker.github.runs = [ofPush(2, 1, "running"), ...broker.github.runs];
+    const deployed = await broker.send("receiver_deploy", { sha: "sha-2", status: "succeeded" });
+    expect(branch(deployed)?.lastGreen).toBe("sha-1");
+  });
+
+  it("does not take the replaced version of a deploy for green when its CI failed", async () => {
+    broker.github.runs = [ofPush(1, 1, "failure")];
+
+    const deployed = await broker.send("receiver_deploy", {
+      sha: "sha-2",
+      previousSha: "sha-1",
+      status: "failed",
+    });
+    expect(branch(deployed)?.lastGreen).toBeUndefined();
   });
 });

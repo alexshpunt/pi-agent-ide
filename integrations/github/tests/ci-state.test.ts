@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   emptyCiState,
   processCiRun,
+  provesGreen,
   reconcileCiState,
   type CiRun,
   type CiState,
@@ -137,6 +138,20 @@ describe("working branch CI state", () => {
     expect(
       reconcileCiState(newerRed, [run({ workflowId: "active", runId: 2 })], true).state.status,
     ).toBe("red");
+  });
+
+  it("proves a commit green only when all its runs finished and none was cancelled or failed", () => {
+    const passed = run();
+    const beside = (overrides: Partial<CiRun>) =>
+      provesGreen([passed, run({ workflowId: "other", runId: 2, ...overrides })]);
+    expect(provesGreen([passed])).toBe(true);
+    expect(beside({ conclusion: "skipped" })).toBe(true);
+    expect(beside({ conclusion: "failure", jobs: [failed("non-blocking lint")] })).toBe(true);
+    expect(beside({ status: "in_progress", conclusion: null })).toBe(false);
+    expect(beside({ conclusion: "cancelled" })).toBe(false);
+    expect(beside({ conclusion: "failure", jobs: [failed("test")] })).toBe(false);
+    expect(provesGreen([run({ conclusion: "skipped" })])).toBe(false);
+    expect(provesGreen([])).toBe(false);
   });
 
   it("keeps failures with no identified failing jobs visible", () => {

@@ -27,7 +27,10 @@ export interface PendingCi {
 export interface BranchRecord {
   branch: string;
   head: string;
+  /** The newest commit whose own runs proved it green. */
   lastGreen?: string;
+  /** When the workflows of `lastGreen` started; absent for a commit without runs. */
+  lastGreenAt?: string;
   state: CiState;
   complete: boolean;
 }
