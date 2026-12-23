@@ -1,6 +1,7 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { chmod, lstat, unlink } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import type { NoticeInput, NoticeReply } from "./notices.ts";
 
 export interface GithubEvent {
   seq: number;
@@ -20,7 +21,7 @@ export interface StreamOptions {
   onEvent(event: GithubEvent): Promise<void>;
   onBatch?(): void;
   onReset(reset: { oldestSeq: number; latestSeq: number }): Promise<void>;
-  onConnected(): Promise<void>;
+  onConnected(receiver: { allBranches: boolean }): Promise<void>;
   onDown(error: Error): void;
   onRecovery(): void;
 }
@@ -186,7 +187,9 @@ export async function runEventStream(options: StreamOptions): Promise<void> {
           }
         };
         touch();
-        await options.onConnected();
+        await options.onConnected({
+          allBranches: response.headers.get("x-workflow-run-branches") === "all",
+        });
         await consumeStream(response, options, touch);
         if (isAborted(options.signal)) reason = "shutdown";
         else if (connection.signal.reason === heartbeatTimeout) {
@@ -233,7 +236,14 @@ export interface BrokerClient {
 
 export interface BrokerSocketOptions {
   path: string;
-  onSubscribe(client: BrokerClient, projects: string[], deploy: boolean): void | Promise<void>;
+  onSubscribe(
+    client: BrokerClient,
+    projects: string[],
+    deploy: boolean,
+    session?: string,
+  ): void | Promise<void>;
+  /** One request about a "CI finished" message; the reply goes back on the same connection. */
+  onNotice?(input: NoticeInput): Promise<NoticeReply>;
   onAck(client: BrokerClient, id: string): void | Promise<void>;
   onDeployResult?(
     client: BrokerClient,
@@ -249,14 +259,44 @@ export interface BrokerSocket {
   broadcastPush(message: unknown): void;
   sendDeploy(message: unknown): void;
   hasCiListener(project: string): boolean;
+  sendSession(session: string, message: unknown): void;
   close(): Promise<void>;
+}
+
+const strings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/** A repository, commit or number goes into a GitHub route, so only their own characters pass. */
+function noticeInput(
+  value: Record<string, unknown>,
+): value is Record<string, unknown> & NoticeInput {
+  const { action, session, projects, repository, target } = value;
+  if (action === "offers") return true;
+  if (action !== "request" && action !== "status" && action !== "cancel") return false;
+  if (typeof session !== "string" || !session || !strings(projects) || !record(target))
+    return false;
+  // A name of dots only would change the route.
+  if (
+    typeof repository !== "string" ||
+    !/^[A-Za-z0-9_-]+\/(?!\.+$)[A-Za-z0-9._-]+$/.test(repository)
+  )
+    return false;
+  if (typeof target.ref !== "string") return false;
+  if (target.kind === "commit") return /^[0-9a-f]{40}$/.test(target.ref);
+  return (target.kind === "pull" || target.kind === "run") && /^[1-9][0-9]{0,15}$/.test(target.ref);
 }
 
 /** Local newline-delimited JSON API. Clients subscribe with {type:'subscribe', projects:[...]}, then acknowledge CI messages by ID. */
 export async function createBrokerSocket(options: BrokerSocketOptions): Promise<BrokerSocket> {
   const clients = new Map<
     Socket,
-    { client: BrokerClient; projects: Set<string>; push: boolean; deploy: boolean }
+    {
+      client: BrokerClient;
+      projects: Set<string>;
+      push: boolean;
+      deploy: boolean;
+      session?: string;
+    }
   >();
   const server: Server = createServer((socket) => {
     const client: BrokerClient = {
@@ -264,7 +304,12 @@ export async function createBrokerSocket(options: BrokerSocketOptions): Promise<
         if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`);
       },
     };
-    const state = { client, projects: new Set<string>(), push: false, deploy: false };
+    const state: NonNullable<ReturnType<typeof clients.get>> = {
+      client,
+      projects: new Set<string>(),
+      push: false,
+      deploy: false,
+    };
     clients.set(socket, state);
     let buffer = "";
     let queue = Promise.resolve();
@@ -290,12 +335,18 @@ export async function createBrokerSocket(options: BrokerSocketOptions): Promise<
                   message.projects.every((p: unknown) => typeof p === "string"))) &&
               (message.events === undefined ||
                 (Array.isArray(message.events) &&
-                  message.events.every((event: unknown) => event === "push" || event === "deploy")))
+                  message.events.every(
+                    (event: unknown) => event === "push" || event === "deploy",
+                  ))) &&
+              (message.session === undefined || typeof message.session === "string")
             ) {
+              state.session = message.session;
               state.projects = new Set(message.projects ?? []);
               state.push = Array.isArray(message.events) && message.events.includes("push");
               state.deploy = Array.isArray(message.events) && message.events.includes("deploy");
-              await options.onSubscribe(client, [...state.projects], state.deploy);
+              await options.onSubscribe(client, [...state.projects], state.deploy, state.session);
+            } else if (message.type === "ci-notice" && noticeInput(message) && options.onNotice) {
+              client.send({ type: "ci-notice-reply", ...(await options.onNotice(message)) });
             } else if (
               message.type === "deploy-result" &&
               state.deploy &&
@@ -361,6 +412,10 @@ export async function createBrokerSocket(options: BrokerSocketOptions): Promise<
     sendCi(project, message) {
       for (const { client, projects } of clients.values())
         if (projects.has(project)) client.send(message);
+    },
+    sendSession(session, message) {
+      for (const state of clients.values())
+        if (state.session === session) state.client.send(message);
     },
     hasCiListener(project) {
       return [...clients.values()].some(({ projects }) => projects.has(project));

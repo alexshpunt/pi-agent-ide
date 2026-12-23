@@ -20,6 +20,7 @@ import {
   type ResourceResolver,
 } from "pi-agent-ide/api/resource";
 import { connectCiListener } from "./broker/listener.ts";
+import { CiNoticeClient, parseNoticeAddress, type NoticeResult } from "./ci-notice.ts";
 import { GithubApiResources, isGithubApiResource } from "./api.ts";
 import { GithubContext } from "./context.ts";
 import { textLineAnchors, withTextSourceLine } from "pi-agent-ide/api/text";
@@ -191,6 +192,34 @@ function createContextResolver(contexts: GithubContext): ResourceResolver {
     },
   };
 }
+/** `…/ci-notice`: Read shows the request, Write makes it, Delete cancels it. */
+function createCiNoticeResolver(notices: CiNoticeClient): ResourceResolver {
+  return {
+    id: "github-ci-notice",
+    async tryResolve(source, context) {
+      const address = parseNoticeAddress(source);
+      if (!address) return { kind: "not-handled" };
+      const text = await notices.status(address, context.signal);
+      return {
+        kind: "resolved",
+        resource: { source, read: async () => [{ type: "text", text }] },
+      };
+    },
+  };
+}
+
+/** A refusal is a failed call: nothing was requested or cancelled. */
+function noticeAction(result: NoticeResult) {
+  return {
+    source: result.source,
+    summary: result.text,
+    data: result.refused
+      ? { kind: "github-failure", ok: false, code: "GH_CI_NOTICE", effect: "not-applied" }
+      : { kind: "github-ci-notice", source: result.source },
+    script: { source: result.source },
+  };
+}
+
 const bodyProvenance: ReadHandler = (context) => {
   const state = context.state;
   if (
@@ -242,11 +271,12 @@ export async function registerGithubProvider(
   backend: GithubBackend,
   assets?: GithubAssets,
   boundary?: GithubConnectionBoundary,
+  notices = new CiNoticeClient(pi),
 ): Promise<void> {
   assertGithubMetadataSdk();
   registerGithubSettings(pi);
   await connectGithubMode(pi, (api, mode) =>
-    connectGithubProvider(api, backend, mode, assets, boundary),
+    connectGithubProvider(api, backend, mode, notices, assets, boundary),
   );
 }
 
@@ -254,9 +284,11 @@ async function connectGithubProvider(
   pi: ExtensionAPI,
   backend: GithubBackend,
   mode: "ide" | "standalone",
+  notices: CiNoticeClient,
   assets?: GithubAssets,
   boundary?: GithubConnectionBoundary,
 ): Promise<void> {
+  const noticeResolver = createCiNoticeResolver(notices);
   connectAgentDocumentation(pi, [
     ...(await loadGithubGuides()),
     ...(mode === "standalone"
@@ -353,6 +385,7 @@ async function connectGithubProvider(
       apiVersion: READ_API_VERSION,
       id: "github",
       setup(api) {
+        api.addResolver({ resolver: noticeResolver, priority: -250 });
         api.addResolver({ resolver: contextResolver, priority: -240 });
         api.addResolver({ resolver: apiResolver, priority: -230 });
         if (assetResolver) api.addResolver({ resolver: assetResolver, priority: -220 });
@@ -424,12 +457,26 @@ async function connectGithubProvider(
       apiVersion: TEXT_EDITOR_API_VERSION,
       id: "github",
       setup(api) {
+        // Write and Delete read their target first.
+        api.addResolver({ resolver: noticeResolver, priority: -250 });
         api.addResolver({ resolver: contextResolver, priority: -240 });
         api.addResolver({ resolver: apiResolver, priority: -230 });
         api.addResolver({ resolver, priority: -200 });
+        api.tool("delete").addSemanticHandler({
+          matches(value) {
+            const args = value as { path?: unknown } | null;
+            return typeof args?.path === "string" && !!parseNoticeAddress(args.path);
+          },
+          async execute(context, value) {
+            const address = parseNoticeAddress((value as { path: string }).path);
+            if (!address) throw new ResourceError("GH_INVALID_URI", "github:", "not-applied");
+            return noticeAction(await notices.cancel(address, context.signal));
+          },
+        });
         api.tool("write").addSemanticHandler({
           matches(value) {
             const args = input(value);
+            if (args && parseNoticeAddress(args.path)) return true;
             if (args && apiResources.ownsAction(args.path)) return true;
             const address = args && typedAddress(args.path);
             return (
@@ -441,6 +488,9 @@ async function connectGithubProvider(
             );
           },
           async execute(context, value) {
+            // A CI notice is a question to the local broker: no connection and no approval.
+            const notice = parseNoticeAddress(input(value)?.path ?? "");
+            if (notice) return noticeAction(await notices.request(notice, context.signal));
             const access = await boundary?.capture(context.cwd, context.signal);
             const signal = githubOperationSignal(access, context.signal);
             const args = input(value);
@@ -478,7 +528,7 @@ async function connectGithubProvider(
                 : await backend.perform(address, args.content, context.cwd, signal, approve);
               return {
                 source: receipt.source,
-                summary: `GitHub action applied.\nRead: ${receipt.source}${receipt.url ? `\nURL: ${receipt.url}` : ""}\nRead the returned resource before editing.`,
+                summary: `GitHub action applied.\nRead: ${receipt.source}${receipt.url ? `\nURL: ${receipt.url}` : ""}${"ciNotice" in receipt && receipt.ciNotice ? `\n${receipt.ciNotice}` : ""}\nRead the returned resource before editing.`,
                 data: { kind: "github-action", ...receipt },
                 script: { source: receipt.source },
               };
@@ -498,7 +548,8 @@ async function connectGithubProvider(
 
 /** Authentication and selected identity are local and owned by this Pi session. */
 export default async function githubExtension(pi: ExtensionAPI): Promise<void> {
-  connectCiListener(pi);
+  const notices = new CiNoticeClient(pi);
+  connectCiListener(pi, notices);
   const connections = new GithubConnections();
   const clientFor = (cwd: string) => connections.clientFor(cwd);
   registerGithubAuthCommands(pi, connections);
@@ -510,5 +561,6 @@ export default async function githubExtension(pi: ExtensionAPI): Promise<void> {
     new GithubBackend(clientFor, new GithubCollaboration(clientFor)),
     new GithubAssets((cwd) => connections.credentialsFor(cwd), clientFor),
     connections,
+    notices,
   );
 }

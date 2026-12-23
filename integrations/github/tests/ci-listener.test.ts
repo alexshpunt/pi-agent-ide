@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { connectCiListener } from "#github/broker/listener.ts";
+import { CiNoticeClient } from "#github/ci-notice.ts";
 
 const dirs: string[] = [];
 const servers: Server[] = [];
@@ -65,8 +66,9 @@ async function setup(binding: unknown, pendingEvent?: { id: string; project: str
   const pi = {
     on: (name: string, handler: (...args: never[]) => unknown) => handlers.set(name, handler),
     sendMessage,
+    events: { on: () => {} },
   };
-  connectCiListener(pi as never);
+  connectCiListener(pi as never, new CiNoticeClient(pi as never));
   const handler = (name: string) => {
     const result = handlers.get(name);
     if (!result) throw new Error(`Missing handler: ${name}`);
@@ -95,7 +97,11 @@ async function setup(binding: unknown, pendingEvent?: { id: string; project: str
         mode,
         isIdle: () => idle,
         hasPendingMessages: () => pendingMessages,
-        sessionManager: { getSessionFile: () => (persisted ? sessionFile : undefined) },
+        sessionManager: {
+          getSessionFile: () => (persisted ? sessionFile : undefined),
+          getSessionId: () => "session-1",
+          getEntries: () => [],
+        },
       } as never,
     );
     if (initiallyReady) await ready();
@@ -140,7 +146,9 @@ it("subscribes from a nested directory using the nearest binding", async () => {
   );
   await test.start("tui", true, cwd);
   await vi.waitFor(() =>
-    expect(test.received).toEqual([{ type: "subscribe", projects: ["inner"] }]),
+    expect(test.received).toEqual([
+      { type: "subscribe", projects: ["inner"], session: "session-1" },
+    ]),
   );
   await test.stop();
 });
@@ -160,7 +168,9 @@ it.skipIf(process.platform === "win32")(
     await symlink(actual, link, "dir");
     await test.start("tui", true, link);
     await vi.waitFor(() =>
-      expect(test.received).toEqual([{ type: "subscribe", projects: ["physical"] }]),
+      expect(test.received).toEqual([
+        { type: "subscribe", projects: ["physical"], session: "session-1" },
+      ]),
     );
     await test.stop();
   },
@@ -289,7 +299,9 @@ it("acknowledges a follow-up only after it is present in the session file", asyn
   const test = await setup({ listen: "ci", project: "p1", projects: ["p2", "p1"] });
   await test.start();
   await vi.waitFor(() =>
-    expect(test.received).toEqual([{ type: "subscribe", projects: ["p1", "p2"] }]),
+    expect(test.received).toEqual([
+      { type: "subscribe", projects: ["p1", "p2"], session: "session-1" },
+    ]),
   );
   test.deliver("event-1");
   await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(1));
@@ -328,7 +340,9 @@ it("subscribes to alarms without a project binding", async () => {
   const test = await setup({ listen: ["alarms"] });
   await test.start();
   await vi.waitFor(() =>
-    expect(test.received).toEqual([{ type: "subscribe", projects: [":alarms"] }]),
+    expect(test.received).toEqual([
+      { type: "subscribe", projects: [":alarms"], session: "session-1" },
+    ]),
   );
   test.deliver("alarm-1", ":alarms");
   await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(1));
@@ -397,7 +411,9 @@ it.each([
     delete process.env.HERDR_GUEST;
     await test.start(mode);
     await vi.waitFor(() =>
-      expect(test.received).toEqual([{ type: "subscribe", projects: [project] }]),
+      expect(test.received).toEqual([
+        { type: "subscribe", projects: [project], session: "session-1" },
+      ]),
     );
     await vi.waitFor(() => expect(test.sendMessage).toHaveBeenCalledTimes(1));
     expect(test.pending).toEqual([event]);
@@ -423,7 +439,9 @@ it("subscribes for a persisted Herdr RPC session", async () => {
     const test = await setup({ listen: ["alarms"] });
     await test.start("rpc");
     await vi.waitFor(() =>
-      expect(test.received).toEqual([{ type: "subscribe", projects: [":alarms"] }]),
+      expect(test.received).toEqual([
+        { type: "subscribe", projects: [":alarms"], session: "session-1" },
+      ]),
     );
     await test.stop();
   } finally {

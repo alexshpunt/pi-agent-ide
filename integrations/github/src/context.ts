@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import { GithubApiError } from "./client.ts";
 import { githubJsonText, githubScalarText } from "./api.ts";
+import { ciNoticeLine } from "./ci-notice.ts";
 import type { GithubClientProvider } from "./backend.ts";
 
 /** A readonly context view. Original file bytes stay separate from its readable presentation. */
@@ -214,6 +215,24 @@ function parse(source: string): Address | undefined {
   };
 }
 
+/** The `CI notice:` address of a card that shows one commit or one workflow run. */
+async function noticeLine(
+  address: Address,
+  route: string,
+  result: unknown,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  if (Array.isArray(result) || !result || typeof result !== "object") return undefined;
+  const item = result as Data;
+  if (address.kind === "commit" && typeof item.sha === "string")
+    return ciNoticeLine(address.owner, address.repo, "commit", item.sha, signal);
+  const run = /\/actions\/runs\/(\d+)$/.exec(new URL(route, origin).pathname)?.[1];
+  if (address.kind !== "actions" || !run || item.id !== Number(run)) return undefined;
+  // A pull request run is never of the default branch.
+  const otherBranch = item.event === "pull_request";
+  return ciNoticeLine(address.owner, address.repo, "run", run, signal, otherBranch);
+}
+
 /** Linked readonly views and verified browser URL resolution, using only the existing App client. */
 export class GithubContext {
   constructor(readonly client: GithubClientProvider) {}
@@ -348,9 +367,16 @@ export class GithubContext {
     const pull = await this.#pr(address, cwd, signal);
     const head = object(pull.head, address.source);
     const headSha = commitSha(head.sha, address.source);
+    const notice = await ciNoticeLine(
+      address.owner,
+      address.repo,
+      "pull",
+      positive(pull.number, address.source),
+      signal,
+    );
     return {
       source: address.source,
-      content: `# GitHub PR checks\nResource: ${address.source}\nPR: ${bodyLink(address, `pulls/${pull.number}`)}\nHead SHA: ${headSha}\nCheck runs: ${api(address, `/commits/${headSha}/check-runs`)}\nCommit status: ${api(address, `/commits/${headSha}/status`)}\nWorkflows: ${api(address, "/actions/workflows")}\nWorkflow runs: ${api(address, `/actions/runs?${new URLSearchParams({ head_sha: headSha })}`)}\n\nRead each linked resource separately. No check or workflow was executed.`,
+      content: `# GitHub PR checks\nResource: ${address.source}\nPR: ${bodyLink(address, `pulls/${pull.number}`)}\nHead SHA: ${headSha}\n${notice ? `${notice}\n` : ""}Check runs: ${api(address, `/commits/${headSha}/check-runs`)}\nCommit status: ${api(address, `/commits/${headSha}/status`)}\nWorkflows: ${api(address, "/actions/workflows")}\nWorkflow runs: ${api(address, `/actions/runs?${new URLSearchParams({ head_sha: headSha })}`)}\n\nRead each linked resource separately. No check or workflow was executed.`,
     };
   }
 
@@ -562,6 +588,8 @@ export class GithubContext {
           `Read: ${api(address, `/${collection === "check_suites" || route.includes("/check-suites") ? "check-suites" : "check-runs"}/${positive(item.id, address.source)}`)}`,
         );
     }
+    const notice = await noticeLine(address, route, result, signal);
+    if (notice) lines.splice(3, 0, notice);
     if (continuation) lines.push("", "Coverage: incomplete.", `Next page: ${continuation}`);
     else if (collection || Array.isArray(result))
       lines.push("", "Coverage: this page is complete.");
