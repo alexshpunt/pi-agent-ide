@@ -651,10 +651,20 @@ export class HerdrService {
     return result as T;
   }
   /**
-   * The refusal behind a failed agent.remove, if it is one. The App keeps a failed request and reports
-   * it later as an interrupted one; a refusal is answered here and did nothing, so its record is
-   * acknowledged.
+   * The refusal that `classify` reads in the App's answer to a failed request. The App keeps a failed
+   * request and reports it later as an interrupted one; a refusal is answered here and did nothing,
+   * so its record is acknowledged.
    */
+  private async settledRefusal(
+    error: unknown,
+    classify: (reason: string) => ResourceError | undefined,
+  ): Promise<ResourceError | undefined> {
+    const { reason, request } = appReply(error);
+    const refusal = classify(reason);
+    if (refusal) await this.settleRecord(request);
+    return refusal;
+  }
+  /** The refusal behind a failed agent.remove, if it is one. */
   private async refusedRemoval(
     source: string,
     terminal: string,
@@ -662,15 +672,9 @@ export class HerdrService {
   ): Promise<ResourceError | undefined> {
     // The bridge already says so when the request was not submitted.
     if (error instanceof ResourceError && error.code !== "HERDR_OUTCOME_UNKNOWN") return undefined;
-    const { reason, request } = appReply(error);
-    const refusal = removeRefusal(source, terminal, reason);
-    if (refusal) await this.settleRecord(request);
-    return refusal;
+    return this.settledRefusal(error, (reason) => removeRefusal(source, terminal, reason));
   }
-  /**
-   * agent.send, with an answer that proves nothing was delivered reported as a refusal. Its record is
-   * acknowledged, as for a refused removal.
-   */
+  /** agent.send, with an answer that proves nothing was delivered reported as a refusal. */
   private async deliver(
     source: string,
     terminal: string,
@@ -682,21 +686,21 @@ export class HerdrService {
     } catch (error) {
       // Only the App's own answer counts: an untyped transport error may resemble one.
       if (!(error instanceof ResourceError) || error.code !== "HERDR_OUTCOME_UNKNOWN") throw error;
-      const { reason, request } = appReply(error);
-      const refusal = sendRefusal(source, terminal, reason);
-      if (!refusal) throw error;
-      await this.settleRecord(request);
-      throw refusal;
+      const refusal = await this.settledRefusal(error, (reason) =>
+        sendRefusal(source, terminal, reason),
+      );
+      throw refusal ?? error;
     }
   }
   /** The refusal behind a failed park, restore or forget that the App never dispatched. */
   async refusedBeforeDispatch(source: string, error: unknown): Promise<ResourceError | undefined> {
     if (!(error instanceof ResourceError) || error.code !== "HERDR_OUTCOME_UNKNOWN")
       return undefined;
-    const { reason, request } = appReply(error);
-    if (!DISPATCH_REFUSALS.has(bareSentence(reason))) return undefined;
-    await this.settleRecord(request);
-    return failure("HERDR_PARK_REFUSED", source, `Nothing changed. App: ${appReason(reason)}`);
+    return this.settledRefusal(error, (reason) =>
+      DISPATCH_REFUSALS.has(bareSentence(reason))
+        ? failure("HERDR_PARK_REFUSED", source, `Nothing changed. App: ${appReason(reason)}`)
+        : undefined,
+    );
   }
   private async settleRecord(request: string | undefined): Promise<void> {
     const recovery = this.bridge()?.recovery;
