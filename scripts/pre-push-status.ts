@@ -4,12 +4,33 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const API = "https://api.github.com/repos/alexshpunt/pi-agent-ide";
 const ATTEMPTS = 61;
 const INTERVAL_MS = 10_000;
+const UNKNOWN_COMMIT_MESSAGE = "No commit found for SHA";
 
 type PublishOptions = {
   fetcher?: typeof fetch;
   wait?: (ms: number) => Promise<void>;
   attempts?: number;
 };
+
+/** GitHub's `message` from an error answer, if its body has a readable one. */
+async function errorMessage(response: Response): Promise<string | undefined> {
+  const body = (await response.json().catch(() => undefined)) as { message?: unknown } | undefined;
+  return typeof body?.message === "string" ? body.message : undefined;
+}
+
+/**
+ * Return for a lookup answer that means the pushed commit has not reached GitHub yet:
+ * 404, or a 422 that says so. Throw for any other failure.
+ */
+async function assertCommitPending(response: Response): Promise<void> {
+  if (response.status === 404) return;
+
+  // 422 also covers permanent errors, so only the message tells them apart.
+  const message = response.status === 422 ? await errorMessage(response) : undefined;
+  if (message?.includes(UNKNOWN_COMMIT_MESSAGE)) return;
+
+  throw new Error(`Commit lookup failed: HTTP ${response.status}${message ? `: ${message}` : ""}`);
+}
 
 /** Wait for GitHub to receive a checked revision, then record its successful gate. */
 export async function publishGateStatus(
@@ -38,7 +59,7 @@ export async function publishGateStatus(
       found = true;
       break;
     }
-    if (response.status !== 404) throw new Error(`Commit lookup failed: HTTP ${response.status}`);
+    await assertCommitPending(response);
     if (attempt + 1 < attempts) await wait(INTERVAL_MS);
   }
   if (!found) throw new Error("The checked revision did not appear on GitHub");
