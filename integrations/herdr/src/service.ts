@@ -929,7 +929,7 @@ export class HerdrService {
     terminal: string;
     identity: AgentIdentity | undefined;
     revision?: number;
-    ended?: AgentLifecycle;
+    ended?: AgentLifecycle & { session?: string | null };
   }> {
     const owner = this.owner();
     const key = this.watchedKey(terminal) ?? terminal;
@@ -1430,22 +1430,24 @@ export class HerdrService {
       );
     await this.refuseLiveChildren(source, terminal, receipts, ended !== undefined);
     let result: { exit?: AgentExit } | null | undefined;
-    try {
-      result = await this.command(
-        "agent.remove",
-        { terminal, ...identity },
-        source,
-        null,
-        receipts,
-      );
-    } catch (error) {
-      if (error instanceof ResourceError) throw error;
-      const reason = error instanceof Error ? error.message : String(error);
-      // A terminal that ended with its Pi has nothing left to close: ending the follow is the delete.
-      if (!ended || ended.state === "live" || !goneTerminal.test(reason))
+    // A finished terminal whose Pi the App no longer names has nothing left to close: ending the follow
+    // is the delete. The App would refuse the request, and a refusal of a tracked request reads as an
+    // unknown outcome, so it is not sent.
+    if (ended?.state === "finished" && !ended.session) result = ended;
+    else
+      try {
+        result = await this.command(
+          "agent.remove",
+          { terminal, ...identity },
+          source,
+          null,
+          receipts,
+        );
+      } catch (error) {
+        if (error instanceof ResourceError) throw error;
+        const reason = error instanceof Error ? error.message : String(error);
         throw removeFailure(source, target.terminal, reason);
-      result = ended;
-    }
+      }
     // The resource handler closes the follow (and persists its logical key).
     // Only unattached launch pins are cleaned up here.
     if (!this.watchedKey(target.terminal)) this.unadopt(target.terminal, owner);
