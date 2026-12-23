@@ -3,6 +3,7 @@
  * App and made neutral. The App keeps the terminal record, but agent.list omits it, it has no Pi
  * identity left, and the requests that need one are refused.
  */
+import type { OwnershipReport } from "#herdr/ownership-events.ts";
 export const finishedSummary = (terminal: string) => ({
   exit: { kind: "code" as const, code: 1 },
   exited: true,
@@ -44,3 +45,14 @@ export const staleOwnership = "The target Pi changed; inspect it again before ch
 /** agent.remove of a terminal that no longer has a Pi identity. */
 export const removeRefusal =
   "No current Pi identity in this terminal. Inspect it before acting.";
+
+/**
+ * agent.ownership.report about a finished terminal whose Pi label is gone: the App has no Pi there to
+ * compare with, so it admits only a notice that names none, at the launch revision.
+ */
+export const admitFinished = ({ target, revision }: OwnershipReport) => ({
+  state:
+    target.session === null && target.pid == null && revision === 0
+      ? ("persisted" as const)
+      : ("refused" as const),
+});

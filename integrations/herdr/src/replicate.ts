@@ -124,6 +124,8 @@ export interface Replica {
   reminded?: boolean;
   reportedError?: string;
   restored: boolean;
+  /** The saved receipts hold its exit notice: nothing is pending until it is active again. */
+  exitReported?: boolean;
   root?: string;
   active?: string;
   ownerTerminal?: string;
@@ -401,6 +403,19 @@ export function replicaAssignment(name: string, task: string): string {
 
 type Ownership = { owner: { terminal: string; session: string } | null; revision: number };
 type Identity = { pid: number; session: string };
+
+/**
+ * How a notice names a helper that ended. The App compares a named Pi with the label its terminal
+ * kept, so for a finished terminal that lost the label it admits only a notice that names no Pi.
+ */
+function noticeTarget(
+  target: OwnershipReport["target"],
+  ended: { state?: string; session?: string | null } | undefined,
+): OwnershipReport["target"] {
+  return ended?.state === "finished" && !ended.session
+    ? { terminal: target.terminal, root: target.root, session: null }
+    : target;
+}
 
 async function ownership(
   service: AgentWaiter["service"],
@@ -785,6 +800,7 @@ export class ReplicaWatcher {
           replica.wakeFailure = details.wakeFailure;
         } else if (replica) {
           replica.after = typeof details.signature === "string" ? details.signature : undefined;
+          replica.exitReported = details.status === "exited";
           replica.transferBaseline = undefined;
           replica.idleSince = typeof details.idleSince === "number" ? details.idleSince : undefined;
           replica.reminded = details.reminded === true;
@@ -863,6 +879,7 @@ export class ReplicaWatcher {
               replica.reminded = false;
               replica.transferBaseline = undefined;
               replica.after = undefined;
+              replica.exitReported = false;
             }
           }
         }
@@ -936,6 +953,7 @@ export class ReplicaWatcher {
       status: "following",
       statusSince: Date.now(),
       wakes: null,
+      exitReported: replica.exitReported,
     });
     if (admitted && epoch) {
       const { terminal, root, session, pid } = epoch.target;
@@ -1274,7 +1292,7 @@ export class ReplicaWatcher {
         if (await relocated()) return "changed";
         // A Pi that ended has no identity to read ownership by, and never will, whether it left a shell
         // or finished its terminal: waiting for the read would hold its exit notice back for good.
-        // Ownership cannot have moved to someone else since, as only a live Pi can be claimed.
+        // The App checks the owner and revision again before it admits that notice.
         if (await this.service.retainedExit(terminal).catch(() => undefined)) return true;
         if (await gone().catch(() => false)) return false;
         try {
@@ -1703,11 +1721,14 @@ export class ReplicaWatcher {
           continue;
         }
         const nextReportedError = errorKey(value);
+        const ended = value
+          ? undefined
+          : await this.service.retainedExit(target.listed).catch(() => undefined);
         const accepted = await this.deliver(
           replica,
           owner,
           signal,
-          epoch(),
+          { ...epoch(), target: noticeTarget(epoch().target, ended) },
           renderReport(),
           {
             ...(target.listed === replica.terminal ? {} : { currentTerminal: target.listed }),
@@ -1724,6 +1745,8 @@ export class ReplicaWatcher {
         );
         if (!accepted) {
           activity.resumed = wasResumed;
+          // The App may never admit a notice about an ended terminal; do not spin on it.
+          if (final) await sleep(this.waiter.timing.pollMs, signal);
           continue;
         }
         this.exitKnown(replica.terminal);
@@ -1822,13 +1845,19 @@ export class ReplicaWatcher {
         );
         break;
       } catch {
-        // An ended Pi has no identity to read ownership by; the recorded follow is what remains.
-        if (retained && replica.identity && replica.ownerTerminal) {
-          current = {
-            owner: { session: owner, terminal: replica.ownerTerminal },
-            revision: replica.revision ?? 0,
-          };
-          break;
+        // An ended Pi has no identity to read ownership by: the App reads its terminal without one,
+        // and where it does not, the recorded follow is what remains.
+        if (retained) {
+          const read = await ownership(this.service, terminal, "read", undefined).catch(
+            () => undefined,
+          );
+          if (read?.owner) current = read;
+          else if (replica.identity && replica.ownerTerminal)
+            current = {
+              owner: { session: owner, terminal: replica.ownerTerminal },
+              revision: replica.revision ?? 0,
+            };
+          if (current) break;
         }
         try {
           const latest = await this.service.inspect(`herdr:${terminal}`);
@@ -1850,7 +1879,7 @@ export class ReplicaWatcher {
     )
       return "stop";
     const epoch = {
-      target: { terminal, root, ...(identity ?? { session: null }) },
+      target: noticeTarget({ terminal, root, ...(identity ?? { session: null }) }, retained),
       revision: current.revision,
     };
     const follow = this.follows.get(replica.terminal);

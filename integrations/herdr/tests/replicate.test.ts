@@ -21,6 +21,7 @@ import { helperPendingItem } from "#herdr/pending.ts";
 import type { AgentExit } from "#herdr/timeline.ts";
 import type { PendingItem } from "#herdr/pending.ts";
 import {
+  admitFinished,
   descendantsRefusal,
   finishedInspect,
   finishedSummary,
@@ -367,35 +368,73 @@ function pendingOf(h: ReturnType<typeof harness>): PendingItem[] {
 }
 
 describe("a helper whose Pi exited", () => {
-  const helper = (): Fake => ({
-    terminal: "t9",
-    status: "working",
-    reply: "x",
-    listed: true,
-    answers: true,
-  });
+  /** A helper of an App that takes ownership reports; `reports` holds the notices it admitted. */
+  function helper(reports: OwnershipReport[] = []) {
+    const replica = {
+      terminal: "t9",
+      status: "working",
+      reply: "x",
+      listed: true,
+      answers: true,
+      async ownershipReport(report: OwnershipReport): Promise<Receipt> {
+        const receipt: Receipt = replica.finished ? admitFinished(report) : { state: "persisted" };
+        if (receipt.state === "persisted") reports.push(report);
+        return receipt;
+      },
+    } as Fake & { ownershipReport(report: OwnershipReport): Promise<Receipt> };
+    return replica;
+  }
   const followed = (h: ReturnType<typeof harness>) =>
     until(() => h.entries.some((item) => item.customType === "herdr-helper-identity"));
   /** Follow a working helper, end its Pi with its terminal and wait for the notice. */
   async function exitedHelper() {
-    const replica = helper();
+    const reports: OwnershipReport[] = [];
+    const replica = helper(reports);
     const h = harness(replica);
     h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
     await followed(h);
     await until(() => pendingOf(h)[0]?.state === "working");
     replica.finished = true;
-    await until(() => h.sent.length > 0);
-    return { replica, h };
+    await until(() => reports.length > 0);
+    return { replica, h, reports };
   }
 
   it("delivers the exit notice once and then stops counting as pending", async () => {
-    const { h } = await exitedHelper();
+    const { h, reports } = await exitedHelper();
     try {
-      expect(h.sent[0].details).toMatchObject({ status: "exited", final: true });
+      expect(reports[0].report.details).toMatchObject({ status: "exited", final: true });
       await until(() => pendingOf(h).length === 0);
       await settle();
-      expect(h.sent).toHaveLength(1);
+      expect(reports).toHaveLength(1);
       expect(h.watcher.count).toBe(1);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("does not report the exit again after the owner reloads", async () => {
+    const { h, reports } = await exitedHelper();
+    await until(() => pendingOf(h).length === 0);
+    const branch = [
+      {
+        type: "custom",
+        customType: "herdr-helper-tamed",
+        data: { terminal: "t9", name: "r", owner: "owner" },
+      },
+      ...h.entries.map((entry) => ({ ...entry, type: "custom" })),
+      { type: "custom_message", customType: REPLICA_MESSAGE, details: reports[0].report.details },
+    ];
+    try {
+      h.watcher.restore({
+        cwd: "/repo",
+        ui: { setStatus() {} },
+        sessionManager: { getBranch: () => branch, getEntries: () => branch },
+      } as never);
+      await settle();
+      await settle();
+      expect(reports).toHaveLength(1);
+      expect(pendingOf(h)).toEqual([]);
+      await h.service.remove("herdr:t9");
     } finally {
       h.watcher.stopAll();
     }
@@ -403,8 +442,9 @@ describe("a helper whose Pi exited", () => {
 
   it("stays pending until its exit notice is delivered", async () => {
     const replica = helper();
+    const admit = replica.ownershipReport;
     let accept = false;
-    replica.ownershipReport = async () => ({ state: accept ? "persisted" : "refused" });
+    replica.ownershipReport = async (report) => (accept ? admit(report) : { state: "refused" });
     const h = harness(replica);
     try {
       h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
@@ -421,11 +461,12 @@ describe("a helper whose Pi exited", () => {
   });
 
   it("is reported and not pending when it exited while the owner reloaded", async () => {
-    const replica: Fake = { ...helper(), finished: true };
     const reports: OwnershipReport[] = [];
+    const replica: Fake = { ...helper(reports), finished: true };
     replica.ownershipReport = async (report) => {
-      reports.push(report);
-      return { state: "persisted" };
+      const receipt = admitFinished(report);
+      if (receipt.state === "persisted") reports.push(report);
+      return receipt;
     };
     const h = harness(replica);
     try {
@@ -436,7 +477,6 @@ describe("a helper whose Pi exited", () => {
           restored: true,
           identity: { pid: 7, session: "replica-session" },
           revision: 0,
-          ownerTerminal: "t1",
         },
         "/repo",
       );
