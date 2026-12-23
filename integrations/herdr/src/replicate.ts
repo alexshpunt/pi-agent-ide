@@ -1510,7 +1510,8 @@ export class ReplicaWatcher {
             )
               return;
             const follow = this.follows.get(replica.terminal);
-            if (follow?.controller.signal === signal) {
+            // An unreadable state is no sign of a new Pi, so a reported exit stands.
+            if (follow?.controller.signal === signal && !follow.exitReported) {
               enterStatus(follow, "following");
               follow.wakes = null;
             }
@@ -1790,6 +1791,7 @@ export class ReplicaWatcher {
               idleSince,
               reminded,
               reportedError,
+              exitReported: this.follows.get(replica.terminal)?.exitReported,
             },
             cwd,
           );

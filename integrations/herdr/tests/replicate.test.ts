@@ -63,6 +63,10 @@ type Fake = {
   finished?: boolean;
   /** Live agents a finished helper still owns, as agent.descendants reports them. */
   ownsLive?: boolean;
+  /** Bridge commands the App does not answer for now. */
+  unanswered?: ReadonlySet<string>;
+  /** Called at each bridge command, to watch what the owner holds meanwhile. */
+  onCommand?: () => void;
   inspectFailures?: number;
   ownershipReadFailures?: number;
   bridgeUnavailable?: boolean;
@@ -112,6 +116,8 @@ function harness(
           commands.push(name);
           calls.push({ name, args });
           const replica = helpers.find((helper) => helper.terminal === args.terminal) ?? primary;
+          replica.onCommand?.();
+          if (replica.unanswered?.has(name)) throw new Error("fixture: the App does not answer");
           if (name === "agent.helper-locate") {
             if (replica.locateUnsupported) throw new Error("Unsupported Herdr bridge command");
             if (
@@ -482,6 +488,70 @@ describe("a helper whose Pi exited", () => {
       await settle();
       expect(reports).toHaveLength(1);
       await h.service.remove("herdr:t9");
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  /** Enough bridge commands to pass the waiter's limit of failed polls. */
+  const manyCommands = async (h: ReturnType<typeof harness>) => {
+    const before = h.commands.length;
+    await until(() => h.commands.length > before + 200);
+  };
+  /** How often the owner counted pending work at a bridge command from now on. */
+  const countPending = (replica: Fake, h: ReturnType<typeof harness>) => {
+    const seen = { pending: 0 };
+    replica.onCommand = () => (seen.pending += pendingOf(h).length);
+    return seen;
+  };
+  const everyRead = ["agent.list", "agent.inspect", "agent.ownership"];
+
+  it.each([
+    ["its timeline", ["agent.inspect"]],
+    ["any read", everyRead],
+  ])("stays done while the App does not answer %s and after it does", async (_, unanswered) => {
+    const { replica, h, reports } = await exitedHelper();
+    try {
+      await until(() => pendingOf(h).length === 0);
+      const seen = countPending(replica, h);
+      replica.unanswered = new Set(unanswered);
+      await manyCommands(h);
+      replica.unanswered = undefined;
+      await manyCommands(h);
+      expect(seen.pending).toBe(0);
+      expect(pendingOf(h)).toEqual([]);
+      expect(reports).toHaveLength(1);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("stays done when the owner reloads while the App does not answer", async () => {
+    const { replica, h, reports } = await exitedHelper();
+    await until(() => pendingOf(h).length === 0);
+    const branch = [
+      {
+        type: "custom",
+        customType: "herdr-helper-tamed",
+        data: { terminal: "t9", name: "r", owner: "owner" },
+      },
+      ...h.entries.map((entry) => ({ ...entry, type: "custom" })),
+      { type: "custom_message", customType: REPLICA_MESSAGE, details: reports[0].report.details },
+    ];
+    try {
+      replica.unanswered = new Set(everyRead);
+      h.watcher.restore({
+        cwd: "/repo",
+        ui: { setStatus() {} },
+        sessionManager: { getBranch: () => branch, getEntries: () => branch },
+      } as never);
+      const seen = countPending(replica, h);
+      await manyCommands(h);
+      replica.unanswered = undefined;
+      await manyCommands(h);
+      expect(seen.pending).toBe(0);
+      expect(pendingOf(h)).toEqual([]);
+      expect(reports).toHaveLength(1);
     } finally {
       h.watcher.stopAll();
     }
