@@ -462,12 +462,8 @@ describe("a helper whose Pi exited", () => {
 
   it("is reported and not pending when it exited while the owner reloaded", async () => {
     const reports: OwnershipReport[] = [];
-    const replica: Fake = { ...helper(reports), finished: true };
-    replica.ownershipReport = async (report) => {
-      const receipt = admitFinished(report);
-      if (receipt.state === "persisted") reports.push(report);
-      return receipt;
-    };
+    const replica = helper(reports);
+    replica.finished = true;
     const h = harness(replica);
     try {
       h.watcher.follow(
