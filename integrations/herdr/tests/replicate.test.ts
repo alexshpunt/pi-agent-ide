@@ -165,6 +165,7 @@ function harness(
                 : finishedInspect(replica.terminal);
             if (name === "agent.ownership") {
               if (args.expected) throw new Error(staleOwnership);
+              if (replica.holdReply) await replica.holdReply(name, args);
               return { owner: { terminal: "t1", session: owner }, revision: replica.revision ?? 0 };
             }
             if (name === "agent.descendants") {
@@ -553,6 +554,22 @@ describe("a helper whose Pi exited", () => {
       expect(await next.service.remove("herdr:t9")).toEqual({ kind: "code", code: 1 });
       expect(next.commands).not.toContain("agent.remove");
       expect(reports).toHaveLength(1);
+    } finally {
+      next.watcher.stopAll();
+    }
+  });
+
+  it("is deleted when the follow verifies it while the delete is checking it", async () => {
+    const { replica, entries } = await reportedExit();
+    const next = reloaded(replica, entries);
+    // The first ownership read is the delete's: the restored follow is still finding the helper.
+    const read = holdReply(replica, "agent.ownership", "read");
+    const removed = next.service.remove("herdr:t9");
+    try {
+      await read.held;
+      await until(() => next.service.watchedKey("t9") !== undefined);
+      read.resume();
+      await expect(removed).resolves.toEqual({ kind: "code", code: 1 });
     } finally {
       next.watcher.stopAll();
     }
