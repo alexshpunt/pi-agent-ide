@@ -95,7 +95,7 @@ async function exchange(...requests: object[]): Promise<unknown[]> {
   }
 }
 
-const notice = (id: string, message = "mirror sync failed", project = PROJECT) => ({
+const notice = (id: string, message = "nightly backup failed", project = PROJECT) => ({
   type: "project-notice",
   id,
   project,
@@ -169,7 +169,7 @@ async function listen(project: string) {
 
 it("keeps a notice across a restart for the manager of its project and delivers it once", async () => {
   const id = randomUUID();
-  const request = notice(id, "mirror sync failed\nsince an hour");
+  const request = notice(id, "nightly backup failed\nsince an hour");
   await submit(request);
   await restartBroker();
   const unrelated = await listen(OTHER_PROJECT);

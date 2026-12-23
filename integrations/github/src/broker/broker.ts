@@ -492,15 +492,9 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       serial(async () => {
         if (acceptedBefore(store.state, id, clock())) return;
         const state = clone();
-        const pending: PendingCi = {
-          type: "ci",
-          id,
-          project,
-          message,
-          createdAt: Date.now(),
-          source: "local",
-        };
-        state.pending.push(pending);
+        const pending = withPending(state, project, message);
+        pending.id = id;
+        pending.source = "local";
         await commit(state, pending);
       }),
     onSubscribe: (client: BrokerClient, projects: string[], deploy: boolean, session?: string) =>
