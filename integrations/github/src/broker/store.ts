@@ -13,7 +13,8 @@ export interface PendingCi {
   message: string;
   createdAt?: number;
   kind?: "red" | "green" | "skipped";
-  source?: "deploy";
+  /** "local" is a notice of a local service: its text is free and it never raises an alarm. */
+  source?: "deploy" | "local";
   repository?: string;
   unheardSince?: number;
   unheardNotified?: boolean;
@@ -44,6 +45,8 @@ export interface BrokerState {
   requests?: NoticeRequest[];
   /** The commit of the last red notice by repository and project. */
   redNotices?: Partial<Record<string, string>>;
+  /** When each local notice was acknowledged, by its id, to answer a repeat without a delivery. */
+  localAcks?: Partial<Record<string, number>>;
 }
 
 /** An atomic state file commits the stream cursor together with derived state and pending messages. */

@@ -234,6 +234,14 @@ export interface BrokerClient {
   send(message: unknown): void;
 }
 
+/** A notice of a local service for the manager of a project. */
+export interface ProjectNotice {
+  /** Chosen by the sender; a repeat of an accepted one delivers nothing. */
+  id: string;
+  project: string;
+  message: string;
+}
+
 export interface BrokerSocketOptions {
   path: string;
   onSubscribe(
@@ -244,6 +252,8 @@ export interface BrokerSocketOptions {
   ): void | Promise<void>;
   /** One request about a "CI finished" message; the reply goes back on the same connection. */
   onNotice?(input: NoticeInput): Promise<NoticeReply>;
+  /** Stores the notice durably before it resolves; the acknowledgement follows. */
+  onProjectNotice?(notice: ProjectNotice): Promise<void>;
   onAck(client: BrokerClient, id: string): void | Promise<void>;
   onDeployResult?(
     client: BrokerClient,
@@ -284,6 +294,37 @@ function noticeInput(
   if (typeof target.ref !== "string") return false;
   if (target.kind === "commit") return /^[0-9a-f]{40}$/.test(target.ref);
   return (target.kind === "pull" || target.kind === "run") && /^[1-9][0-9]{0,15}$/.test(target.ref);
+}
+
+const LOWERCASE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MAX_NOTICE_BYTES = 4096;
+
+const uuid = (value: unknown): value is string =>
+  typeof value === "string" && LOWERCASE_UUID.test(value);
+
+/** The notice of a `project-notice` request, or why the request is refused. */
+function parseProjectNotice(value: Record<string, unknown>): ProjectNotice | string {
+  const { id, project, message } = value;
+  if (!uuid(id)) return "id is not a lowercase UUID";
+  if (!uuid(project)) return "project is not a lowercase UUID";
+  if (typeof message !== "string" || !message.trim()) return "message is blank or not a string";
+  if (Buffer.byteLength(message) > MAX_NOTICE_BYTES)
+    return `message is longer than ${MAX_NOTICE_BYTES} bytes`;
+  return { id, project, message };
+}
+
+/** An invalid request is answered and keeps its connection, so the sender learns why. */
+async function answerProjectNotice(
+  value: Record<string, unknown>,
+  accept: (notice: ProjectNotice) => Promise<void>,
+): Promise<unknown> {
+  const notice = parseProjectNotice(value);
+  if (typeof notice === "string") {
+    const id = typeof value.id === "string" ? value.id : null;
+    return { type: "project-notice-refused", id, reason: notice };
+  }
+  await accept(notice);
+  return { type: "project-notice-ack", id: notice.id };
 }
 
 /** Local newline-delimited JSON API. Clients subscribe with {type:'subscribe', projects:[...]}, then acknowledge CI messages by ID. */
@@ -347,6 +388,8 @@ export async function createBrokerSocket(options: BrokerSocketOptions): Promise<
               await options.onSubscribe(client, [...state.projects], state.deploy, state.session);
             } else if (message.type === "ci-notice" && noticeInput(message) && options.onNotice) {
               client.send({ type: "ci-notice-reply", ...(await options.onNotice(message)) });
+            } else if (message.type === "project-notice" && options.onProjectNotice) {
+              client.send(await answerProjectNotice(message, options.onProjectNotice));
             } else if (
               message.type === "deploy-result" &&
               state.deploy &&

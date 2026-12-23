@@ -14,7 +14,8 @@ export function clearReceiverAlarms(state: BrokerState): void {
 export function migratePending(state: BrokerState): boolean {
   let changed = false;
   for (const event of state.pending) {
-    if (event.kind || event.project === ":alarms") continue;
+    // A local notice has free text, which can look like a red CI message.
+    if (event.kind || event.project === ":alarms" || event.source === "local") continue;
     const match = /^CI (red|green again): ([^\s]+) /u.exec(event.message);
     if (!match) continue;
     event.kind = match[1] === "red" ? "red" : "green";
