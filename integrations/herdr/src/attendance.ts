@@ -180,6 +180,20 @@ export function registerAttendance(
     pi.appendEntry(PENDING_HANDOFF_ENTRY, { id, to, text, status: "unknown" });
   };
 
+  /**
+   * One attempt at the handoff. A read of the owner that the App calls stale is dropped: the next
+   * attempt proves the owner by its session, so a restarted owner still gets the handoff.
+   */
+  const deliverHandoff = async (owner: string, text: string) => {
+    try {
+      await service.send(owner, text);
+    } catch (error) {
+      if (error instanceof ResourceError && error.code === "HERDR_STALE_TARGET")
+        service.forgetRead(owner);
+      throw error;
+    }
+  };
+
   const flushPending = async () => {
     if (flushingPending || !pending.length) return;
     flushingPending = true;
@@ -187,7 +201,7 @@ export function registerAttendance(
       for (const item of [...pending]) {
         try {
           // Pending items are only failures known not to have been submitted.
-          await service.send(item.to, item.text);
+          await deliverHandoff(item.to, item.text);
           pending = pending.filter((entry) => entry.id !== item.id);
           pi.appendEntry(PENDING_HANDOFF_ENTRY, { id: item.id, status: "delivered" });
         } catch (error) {
@@ -333,7 +347,7 @@ export function registerAttendance(
 
   const sendHandoff = async (owner: string, text: string) => {
     try {
-      await service.send(owner, text);
+      await deliverHandoff(owner, text);
     } catch (error) {
       log(
         `Herdr: could not deliver the Mark as done handoff to ${owner}: ${

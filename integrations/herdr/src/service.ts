@@ -218,6 +218,20 @@ export const senderOf = (terminal: string, name?: string) => {
 /** How long Herdr may take to name this agent before its messages carry the bare terminal id. */
 const SELF_LOOKUP_MS = 3000;
 const SELF_TTL_MS = 60_000;
+/** What the App answers when the caller of a request fails its check, before it dispatches the request. */
+const CALLER_CHANGED =
+  "The caller placement or core connection changed. Inspect Herdr before retrying.";
+const CALLER_UNCHECKED =
+  "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying.";
+const CALLER_IS_TARGET = "Do not manage the calling Pi through its own Herdr agent tool.";
+const SELECTED_BY_NAME =
+  "The selector resolved through a display name. Use the stable terminal id from agent.list.";
+/** What the App answers when the terminal no longer holds the Pi that was read. */
+const CHANGED_AGENT = [
+  "The agent PID or session changed. Inspect it and use the current identity.",
+  "No current Pi identity in this terminal. Inspect it before acting.",
+  "The agent is no longer asleep; inspect it again",
+];
 /**
  * The answers to agent.remove that the App gives before it ends anything, each as the whole sentence
  * it writes; the App may append its own warning. Every other text may follow the start of the
@@ -225,40 +239,34 @@ const SELF_TTL_MS = 60_000;
  * layout are not listed: the App also writes them after it ended the terminal.
  */
 const REMOVE_REFUSALS: readonly (readonly [sentence: string, code: string])[] = [
-  [
-    "The agent PID or session changed. Inspect it and use the current identity.",
-    "HERDR_STALE_TARGET",
-  ],
-  ["No current Pi identity in this terminal. Inspect it before acting.", "HERDR_STALE_TARGET"],
-  ["The agent is no longer asleep; inspect it again", "HERDR_STALE_TARGET"],
-  ["Do not manage the calling Pi through its own Herdr agent tool.", "HERDR_DELETE_SELF"],
+  ...CHANGED_AGENT.map((sentence) => [sentence, "HERDR_STALE_TARGET"] as const),
+  [CALLER_IS_TARGET, "HERDR_DELETE_SELF"],
   [
     "Remove only an agent in its own single-pane tab; split tabs and unrelated panes are preserved.",
     "HERDR_DELETE_SPLIT_TAB",
   ],
-  [
-    "The selector resolved through a display name. Use the stable terminal id from agent.list.",
-    "HERDR_UNKNOWN_AGENT",
-  ],
-  [
-    "The caller placement or core connection changed. Inspect Herdr before retrying.",
-    "HERDR_DELETE_REFUSED",
-  ],
-  [
-    "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying.",
-    "HERDR_DELETE_REFUSED",
-  ],
+  [SELECTED_BY_NAME, "HERDR_UNKNOWN_AGENT"],
+  [CALLER_CHANGED, "HERDR_DELETE_REFUSED"],
+  [CALLER_UNCHECKED, "HERDR_DELETE_REFUSED"],
 ];
 /** How the App begins its refusal to look up a terminal it holds nothing to inspect in. */
 const UNINSPECTABLE = "Cannot inspect ";
 /** How the core says it holds no such terminal, inside the App's texts. */
 const NO_TERMINAL = "terminal not found";
+/**
+ * The code of a failed lookup of `terminal`, which the App does before it acts on an agent. The lookup
+ * fails for a closed terminal and for an unreachable core, which reads as `unreachable`.
+ */
+function lookupRefusal(terminal: string, reason: string, unreachable: string): string | undefined {
+  if (!reason.startsWith(`${UNINSPECTABLE}${terminal}: `)) return undefined;
+  return reason.includes(NO_TERMINAL) ? "HERDR_UNKNOWN_AGENT" : unreachable;
+}
 /** The code of the refusal in the App's answer to closing `terminal`, if the answer is one. */
 function refusalCode(terminal: string, reason: string): string | undefined {
-  // The App looks the terminal up first; it fails here for a closed one and for an unreachable core.
-  if (reason.startsWith(`${UNINSPECTABLE}${terminal}: `))
-    return reason.includes(NO_TERMINAL) ? "HERDR_UNKNOWN_AGENT" : "HERDR_DELETE_REFUSED";
-  return REMOVE_REFUSALS.find(([sentence]) => reason.startsWith(sentence))?.[1];
+  return (
+    lookupRefusal(terminal, reason, "HERDR_DELETE_REFUSED") ??
+    REMOVE_REFUSALS.find(([sentence]) => reason.startsWith(sentence))?.[1]
+  );
 }
 /**
  * The refusal behind the App's answer to closing `terminal`, or undefined when nothing proves that the
@@ -278,8 +286,81 @@ function removeRefusal(
   };
   return failure(code, source, messages[code] ?? appReason(reason) ?? reason);
 }
-/** What a failed agent.remove says in the App's own words, with its record when the bridge kept one. */
-function removeReply(error: unknown): { reason: string; request?: string } {
+/**
+ * The answers to agent.send that the App gives before it starts the delivery, each as the whole
+ * sentence it writes. It may also have sent nothing after other answers, but only what is listed here
+ * proves it. A refusal of the headless broker is not listed: the App also asks the broker about a
+ * message it already queued, and the broker may refuse the question.
+ */
+const SEND_REFUSALS: ReadonlyMap<string, string> = new Map([
+  ...[...CHANGED_AGENT, "The headless helper changed; no message was sent. Inspect it again."].map(
+    (sentence) => [sentence, "HERDR_STALE_TARGET"] as const,
+  ),
+  [CALLER_IS_TARGET, "HERDR_SEND_SELF"],
+  [SELECTED_BY_NAME, "HERDR_UNKNOWN_AGENT"],
+  ...[
+    CALLER_CHANGED,
+    CALLER_UNCHECKED,
+    "This machine's layout is unavailable. Try again when it reconnects.",
+    "The agent was interrupted during startup. Inspect its recovered session before resuming or closing it.",
+    "The agent was interrupted during startup. Inspect its recovered session before sending.",
+    "The agent is still starting. Give its first message through create, not send.",
+    "The Pi integration is unavailable; reload this Pi",
+    "The Pi identity is unavailable",
+    "The Pi follow-up message is too large",
+    "The headless message is too large; no message was sent.",
+    "The headless broker identity is unavailable; no message was sent.",
+    "The Pi identity is unavailable; no message was sent.",
+    "The Pi runtime is unavailable; no message was sent.",
+    "Cannot verify the headless helper; no message was sent.",
+    "The headless broker could not be reached before the deadline; no message was sent.",
+    "The headless broker message route is not available; the message was not sent.",
+    "The send deadline expired; no message was sent",
+    "The GUI v2 connection changed. Inspect the agent before sending again.",
+    "This Pi does not support GUI v2 message delivery. Reload it with the updated Herdr integration, or switch it to TUI.",
+  ].map((sentence) => [sentence, "HERDR_SEND_REFUSED"] as const),
+]);
+/** What the App may append to a sentence: its warning last, after the advice of the GUI v2 route. */
+const APP_SUFFIXES = [
+  " The orchestration extension is outdated. Run reload_pi.",
+  " Inspect the agent before resending.",
+];
+const bareSentence = (reason: string): string =>
+  APP_SUFFIXES.reduce(
+    (text, suffix) => (text.endsWith(suffix) ? text.slice(0, -suffix.length) : text),
+    reason,
+  );
+/**
+ * The answers the App gives to a request of this Pi before it dispatches it. A park, a restore and a
+ * forget are dispatched straight to the parking code, which refuses with its own codes, so only these
+ * reach them as an unknown outcome.
+ */
+const DISPATCH_REFUSALS: ReadonlySet<string> = new Set([
+  CALLER_CHANGED,
+  CALLER_UNCHECKED,
+  CALLER_IS_TARGET,
+]);
+/**
+ * The refusal behind the App's answer to a message for `terminal`, or undefined when nothing proves
+ * that the message was not delivered.
+ */
+function sendRefusal(source: string, terminal: string, reason: string): ResourceError | undefined {
+  const code =
+    lookupRefusal(terminal, reason, "HERDR_SEND_REFUSED") ??
+    SEND_REFUSALS.get(bareSentence(reason));
+  if (!code) return undefined;
+  const advice: Partial<Record<string, string>> = {
+    HERDR_STALE_TARGET: `The agent in ${terminal} changed since your last read; read ${source} again before sending. `,
+    HERDR_UNKNOWN_AGENT: "Read herdr: for the current agents. ",
+  };
+  return failure(
+    code,
+    source,
+    `The message was not delivered. ${advice[code] ?? ""}App: ${appReason(reason)}`,
+  );
+}
+/** What a failed request says in the App's own words, with its record when the bridge kept one. */
+function appReply(error: unknown): { reason: string; request?: string } {
   const fields = (error ?? {}) as { appMessage?: unknown; requestId?: unknown };
   return {
     reason:
@@ -570,10 +651,20 @@ export class HerdrService {
     return result as T;
   }
   /**
-   * The refusal behind a failed agent.remove, if it is one. The App keeps a failed request and reports
-   * it later as an interrupted one; a refusal is answered here and did nothing, so its record is
-   * acknowledged.
+   * The refusal that `classify` reads in the App's answer to a failed request. The App keeps a failed
+   * request and reports it later as an interrupted one; a refusal is answered here and did nothing,
+   * so its record is acknowledged.
    */
+  private async settledRefusal(
+    error: unknown,
+    classify: (reason: string) => ResourceError | undefined,
+  ): Promise<ResourceError | undefined> {
+    const { reason, request } = appReply(error);
+    const refusal = classify(reason);
+    if (refusal) await this.settleRecord(request);
+    return refusal;
+  }
+  /** The refusal behind a failed agent.remove, if it is one. */
   private async refusedRemoval(
     source: string,
     terminal: string,
@@ -581,10 +672,35 @@ export class HerdrService {
   ): Promise<ResourceError | undefined> {
     // The bridge already says so when the request was not submitted.
     if (error instanceof ResourceError && error.code !== "HERDR_OUTCOME_UNKNOWN") return undefined;
-    const { reason, request } = removeReply(error);
-    const refusal = removeRefusal(source, terminal, reason);
-    if (refusal) await this.settleRecord(request);
-    return refusal;
+    return this.settledRefusal(error, (reason) => removeRefusal(source, terminal, reason));
+  }
+  /** agent.send, with an answer that proves nothing was delivered reported as a refusal. */
+  private async deliver(
+    source: string,
+    terminal: string,
+    args: Record<string, unknown>,
+    receipts?: RecoveryReceipt[],
+  ): Promise<void> {
+    try {
+      await this.command("agent.send", args, source, null, receipts);
+    } catch (error) {
+      // Only the App's own answer counts: an untyped transport error may resemble one.
+      if (!(error instanceof ResourceError) || error.code !== "HERDR_OUTCOME_UNKNOWN") throw error;
+      const refusal = await this.settledRefusal(error, (reason) =>
+        sendRefusal(source, terminal, reason),
+      );
+      throw refusal ?? error;
+    }
+  }
+  /** The refusal behind a failed park, restore or forget that the App never dispatched. */
+  async refusedBeforeDispatch(source: string, error: unknown): Promise<ResourceError | undefined> {
+    if (!(error instanceof ResourceError) || error.code !== "HERDR_OUTCOME_UNKNOWN")
+      return undefined;
+    return this.settledRefusal(error, (reason) =>
+      DISPATCH_REFUSALS.has(bareSentence(reason))
+        ? failure("HERDR_PARK_REFUSED", source, `Nothing changed. App: ${appReason(reason)}`)
+        : undefined,
+    );
   }
   private async settleRecord(request: string | undefined): Promise<void> {
     const recovery = this.bridge()?.recovery;
@@ -723,7 +839,8 @@ export class HerdrService {
     try {
       reply = await this.command("agent.parked.forget", { id }, source, null, receipts);
     } catch (error) {
-      const refused = parkRefusal(error, source);
+      const refused =
+        parkRefusal(error, source) ?? (await this.refusedBeforeDispatch(source, error));
       if (refused) throw refused;
       if (error instanceof Error && /Unsupported Herdr bridge command/iu.test(error.message))
         throw parkUnsupported(source);
@@ -1224,6 +1341,11 @@ export class HerdrService {
       return;
     }
   }
+  /** Drop the last read of this agent, so that the next write no longer checks against it. */
+  forgetRead(source: string): void {
+    const target = address(source);
+    if (target) this.cursors.forget(this.owner(), target.terminal);
+  }
   /** Forget a recorded send once the agent was seen working on it. */
   acknowledge(terminal: string): void {
     this.sends.delete(`${this.owner()}\0${terminal}`);
@@ -1271,11 +1393,10 @@ export class HerdrService {
     if (!message.trim())
       throw failure("HERDR_INVALID_MESSAGE", source, "Supply a non-empty message.");
     try {
-      await this.command(
-        "agent.send",
-        { terminal: resolved.terminal, ...identity, message: await this.tagged(message) },
+      await this.deliver(
         source,
-        null,
+        resolved.terminal,
+        { terminal: resolved.terminal, ...identity, message: await this.tagged(message) },
         receipts,
       );
       this.sendTimes.set(resolved.terminal, Date.now());
@@ -1479,16 +1600,15 @@ export class HerdrService {
         continue;
       }
       try {
-        await this.command(
-          "agent.send",
+        await this.deliver(
+          target,
+          agent.terminal,
           {
             terminal: agent.terminal,
             pid: identity.pid,
             session: identity.session,
             message: tagged,
           },
-          target,
-          null,
           receipts,
         );
         this.sends.set(`${owner}\0${agent.terminal}`, {
@@ -1565,7 +1685,7 @@ export class HerdrService {
       const refusal = await this.refusedRemoval(source, target.terminal, error);
       if (refusal) throw refusal;
       if (error instanceof ResourceError) throw error;
-      const { reason } = removeReply(error);
+      const { reason } = appReply(error);
       // A bridge that does not know the command refuses it before reaching Herdr.
       if (/Unsupported Herdr bridge command/iu.test(reason))
         throw failure(
@@ -1724,7 +1844,7 @@ export class HerdrService {
         );
       } catch (error) {
         const refusal = await this.refusedRemoval(`herdr:${item.terminal}`, item.terminal, error);
-        const { reason } = removeReply(error);
+        const { reason } = appReply(error);
         // Nothing to close: the App found no such terminal, or it vanished while being closed.
         if (
           refusal?.code === "HERDR_UNKNOWN_AGENT" ||

@@ -56,6 +56,11 @@ export default async function fixture(pi: ExtensionAPI) {
               revision: 'refusal-revision',
             });
           }
+          if (mode === 'send-refused') {
+            throw Object.assign(new Error('The agent PID or session changed. Inspect it and use the current identity.'), {
+              code: 'HERDR_OUTCOME_UNKNOWN', effect: 'unknown', requestId: 'refused-fixture',
+            });
+          }
           if (mode === 'send-deadline' || mode === 'send-size') {
             throw Object.assign(new Error('send-refusal-fixture'), {
               code: 'HERDR_NOT_SUBMITTED', effect: 'not-applied', reason: mode.slice(5),
