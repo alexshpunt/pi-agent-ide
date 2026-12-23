@@ -1,12 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { runBroker } from "#github/broker/broker.ts";
+import { connectCiListener } from "#github/broker/listener.ts";
+import type { BrokerState } from "#github/broker/store.ts";
+import { CI_NOTICE_ENTRY, CiNoticeClient } from "#github/ci-notice.ts";
 import type { CiGithubClient } from "#github/broker/github.ts";
 import type { NoticeReply } from "#github/broker/notices.ts";
 
@@ -262,7 +265,68 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
     return messages;
   }
 
+  /** A saved session that asked for a notice before and is opened again. */
+  async function resume(session: string) {
+    vi.stubEnv("PI_GITHUB_BROKER_SOCKET", socketPath);
+    cleanups.push(() => vi.unstubAllEnvs());
+    const sessionFile = join(dir, `${session}.jsonl`);
+    const handlers = new Map<string, ((...args: unknown[]) => unknown)[]>();
+    const events = new Map<string, (value: unknown) => void>();
+    const sent: { content: string; details: { id: string } }[] = [];
+    const pi = {
+      on: (name: string, handler: (...args: unknown[]) => unknown) =>
+        handlers.set(name, [...(handlers.get(name) ?? []), handler]),
+      events: {
+        on: (name: string, handler: (value: unknown) => void) => events.set(name, handler),
+      },
+      sendMessage: (message: (typeof sent)[number]) => sent.push(message),
+      appendEntry: () => {},
+    };
+    connectCiListener(pi as never, new CiNoticeClient(pi as never));
+    const fire = async (name: string) => {
+      for (const handler of handlers.get(name) ?? [])
+        await handler(
+          {},
+          {
+            cwd: dir,
+            mode: "tui",
+            isIdle: () => true,
+            hasPendingMessages: () => false,
+            sessionManager: {
+              getSessionFile: () => sessionFile,
+              getSessionId: () => session,
+              getEntries: () => [{ type: "custom", customType: CI_NOTICE_ENTRY }],
+            },
+          },
+        );
+    };
+    cleanups.push(() => fire("session_shutdown"));
+    await fire("session_start");
+    await fire("agent_end");
+    return {
+      sent,
+      pendingWork() {
+        const items: unknown[] = [];
+        events.get("agent:pending-work")?.({
+          version: 1,
+          add: (item: unknown) => items.push(item),
+        });
+        return items;
+      },
+      async persist() {
+        for (const { details } of sent)
+          await appendFile(
+            sessionFile,
+            `${JSON.stringify({ type: "custom_message", customType: "github-ci-broker", details })}\n`,
+          );
+        await fire("message_end");
+      },
+    };
+  }
+
   return {
+    resume,
+    stateFile,
     clock,
     github,
     receiver,
@@ -277,6 +341,28 @@ async function world(options: { allBranches?: boolean; project?: boolean } = {})
 }
 
 const commit = { kind: "commit", ref: HEAD } as const;
+
+it("wakes a resumed session and shows the request as pending work until then", async () => {
+  const w = await world();
+  w.github.runs = [w.run(1, { status: "in_progress", conclusion: null })];
+  await w.start();
+  await w.ask("request", "session-1", commit);
+  const session = await w.resume("session-1");
+  await vi.waitFor(() => expect(session.pendingWork()).toHaveLength(1), WAIT);
+  expect(session.pendingWork()).toMatchObject([
+    { kind: "ci notice", state: "waiting", wakes: true, summary: "acme/repo aaaaaaa" },
+  ]);
+  w.complete(w.finish(1));
+  w.clock.now += 31_000;
+  await vi.waitFor(() => expect(session.sent).toHaveLength(1), WAIT);
+  expect(session.sent[0].content).toContain(runUrl(1));
+  await session.persist();
+  await vi.waitFor(async () => {
+    const state = JSON.parse(await readFile(w.stateFile, "utf8")) as BrokerState;
+    expect(state.pending).toEqual([]);
+  }, WAIT);
+  expect(session.pendingWork()).toEqual([]);
+});
 
 it("sends one message with every result after the last of two workflows", async () => {
   const w = await world();

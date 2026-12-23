@@ -79,7 +79,7 @@ test.runIf(process.platform !== "win32")(
     const loaded = path.join(dir, "listener-loaded");
     await writeFile(
       extension,
-      `import { writeFileSync } from "node:fs"; import { connectCiListener } from ${JSON.stringify(listener)}; export default (pi) => { writeFileSync(${JSON.stringify(loaded)}, "loaded"); connectCiListener(pi); };\n`,
+      `import { writeFileSync } from "node:fs"; import { connectCiListener } from ${JSON.stringify(listener)}; export default (pi) => { writeFileSync(${JSON.stringify(loaded)}, "loaded"); connectCiListener(pi, { restore() {}, done() {} }); };\n`,
     );
     const cli = path.join(
       path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))),
@@ -233,7 +233,9 @@ test.runIf(process.platform !== "win32")(
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line) as { type: string });
-      expect(records).toContainEqual({ type: "subscribe", projects: ["project-1"] });
+      expect(records).toContainEqual(
+        expect.objectContaining({ type: "subscribe", projects: ["project-1"] }),
+      );
       expect(records.filter((entry) => entry.type === "ack")).toEqual([
         { type: "ack", id: "ci-42", persisted: 1 },
       ]);

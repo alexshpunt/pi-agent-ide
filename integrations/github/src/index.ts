@@ -457,20 +457,11 @@ async function connectGithubProvider(
       apiVersion: TEXT_EDITOR_API_VERSION,
       id: "github",
       setup(api) {
+        // Write and Delete read their target first.
+        api.addResolver({ resolver: noticeResolver, priority: -250 });
         api.addResolver({ resolver: contextResolver, priority: -240 });
         api.addResolver({ resolver: apiResolver, priority: -230 });
         api.addResolver({ resolver, priority: -200 });
-        api.tool("write").addSemanticHandler({
-          matches(value) {
-            const args = input(value);
-            return !!args && !!parseNoticeAddress(args.path);
-          },
-          async execute(context, value) {
-            const address = parseNoticeAddress(input(value)?.path ?? "");
-            if (!address) throw new ResourceError("GH_INVALID_URI", "github:", "not-applied");
-            return noticeAction(await notices.request(address, context.signal));
-          },
-        });
         api.tool("delete").addSemanticHandler({
           matches(value) {
             const args = value as { path?: unknown } | null;
@@ -485,6 +476,7 @@ async function connectGithubProvider(
         api.tool("write").addSemanticHandler({
           matches(value) {
             const args = input(value);
+            if (args && parseNoticeAddress(args.path)) return true;
             if (args && apiResources.ownsAction(args.path)) return true;
             const address = args && typedAddress(args.path);
             return (
@@ -496,6 +488,9 @@ async function connectGithubProvider(
             );
           },
           async execute(context, value) {
+            // A CI notice is a question to the local broker: no connection and no approval.
+            const notice = parseNoticeAddress(input(value)?.path ?? "");
+            if (notice) return noticeAction(await notices.request(notice, context.signal));
             const access = await boundary?.capture(context.cwd, context.signal);
             const signal = githubOperationSignal(access, context.signal);
             const args = input(value);
