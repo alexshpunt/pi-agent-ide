@@ -42,6 +42,9 @@ export function emptyCiState(): CiState {
   return { status: "unknown", workflows: [] };
 }
 
+/** The stand-in workflow of receiver deploys, whose runs GitHub does not list. */
+export const deployWorkflowId = -1;
+
 const failingConclusions = new Set(["failure", "timed_out", "startup_failure"]);
 const passingConclusions = new Set(["success"]);
 /** A run that did nothing on purpose does not speak against its commit. */
@@ -90,7 +93,9 @@ export function reconcileCiState(
 ): CiReconciliation {
   const snapshotIds = new Set(runs.filter(eligible).map((run) => run.workflowId));
   const workflows = replaceSnapshot
-    ? state.workflows.filter((run) => run.workflowId === "-1" || snapshotIds.has(run.workflowId))
+    ? state.workflows.filter(
+        (run) => run.workflowId === String(deployWorkflowId) || snapshotIds.has(run.workflowId),
+      )
     : [...state.workflows];
   for (const run of runs) {
     if (!eligible(run)) continue;

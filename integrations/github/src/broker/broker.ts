@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  deployWorkflowId,
   emptyCiState,
   newer,
   provesGreen,
@@ -49,8 +50,6 @@ export interface BrokerOptions {
 }
 
 const failures = new Set(["failure", "timed_out", "startup_failure"]);
-/** The stand-in workflow of receiver deploys, whose runs GitHub does not list. */
-const deployWorkflowId = -1;
 // Full run lists cost several GitHub requests, and all agents share the rate limit.
 const historyReadsPerConnection = 3;
 const alarmProject = ":alarms";
