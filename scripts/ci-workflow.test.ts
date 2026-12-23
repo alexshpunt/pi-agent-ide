@@ -86,6 +86,14 @@ const RUN_OUTPUTS = new Map([
   [".tmp/prompt-snapshots/*.md", "written by the interface capture step"],
 ]);
 
+// The include patterns of each `hashFiles()` call in a step condition.
+function hashedPatterns(condition: string): string[] {
+  const calls = condition.matchAll(/hashFiles\(([^)]*)\)/gu);
+  return [...calls].flatMap(([, list = ""]) =>
+    [...list.matchAll(/'([^'!][^']*)'/gu)].map(([, pattern = ""]) => pattern),
+  );
+}
+
 test("conditions steps only on tracked files and on outputs of the run", () => {
   const root = findRepositoryRoot(import.meta.url);
   const isTracked = (pattern: string): boolean =>
@@ -100,13 +108,7 @@ test("conditions steps only on tracked files and on outputs of the run", () => {
     const jobs = Object.values(definition.jobs ?? { action: definition.runs ?? {} });
     const steps = jobs.flatMap((job) => job.steps ?? []);
     return steps.flatMap((step) =>
-      [...(step.if ?? "").matchAll(/hashFiles\(([^)]*)\)/gu)].flatMap(([, list]) =>
-        [...(list ?? "").matchAll(/'([^'!][^']*)'/gu)].map(([, pattern = ""]) => ({
-          file,
-          step: step.name,
-          pattern,
-        })),
-      ),
+      hashedPatterns(step.if ?? "").map((pattern) => ({ file, step: step.name, pattern })),
     );
   });
   expect(conditions.length).toBeGreaterThan(0);
