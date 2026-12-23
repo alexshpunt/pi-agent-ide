@@ -6,6 +6,7 @@ import type {
 } from "pi-agent-ide/api/read";
 import { ResourceError, type ResultRange, type ResultTargetStore } from "pi-agent-ide/api/resource";
 import { parseGithubAddress } from "./address.ts";
+import { parseNoticeAddress } from "./ci-notice.ts";
 import type { GithubConnectionAccess, GithubConnectionBoundary } from "./connections/manager.ts";
 import { githubLocation } from "./environment.ts";
 import { assertGithubAccess, githubOperationSignal } from "./connections/boundary.ts";
@@ -14,7 +15,12 @@ import { assertGithubAccess, githubOperationSignal } from "./connections/boundar
 export function createGithubReadOwnership(boundary?: GithubConnectionBoundary) {
   const owners = new WeakMap<ReadPipelineContext["resolverContext"], GithubConnectionAccess>();
   const preRead: ReadPreReadHandler = async (context) => {
-    if (!boundary || !githubLocation(context.request.path)?.resource)
+    // A CI notice is answered by the local broker: no connection owns it.
+    if (
+      !boundary ||
+      parseNoticeAddress(context.request.path ?? "") ||
+      !githubLocation(context.request.path)?.resource
+    )
       return { kind: "continue", context };
     const access = await boundary.capture(
       context.resolverContext.cwd,
