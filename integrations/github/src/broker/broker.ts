@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
   emptyCiState,
+  newer,
+  provesGreen,
   reconcileCiState,
   type CiReconciliation,
   type CiRun,
@@ -12,6 +14,7 @@ import {
   compareCi,
   failedJobs,
   failureLogs,
+  listCommitRuns,
   listRuns,
   reconcileCi,
   type CiChange,
@@ -46,6 +49,8 @@ export interface BrokerOptions {
 }
 
 const failures = new Set(["failure", "timed_out", "startup_failure"]);
+/** The stand-in workflow of receiver deploys, whose runs GitHub does not list. */
+const deployWorkflowId = -1;
 // Full run lists cost several GitHub requests, and all agents share the rate limit.
 const historyReadsPerConnection = 3;
 const alarmProject = ":alarms";
@@ -63,6 +68,18 @@ function withoutUnprovenGreen(previous: CiState, result: CiReconciliation): CiRe
 interface DetailedRun {
   run: ApiRun;
   details: CiFailure[];
+}
+
+/** Whether the state keeps a run of a later commit than `head`, so `head` is a late arrival. A
+ * head without a run among `runs`, such as one whose CI still runs, is the newest there is. */
+function overtaken(head: string, runs: DetailedRun[], state: CiState): boolean {
+  const own = runs.findLast(({ run }) => run.head_sha === head);
+  if (!own) return false;
+  const run = normalRun(own.run, own.details);
+  return state.workflows.some(
+    (kept) =>
+      kept.workflowId !== String(deployWorkflowId) && kept.headSha !== head && newer(kept, run),
+  );
 }
 
 interface RunHistory {
@@ -237,6 +254,68 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     return detailed;
   }
 
+  /** The evidence that `sha` is green from its own runs on GitHub, together with the `known` ones
+   * that the run list may not show yet. Undefined when they do not prove it or cannot be read.
+   * `pushedAt` is absent for a commit without workflow runs, such as one only deployed. */
+  async function proveGreen(
+    route: RepositoryRoute,
+    branchName: string,
+    sha: string,
+    known: DetailedRun[],
+  ): Promise<{ pushedAt?: string } | undefined> {
+    try {
+      const listed = await listCommitRuns(options.client, route, branchName, sha, options.signal);
+      if (listed.truncated) return undefined;
+      const own = known.filter(({ run }) => run.head_sha === sha);
+      const unseen = listed.runs.filter(
+        (run) =>
+          !own.some((item) => item.run.id === run.id && item.run.run_attempt >= run.run_attempt),
+      );
+      const runs = [...own, ...(await withDetails(route, unseen))];
+      if (!provesGreen(runs.map(({ run, details }) => normalRun(run, details)))) return undefined;
+      const [pushedAt] = runs
+        .filter(({ run }) => run.workflow_id !== deployWorkflowId)
+        .map(({ run }) => run.created_at)
+        .sort();
+      return { pushedAt };
+    } catch (error) {
+      if (options.signal.aborted) throw error;
+      console.warn(`CI broker green check failed: ${route.owner}/${route.name} ${sha}`, error);
+      return undefined;
+    }
+  }
+
+  /** The only writer of `lastGreen`: it takes a commit that its own runs prove green, and never
+   * one older than the commit it holds. Returns whether `sha` is the last green commit now. */
+  async function advanceLastGreen(
+    route: RepositoryRoute,
+    branch: BranchRecord,
+    sha: string,
+    known: DetailedRun[],
+  ): Promise<boolean> {
+    if (sha === branch.lastGreen) return true;
+    const proof = await proveGreen(route, branch.branch, sha, known);
+    if (!proof) return false;
+    const held = branch.lastGreenAt;
+    if (held && !(proof.pushedAt && Date.parse(proof.pushedAt) >= Date.parse(held))) return false;
+    branch.lastGreen = sha;
+    branch.lastGreenAt = proof.pushedAt;
+    return true;
+  }
+
+  /** While the branch is green, moves `lastGreen` to the newest proven commit among the latest
+   * runs of its workflows: the newest one may still wait for another workflow. */
+  async function recordGreen(
+    route: RepositoryRoute,
+    branch: BranchRecord,
+    known: DetailedRun[],
+  ): Promise<void> {
+    if (branch.state.status !== "green") return;
+    const latest = branch.state.workflows.toSorted((a, b) => (newer(a, b) ? -1 : 1));
+    for (const sha of new Set(latest.map((run) => run.headSha)))
+      if (await advanceLastGreen(route, branch, sha, known)) return;
+  }
+
   async function applyRuns(
     state: BrokerState,
     route: RepositoryRoute,
@@ -292,9 +371,9 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     if (transition?.kind === "red" && representative)
       recordRed(state, keyOf(route), route.project, representative.run.head_sha);
     branch.state = result.state;
-    branch.head = head;
+    if (!overtaken(head, runs, result.state)) branch.head = head;
     branch.complete ||= complete;
-    if (result.state.status === "green" && complete) branch.lastGreen = head;
+    await recordGreen(route, branch, runs);
     state.branches[key] = branch;
     return pending;
   }
@@ -541,13 +620,11 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
               state: emptyCiState(),
               complete: false,
             };
-            if (!branch.lastGreen && typeof payload.previousSha === "string")
-              branch.lastGreen = payload.previousSha;
             const failed = payload.status !== "succeeded";
             const run: ApiRun = {
               id: event.seq,
               run_attempt: 1,
-              workflow_id: -1,
+              workflow_id: deployWorkflowId,
               name: "Receiver deploy",
               head_sha: sha,
               head_branch: event.defaultBranch,
@@ -577,6 +654,18 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
                   },
                 ]
               : [];
+            if (!branch.lastGreen && typeof payload.previousSha === "string") {
+              // The replaced version had been deployed successfully; its CI must agree.
+              const deployed = {
+                ...run,
+                id: 0,
+                head_sha: payload.previousSha,
+                conclusion: "success",
+              };
+              await advanceLastGreen(route, branch, payload.previousSha, [
+                { run: deployed, details: [] },
+              ]);
+            }
             const reconciled = reconcileCiState(branch.state, [normalRun(run, details)]);
             const result = branch.complete
               ? reconciled
@@ -590,7 +679,7 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
               );
             branch.state = result.state;
             branch.head = sha;
-            if (result.state.status === "green" && branch.complete) branch.lastGreen = sha;
+            await recordGreen(route, branch, [{ run, details }]);
             state.branches[keyOf(route)] = branch;
           }
           if (

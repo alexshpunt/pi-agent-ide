@@ -157,6 +157,26 @@ export async function listRuns(
   return { runs, truncated: false };
 }
 
+/** Every push run of one commit on the branch, unfinished ones too. */
+export async function listCommitRuns(
+  client: CiGithubClient,
+  repository: CiRepository,
+  branch: string,
+  sha: string,
+  signal?: AbortSignal,
+): Promise<{ runs: CiRun[]; truncated: boolean }> {
+  const route = `${repoPath(repository)}/actions/runs?head_sha=${encodeURIComponent(sha)}&branch=${encodeURIComponent(branch)}&event=push&per_page=100`;
+  const page: {
+    data: { total_count: number; workflow_runs: CiRun[] };
+    next?: string;
+  } = await client.rest("GET", route, undefined, signal);
+  const runs = page.data.workflow_runs.filter(
+    (run) => run.head_sha === sha && run.head_branch === branch && run.event === "push",
+  );
+  // One commit does not have a hundred workflows: a second page leaves the commit unproven.
+  return { runs, truncated: !!page.next };
+}
+
 /** Jobs are scoped to the specific attempt, so a rerun cannot show stale failures. */
 export async function failedJobs(
   client: CiGithubClient,
