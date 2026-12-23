@@ -173,7 +173,7 @@ A local service can send a short notice to the manager of a project over the sam
 
 `id` is chosen by the sender and `project` is a Linear project ID, both UUIDs in the lowercase 8-4-4-4-12 form. `message` is not blank and at most 4096 bytes in UTF-8; line breaks are allowed. Other fields are ignored. The manager sees the text as sent, so the text must name its source.
 
-The broker answers in the order of the requests:
+The broker answers in the order of the requests. Keep the connection open until the reply arrives: a client that has already closed its sending side gets none, although its notice is stored.
 
 - `{"type":"project-notice-ack","id":"…"}`: the notice is on disk, or this `id` was accepted before. It does not say that the manager has read it.
 - `{"type":"project-notice-refused","id":"…","reason":"…"}`: the input is invalid and nothing is stored. `id` is the value sent, or `null` when it was not a string. `reason` is text for people; do not retry the same request.
