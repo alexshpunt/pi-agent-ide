@@ -1341,6 +1341,11 @@ export class HerdrService {
       return;
     }
   }
+  /** Drop the last read of this agent, so that the next write no longer checks against it. */
+  forgetRead(source: string): void {
+    const target = address(source);
+    if (target) this.cursors.forget(this.owner(), target.terminal);
+  }
   /** Forget a recorded send once the agent was seen working on it. */
   acknowledge(terminal: string): void {
     this.sends.delete(`${this.owner()}\0${terminal}`);

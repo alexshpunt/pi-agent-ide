@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ATTENDANCE_ID_LABEL,
   ATTENDANCE_REQUEST_LABEL,
@@ -18,7 +18,9 @@ import {
   workingDocumentAddress,
 } from "#herdr/attendance.ts";
 import type { Inspection } from "#herdr/timeline.ts";
+import { HerdrService } from "#herdr/service.ts";
 import { ResourceError } from "pi-agent-ide/api/resource";
+import { trackedBridge } from "./fixtures/exited-helper.ts";
 
 const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check: () => boolean, ms = 3000) {
@@ -29,17 +31,8 @@ async function until(check: () => boolean, ms = 3000) {
   }
 }
 
-async function harness(
-  options: {
-    owner?: string | undefined;
-    sendError?: Error;
-    inspection?: Partial<Inspection["inspection"]>;
-    coreEndpoint?: string;
-    holdOwner?: Promise<void>;
-  } = {},
-) {
-  const sent: { to: string; text: string }[] = [];
-  const labels: Record<string, string>[] = [];
+/** The part of the extension API that attendance uses, keeping what it appends to the session. */
+function fakePi() {
   const entries: { customType?: string; data?: unknown }[] = [];
   const handlers = new Map<string, ((...args: never[]) => unknown)[]>();
   const pi = {
@@ -57,6 +50,25 @@ async function harness(
       },
     },
   } as never;
+  const fire = async (name: string, ...args: unknown[]) => {
+    for (const handler of handlers.get(name) ?? []) await handler(...(args as never[]));
+    await wait();
+  };
+  return { pi, entries, fire };
+}
+
+async function harness(
+  options: {
+    owner?: string | undefined;
+    sendError?: Error;
+    inspection?: Partial<Inspection["inspection"]>;
+    coreEndpoint?: string;
+    holdOwner?: Promise<void>;
+  } = {},
+) {
+  const sent: { to: string; text: string }[] = [];
+  const labels: Record<string, string>[] = [];
+  const { pi, entries, fire } = fakePi();
   const value: Inspection = {
     terminal: "workstation/t2",
     name: "helper-fixture",
@@ -94,10 +106,6 @@ async function harness(
     }),
   };
   const controller = registerAttendance(pi, service as never, vi.fn());
-  const fire = async (name: string, ...args: unknown[]) => {
-    for (const handler of handlers.get(name) ?? []) await handler(...(args as never[]));
-    await wait();
-  };
   return {
     controller,
     service,
@@ -461,5 +469,130 @@ describe("helper attendance", () => {
       [ATTENDANCE_ID_LABEL]: "",
       [ATTENDANCE_REQUEST_LABEL]: "",
     });
+  });
+});
+
+/**
+ * A real HerdrService for a helper that has read its owner, over a bridge like the App's: the App
+ * refuses a message for a Pi that the owner's terminal no longer holds.
+ */
+async function ownerHarness() {
+  const owner = { terminal: "m/t7", pid: 1, session: "owner-session" };
+  const self = { terminal: "m/t2", pid: 8, session: "helper-session" };
+  const recorded = { terminal: owner.terminal, session: owner.session };
+  const delivered: string[] = [];
+  let starting = false;
+  let attempts = 0;
+  const bridge = {
+    ...trackedBridge(async (name, args) => {
+      if (name === "agent.inspect")
+        return {
+          ...(args.terminal === owner.terminal ? owner : self),
+          state: "live",
+          inspection: { busy: false, events: [], omitted: { calls: 0, reasoning: 0 } },
+        };
+      if (name === "agent.ownership") return { owner: recorded };
+      if (name === "agent.list") return { agents: [self, owner] };
+      if (name === "agent.send") {
+        attempts++;
+        if (starting)
+          throw new Error(
+            "The agent is still starting. Give its first message through create, not send.",
+          );
+        if (args.pid !== owner.pid || args.session !== owner.session)
+          throw new Error(
+            "The agent PID or session changed. Inspect it and use the current identity.",
+          );
+        delivered.push(String(args.message));
+        return { outcome: "submitted" };
+      }
+      throw new Error(`unexpected ${name}`);
+    }),
+    origin: async () => self,
+  };
+  const events = {
+    emit(_name: string, request: { provide(api: unknown): void }) {
+      request.provide(bridge);
+    },
+  };
+  const service = new HerdrService({ events } as never, () => self.session, {});
+  await service.read("herdr:m/t7", 3000);
+  const { pi, entries, fire } = fakePi();
+  const controller = registerAttendance(pi, service, vi.fn());
+  return {
+    service,
+    delivered,
+    attempts: () => attempts,
+    /** The owner's Pi process is replaced; a restart keeps its session. */
+    restartOwner(session = owner.session) {
+      owner.pid++;
+      owner.session = session;
+    },
+    setStarting(value: boolean) {
+      starting = value;
+    },
+    /** The user's Mark as done, after they took the helper over. */
+    async markDone() {
+      await fire("input", { type: "input", source: "rpc", text: "hello" });
+      const attendance = entries.find((entry) => entry.customType === "herdr-attendance");
+      const data = attendance?.data as { token?: string } | undefined;
+      if (!data?.token) throw new Error("missing attendance token");
+      vi.useFakeTimers();
+      await controller.request(data.token);
+    },
+    async retry(times = 1) {
+      await vi.advanceTimersByTimeAsync(times * 10_000);
+    },
+    close() {
+      vi.useRealTimers();
+      return fire("session_shutdown");
+    },
+  };
+}
+
+describe("a handoff to an owner whose Pi changed", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("reaches a restarted owner of the same session exactly once", async () => {
+    const h = await ownerHarness();
+    h.restartOwner();
+    await h.markDone();
+    expect(h.delivered).toEqual([]);
+    await h.retry(6);
+    expect(h.delivered).toHaveLength(1);
+    expect(h.attempts()).toBe(2);
+    await h.close();
+  });
+
+  it("does the same when a retry is the first to find the owner restarted", async () => {
+    const h = await ownerHarness();
+    h.setStarting(true);
+    await h.markDone();
+    h.setStarting(false);
+    h.restartOwner();
+    await h.retry(6);
+    expect(h.delivered).toHaveLength(1);
+    expect(h.attempts()).toBe(3);
+    await h.close();
+  });
+
+  it("sends nothing to an owner of another session", async () => {
+    const h = await ownerHarness();
+    h.restartOwner("other-session");
+    await h.markDone();
+    await h.retry(6);
+    expect(h.delivered).toEqual([]);
+    expect(h.attempts()).toBe(1);
+    await h.close();
+  });
+
+  it("leaves an agent's own write refused until it reads the owner again", async () => {
+    const h = await ownerHarness();
+    h.restartOwner();
+    for (let write = 0; write < 2; write++)
+      await expect(h.service.send("herdr:m/t7", "hello")).rejects.toMatchObject({
+        code: "HERDR_STALE_TARGET",
+      });
+    expect(h.delivered).toEqual([]);
   });
 });
