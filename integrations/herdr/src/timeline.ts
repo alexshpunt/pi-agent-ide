@@ -34,6 +34,12 @@ export interface AgentLifecycle {
   wake_error?: string | null;
   wake_attempt_id?: string | null;
 }
+/** A finished terminal whose Pi the App no longer names: nothing is left there to compare with or close. */
+export function finishedWithoutPi(
+  value: { state?: string; session?: string | null } | undefined,
+): boolean {
+  return value?.state === "finished" && !value.session;
+}
 export interface Inspection extends AgentLifecycle {
   terminal: string;
   name?: string;

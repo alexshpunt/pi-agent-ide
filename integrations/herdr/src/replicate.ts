@@ -32,6 +32,7 @@ import { writeReplicaSession, type ForkEntry, type ForkMessage } from "./fork.ts
 import {
   agentStatusOf,
   exitReason,
+  finishedWithoutPi,
   intentionallyClosed,
   oneLine,
   pendingVerdict,
@@ -412,7 +413,7 @@ function noticeTarget(
   target: OwnershipReport["target"],
   ended: { state?: string; session?: string | null } | undefined,
 ): OwnershipReport["target"] {
-  return ended?.state === "finished" && !ended.session
+  return finishedWithoutPi(ended)
     ? { terminal: target.terminal, root: target.root, session: null }
     : target;
 }

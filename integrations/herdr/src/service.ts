@@ -32,6 +32,7 @@ import {
   appReason,
   clean,
   exitReason,
+  finishedWithoutPi,
   oneLine,
   renderTimeline,
   replyHashOf,
@@ -199,8 +200,6 @@ const SELF_LOOKUP_MS = 3000;
 const SELF_TTL_MS = 60_000;
 /** App refusals that mean the agent's Pi or session differs from the last read. */
 const staleIdentity = /PID or session changed|stale|identity.*changed|No current Pi identity/iu;
-/** App refusals that mean the terminal holds no Pi or cannot be inspected. */
-const goneTerminal = /No current Pi identity|^Cannot inspect /u;
 /** Agents see only the code, so each refusal the App makes before ending the terminal gets its own. */
 function removeFailure(source: string, terminal: string, reason: string): ResourceError {
   if (staleIdentity.test(reason))
@@ -1429,31 +1428,32 @@ export class HerdrService {
         `Read ${source} in this session before closing it.`,
       );
     await this.refuseLiveChildren(source, terminal, receipts, ended !== undefined);
-    let result: { exit?: AgentExit } | null | undefined;
-    // A finished terminal whose Pi the App no longer names has nothing left to close: ending the follow
-    // is the delete. The App would refuse the request, and a refusal of a tracked request reads as an
-    // unknown outcome, so it is not sent.
-    if (ended?.state === "finished" && !ended.session) result = ended;
-    else
-      try {
-        result = await this.command(
-          "agent.remove",
-          { terminal, ...identity },
-          source,
-          null,
-          receipts,
-        );
-      } catch (error) {
-        if (error instanceof ResourceError) throw error;
-        const reason = error instanceof Error ? error.message : String(error);
-        throw removeFailure(source, target.terminal, reason);
-      }
+    // Where nothing is left to close, ending the follow is the delete. The App would refuse the request,
+    // and a refusal of a tracked request reads as an unknown outcome, so it is not sent.
+    const result = finishedWithoutPi(ended)
+      ? ended
+      : await this.closeTerminal(source, target.terminal, { terminal, ...identity }, receipts);
     // The resource handler closes the follow (and persists its logical key).
     // Only unattached launch pins are cleaned up here.
     if (!this.watchedKey(target.terminal)) this.unadopt(target.terminal, owner);
     this.cursors.forget(owner, terminal);
     this.sends.delete(`${owner}\0${terminal}`);
     return result?.exit;
+  }
+  /** Have Herdr App end the terminal and close its tab. `requested` is the address the agent gave. */
+  private async closeTerminal(
+    source: string,
+    requested: string,
+    target: AgentIdentity & { terminal: string },
+    receipts?: RecoveryReceipt[],
+  ): Promise<{ exit?: AgentExit } | null> {
+    try {
+      return await this.command("agent.remove", target, source, null, receipts);
+    } catch (error) {
+      if (error instanceof ResourceError) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      throw removeFailure(source, requested, reason);
+    }
   }
   /**
    * Closing an agent must not strand what it owns. An App too old to list descendants cannot tell,
@@ -1471,7 +1471,7 @@ export class HerdrService {
     } catch (error) {
       if (error instanceof ResourceError) throw error;
       // The App cannot inspect a terminal that ended with its Pi, and nothing runs in it.
-      if (exited && error instanceof Error && goneTerminal.test(error.message)) return;
+      if (exited && error instanceof Error && error.message.startsWith("Cannot inspect ")) return;
       throw failure(
         "HERDR_DELETE_FAILED",
         source,
