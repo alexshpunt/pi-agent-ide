@@ -3,8 +3,34 @@ import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { projectsIn } from "./broker/listener.ts";
+import { readNearestLinearProject } from "pi-agent-ide/api/linear-project";
 import type { NoticeInput, NoticeKind, NoticeReply, NoticeRun } from "./broker/notices.ts";
+
+/** The projects a manager folder subscribes to, from its `.linear-project`. */
+export async function projectsIn(cwd: string): Promise<string[]> {
+  let value: unknown;
+  try {
+    const binding = await readNearestLinearProject(cwd);
+    if (!binding) return [];
+    value = JSON.parse(binding.contents);
+  } catch {
+    return [];
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  const binding = value as Record<string, unknown>;
+  const channels: unknown[] = Array.isArray(binding.listen) ? binding.listen : [binding.listen];
+  const candidates: unknown[] = channels.includes("ci")
+    ? [binding.project, ...(Array.isArray(binding.projects) ? (binding.projects as unknown[]) : [])]
+    : [];
+  if (channels.includes("alarms")) candidates.push(":alarms");
+  return [
+    ...new Set(
+      candidates
+        .filter((project): project is string => typeof project === "string" && !!project.trim())
+        .map((project) => project.trim()),
+    ),
+  ];
+}
 
 /** Marks a session that asked for a CI notice, so that a resumed session listens again. */
 export const CI_NOTICE_ENTRY = "github-ci-notice";

@@ -1,8 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { readNearestLinearProject } from "pi-agent-ide/api/linear-project";
-import { brokerSocketPath, CI_NOTICE_ENTRY, type CiNoticeClient } from "#github/ci-notice.ts";
+import {
+  brokerSocketPath,
+  CI_NOTICE_ENTRY,
+  projectsIn,
+  type CiNoticeClient,
+} from "#github/ci-notice.ts";
 
 const RECONNECT_DELAY_MS = 1_000;
 // Stereo's individual startup waits are limited to 60 seconds; this is a
@@ -25,31 +29,6 @@ type OpenNotices = {
   type: "ci-notice-open";
   requests: { address: string; sha: string; requestedAt: number }[];
 };
-
-export async function projectsIn(cwd: string): Promise<string[]> {
-  let value: unknown;
-  try {
-    const binding = await readNearestLinearProject(cwd);
-    if (!binding) return [];
-    value = JSON.parse(binding.contents);
-  } catch {
-    return [];
-  }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-  const binding = value as Record<string, unknown>;
-  const channels: unknown[] = Array.isArray(binding.listen) ? binding.listen : [binding.listen];
-  const candidates: unknown[] = channels.includes("ci")
-    ? [binding.project, ...(Array.isArray(binding.projects) ? (binding.projects as unknown[]) : [])]
-    : [];
-  if (channels.includes("alarms")) candidates.push(":alarms");
-  return [
-    ...new Set(
-      candidates
-        .filter((project): project is string => typeof project === "string" && !!project.trim())
-        .map((project) => project.trim()),
-    ),
-  ];
-}
 
 function parseEvent(line: string): CiEvent | OpenNotices | undefined {
   let value: unknown;

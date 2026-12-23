@@ -8,6 +8,18 @@ Read a PR's displayed checks/status context. Follow its check, workflow run, job
 
 Use ordinary Read for native Actions run/job URLs or displayed API resources. App access to PRs does not prove Actions/checks permission. Report denial; do not change scopes automatically. Use Bash with the App for dispatch, cancel, rerun or other execution operations, or send an intentional raw request through [Open API](docs:github-api).
 
+## One message when CI finishes
+
+Do not poll checks or set a timer to wait for CI. Where the local [event broker](docs:github) runs, Write the CI notice address once (the content is ignored) and end the turn. One message wakes this session when all workflow runs of the target have finished, with each result and links to the failed jobs.
+
+- `github://owner/repo/commits/<40-character SHA>/ci-notice`: every run of the commit, such as a merge commit on the default branch.
+- `github://owner/repo/pulls/<number>/ci-notice`: every run of the pull request's head at the time of the request.
+- `github://owner/repo/actions/runs/<id>/ci-notice`: that run only.
+
+A commit, pull request or run card shows its address on a `CI notice:` line when a notice can be requested. Read shows the request and Delete cancels it. A commit with no run after 10 minutes and CI that runs for 48 hours end with a message that says so. A repeat of an open or delivered request adds no second message.
+
+The request is refused, and nothing is registered, without a broker, for a repository outside the GitHub App installation, and in a session a later message cannot wake (print or JSON mode). The request needs no connection of the session and no approval.
+
 ## Projects
 
 Start from a numbered organization/user Project link or displayed Project API resource. Follow fields, views and items separately. Follow an item's issue/PR link to read its body; the Project card does not include every linked issue's text.
