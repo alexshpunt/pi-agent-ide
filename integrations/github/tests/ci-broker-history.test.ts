@@ -222,6 +222,21 @@ describe("CI broker history of a repository bound after its start", () => {
     expect(red.pending[0]?.message).toContain(run(2, "failure").html_url);
   });
 
+  it("names the run that proves the recovery, not a late webhook of an older failure", async () => {
+    broker.github.listing = "fails";
+    await broker.complete(run(2, "failure"));
+
+    broker.github.listing = "ok";
+    broker.github.runs = [run(3, "success")];
+    const green = await broker.send("workflow_run", {
+      action: "completed",
+      workflow_run: run(1, "failure"),
+    });
+    expect(notices(green)).toEqual(["red", "green"]);
+    expect(green.pending[1]?.message).toContain(run(3, "success").html_url);
+    expect(green.pending[1]?.message).not.toContain(run(1, "failure").html_url);
+  });
+
   it("claims green again only from a complete history after failed reads", async () => {
     broker.github.listing = "fails";
     const red = await broker.complete(run(1, "failure"));

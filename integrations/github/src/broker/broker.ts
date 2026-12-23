@@ -222,25 +222,26 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       replaceSnapshot && complete,
     );
     // An incomplete history cannot prove that all workflows are green. A reported red keeps
-    // its failed runs, so that only a complete history or a newer run reports the recovery.
+    // its failed runs, so that a later complete history still reports the recovery.
     if (!complete && !branch.complete && result.state.status === "green") {
       if (branch.state.status === "red") result.state = branch.state;
       else result.state.status = "unknown";
       result.transition = null;
     }
     const transition = result.transition;
-    // A run list can lag behind its own webhooks, so only the runs kept in the state count.
-    const kept = ({ run }: DetailedRun) =>
+    // A run list and its webhooks arrive out of order, so a notice names only a run that the
+    // state keeps. The run of an event comes after its history: the last match is the latest news.
+    const kept = runs.filter(({ run }) =>
       result.state.workflows.some(
         (item) => item.runId === run.id && item.runAttempt === run.run_attempt,
-      );
-    // The run of an event comes after its history, so the last match describes what just happened.
+      ),
+    );
     const representative =
-      runs.findLast(
-        (item) =>
-          kept(item) &&
-          transition?.newFailures.some((f) => f.workflowId === String(item.run.workflow_id)),
-      ) ?? runs.at(-1);
+      kept.findLast((item) =>
+        transition?.newFailures.some((f) => f.workflowId === String(item.run.workflow_id)),
+      ) ??
+      kept.at(-1) ??
+      runs.at(-1);
     let pending: PendingCi | undefined;
     if (transition && representative)
       pending = withPending(
