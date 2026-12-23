@@ -450,6 +450,7 @@ export class ReplicaWatcher {
       epoch?: OwnershipEpoch;
       baseline?: string;
       transferred: boolean;
+      exitReported?: boolean;
     }
   >();
   private readonly followed = new Set<string>();
@@ -474,9 +475,11 @@ export class ReplicaWatcher {
       }
     });
     this.removePendingPublisher = publishPending(pi, () =>
-      [...this.follows.entries()].map(([terminal, follow]) =>
-        helperPendingItem(follow, `herdr:${this.service.watchedTerminal(terminal)}`),
-      ),
+      [...this.follows.entries()]
+        .filter(([, follow]) => !follow.exitReported)
+        .map(([terminal, follow]) =>
+          helperPendingItem(follow, `herdr:${this.service.watchedTerminal(terminal)}`),
+        ),
     );
   }
 
@@ -524,7 +527,10 @@ export class ReplicaWatcher {
               cancelTimer = () => clearTimeout(timer);
             }),
           ]);
-        } catch {
+        } catch (error) {
+          // An exited helper owes nothing, so the recovered list omits it.
+          if (error instanceof ResourceError && error.code === "HERDR_AGENT_EXITED")
+            return undefined;
           return "Owned agent status unavailable (inspection or ownership check failed). Read herdr: to find your agents.";
         } finally {
           cancelTimer();
@@ -932,11 +938,12 @@ export class ReplicaWatcher {
       wakes: null,
     });
     if (admitted && epoch) {
-      const { terminal, root, session } = epoch.target;
+      const { terminal, root, session, pid } = epoch.target;
       this.service.watchHelper(replica.terminal, {
         terminal,
         root,
         session,
+        ...(pid && { pid }),
         revision: epoch.revision,
       });
     }
@@ -1265,10 +1272,10 @@ export class ReplicaWatcher {
         );
       } catch {
         if (await relocated()) return "changed";
-        // A Pi that left its terminal for a shell has no identity to read ownership by, and never will:
-        // waiting for the read would hold its exit notice back for good.
-        const left = await this.service.retainedExit(terminal).catch(() => undefined);
-        if (left?.state === "live") return true;
+        // A Pi that ended has no identity to read ownership by, and never will, whether it left a shell
+        // or finished its terminal: waiting for the read would hold its exit notice back for good.
+        // Ownership cannot have moved to someone else since, as only a live Pi can be claimed.
+        if (await this.service.retainedExit(terminal).catch(() => undefined)) return true;
         if (await gone().catch(() => false)) return false;
         try {
           const latest = await this.service.inspect(`herdr:${terminal}`);
@@ -1280,6 +1287,12 @@ export class ReplicaWatcher {
       }
     }
     return false;
+  }
+
+  /** Once the owner has a helper's exit notice, the helper is no longer pending work. */
+  private exitKnown(terminal: string): void {
+    const follow = this.follows.get(terminal);
+    if (follow?.status === "exited") follow.exitReported = true;
   }
 
   private async run(
@@ -1307,6 +1320,7 @@ export class ReplicaWatcher {
         terminal: target.listed,
         root,
         session: identity.session,
+        pid: identity.pid,
         revision,
       });
     };
@@ -1449,6 +1463,7 @@ export class ReplicaWatcher {
         const equivalent = eventDriven ? sameStop : (a: string, b: string) => a === b;
         signal.throwIfAborted();
         if (transferBaseline !== undefined && stopDigest(current) === transferBaseline) {
+          this.exitKnown(replica.terminal);
           after = current;
           transferBaseline = undefined;
           continue;
@@ -1683,6 +1698,7 @@ export class ReplicaWatcher {
           ((activity.moved && after !== undefined && equivalent(current, after) && !reminder) ||
             sameStopAfterRestart(after, current))
         ) {
+          this.exitKnown(replica.terminal);
           after = current;
           continue;
         }
@@ -1710,6 +1726,7 @@ export class ReplicaWatcher {
           activity.resumed = wasResumed;
           continue;
         }
+        this.exitKnown(replica.terminal);
         activity.moved = false;
         transferBaseline = undefined;
         if (reminder) reminded = true;
@@ -1805,6 +1822,14 @@ export class ReplicaWatcher {
         );
         break;
       } catch {
+        // An ended Pi has no identity to read ownership by; the recorded follow is what remains.
+        if (retained && replica.identity && replica.ownerTerminal) {
+          current = {
+            owner: { session: owner, terminal: replica.ownerTerminal },
+            revision: replica.revision ?? 0,
+          };
+          break;
+        }
         try {
           const latest = await this.service.inspect(`herdr:${terminal}`);
           if (identity && latest.session !== identity.session) return "stop";
@@ -1879,6 +1904,21 @@ export class ReplicaWatcher {
       if (!accepted) return "retry";
       replica.transferBaseline = undefined;
     }
+    // The run loop has not started, so the follow learns here that its helper exited, and which Pi
+    // it was, which a later delete needs.
+    if (follow?.controller.signal === signal) {
+      follow.wakes = false;
+      enterStatus(follow, "exited");
+      this.exitKnown(replica.terminal);
+    }
+    if (identity?.pid)
+      this.service.watchHelper(replica.terminal, {
+        terminal,
+        root,
+        session: identity.session,
+        pid: identity.pid,
+        revision: current.revision,
+      });
     replica.after = stopped;
     return intentionallyClosed(exit) ? "stop" : "reported";
   }
@@ -1934,6 +1974,10 @@ export class ReplicaWatcher {
         terminal = agent?.terminal ?? route?.terminal ?? terminal;
         root = route?.root ?? replica.root ?? terminal;
         if (agent && agentStatusOf(agent) !== "exited") {
+          // A Pi restarted in the terminal of a reported exit is pending work again.
+          const restarted = this.follows.get(replica.terminal);
+          if (restarted?.controller.signal === signal && restarted.exitReported)
+            enterStatus(restarted, "following");
           const physical = `herdr:${agent.terminal}`;
           const value = await service.inspect(physical).catch((error: unknown) => {
             if (!warningDue) throw error;

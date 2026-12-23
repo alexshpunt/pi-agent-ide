@@ -19,6 +19,14 @@ import { AgentWaiter } from "#herdr/wait.ts";
 import { registerCheckpoint } from "#herdr/checkpoint.ts";
 import { helperPendingItem } from "#herdr/pending.ts";
 import type { AgentExit } from "#herdr/timeline.ts";
+import type { PendingItem } from "#herdr/pending.ts";
+import {
+  descendantsRefusal,
+  finishedInspect,
+  finishedSummary,
+  removeRefusal,
+  staleOwnership,
+} from "./fixtures/exited-helper.ts";
 
 type Fake = {
   terminal: string;
@@ -50,6 +58,10 @@ type Fake = {
   /** The Pi is gone and only a shell is left: its ownership cannot be read by identity any more. */
   piGone?: boolean;
   exit?: AgentExit;
+  /** The Pi ended with its terminal; the App answers as it does for a finished terminal. */
+  finished?: boolean;
+  /** Live agents a finished helper still owns, as agent.descendants reports them. */
+  ownsLive?: boolean;
   inspectFailures?: number;
   ownershipReadFailures?: number;
   bridgeUnavailable?: boolean;
@@ -121,6 +133,37 @@ function harness(
             args.terminal !== replica.terminal
           )
             throw new Error("fixture: terminal no longer hosts this Pi");
+          if (replica.finished) {
+            if (name === "agent.list") return { agents: [] };
+            if (name === "agent.inspect")
+              return args.screen === false
+                ? finishedSummary(replica.terminal)
+                : finishedInspect(replica.terminal);
+            if (name === "agent.ownership") {
+              if (args.expected) throw new Error(staleOwnership);
+              return { owner: { terminal: "t1", session: owner }, revision: replica.revision ?? 0 };
+            }
+            if (name === "agent.descendants") {
+              if (replica.ownsLive)
+                return {
+                  target: { terminal: args.terminal, state: "finished", owner: null },
+                  descendants: [
+                    {
+                      terminal: "t10",
+                      name: "child",
+                      relation: "subagent",
+                      state: "live",
+                      status: "working",
+                      depth: 1,
+                      parent: args.terminal,
+                      orphan: true,
+                    },
+                  ],
+                };
+              throw new Error(descendantsRefusal(replica.terminal));
+            }
+            if (name === "agent.remove") throw new Error(removeRefusal);
+          }
           if (name === "agent.list") {
             if (!replica.listed) {
               replica.missingListCalls = (replica.missingListCalls ?? 0) + 1;
@@ -312,6 +355,156 @@ const expectOneLineReminder = (content: string, deliveredReply: string) => {
   expect(body).toMatch(/\d+s|\d+m/u);
   expect(body).not.toContain(deliveredReply);
 };
+
+/** What the owner reports as pending work, which park refuses on. */
+function pendingOf(h: ReturnType<typeof harness>): PendingItem[] {
+  const items: PendingItem[] = [];
+  h.listeners.get("agent:pending-work")?.({
+    version: 1,
+    add: (item: PendingItem) => items.push(item),
+  });
+  return items;
+}
+
+describe("a helper whose Pi exited", () => {
+  const helper = (): Fake => ({
+    terminal: "t9",
+    status: "working",
+    reply: "x",
+    listed: true,
+    answers: true,
+  });
+  const followed = (h: ReturnType<typeof harness>) =>
+    until(() => h.entries.some((item) => item.customType === "herdr-helper-identity"));
+  /** Follow a working helper, end its Pi with its terminal and wait for the notice. */
+  async function exitedHelper() {
+    const replica = helper();
+    const h = harness(replica);
+    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    await followed(h);
+    await until(() => pendingOf(h)[0]?.state === "working");
+    replica.finished = true;
+    await until(() => h.sent.length > 0);
+    return { replica, h };
+  }
+
+  it("delivers the exit notice once and then stops counting as pending", async () => {
+    const { h } = await exitedHelper();
+    try {
+      expect(h.sent[0].details).toMatchObject({ status: "exited", final: true });
+      await until(() => pendingOf(h).length === 0);
+      await settle();
+      expect(h.sent).toHaveLength(1);
+      expect(h.watcher.count).toBe(1);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("stays pending until its exit notice is delivered", async () => {
+    const replica = helper();
+    let accept = false;
+    replica.ownershipReport = async () => ({ state: accept ? "persisted" : "refused" });
+    const h = harness(replica);
+    try {
+      h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+      await followed(h);
+      replica.finished = true;
+      await until(() => pendingOf(h)[0]?.state === "exited");
+      await settle();
+      expect(pendingOf(h)).toHaveLength(1);
+      accept = true;
+      await until(() => pendingOf(h).length === 0);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("is reported and not pending when it exited while the owner reloaded", async () => {
+    const replica: Fake = { ...helper(), finished: true };
+    const reports: OwnershipReport[] = [];
+    replica.ownershipReport = async (report) => {
+      reports.push(report);
+      return { state: "persisted" };
+    };
+    const h = harness(replica);
+    try {
+      h.watcher.follow(
+        {
+          terminal: "t9",
+          name: "r",
+          restored: true,
+          identity: { pid: 7, session: "replica-session" },
+          revision: 0,
+          ownerTerminal: "t1",
+        },
+        "/repo",
+      );
+      await until(() => reports.length > 0);
+      expect(reports[0].report.details).toMatchObject({ status: "exited", final: true });
+      await until(() => pendingOf(h).length === 0);
+      await settle();
+      expect(reports).toHaveLength(1);
+      await h.service.remove("herdr:t9");
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("is omitted from the list the owner recovers after compaction", async () => {
+    const { h } = await exitedHelper();
+    try {
+      expect(await h.watcher.recoveryItems("owner")).toEqual([]);
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("can be deleted although the App no longer lists it", async () => {
+    const { h } = await exitedHelper();
+    try {
+      await expect(h.service.remove("herdr:t9")).resolves.toEqual({ kind: "code", code: 1 });
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("is not deleted while it still owns a live agent", async () => {
+    const { replica, h } = await exitedHelper();
+    try {
+      replica.ownsLive = true;
+      await expect(h.service.remove("herdr:t9")).rejects.toMatchObject({
+        code: "HERDR_DELETE_HAS_CHILDREN",
+      });
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("says that it exited when read", async () => {
+    const { h } = await exitedHelper();
+    try {
+      await expect(h.service.inspect("herdr:t9")).rejects.toMatchObject({
+        code: "HERDR_AGENT_EXITED",
+      });
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+
+  it("counts as pending again once a restarted Pi in its terminal answers", async () => {
+    const { replica, h } = await exitedHelper();
+    try {
+      await until(() => pendingOf(h).length === 0);
+      replica.finished = false;
+      replica.pid = 8;
+      replica.status = "working";
+      await until(() => pendingOf(h)[0]?.state === "working");
+    } finally {
+      h.watcher.stopAll();
+    }
+  });
+});
 
 describe("ownership cutover", () => {
   const change = (kind: "gain" | "loss", revision: number): WatchChange => ({
