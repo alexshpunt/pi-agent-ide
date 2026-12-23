@@ -26,7 +26,7 @@ Real debugger integration tests and adapter/platform jobs are required: a failed
 
 On native Windows, CI checks:
 
-- `Validate Windows core`: the type check; unit tests for path identity, the Doctor inventory, the debugger (with a mocked adapter) and the AST module, including a structural search with the bundled `ast-grep`; and two real-Pi integration files, `native-host` from source and from the installed package, and `lazy-builtins` from source.
+- `Validate Windows core`: the type check; unit tests for path identity, the Doctor inventory, the debugger (with a mocked adapter) and the AST module, including a structural search with the bundled `ast-grep`; the package check, which installs the packed archive; and two real-Pi integration files, `native-host` from source and from that installation, and `lazy-builtins` from source.
 - `Java debugger (windows-latest)`: the Java debugger lifecycle with a real adapter. The public-tool Java test is skipped on Windows.
 - `SSH platforms`: file reads, edits, transfers, terminal input and Git changes through SSH from Windows and to Windows. This workflow runs only when the SSH backend, the terminal module or its own tests change.
 
