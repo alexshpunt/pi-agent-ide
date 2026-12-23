@@ -84,7 +84,7 @@ export const DEBUGGER_RECIPES: readonly ToolRecipe[] = [
     kind: "debugger",
     languages: ["go"],
     executables: ["dlv"],
-    dependencies: ["github.com/go-delve/delve/cmd/dlv@v1.25.2"],
+    dependencies: ["github.com/go-delve/delve/cmd/dlv@v1.27.2"],
     documentation: "https://github.com/go-delve/delve/tree/master/Documentation/api/dap",
     debugger: {
       runtimeExecutables: ["go"],

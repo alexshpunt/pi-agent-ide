@@ -1,4 +1,6 @@
 import spawn from "cross-spawn";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import net from "node:net";
@@ -63,6 +65,29 @@ const REPLAYABLE_EVENTS = new Set([
   "custom",
 ]);
 const MAX_BUFFERED_EVENTS = 128;
+
+/** The body of a failed DAP response; `format` is the adapter's detail with `{name}` placeholders. */
+const ErrorResponseBody = Type.Object({
+  error: Type.Object({
+    format: Type.String(),
+    variables: Type.Optional(Type.Record(Type.String(), Type.String())),
+  }),
+});
+
+/** Why a request failed: the short `message` of the response and the detail that only its body has. */
+function failureText(response: DapResponse): string {
+  const summary = response.message ?? "failed";
+  if (!Value.Check(ErrorResponseBody, response.body)) return summary;
+
+  const { format, variables } = response.body.error;
+  const detail = format.replace(
+    /\{([^{}]+)\}/gu,
+    (placeholder, name: string) => variables?.[name] ?? placeholder,
+  );
+  // Adapters differ: some repeat the summary inside the detail, others send only the cause.
+  return detail.includes(summary) ? detail : `${summary}: ${detail}`;
+}
+
 /** Backend-owned exact DAP streams. A lost transport must reject completion, not report exit success. */
 export interface DapTransport {
   readonly readable: Readable;
@@ -349,7 +374,7 @@ export class DapClient {
       this.#pending.delete(message.request_seq);
       pending.cleanup();
       if (message.success) pending.resolve(message.body);
-      else pending.reject(new Error(`${message.command}: ${message.message ?? "failed"}`));
+      else pending.reject(new Error(`${message.command}: ${failureText(message)}`));
       return;
     }
     if (message.type === "event") {
