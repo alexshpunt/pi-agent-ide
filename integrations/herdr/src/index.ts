@@ -31,6 +31,7 @@ import {
   sameTerminal,
   subtreeAddress,
   subtreeSummary,
+  subtreeEffect,
   type RecoveryReceipt,
   type SubtreeResult,
 } from "./service.ts";
@@ -57,6 +58,10 @@ const DELETE_REFUSALS = [
   "HERDR_DELETE_SELF",
   "HERDR_DELETE_UNSUPPORTED",
   "HERDR_DELETE_FAILED",
+  "HERDR_DELETE_REFUSED",
+  "HERDR_DELETE_SPLIT_TAB",
+  "HERDR_STALE_TARGET",
+  "HERDR_UNKNOWN_AGENT",
 ];
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -641,16 +646,13 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
                 };
               }
               for (const closed of outcome.closed) replicas.closed(closed);
-              const anyEffect = outcome.steps.some(
-                (step) => step.action === "closed" || step.action === "released",
-              );
               return {
                 source,
                 summary: subtreeSummary(outcome),
                 data: {
                   kind: "herdr-delete-subtree",
                   ok: outcome.complete,
-                  effect: outcome.complete ? "applied" : anyEffect ? "unknown" : "not-applied",
+                  effect: subtreeEffect(outcome),
                   steps: outcome.steps,
                   ...(outcome.parkedKept !== undefined && { parkedKept: outcome.parkedKept }),
                   herdrReceipts: receipts,

@@ -26,6 +26,7 @@ import {
   selectParked,
   type ParkedItem,
 } from "./parked.ts";
+import { acknowledge, type RecoveryApi } from "./recovery.ts";
 import {
   ReadCursor,
   agentStatusOf,
@@ -58,6 +59,7 @@ export interface Bridge {
     args: Record<string, unknown>,
     options: { toolCallId: string | null },
   ): Promise<{ id: string; revision?: string; result: unknown }>;
+  recovery?: RecoveryApi;
 }
 export interface HistoryItem {
   index: number;
@@ -216,37 +218,78 @@ export const senderOf = (terminal: string, name?: string) => {
 /** How long Herdr may take to name this agent before its messages carry the bare terminal id. */
 const SELF_LOOKUP_MS = 3000;
 const SELF_TTL_MS = 60_000;
-/** App refusals that mean the agent's Pi or session differs from the last read. */
-const staleIdentity = /PID or session changed|stale|identity.*changed|No current Pi identity/iu;
+/**
+ * The answers to agent.remove that the App gives before it ends anything, each as the whole sentence
+ * it writes; the App may append its own warning. Every other text may follow the start of the
+ * closure, so only what is listed here reads as a refusal. The texts that name a missing machine
+ * layout are not listed: the App also writes them after it ended the terminal.
+ */
+const REMOVE_REFUSALS: readonly (readonly [sentence: string, code: string])[] = [
+  [
+    "The agent PID or session changed. Inspect it and use the current identity.",
+    "HERDR_STALE_TARGET",
+  ],
+  ["No current Pi identity in this terminal. Inspect it before acting.", "HERDR_STALE_TARGET"],
+  ["The agent is no longer asleep; inspect it again", "HERDR_STALE_TARGET"],
+  ["Do not manage the calling Pi through its own Herdr agent tool.", "HERDR_DELETE_SELF"],
+  [
+    "Remove only an agent in its own single-pane tab; split tabs and unrelated panes are preserved.",
+    "HERDR_DELETE_SPLIT_TAB",
+  ],
+  [
+    "The selector resolved through a display name. Use the stable terminal id from agent.list.",
+    "HERDR_UNKNOWN_AGENT",
+  ],
+  [
+    "The caller placement or core connection changed. Inspect Herdr before retrying.",
+    "HERDR_DELETE_REFUSED",
+  ],
+  [
+    "The App could not validate the request's caller or command. Inspect the initiating terminal before retrying.",
+    "HERDR_DELETE_REFUSED",
+  ],
+];
 /** How the App begins its refusal to look up a terminal it holds nothing to inspect in. */
 const UNINSPECTABLE = "Cannot inspect ";
-/** Agents see only the code, so each refusal the App makes before ending the terminal gets its own. */
-function removeFailure(source: string, terminal: string, reason: string): ResourceError {
-  if (staleIdentity.test(reason))
-    return failure(
-      "HERDR_STALE_TARGET",
-      source,
-      `The agent in ${terminal} changed since your last read; read it again.`,
-    );
-  if (/calling Pi/iu.test(reason))
-    return failure("HERDR_DELETE_SELF", source, "Do not close your own terminal.");
-  if (/single-pane tab/iu.test(reason)) return failure("HERDR_DELETE_SPLIT_TAB", source, reason);
-  // The App looks the terminal up before ending anything; a closed terminal fails here.
-  if (reason.startsWith(UNINSPECTABLE))
-    return failure(
-      "HERDR_UNKNOWN_AGENT",
-      source,
-      `No Pi agent at ${source}. Read herdr: for the current agents.`,
-    );
-  // An App older than this feature refuses the command in the bridge, before reaching Herdr.
-  if (/Unsupported Herdr bridge command/iu.test(reason))
-    return failure(
-      "HERDR_DELETE_UNSUPPORTED",
-      source,
-      "Update Herdr App, then reload Pi to close agents.",
-    );
-  // A failure after the App started ending the terminal may have closed the agent already.
-  return failure("HERDR_DELETE_FAILED", source, reason, "unknown");
+/** How the core says it holds no such terminal, inside the App's texts. */
+const NO_TERMINAL = "terminal not found";
+/** The code of the refusal in the App's answer to closing `terminal`, if the answer is one. */
+function refusalCode(terminal: string, reason: string): string | undefined {
+  // The App looks the terminal up first; it fails here for a closed one and for an unreachable core.
+  if (reason.startsWith(`${UNINSPECTABLE}${terminal}: `))
+    return reason.includes(NO_TERMINAL) ? "HERDR_UNKNOWN_AGENT" : "HERDR_DELETE_REFUSED";
+  return REMOVE_REFUSALS.find(([sentence]) => reason.startsWith(sentence))?.[1];
+}
+/**
+ * The refusal behind the App's answer to closing `terminal`, or undefined when nothing proves that the
+ * terminal was left alone. Agents see only the code, so each cause has its own.
+ */
+function removeRefusal(
+  source: string,
+  terminal: string,
+  reason: string,
+): ResourceError | undefined {
+  const code = refusalCode(terminal, reason);
+  if (!code) return undefined;
+  const messages: Partial<Record<string, string>> = {
+    HERDR_STALE_TARGET: `The agent in ${terminal} changed since your last read; read it again.`,
+    HERDR_DELETE_SELF: "Do not close your own terminal.",
+    HERDR_UNKNOWN_AGENT: `No Pi agent at ${source}. Read herdr: for the current agents.`,
+  };
+  return failure(code, source, messages[code] ?? appReason(reason) ?? reason);
+}
+/** What a failed agent.remove says in the App's own words, with its record when the bridge kept one. */
+function removeReply(error: unknown): { reason: string; request?: string } {
+  const fields = (error ?? {}) as { appMessage?: unknown; requestId?: unknown };
+  return {
+    reason:
+      typeof fields.appMessage === "string"
+        ? fields.appMessage
+        : error instanceof Error
+          ? error.message
+          : String(error),
+    ...(typeof fields.requestId === "string" && { request: fields.requestId }),
+  };
 }
 export type HelperRoute = { terminal: string; root: string; revision: number };
 type WatchedHelper = HelperRoute & { session: string; pid?: number };
@@ -504,13 +547,20 @@ export class HerdrService {
           );
         }
         if (error.code === "HERDR_OUTCOME_UNKNOWN" && error.effect === "unknown")
-          throw failure(
-            "HERDR_OUTCOME_UNKNOWN",
-            source,
-            name === "agent.send"
-              ? `Delivery is unknown.${detail} Inspect ${source} before resending; do not retry without checking.`
-              : `The request's outcome is unknown. Inspect its effects before retrying a mutation.${detail}`,
-            "unknown",
+          throw Object.assign(
+            failure(
+              "HERDR_OUTCOME_UNKNOWN",
+              source,
+              name === "agent.send"
+                ? `Delivery is unknown.${detail} Inspect ${source} before resending; do not retry without checking.`
+                : `The request's outcome is unknown. Inspect its effects before retrying a mutation.${detail}`,
+              "unknown",
+            ),
+            // The App's own words and record, for a caller that can tell from them what happened.
+            {
+              appMessage: "message" in error ? error.message : undefined,
+              requestId: "requestId" in error ? error.requestId : undefined,
+            },
           );
       }
       throw error;
@@ -518,6 +568,32 @@ export class HerdrService {
     if (result && typeof result === "object" && "error" in result)
       throw new Error(String(result.error));
     return result as T;
+  }
+  /**
+   * The refusal behind a failed agent.remove, if it is one. The App keeps a failed request and reports
+   * it later as an interrupted one; a refusal is answered here and did nothing, so its record is
+   * acknowledged.
+   */
+  private async refusedRemoval(
+    source: string,
+    terminal: string,
+    error: unknown,
+  ): Promise<ResourceError | undefined> {
+    // The bridge already says so when the request was not submitted.
+    if (error instanceof ResourceError && error.code !== "HERDR_OUTCOME_UNKNOWN") return undefined;
+    const { reason, request } = removeReply(error);
+    const refusal = removeRefusal(source, terminal, reason);
+    if (refusal) await this.settleRecord(request);
+    return refusal;
+  }
+  private async settleRecord(request: string | undefined): Promise<void> {
+    const recovery = this.bridge()?.recovery;
+    if (!request || !recovery) return;
+    try {
+      await acknowledge(recovery, request);
+    } catch {
+      /* The record stays, and recovery reports it. */
+    }
   }
   async list(tracked = false, receipts?: RecoveryReceipt[]): Promise<Agent[]> {
     const result = await this.command<{ agents: Agent[] }>(
@@ -1466,11 +1542,10 @@ export class HerdrService {
         `Read ${source} in this session before closing it.`,
       );
     await this.refuseLiveChildren(source, terminal, receipts, ended !== undefined);
-    // Where nothing is left to close, ending the follow is the delete. The App would refuse the request,
-    // and a refusal of a tracked request reads as an unknown outcome, so it is not sent.
+    // Where nothing is left to close, ending the follow is the delete; the App would refuse the request.
     const result = finishedWithoutPi(ended)
       ? ended
-      : await this.closeTerminal(source, target.terminal, { terminal, ...identity }, receipts);
+      : await this.closeTerminal(source, { terminal, ...identity }, receipts);
     // The resource handler closes the follow (and persists its logical key).
     // Only unattached launch pins are cleaned up here.
     if (!this.watchedKey(target.terminal)) this.unadopt(target.terminal, owner);
@@ -1478,19 +1553,28 @@ export class HerdrService {
     this.sends.delete(`${owner}\0${terminal}`);
     return result?.exit;
   }
-  /** Have Herdr App end the terminal and close its tab. `requested` is the address the agent gave. */
+  /** Have Herdr App end the terminal and close its tab. */
   private async closeTerminal(
     source: string,
-    requested: string,
     target: AgentIdentity & { terminal: string },
     receipts?: RecoveryReceipt[],
   ): Promise<{ exit?: AgentExit } | null> {
     try {
       return await this.command("agent.remove", target, source, null, receipts);
     } catch (error) {
+      const refusal = await this.refusedRemoval(source, target.terminal, error);
+      if (refusal) throw refusal;
       if (error instanceof ResourceError) throw error;
-      const reason = error instanceof Error ? error.message : String(error);
-      throw removeFailure(source, requested, reason);
+      const { reason } = removeReply(error);
+      // A bridge that does not know the command refuses it before reaching Herdr.
+      if (/Unsupported Herdr bridge command/iu.test(reason))
+        throw failure(
+          "HERDR_DELETE_UNSUPPORTED",
+          source,
+          "Update Herdr App, then reload Pi to close agents.",
+        );
+      // A failure after the App started ending the terminal may have closed the agent already.
+      throw failure("HERDR_DELETE_FAILED", source, reason, "unknown");
     }
   }
   /**
@@ -1624,7 +1708,12 @@ export class HerdrService {
     }): Promise<SubtreeStep> => {
       const base = { terminal: item.terminal, name: item.name };
       if (item.pid === null || item.session === null)
-        return { ...base, action: "failed", reason: "No Pi identity is published for it yet." };
+        return {
+          ...base,
+          action: "failed",
+          reason: "No Pi identity is published for it yet.",
+          effect: "not-applied",
+        };
       try {
         await this.command(
           "agent.remove",
@@ -1634,16 +1723,26 @@ export class HerdrService {
           receipts,
         );
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        if (reason.startsWith(UNINSPECTABLE) || /not found|unknown agent/iu.test(reason)) {
+        const refusal = await this.refusedRemoval(`herdr:${item.terminal}`, item.terminal, error);
+        const { reason } = removeReply(error);
+        // Nothing to close: the App found no such terminal, or it vanished while being closed.
+        if (
+          refusal?.code === "HERDR_UNKNOWN_AGENT" ||
+          (reason.startsWith("agent.remove: ") && reason.includes(NO_TERMINAL))
+        ) {
           forget(item.terminal);
           return { ...base, action: "already-gone" };
         }
-        const effect =
-          error instanceof ResourceError && error.effect === "not-applied"
-            ? "not-applied"
-            : "unknown";
-        return { ...base, action: "failed", reason: appReason(reason) ?? reason, effect };
+        const failed = refusal ?? (error instanceof ResourceError ? error : undefined);
+        const text = refusal?.message ?? appReason(reason) ?? reason;
+        return {
+          ...base,
+          action: "failed",
+          ...(failed && { code: failed.code }),
+          // The summary shows the code beside the reason, so the reason does not repeat it.
+          reason: failed ? text.replace(`${failed.code}: `, "") : text,
+          effect: failed?.effect === "not-applied" ? "not-applied" : "unknown",
+        };
       }
       forget(item.terminal);
       return { ...base, action: "closed" };
@@ -1740,6 +1839,8 @@ export type SubtreeStep = {
   terminal: string;
   name: string | null;
   action: "closed" | "released" | "already-gone" | "failed" | "skipped";
+  /** The error code of a failed close; absent when the bridge gave only a text. */
+  code?: string;
   reason?: string;
   effect?: "not-applied" | "unknown";
 };
@@ -1753,10 +1854,22 @@ export interface SubtreeResult {
   /** How many parked bookmarks the App holds for the caller; closing never removes them. */
   parkedKept?: number;
 }
+/** What a cascade did: nothing happened only when every failed step says so. */
+export function subtreeEffect(result: SubtreeResult): "applied" | "not-applied" | "unknown" {
+  if (result.complete) return "applied";
+  return result.steps.some(
+    (step) =>
+      step.action === "closed" ||
+      step.action === "released" ||
+      (step.action === "failed" && step.effect !== "not-applied"),
+  )
+    ? "unknown"
+    : "not-applied";
+}
 export function subtreeSummary(result: SubtreeResult): string {
   const lines = result.steps.map(
     (step) =>
-      `${step.action} ${step.terminal}${step.name && step.name !== step.terminal ? ` ${oneLine(step.name)}` : ""}${step.reason ? `: ${oneLine(step.reason)}` : ""}`,
+      `${step.action} ${step.terminal}${step.name && step.name !== step.terminal ? ` ${oneLine(step.name)}` : ""}${step.code ? ` ${step.code}` : ""}${step.reason ? `: ${oneLine(step.reason)}` : ""}`,
   );
   const kept = result.parkedKept
     ? `\n${result.parkedKept} parked ${result.parkedKept === 1 ? "bookmark" : "bookmarks"} kept`
