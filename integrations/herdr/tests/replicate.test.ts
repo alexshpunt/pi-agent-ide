@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  HELPER_ACTIVE,
   HELPER_IDENTITY,
   HELPER_TAMED,
   REPLICA_CLOSED,
@@ -26,6 +27,7 @@ import {
   finishedInspect,
   finishedSummary,
   leftShellSummary,
+  savedNotice,
   removeRefusal,
   staleOwnership,
   trackedCommand,
@@ -163,6 +165,7 @@ function harness(
                 : finishedInspect(replica.terminal);
             if (name === "agent.ownership") {
               if (args.expected) throw new Error(staleOwnership);
+              if (replica.holdReply) await replica.holdReply(name, args);
               return { owner: { terminal: "t1", session: owner }, revision: replica.revision ?? 0 };
             }
             if (name === "agent.descendants") {
@@ -391,9 +394,9 @@ function pendingOf(h: ReturnType<typeof harness>): PendingItem[] {
 
 describe("a helper whose Pi exited", () => {
   /** A helper of an App that takes ownership reports; `reports` holds the notices it admitted. */
-  function helper(reports: OwnershipReport[] = []) {
+  function helper(reports: OwnershipReport[] = [], terminal = "t9") {
     const replica = {
-      terminal: "t9",
+      terminal,
       status: "working",
       reply: "x",
       listed: true,
@@ -409,11 +412,11 @@ describe("a helper whose Pi exited", () => {
   const followed = (h: ReturnType<typeof harness>) =>
     until(() => h.entries.some((item) => item.customType === "herdr-helper-identity"));
   /** Follow a working helper, end its Pi with its terminal and wait for the notice. */
-  async function exitedHelper() {
+  async function exitedHelper(terminal?: string) {
     const reports: OwnershipReport[] = [];
-    const replica = helper(reports);
+    const replica = helper(reports, terminal);
     const h = harness(replica);
-    h.watcher.follow({ terminal: "t9", name: "r", restored: false }, "/repo");
+    h.watcher.follow({ terminal: replica.terminal, name: "r", restored: false }, "/repo");
     await followed(h);
     await until(() => pendingOf(h)[0]?.state === "working");
     replica.finished = true;
@@ -434,31 +437,169 @@ describe("a helper whose Pi exited", () => {
     }
   });
 
-  it("does not report the exit again after the owner reloads", async () => {
-    const { h, reports } = await exitedHelper();
-    await until(() => pendingOf(h).length === 0);
-    const branch = [
-      {
-        type: "custom",
-        customType: "herdr-helper-tamed",
-        data: { terminal: "t9", name: "r", owner: "owner" },
-      },
-      ...h.entries.map((entry) => ({ ...entry, type: "custom" })),
-      { type: "custom_message", customType: REPLICA_MESSAGE, details: reports[0].report.details },
-    ];
+  /** The owner's session up to its helper: the launch, and what the watch saved of it. */
+  const watchedEntries = (h: ReturnType<typeof harness>, terminal = "t9") => [
+    {
+      type: "custom",
+      customType: "herdr-helper-tamed",
+      data: { terminal, name: "r", owner: "owner" },
+    },
+    ...h.entries.map((entry) => ({ ...entry, type: "custom" })),
+  ];
+  const sessionOf = (entries: object[]) => {
+    const branch = entries.map((entry, index) => ({ ...entry, id: String(index) }));
+    return {
+      cwd: "/repo",
+      ui: { setStatus() {} },
+      sessionManager: { getBranch: () => branch, getEntries: () => branch },
+    } as never;
+  };
+  /** The compaction checkpoint the owner would take of these entries. */
+  const checkpointOf = (h: ReturnType<typeof harness>, entries: object[]) => ({
+    type: "custom",
+    customType: "pi-compact:checkpoint",
+    data: {
+      version: 1,
+      owner: "herdr",
+      state: { replica: h.watcher.snapshot(sessionOf(entries)) },
+    },
+  });
+  /** A reloaded owner: a fresh extension that restores this session. */
+  const reloaded = (replica: Fake, entries: object[]) => {
+    const h = harness(replica);
+    h.watcher.restore(sessionOf(entries));
+    return h;
+  };
+  /** An owner whose session holds the helper's exit notice, as before a reload. */
+  async function reportedExit(terminal?: string) {
+    const exited = await exitedHelper(terminal);
+    await until(() => pendingOf(exited.h).length === 0);
+    exited.h.watcher.stopAll();
+    const notice = savedNotice(exited.reports[0], "owner");
+    const entries = [...watchedEntries(exited.h, terminal), notice];
+    return { ...exited, notice, entries };
+  }
+
+  it.each([
+    "no checkpoint",
+    "a compaction checkpoint from before the notice",
+    "a compaction checkpoint from after the notice",
+  ])("does not report the exit again after the owner reloads, with %s", async (checkpoint) => {
+    const { replica, h, reports, notice, entries } = await reportedExit();
+    // The receiver saves whose exit the notice told of, and names no Pi for a finished terminal.
+    expect(notice.details).toMatchObject({
+      ownershipEpoch: { target: { session: null, pid: null }, revision: 0 },
+    });
+    const before = watchedEntries(h);
+    const sessions: Record<string, object[]> = {
+      "no checkpoint": entries,
+      "a compaction checkpoint from before the notice": [
+        ...before,
+        checkpointOf(h, before),
+        notice,
+      ],
+      "a compaction checkpoint from after the notice": [...entries, checkpointOf(h, entries)],
+    };
+    const next = reloaded(replica, sessions[checkpoint] ?? []);
     try {
-      h.watcher.restore({
-        cwd: "/repo",
-        ui: { setStatus() {} },
-        sessionManager: { getBranch: () => branch, getEntries: () => branch },
-      } as never);
+      expect(pendingOf(next)).toEqual([]);
       await settle();
       await settle();
       expect(reports).toHaveLength(1);
-      expect(pendingOf(h)).toEqual([]);
-      await h.service.remove("herdr:t9");
+      expect(pendingOf(next)).toEqual([]);
     } finally {
-      h.watcher.stopAll();
+      next.watcher.stopAll();
+    }
+  });
+
+  it.each([
+    [
+      "a notice of another revision",
+      (entries: object[], notice: ReturnType<typeof savedNotice>) => [
+        ...entries.slice(0, -1),
+        {
+          ...notice,
+          details: {
+            ...notice.details,
+            ownershipEpoch: {
+              ...(notice.details.ownershipEpoch as object),
+              revision: 1,
+            },
+          },
+        },
+      ],
+    ],
+    [
+      "activity saved after the notice",
+      (entries: object[]) => [
+        ...entries,
+        { type: "custom", customType: HELPER_ACTIVE, data: { terminal: "t9", owner: "owner" } },
+      ],
+    ],
+  ])("reports the exit again after a reload over %s", async (_, change) => {
+    const { replica, reports, notice, entries } = await reportedExit();
+    const next = reloaded(replica, change(entries, notice));
+    try {
+      await until(() => reports.length === 2);
+    } finally {
+      next.watcher.stopAll();
+    }
+  });
+
+  // A follow keeps the address with its machine; the owner may name the terminal without it.
+  it.each(["t9", "local/t9"])("is deleted right after a reload without a read: %s", async (at) => {
+    const { replica, reports, entries } = await reportedExit(at);
+    const next = reloaded(replica, entries);
+    try {
+      expect(await next.service.remove("herdr:t9")).toEqual({ kind: "code", code: 1 });
+      expect(next.commands).not.toContain("agent.remove");
+      expect(reports).toHaveLength(1);
+    } finally {
+      next.watcher.stopAll();
+    }
+  });
+
+  it("is deleted when the follow verifies it while the delete is checking it", async () => {
+    const { replica, entries } = await reportedExit();
+    const next = reloaded(replica, entries);
+    // The first ownership read is the delete's: the restored follow is still finding the helper.
+    const read = holdReply(replica, "agent.ownership", "read");
+    const removed = next.service.remove("herdr:t9");
+    try {
+      await read.held;
+      await until(() => next.service.watchedKey("t9") !== undefined);
+      read.resume();
+      await expect(removed).resolves.toEqual({ kind: "code", code: 1 });
+    } finally {
+      next.watcher.stopAll();
+    }
+  });
+
+  it.each([
+    [
+      "a Pi was restarted in its terminal",
+      (replica: Fake) => {
+        replica.finished = false;
+        replica.pid = 8;
+      },
+    ],
+    [
+      "the App does not say whether it exited",
+      (replica: Fake) => {
+        replica.unanswered = new Set(["agent.list", "agent.inspect", "agent.ownership"]);
+      },
+    ],
+  ])("still needs a read right after a reload when %s", async (_, change) => {
+    const { replica, entries } = await reportedExit();
+    change(replica);
+    const next = reloaded(replica, entries);
+    try {
+      await expect(next.service.remove("herdr:t9")).rejects.toMatchObject({
+        code: "HERDR_READ_FIRST",
+      });
+      expect(next.commands).not.toContain("agent.remove");
+    } finally {
+      next.watcher.stopAll();
     }
   });
 
@@ -552,7 +693,7 @@ describe("a helper whose Pi exited", () => {
         data: { terminal: "t9", name: "r", owner: "owner" },
       },
       ...h.entries.map((entry) => ({ ...entry, type: "custom" })),
-      { type: "custom_message", customType: REPLICA_MESSAGE, details: reports[0].report.details },
+      savedNotice(reports[0], "owner"),
     ];
     try {
       replica.unanswered = new Set(everyRead);

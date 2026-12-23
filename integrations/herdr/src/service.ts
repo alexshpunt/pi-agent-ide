@@ -181,6 +181,24 @@ export function profilesText(profiles: Profile[]): string {
 /** True when a requested terminal names a listed one; a bare terminal matches it on any machine. */
 export const sameTerminal = (listed: string, requested: string) =>
   listed === requested || (!requested.includes("/") && listed.endsWith(`/${requested}`));
+/** The key of the one helper at `terminal`, which may be named without its machine. */
+const keyOfTerminal = (
+  helpers: ReadonlyMap<string, WatchedHelper> | undefined,
+  terminal: string,
+): string | undefined => {
+  if (helpers?.has(terminal)) return terminal;
+  const matches = [...(helpers ?? [])].filter(([, helper]) =>
+    sameTerminal(helper.terminal, terminal),
+  );
+  return matches.length === 1 ? matches[0][0] : undefined;
+};
+/** True when both records name the same Pi under the same ownership. */
+const sameWatch = (current: WatchedHelper | undefined, known: WatchedHelper) =>
+  current?.terminal === known.terminal &&
+  current.root === known.root &&
+  current.session === known.session &&
+  current.pid === known.pid &&
+  current.revision === known.revision;
 /**
  * Mark `text` as sent by another agent, in the form `hc send` gives a message from a terminal process:
  * `<hc from="t7 reviewer">text</hc>`. `agent.send` and the launch tasks reach Pi through its own API,
@@ -245,6 +263,7 @@ export class HerdrService {
   private readonly sendTimes = new Map<string, number>();
   private readonly replicas = new Map<string, Set<string>>();
   private readonly watched = new Map<string, Map<string, WatchedHelper>>();
+  private readonly reportedExits = new Map<string, Map<string, WatchedHelper>>();
   private readonly replicaPins = new Map<string, Map<string, string>>();
   /** Per owner session: the terminals it parked, by terminal as the App named it. */
   private readonly parkedTerminals = new Map<string, Map<string, ParkedMark>>();
@@ -836,6 +855,17 @@ export class HerdrService {
     if (!terminals) this.replicas.set(owner, (terminals = new Set()));
     terminals.add(terminal);
   }
+  /**
+   * A helper whose exit the owner was told of, followed again and not yet verified. Unlike a watch
+   * it grants nothing while its Pi may run: only the App saying it exited lets it be deleted.
+   */
+  rememberExit(key: string, value: WatchedHelper): void {
+    const owner = this.owner();
+    let helpers = this.reportedExits.get(owner);
+    if (!helpers) this.reportedExits.set(owner, (helpers = new Map<string, WatchedHelper>()));
+    helpers.set(key, value);
+  }
+
   /** Record an ownership-verified watch under its stable key and current address. */
   watchHelper(key: string, value: WatchedHelper): void {
     this.adopt(key);
@@ -851,12 +881,7 @@ export class HerdrService {
   }
 
   watchedKey(terminal: string): string | undefined {
-    const helpers = this.watched.get(this.owner());
-    if (helpers?.has(terminal)) return terminal;
-    const matches = [...(helpers ?? [])].filter(([, helper]) =>
-      sameTerminal(helper.terminal, terminal),
-    );
-    return matches.length === 1 ? matches[0][0] : undefined;
+    return keyOfTerminal(this.watched.get(this.owner()), terminal);
   }
 
   watchedTerminal(key: string): string {
@@ -980,8 +1005,13 @@ export class HerdrService {
    */
   private async exitedHelper(source: string, terminal: string) {
     const owner = this.owner();
-    const key = this.watchedKey(terminal) ?? terminal;
-    const helper = this.watched.get(owner)?.get(key);
+    const key =
+      this.watchedKey(terminal) ??
+      keyOfTerminal(this.reportedExits.get(owner), terminal) ??
+      terminal;
+    const known = () =>
+      this.watched.get(owner)?.get(key) ?? this.reportedExits.get(owner)?.get(key);
+    const helper = known();
     if (!helper?.pid) return;
     const ended = await this.retainedExit(helper.terminal).catch(() => undefined);
     if (!ended) return;
@@ -992,9 +1022,10 @@ export class HerdrService {
     } | null>("agent.ownership", { action: "read", terminal: helper.terminal }, source).catch(
       () => undefined,
     );
+    // The follow may verify the helper meanwhile and record it anew, so compare what was recorded.
     if (
       owner !== this.owner() ||
-      this.watched.get(owner)?.get(key) !== helper ||
+      !sameWatch(known(), helper) ||
       (current && (current.owner?.session !== owner || current.revision !== helper.revision))
     )
       throw failure(
@@ -1019,6 +1050,7 @@ export class HerdrService {
       this.sends.delete(`${owner}\0${helper.terminal}`);
       helpers?.delete(terminal);
     }
+    this.reportedExits.get(owner)?.delete(terminal);
     const terminals = this.replicas.get(owner);
     for (const value of terminals ?? [])
       if (exact ? value === terminal : sameTerminal(value, terminal)) terminals?.delete(value);
@@ -1413,16 +1445,20 @@ export class HerdrService {
       throw failure("UNSUPPORTED_OPERATION", source, "Delete herdr:<terminal> to close an agent.");
     this.refuseParked(source, target.terminal);
     const owner = this.owner();
-    const { terminal, identity, ended } = await this.mutationIdentity(
-      source,
-      target.terminal,
-    ).catch(async (error: unknown) => {
-      // An exited Pi has no identity left to verify; the follow recorded which one it was.
-      if (error instanceof ResourceError && error.code !== "HERDR_AGENT_EXITED") throw error;
-      const exited = await this.exitedHelper(source, target.terminal);
-      if (!exited) throw error;
-      return exited;
-    });
+    const mutation = await this.mutationIdentity(source, target.terminal).catch(
+      async (error: unknown) => {
+        // An exited Pi has no identity left to verify; the follow recorded which one it was.
+        if (error instanceof ResourceError && error.code !== "HERDR_AGENT_EXITED") throw error;
+        const exited = await this.exitedHelper(source, target.terminal);
+        if (!exited) throw error;
+        return exited;
+      },
+    );
+    // After a reload an exited helper is not watched until it is followed again, so there is no
+    // identity for it yet. The App saying that it exited stands in for the read until then.
+    const { terminal, identity, ended } = mutation.identity
+      ? mutation
+      : ((await this.exitedHelper(source, target.terminal)) ?? mutation);
     if (!identity)
       throw failure(
         "HERDR_READ_FIRST",
