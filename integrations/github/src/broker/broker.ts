@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { emptyCiState, reconcileCiState, type CiRun, type CiTransition } from "./ci-state.ts";
+import {
+  emptyCiState,
+  reconcileCiState,
+  type CiReconciliation,
+  type CiRun,
+  type CiState,
+  type CiTransition,
+} from "./ci-state.ts";
 import { deployNoticeKind } from "./deploy-summary.ts";
 import {
   compareCi,
@@ -7,6 +14,7 @@ import {
   failureLogs,
   listRuns,
   reconcileCi,
+  type CiChange,
   type CiFailure,
   type CiGithubClient,
   type CiRepository,
@@ -39,6 +47,15 @@ const failures = new Set(["failure", "timed_out", "startup_failure"]);
 const historyReadsPerConnection = 3;
 const alarmProject = ":alarms";
 const keyOf = (repo: CiRepository) => `${repo.owner}/${repo.name}`.toLowerCase();
+
+/** An incomplete history cannot prove that all workflows are green. A reported red stays red:
+ * the passing runs are stored, so the next failure is new, and a complete history still reports
+ * the recovery. */
+function withoutUnprovenGreen(previous: CiState, result: CiReconciliation): CiReconciliation {
+  if (result.state.status !== "green") return result;
+  const status = previous.status === "red" ? "red" : "unknown";
+  return { state: { ...result.state, status }, transition: null };
+}
 
 interface DetailedRun {
   run: ApiRun;
@@ -154,6 +171,23 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       ? failedJobs(options.client, repo, run.id, run.run_attempt, options.signal)
       : [];
 
+  /** The commits since the last green head, or undefined when GitHub does not give them: the
+   * notice is sent without them, because a throw here would reconnect the stream on every retry. */
+  async function changesSinceGreen(
+    route: RepositoryRoute,
+    lastGreen: string,
+    head: string,
+  ): Promise<CiChange[] | undefined> {
+    if (lastGreen === head) return [];
+    try {
+      return await compareCi(options.client, route, lastGreen, head, options.signal);
+    } catch (error) {
+      if (options.signal.aborted) throw error;
+      console.warn(`CI broker comparison failed: ${route.owner}/${route.name}`, error);
+      return undefined;
+    }
+  }
+
   async function message(
     route: RepositoryRoute,
     branch: BranchRecord,
@@ -162,10 +196,9 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
     details: CiFailure[],
   ): Promise<string> {
     const name = `${route.owner}/${route.name}`;
-    const changes =
-      branch.lastGreen && branch.lastGreen !== run.head_sha
-        ? await compareCi(options.client, route, branch.lastGreen, run.head_sha, options.signal)
-        : [];
+    const changes = branch.lastGreen
+      ? await changesSinceGreen(route, branch.lastGreen, run.head_sha)
+      : [];
     const lines = [
       `CI ${transition.kind === "red" ? "red" : "green again"}: ${name} ${branch.branch}`,
       `Head: ${run.head_sha}`,
@@ -183,10 +216,10 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       if (!details.length)
         for (const failure of transition.newFailures) lines.push(`Failed: ${failure.name}`);
     }
-    lines.push(
-      branch.lastGreen ? `Since last green (${branch.lastGreen}):` : "Last green is unknown:",
-    );
-    for (const change of changes) {
+    if (!branch.lastGreen) lines.push("Last green is unknown:");
+    else if (changes) lines.push(`Since last green (${branch.lastGreen}):`);
+    else lines.push(`Since last green (${branch.lastGreen}): the changes could not be read`);
+    for (const change of changes ?? []) {
       if (!change.pullRequests.length)
         lines.push(`  Commit ${change.commit.sha} ${change.commit.commit.message.split("\n")[0]}`);
       for (const pr of change.pullRequests)
@@ -216,18 +249,13 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       old?.branch === branchName
         ? old
         : { branch: branchName, head, state: emptyCiState(), complete: false };
-    const result = reconcileCiState(
+    const reconciled = reconcileCiState(
       branch.state,
       runs.map(({ run, details }) => normalRun(run, details)),
       replaceSnapshot && complete,
     );
-    // An incomplete history cannot prove that all workflows are green. A reported red keeps
-    // its failed runs, so that a later complete history still reports the recovery.
-    if (!complete && !branch.complete && result.state.status === "green") {
-      if (branch.state.status === "red") result.state = branch.state;
-      else result.state.status = "unknown";
-      result.transition = null;
-    }
+    const result =
+      complete || branch.complete ? reconciled : withoutUnprovenGreen(branch.state, reconciled);
     const transition = result.transition;
     // A run list and its webhooks arrive out of order, so a notice names only a run that the
     // state keeps. The run of an event comes after its history: the last match is the latest news.
@@ -523,7 +551,10 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
                   },
                 ]
               : [];
-            const result = reconcileCiState(branch.state, [normalRun(run, details)]);
+            const reconciled = reconcileCiState(branch.state, [normalRun(run, details)]);
+            const result = branch.complete
+              ? reconciled
+              : withoutUnprovenGreen(branch.state, reconciled);
             if (result.transition)
               pending = withPending(
                 state,

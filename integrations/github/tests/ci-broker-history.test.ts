@@ -38,6 +38,8 @@ function fakeGithub() {
     workflows: [1],
     listing: "ok" as "ok" | "fails" | "truncated",
     listReads: 0,
+    /** Job logs have expired and the commit comparison is refused. */
+    noticeReadsFail: false,
   };
   const client = fixtureClient({
     graphql: async () => ({
@@ -55,10 +57,16 @@ function fakeGithub() {
         return { data: { total_count: github.runs.length, workflow_runs: github.runs } };
       if (route.includes("/jobs?"))
         return { data: { jobs: [{ id: 20, name: "test", conclusion: "failure" }] } };
-      if (route.includes("/compare/")) return { data: { total_commits: 0, commits: [] } };
+      if (route.includes("/compare/")) {
+        if (github.noticeReadsFail) throw new Error("fixture: comparison refused");
+        return { data: { total_commits: 0, commits: [] } };
+      }
       throw new Error(`Unexpected route ${route}`);
     },
-    request: async () => ({ bytes: new TextEncoder().encode("##[error]fixture failure") }),
+    request: async () => {
+      if (github.noticeReadsFail) throw new Error("fixture: log expired");
+      return { bytes: new TextEncoder().encode("##[error]fixture failure") };
+    },
   });
   return Object.assign(github, { client });
 }
@@ -256,6 +264,34 @@ describe("CI broker history of a repository bound after its start", () => {
     const proven = await broker.complete(run(3, "success"));
     expect(branch(proven)?.complete).toBe(true);
     expect(notices(proven)).toEqual(["red", "green"]);
+  });
+
+  it("reports the same job failing again while the history stays incomplete", async () => {
+    broker.github.listing = "fails";
+    await broker.complete(run(1, "failure"));
+    const passed = await broker.complete(run(2, "success"));
+    expect(branch(passed)?.state.status).toBe("red");
+
+    const again = await broker.complete(run(3, "failure"));
+    expect(notices(again)).toEqual(["red", "red"]);
+    expect(again.pending[1]?.message).toContain(run(3, "failure").html_url);
+
+    broker.github.listing = "ok";
+    broker.github.runs = [run(4, "success"), ...broker.github.runs];
+    expect(notices(await broker.reset())).toEqual(["red", "red", "green"]);
+  });
+
+  it("sends a notice without the parts GitHub refuses and keeps the stream", async () => {
+    await broker.complete(run(1, "success"));
+
+    broker.github.noticeReadsFail = true;
+    const red = await broker.complete(run(2, "failure"));
+    expect(notices(red)).toEqual(["red"]);
+    expect(red.pending[0]?.message).toContain(run(2, "failure").html_url);
+    expect(red.pending[0]?.message).toContain('"test"');
+
+    const green = await broker.complete(run(3, "success"));
+    expect(notices(green)).toEqual(["red", "green"]);
   });
 
   it("stops reading a truncated history until the next reconciliation", async () => {
