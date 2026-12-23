@@ -221,6 +221,11 @@ describe("CI broker history of a repository bound after its start", () => {
     expect(notices(unproven)).toEqual(["red"]);
     expect(branch(unproven)?.state.status).toBe("red");
 
+    // A successful receiver deploy does not prove the workflows green either.
+    const deployed = await broker.send("receiver_deploy", { sha: "sha-2", status: "succeeded" });
+    expect(notices(deployed)).toEqual(["red"]);
+    expect(branch(deployed)?.state.status).toBe("red");
+
     broker.github.listing = "ok";
     const proven = await broker.complete(run(3, "success"));
     expect(branch(proven)?.complete).toBe(true);

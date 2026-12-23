@@ -39,14 +39,17 @@ const failures = new Set(["failure", "timed_out", "startup_failure"]);
 const historyReadsPerConnection = 3;
 const alarmProject = ":alarms";
 const keyOf = (repo: CiRepository) => `${repo.owner}/${repo.name}`.toLowerCase();
+
 interface DetailedRun {
   run: ApiRun;
   details: CiFailure[];
 }
+
 interface RunHistory {
   runs: DetailedRun[];
   complete: boolean;
 }
+
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
@@ -218,10 +221,11 @@ export async function runBroker(options: BrokerOptions): Promise<void> {
       runs.map(({ run, details }) => normalRun(run, details)),
       replaceSnapshot && complete,
     );
-    // An incomplete history cannot prove that all workflows are green. A reported red stays
-    // red, so that a later complete history still reports the recovery.
+    // An incomplete history cannot prove that all workflows are green. A reported red keeps
+    // its failed runs, so that only a complete history or a newer run reports the recovery.
     if (!complete && !branch.complete && result.state.status === "green") {
-      result.state.status = branch.state.status === "red" ? "red" : "unknown";
+      if (branch.state.status === "red") result.state = branch.state;
+      else result.state.status = "unknown";
       result.transition = null;
     }
     const transition = result.transition;
