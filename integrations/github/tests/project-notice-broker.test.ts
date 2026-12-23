@@ -70,8 +70,9 @@ async function restartBroker(): Promise<void> {
 }
 
 async function moveClock(offset: number): Promise<void> {
-  const moved = once(broker as ChildProcess, "message");
-  broker?.send(offset);
+  const child = broker as ChildProcess;
+  const moved = once(child, "message");
+  child.send(offset);
   await moved;
 }
 

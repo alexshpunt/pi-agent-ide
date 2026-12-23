@@ -171,7 +171,7 @@ A local service can send a short notice to the manager of a project over the sam
 }
 ```
 
-`id` is chosen by the sender and `project` is a Linear project ID, both UUIDs in the lowercase 8-4-4-4-12 form. `message` is not blank and at most 4096 bytes in UTF-8; line breaks are allowed. Other fields are ignored. The manager sees the text as sent, so the text must name its source.
+`id` is chosen by the sender and `project` is a Linear project ID, both UUIDs in the lowercase 8-4-4-4-12 form. `message` is not blank and at most 4096 bytes in UTF-8; line breaks are allowed. Other fields are ignored. The manager sees the text as sent, so the text must name its source. When the notice waited for a minute or longer, the broker puts a line with its age and original time before it.
 
 The broker answers in the order of the requests. Keep the connection open until the reply arrives: a client that has already closed its sending side gets none, although its notice is stored.
 
