@@ -114,23 +114,57 @@ export const leftShellSummary = (terminal: string) => ({
 /**
  * commandTracked of the App's bridge, over its plain command. The App records the request before it
  * sends it, so whatever it then refuses arrives with an unknown outcome and only the App's text. A
- * command the bridge does not know is refused before that and keeps its plain error.
+ * command the bridge does not know is refused before that and keeps its plain error, and an error
+ * that already carries the bridge's own code passes as it is.
  */
-export const trackedCommand =
-  (command: (name: string, args: Record<string, unknown>) => Promise<unknown>) =>
-  async (name: string, args: Record<string, unknown>) => {
+export const trackedCommand = (
+  command: (name: string, args: Record<string, unknown>) => Promise<unknown>,
+  failed?: (requestId: string, operation: string) => void,
+) => {
+  let sent = 0;
+  return async (name: string, args: Record<string, unknown>) => {
+    const requestId = `request-${++sent}-${name}`;
     try {
-      return { id: `request-${name}`, revision: "1", result: await command(name, args) };
+      return { id: requestId, revision: "1", result: await command(name, args) };
     } catch (error) {
       const { message } = error as Error;
       if (message === "Unsupported Herdr bridge command") throw error;
+      if ((error as { code?: unknown }).code) throw error;
+      failed?.(requestId, name);
       throw Object.assign(new Error(message), {
         code: "HERDR_OUTCOME_UNKNOWN",
         effect: "unknown",
-        requestId: `request-${name}`,
+        requestId,
       });
     }
   };
+};
+
+/**
+ * commandTracked with the recovery journal behind it. A failed request stays recorded, and the App
+ * reports it later as an interrupted one, until it is acknowledged.
+ */
+export const trackedBridge = (
+  command: (name: string, args: Record<string, unknown>) => Promise<unknown>,
+) => {
+  const records = new Map<string, { id: string; revision: string; operation: string }>();
+  return {
+    version: 1,
+    command,
+    commandTracked: trackedCommand(command, (id, operation) =>
+      records.set(id, { id, revision: `revision-of-${id}`, operation }),
+    ),
+    recovery: {
+      list: async () => [...records.values()],
+      ack: async ({ items }: { items: { id: string; revision: string }[] }) => {
+        for (const item of items)
+          if (records.get(item.id)?.revision === item.revision) records.delete(item.id);
+      },
+    },
+    /** The requests the App would still report, by operation. */
+    unsettled: () => [...records.values()].map((record) => record.operation),
+  };
+};
 
 /**
  * agent.ownership.report about a finished terminal whose Pi label is gone: the App has no Pi there to
