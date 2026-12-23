@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
@@ -59,11 +59,48 @@ test("requires real debugger jobs and keeps them out of shared CI statistics", (
     workflow.jobs["debugger-core"]?.steps.find((step) => step.name === "Run debugger integration")
       ?.run,
   ).toContain("tests/integration/debugger*.integration.test.ts");
-  for (const name of ["Run Windows AST checks", "Run Windows debugger lifecycle"]) {
-    const step = workflow.jobs["validate-windows-core"]?.steps.find((entry) => entry.name === name);
-    expect(step, name).toBeDefined();
-    expect(step?.["continue-on-error"], name).not.toBe(true);
-  }
+  const windowsContracts = workflow.jobs["validate-windows-core"]?.steps.find(
+    (step) => step.name === "Verify Windows source contracts",
+  );
+  expect(windowsContracts?.["continue-on-error"]).not.toBe(true);
+  expect(windowsContracts?.run).toContain("src/plugins/pi-agent-ide-ast/tests");
+});
+
+// Files that a condition may name although Git does not track them. Each one is written
+// during the run; a path that nothing writes keeps its step skipped while the job stays green.
+const RUN_OUTPUTS = new Map([
+  [".agents/tmp/test-results/unit.xml", "written by the unit test step"],
+  [".agents/tmp/test-results/integration-*.xml", "written by the integration shards"],
+  [".tmp/prompt-snapshots/*.md", "written by the interface capture step"],
+]);
+
+test("conditions steps only on tracked files and on outputs of the run", () => {
+  const root = findRepositoryRoot(import.meta.url);
+  const isTracked = (pattern: string): boolean =>
+    spawnSync("git", ["ls-files", "--", `:(glob)${pattern}`], { cwd: root, encoding: "utf8" })
+      .stdout !== "";
+  const definitions = globSync(".github/{workflows/*.yml,actions/*/action.yml}", { cwd: root });
+  const conditions = definitions.flatMap((file) => {
+    const definition = parse(readFileSync(path.join(root, file), "utf8")) as {
+      jobs?: Record<string, { steps?: WorkflowStep[] }>;
+      runs?: { steps?: WorkflowStep[] };
+    };
+    const jobs = Object.values(definition.jobs ?? { action: definition.runs ?? {} });
+    const steps = jobs.flatMap((job) => job.steps ?? []);
+    return steps.flatMap((step) =>
+      [...(step.if ?? "").matchAll(/hashFiles\(([^)]*)\)/gu)].flatMap(([, list]) =>
+        [...(list ?? "").matchAll(/'([^'!][^']*)'/gu)].map(([, pattern = ""]) => ({
+          file,
+          step: step.name,
+          pattern,
+        })),
+      ),
+    );
+  });
+  expect(conditions.length).toBeGreaterThan(0);
+  expect(
+    conditions.filter(({ pattern }) => !RUN_OUTPUTS.has(pattern) && !isTracked(pattern)),
+  ).toEqual([]);
 });
 
 test("retains failures while every integration shard runs on its own runner", () => {
