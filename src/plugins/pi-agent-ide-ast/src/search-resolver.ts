@@ -583,13 +583,27 @@ async function runAstGrep(
   if (environment !== undefined) {
     return runOwnedAstGrep(environment, arguments_, request, cwd, capture, signal);
   }
-  resolveSource(cwd, request.path ?? ".");
-  arguments_.push(request.path ?? ".");
-  const result = await runLocalAstGrep(arguments_, cwd, capture, signal);
+  const scope = resolveSource(cwd, request.path ?? ".");
+  // ast-grep matches globs with / against paths below the directory it runs in, so a search with
+  // globs runs in the searched one. A file or missing path is passed as is: ast-grep applies no
+  // globs to it.
+  const globbed = request.include !== undefined || request.exclude !== undefined;
+  const runInScope =
+    globbed &&
+    (await stat(scope).then(
+      (info) => info.isDirectory(),
+      () => false,
+    ));
+  const executionCwd = runInScope ? scope : cwd;
+  arguments_.push(runInScope ? "." : (request.path ?? "."));
+  const result = await runLocalAstGrep(arguments_, executionCwd, capture, signal);
   if (result.code !== 0 && result.code !== 1)
     throw new Error(result.stderr.trim() || `ast-grep exited with code ${String(result.code)}`);
   if (result.matches === undefined) throw new TypeError("ast-grep returned invalid JSON");
-  return result.matches;
+  return result.matches.map((match) => ({
+    ...match,
+    file: path.resolve(executionCwd, match.file),
+  }));
 }
 
 /**

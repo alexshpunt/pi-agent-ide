@@ -107,6 +107,54 @@ test("include globs keep comma-separated brace alternatives", async () => {
   expect(data.matches).toHaveLength(1);
 });
 
+test("include and exclude globs with / match paths below the searched folder", async () => {
+  const base = path.resolve(".tmp/ast-scoped-tests");
+  await mkdir(base, { recursive: true });
+  const top = await mkdtemp(path.join(base, "roots-"));
+  onTestFinished(() => rm(top, { recursive: true, force: true }));
+  const cwd = path.join(top, "session");
+  await mkdir(cwd);
+  for (const file of ["tree/src/a.ts", "tree/x/b.ts"]) {
+    await mkdir(path.dirname(path.join(top, file)), { recursive: true });
+    await writeFile(path.join(top, file), "const kept = 1;\n");
+  }
+  const targets = new ResultTargetStore();
+  const sessions = new SearchSessionStore(undefined, targets, (file) => readFile(file, "utf8"));
+  const resolver = createAstSearchResolver((selection, context) =>
+    sessions.register(
+      selection.request.query,
+      selection.matches,
+      selection.complete,
+      context.cwd,
+      context.signal,
+      selection.request,
+      selection.refresh,
+      undefined,
+      context.environment,
+    ),
+  );
+  const found = async (scope: { path: string; include?: string; exclude?: string }) => {
+    const result = await resolver.tryResolve(
+      {
+        query: "const $NAME = $VALUE;",
+        ...scope,
+        options: { ast: { pattern: "const $NAME = $VALUE;", language: "typescript" } },
+      },
+      { cwd },
+    );
+    if (result.kind !== "resolved") throw new Error("AST discovery failed");
+    const data = resolver.toScriptData?.(result.payload, {}) as { matches: { source: string }[] };
+    return data.matches.map((match) => path.relative(top, match.source));
+  };
+  const tree = path.join(top, "tree");
+  const a = path.join("tree", "src/a.ts");
+  const b = path.join("tree", "x/b.ts");
+
+  expect(await found({ path: tree, include: "src/*.ts" })).toEqual([a]);
+  expect(await found({ path: tree, exclude: "/src/*.ts" })).toEqual([b]);
+  expect(await found({ path: path.relative(cwd, tree), include: "x/**/*.ts" })).toEqual([b]);
+});
+
 test("AST search of a result whose lines changed searches the current text of its region", async () => {
   const base = path.resolve(".tmp/ast-scoped-tests");
   await mkdir(base, { recursive: true });
