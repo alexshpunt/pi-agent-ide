@@ -28,7 +28,9 @@ const project = {
   name: "Request count fixture",
   url: `https://linear.app/${workspace}/project/request-count-fixture`,
 };
-const tools: Tool[] = [
+/** The public API takes an issue comment here; a project comment still goes through MCP. */
+type CommentTarget = "issueId" | "projectId";
+const fixtureTools = (target: CommentTarget): Tool[] => [
   {
     name: "get_workspace",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -46,8 +48,8 @@ const tools: Tool[] = [
     name: "save_comment",
     inputSchema: {
       type: "object",
-      properties: { issueId: { type: "string" }, body: { type: "string" } },
-      required: ["issueId", "body"],
+      properties: { [target]: { type: "string" }, body: { type: "string" } },
+      required: [target, "body"],
       additionalProperties: false,
     },
   },
@@ -76,8 +78,11 @@ export async function createMcpRequestCountFixture(
     mutationFailure?: 401 | 403 | 307;
     mutationToolError?: Record<string, unknown>;
     mutationToolErrorStructured?: boolean;
+    commentTarget?: CommentTarget;
   } = {},
 ) {
+  const commentTarget = options.commentTarget ?? "issueId";
+  const tools = fixtureTools(commentTarget);
   const directory = await mkdtemp(join(tmpdir(), "linear-request-count-"));
   const counts: RequestCounts = {
     toolsList: 0,
@@ -222,6 +227,46 @@ export async function createMcpRequestCountFixture(
         );
         return;
       }
+      const query = native && typeof body?.query === "string" ? body.query : "";
+      const answer = (data: Record<string, unknown>) => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ data }));
+      };
+      // Native connections serve the workspace proof and comments from GraphQL. The proof counts
+      // as `workspace`, whichever transport serves it.
+      if (query.startsWith("query LinearWorkspace")) {
+        counts.workspace++;
+        await delay(25);
+        answer({
+          organization: { id: "fixture-organization", name: "Fixture", urlKey: workspace },
+        });
+        return;
+      }
+      if (query.startsWith("query LinearCommented")) {
+        counts.nativeRequests++;
+        answer({ issue: { id: projectId } });
+        return;
+      }
+      const nativeComment = query.startsWith("mutation LinearCreate");
+      if (nativeComment) {
+        counts.mutationAttempts++;
+        if (limitedOperation !== "save_comment") {
+          counts.nativeRequests++;
+          counts.mutations++;
+          answer({
+            commentCreate: {
+              success: true,
+              comment: {
+                id: "b5d757b6-4c11-4ccd-8d0b-d939e06426d8",
+                body: body.variables.input.body,
+              },
+            },
+          });
+          return;
+        }
+        limitedOperation = undefined;
+      }
+      // Any other native request is rate limited.
       if (native || (body?.method === "tools/call" && body.params?.name === limitedOperation)) {
         if (native) counts.nativeRequests++;
         else {
@@ -446,7 +491,7 @@ export async function createMcpRequestCountFixture(
       const filename = join(directory, "comment-input.json");
       await writeFile(
         filename,
-        JSON.stringify({ issueId: projectId, body: "Synthetic fixture comment" }),
+        JSON.stringify({ [commentTarget]: projectId, body: "Synthetic fixture comment" }),
         { mode: 0o600 },
       );
       const result = await command([

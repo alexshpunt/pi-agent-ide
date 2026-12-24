@@ -25,8 +25,13 @@ test.each(["user", "installed-app", "app-success", "app-rejected", "app-rate-lim
   async (scenario) => {
     const ide = await currentIde();
 
-    const { commentCreateFixture, COMMENT_ID, COMMENT_WORKSPACE, PRIVATE_COMMENT_ERROR } =
-      await loadCommentFixture();
+    const {
+      commentCreateFixture,
+      COMMENT_ID,
+      COMMENT_ISSUE_ID,
+      COMMENT_WORKSPACE,
+      PRIVATE_COMMENT_ERROR,
+    } = await loadCommentFixture();
     const actor = scenario === "user" ? "user" : "app";
     const fixture = await commentCreateFixture(actor, {
       outcome: (
@@ -115,7 +120,8 @@ test.each(["user", "installed-app", "app-success", "app-rejected", "app-rate-lim
             : "LINEAR_OPERATION_RATE_LIMITED";
         expect(getToolExecution(result, "created").isError).toBe(true);
         expect(getToolExecutionDetails(getToolExecution(result, "created"))).toMatchObject({
-          effect: "unknown",
+          // The rate limit refused it before it ran; the forbidden one was read back as absent.
+          effect: "not-applied",
           results: [
             {
               data: {
@@ -154,17 +160,23 @@ test.each(["user", "installed-app", "app-success", "app-rejected", "app-rate-lim
           },
         );
         expect(fixture.attempts).toEqual([
-          { transport: "mcp", input: { issueId: "ENG-12", body: "Native comment proof." } },
           {
-            transport: "mcp",
-            input: { issueId: "ENG-12", body: "User identity overrides the app persona." },
+            transport: "native",
+            input: { issueId: COMMENT_ISSUE_ID, body: "Native comment proof." },
+          },
+          {
+            transport: "native",
+            input: {
+              issueId: COMMENT_ISSUE_ID,
+              body: "User identity overrides the app persona.",
+            },
           },
         ]);
       } else {
         expect(fixture.attempts).toHaveLength(1);
         expect(fixture.attempts[0]).toMatchObject({
-          transport: "mcp",
-          input: { issueId: "ENG-12", body: "Native comment proof." },
+          transport: "native",
+          input: { issueId: COMMENT_ISSUE_ID, body: "Native comment proof." },
         });
         expect(fixture.observed.tokenExchanges).toBe(1);
         if (scenario === "app-success") expect(fixture.observed.readsAfterMutation).toBe(0);

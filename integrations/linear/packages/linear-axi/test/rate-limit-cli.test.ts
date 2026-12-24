@@ -65,8 +65,8 @@ for (const operation of ["get_project", "save_comment", "get_workflow_skill"] as
       assert.equal(delta.mutationAttempts, 0);
       assert.equal(delta.mutations, 0);
       assert.equal(blocked.error, "LINEAR_OPERATION_RATE_LIMITED");
-      // Mutation receipts stay conservative even when the local cooldown blocks transport.
-      assert.equal(blocked.effect, operation === "save_comment" ? "unknown" : "not-applied");
+      // The GraphQL comment is blocked at its first read, so nothing can have been written.
+      assert.equal(blocked.effect, "not-applied");
       const metadata = retryMetadata(blocked);
       assert.equal(metadata.resetAt, original.resetAt);
       assert.ok(!fixture.commandOutput().includes(PRIVATE_RATE_LIMIT_BODY));
@@ -133,36 +133,42 @@ void test(
   },
 );
 
-void test(
-  "a rate-limited mutation is not replayed and later explicit calls remain blocked by cooldown",
-  { timeout: 40_000 },
-  async (t) => {
-    const fixture = await createMcpRequestCountFixture();
-    t.after(() => fixture.close());
-    await fixture.readProject();
-    fixture.rateLimitNext("save_comment");
-    const failed = await fixture.writeComment();
-    assert.equal(failed.operation, "save_comment");
-    assert.equal(failed.effect, "unknown");
-    assert.equal(failed.error, "LINEAR_OPERATION_RATE_LIMITED");
-    const afterRateLimit = fixture.snapshot();
-    assert.equal(afterRateLimit.mutationAttempts, 1);
-    assert.equal(afterRateLimit.mutations, 0);
-    const blocked = await fixture.writeComment();
-    t.diagnostic(
-      JSON.stringify({ initial: afterRateLimit, afterExplicitMutation: fixture.snapshot() }),
-    );
-    const delta = subtractCounts(fixture.snapshot(), afterRateLimit);
-    assert.equal(delta.httpRequests, 0);
-    assert.equal(delta.mutationAttempts, 0);
-    assert.equal(delta.mutations, 0);
-    assert.equal(blocked.error, "LINEAR_OPERATION_RATE_LIMITED");
-    retryMetadata(failed);
-    retryMetadata(blocked);
-    assert.ok(!fixture.commandOutput().includes(PRIVATE_RATE_LIMIT_BODY));
-    assert.ok(!fixture.commandOutput().includes("synthetic-request-count-key"));
-  },
-);
+// GraphQL refuses a rate-limited mutation before it runs; an MCP answer leaves that unknown.
+for (const { transport, commentTarget, effect } of [
+  { transport: "GraphQL", commentTarget: "issueId", effect: "not-applied" },
+  { transport: "MCP", commentTarget: "projectId", effect: "unknown" },
+] as const) {
+  void test(
+    `a rate-limited ${transport} mutation is not replayed and later explicit calls remain blocked by cooldown`,
+    { timeout: 40_000 },
+    async (t) => {
+      const fixture = await createMcpRequestCountFixture({ commentTarget });
+      t.after(() => fixture.close());
+      await fixture.readProject();
+      fixture.rateLimitNext("save_comment");
+      const failed = await fixture.writeComment();
+      assert.equal(failed.operation, "save_comment");
+      assert.equal(failed.effect, effect);
+      assert.equal(failed.error, "LINEAR_OPERATION_RATE_LIMITED");
+      const afterRateLimit = fixture.snapshot();
+      assert.equal(afterRateLimit.mutationAttempts, 1);
+      assert.equal(afterRateLimit.mutations, 0);
+      const blocked = await fixture.writeComment();
+      t.diagnostic(
+        JSON.stringify({ initial: afterRateLimit, afterExplicitMutation: fixture.snapshot() }),
+      );
+      const delta = subtractCounts(fixture.snapshot(), afterRateLimit);
+      assert.equal(delta.httpRequests, 0);
+      assert.equal(delta.mutationAttempts, 0);
+      assert.equal(delta.mutations, 0);
+      assert.equal(blocked.error, "LINEAR_OPERATION_RATE_LIMITED");
+      retryMetadata(failed);
+      retryMetadata(blocked);
+      assert.ok(!fixture.commandOutput().includes(PRIVATE_RATE_LIMIT_BODY));
+      assert.ok(!fixture.commandOutput().includes("synthetic-request-count-key"));
+    },
+  );
+}
 
 void test(
   "native API reads share their own cooldown and preserve its safe receipt metadata",
@@ -212,6 +218,7 @@ for (const structured of [false, true]) {
     { timeout: 40000 },
     async (t) => {
       const fixture = await createMcpRequestCountFixture({
+        commentTarget: "projectId",
         mutationToolErrorStructured: structured,
         mutationToolError: {
           code: "RATELIMITED",

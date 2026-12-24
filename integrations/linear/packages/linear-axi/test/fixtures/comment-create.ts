@@ -18,6 +18,7 @@ export const COMMENT_ISSUE_ID = "afe17780-2fd9-4b03-bd81-c79199a6c4e5";
 export const COMMENT_WORKSPACE = "comment-fixture";
 export const COMMENT_PAGE_CURSOR = "comment-next-page";
 export const PRIVATE_COMMENT_ERROR = "synthetic-private-comment-diagnostic";
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 export type CommentFixtureActor = "user" | "app" | "user-oauth" | "unknown-oauth";
 export type CommentFixtureOutcome =
   | "success"
@@ -54,6 +55,9 @@ export async function commentCreateFixture(
     tokenExchanges: 0,
   };
   const quota = { issueInputs: [] as Record<string, unknown>[], estimateReads: 0 };
+  /** Comments the public API holds, by the id the client chose. */
+  const stored = new Map<string, Record<string, unknown>>();
+  const settleReads: string[] = [];
   const active = new Set<Server>();
   const closingProtocols = new Set<Promise<void>>();
   const resources = {
@@ -219,6 +223,97 @@ export async function commentCreateFixture(
                 identifier: "ENG-12",
                 estimate: 0,
                 team: { organization: { urlKey: COMMENT_WORKSPACE } },
+              },
+            },
+          };
+        } else if (body?.query?.startsWith("query LinearCommented")) {
+          if (![issue.identifier, issue.id].includes(body.variables.id))
+            throw new Error("Unexpected comment parent");
+          payload = { data: { issue: { id: issue.id } } };
+        } else if (body?.query?.startsWith("mutation LinearCreate")) {
+          const { id, ...input } = body.variables.input;
+          if (!UUID.test(String(id)) || input.issueId !== issue.id)
+            throw new Error("Unexpected comment input");
+          attempts.push({ transport: "native", input });
+          const outcome = options.outcome ?? "success";
+          if (outcome === "disconnect") {
+            request.socket.destroy();
+            return;
+          }
+          const rejection = (code: string) => ({
+            errors: [{ message: PRIVATE_COMMENT_ERROR, extensions: { code } }],
+          });
+          if (outcome.startsWith("http-")) {
+            const status = Number(outcome.slice(5));
+            response.writeHead(status, {
+              "content-type": "application/json",
+              ...(status === 307 ? { location: "/redirected" } : {}),
+              ...(status === 429 ? { "retry-after": "37" } : {}),
+            });
+            response.end(
+              JSON.stringify(
+                status === 429 ? rejection("RATELIMITED") : { error: PRIVATE_COMMENT_ERROR },
+              ),
+            );
+            return;
+          }
+          const created =
+            outcome === "invalid-receipt"
+              ? { body: input.body }
+              : { ...comment(input), user: { id: "fixture-user", ...comment(input).user } };
+          if (outcome !== "forbidden") stored.set(String(id), created);
+          payload =
+            outcome === "forbidden"
+              ? rejection("FORBIDDEN")
+              : {
+                  data: { commentCreate: { success: true, comment: created } },
+                  ...(outcome === "partial-success"
+                    ? { errors: [{ message: PRIVATE_COMMENT_ERROR }] }
+                    : {}),
+                };
+        } else if (body?.query?.startsWith("query LinearSettle")) {
+          settleReads.push(String(body.variables.id));
+          const found = stored.get(String(body.variables.id));
+          payload = found
+            ? { data: { comment: found } }
+            : {
+                errors: [
+                  {
+                    message: "Entity not found: Comment",
+                    extensions: { userPresentableMessage: "Could not find referenced Comment." },
+                  },
+                ],
+              };
+        } else if (options.resources && body?.query?.startsWith("query LinearCurrent")) {
+          if (![issue.identifier, issue.id].includes(body.variables.id))
+            throw new Error("Unexpected resource fixture issue");
+          payload = {
+            data: {
+              issue: {
+                id: issue.id,
+                identifier: issue.identifier,
+                description: issue.description,
+                team: { id: "fixture-team" },
+                project: null,
+              },
+            },
+          };
+        } else if (options.resources && body?.query?.startsWith("mutation LinearChange")) {
+          const { id, input } = body.variables;
+          if (id !== issue.id || !body.query.includes("issueUpdate("))
+            throw new Error("Unexpected resource fixture mutation");
+          resources.mutations.push({ id, ...input });
+          if (typeof input.priority === "number") issue.priority = input.priority;
+          payload = {
+            data: {
+              issueUpdate: {
+                success: true,
+                issue: {
+                  id: issue.id,
+                  identifier: issue.identifier,
+                  title: issue.title,
+                  url: issue.url,
+                },
               },
             },
           };
@@ -430,6 +525,7 @@ export async function commentCreateFixture(
     attempts,
     observed,
     quota,
+    settleReads,
     close,
     ...(options.resources ? { resources } : {}),
     async command(args: string[], overrides: NodeJS.ProcessEnv = {}) {

@@ -3,8 +3,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createMcpRequestCountFixture } from "./fixtures/mcp-request-count.ts";
 
+// MCP tool errors need a comment that goes through MCP: a project comment.
+
 void test("the real CLI retains the specific missing-issue diagnosis without exposing the backend message", async (t) => {
   const fixture = await createMcpRequestCountFixture({
+    commentTarget: "projectId",
     mutationToolError: {
       error: "invalid_request",
       status: 400,
@@ -26,6 +29,7 @@ for (const [code, reason] of [
   for (const structured of [false, true]) {
     void test(`the real CLI preserves ${structured ? "structured" : "JSON text"} MCP ${code} rejection without exposing its message or replaying`, async (t) => {
       const fixture = await createMcpRequestCountFixture({
+        commentTarget: "projectId",
         mutationToolError: { error: code, message: "private-server-details bearer-value" },
         mutationToolErrorStructured: structured,
       });

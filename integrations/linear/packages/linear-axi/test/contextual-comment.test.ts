@@ -7,6 +7,7 @@ import { decode } from "@toon-format/toon-v4";
 import { fixtureRecord, jsonRecord } from "./fixtures/json.ts";
 import {
   COMMENT_ID,
+  COMMENT_ISSUE_ID,
   PRIVATE_COMMENT_ERROR,
   commentCreateFixture,
   type CommentFixtureOutcome,
@@ -34,7 +35,7 @@ function failure(result: Awaited<ReturnType<Fixture["command"]>>) {
 }
 function oneAttempt(fixture: Fixture) {
   assert.deepEqual(fixture.attempts, [
-    { transport: "mcp", input: { issueId: "ENG-12", body: "Fixture comment" } },
+    { transport: "native", input: { issueId: COMMENT_ISSUE_ID, body: "Fixture comment" } },
   ]);
   assert.equal(fixture.observed.redirects, 0);
   assert.equal(fixture.observed.authorizationMismatches, 0);
@@ -92,15 +93,17 @@ void test(
     oneAttempt(fixture);
   },
 );
-const rejected: { outcome: CommentFixtureOutcome; code?: string }[] = [
-  { outcome: "http-401", code: "LINEAR_OPERATION_AUTH_REQUIRED" },
-  { outcome: "http-403", code: "LINEAR_OPERATION_PERMISSION_DENIED" },
-  { outcome: "http-307" },
-  { outcome: "forbidden", code: "LINEAR_OPERATION_PERMISSION_DENIED" },
-  { outcome: "disconnect", code: "LINEAR_OPERATION_CONNECTION_FAILED" },
-  { outcome: "invalid-receipt", code: "LINEAR_OPERATION_INVALID_RESPONSE" },
+// A refusal by status is not applied. An answered failure is settled by reading the sent id;
+// without an answer the outcome stays unknown.
+const rejected: { outcome: CommentFixtureOutcome; code?: string; effect: string }[] = [
+  { outcome: "http-401", code: "LINEAR_OPERATION_AUTH_REQUIRED", effect: "not-applied" },
+  { outcome: "http-403", code: "LINEAR_OPERATION_PERMISSION_DENIED", effect: "not-applied" },
+  { outcome: "http-307", effect: "not-applied" },
+  { outcome: "forbidden", code: "LINEAR_OPERATION_PERMISSION_DENIED", effect: "not-applied" },
+  { outcome: "disconnect", code: "LINEAR_OPERATION_CONNECTION_FAILED", effect: "unknown" },
+  { outcome: "invalid-receipt", code: "LINEAR_OPERATION_INVALID_RESPONSE", effect: "unknown" },
 ];
-for (const { outcome, code } of rejected) {
+for (const { outcome, code, effect } of rejected) {
   void test(
     `selected App ${outcome} dispatches once with bounded diagnostics and no fallback`,
     timeout,
@@ -115,14 +118,14 @@ for (const { outcome, code } of rejected) {
           error.error,
           /^LINEAR_OPERATION_(?:BACKEND_REJECTED|INVALID_RESPONSE|UNKNOWN)$/u,
         );
-      assert.equal(error.effect, "unknown");
+      assert.equal(error.effect, effect);
       oneAttempt(fixture);
     },
   );
 }
 for (const outcome of ["success", "partial-success"] as const) {
   void test(
-    `a ${outcome} acknowledgement retains its UUID without readback`,
+    `a ${outcome} acknowledgement retains its UUID without reading the issue again`,
     timeout,
     async (t) => {
       const fixture = await commentCreateFixture("app", { outcome, unavailableReadback: true });
@@ -133,6 +136,8 @@ for (const outcome of ["success", "partial-success"] as const) {
       assert.equal(result.stdout.includes(PRIVATE_COMMENT_ERROR), false);
       oneAttempt(fixture);
       assert.equal(fixture.observed.readsAfterMutation, 0);
+      // Only an answer with errors is settled, by one read of the sent comment.
+      assert.equal(fixture.settleReads.length, outcome === "success" ? 0 : 1);
     },
   );
 }
@@ -140,7 +145,10 @@ void test("a quota response retains retry timing without another attempt", timeo
   const fixture = await commentCreateFixture("app", { outcome: "http-429" });
   t.after(() => fixture.close());
   const result = await fixture.command(create);
-  assert.deepEqual(failure(result), { error: "LINEAR_OPERATION_RATE_LIMITED", effect: "unknown" });
+  assert.deepEqual(failure(result), {
+    error: "LINEAR_OPERATION_RATE_LIMITED",
+    effect: "not-applied",
+  });
   const row = fixtureRecord(
     decode(
       result.stdout
