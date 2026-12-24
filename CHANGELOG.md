@@ -6,7 +6,7 @@
 
 - `lsp_search` and other language-server operations no longer fail with `crashed — call restart()` when another session takes the server's slot halfway through them. A server that several sessions share is now stopped for another session's slot, or because the machine is low on memory, only between operations.
 - A Linear write that is refused before anything is saved, for example for an unknown state, label or issue, now reports that nothing was applied instead of an unknown effect.
-- `file_search` with a `/` in the glob found nothing when `path` lay outside the session folder, and missed files outside it when `path` was a parent. A text pattern could also match the folder names above `path`. Globs with `/` and text patterns now match local paths relative to `path`, as `include` and `exclude` globs do in `file_search`, `ast_search` and `lsp_search`. A pattern that repeats the folder of `path`, such as `src/*.ts` with `path: "src"`, no longer matches: write `*.ts`.
+- `file_search` with a `/` in the glob found nothing when `path` lay outside the session folder, and missed files outside it when `path` was a parent. A text pattern could also match the folder names above `path`. Globs with `/` and text patterns now match local paths relative to `path`. `include` and `exclude` globs with `/` had the same fault in `ast_search` and `lsp_search`, which now match them below `path` too. A pattern that repeats the folder of `path`, such as `src/*.ts` with `path: "src"`, no longer matches: write `*.ts`.
 
 ## 1.1.0 — 2026-11-24
 

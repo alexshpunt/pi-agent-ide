@@ -143,16 +143,16 @@ export async function searchFiles(
       for (const target of targets) {
         const stats = await stat(target).catch(() => undefined);
         const directory = stats?.isDirectory() === true;
+        const ownBase = directory ? target : path.dirname(target);
         // A missing root runs from the session folder, so ripgrep reports it as unreadable.
-        const base =
-          stats === undefined ? cwd : (localBase ?? (directory ? target : path.dirname(target)));
-        const below = path.relative(base, target);
+        const base = stats === undefined ? cwd : (localBase ?? ownBase);
+        const listed = stats === undefined ? target : path.relative(base, target) || ".";
         const runArgs = [
           ...arguments_,
           // Ripgrep lists a file root even when an ignore file names it.
           ...(directory ? await parentIgnoreArguments(target, undefined, signal) : []),
           "--",
-          stats === undefined ? target : below === "" ? "." : `./${below}`,
+          listed,
         ];
         signal.throwIfAborted();
         const stderr = new RipgrepStderr((printed) => path.resolve(base, printed));

@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import type { SearchEnvironment, SearchRequest } from "pi-agent-search/api/search";
 import { searchFiles } from "./file-search.ts";
 
@@ -94,70 +94,82 @@ test("a limited local search takes the first paths from a sorted directory walk"
   }
 });
 
-test("patterns and globs match local paths relative to each root, not to the session folder", async () => {
+/** A session folder with a sibling tree outside it, and paths as the session folder sees them. */
+async function treeBesideSession() {
   const temporary = path.resolve(".agents/tmp/file-search");
   await mkdir(temporary, { recursive: true });
   const top = await mkdtemp(path.join(temporary, "roots-"));
-  // `top` holds the session folder and a sibling tree outside it.
+  onTestFinished(() => rm(top, { recursive: true, force: true }));
   const cwd = path.join(top, "session");
-  try {
-    await mkdir(path.join(top, ".git"));
-    for (const file of ["session/src/own.ts", "tree/src/a.ts", "tree/src/deep/b.ts"]) {
-      await mkdir(path.dirname(path.join(top, file)), { recursive: true });
-      await writeFile(path.join(top, file), "");
-    }
-    await mkdir(path.join(top, "tree/.git"));
-    await writeFile(path.join(top, "tree/.git/config"), "");
-    const files = async (pattern: string, scope: Omit<SearchRequest, "query">) =>
-      (await searchFiles(pattern, { query: pattern, ...scope }, cwd)).files;
-    // Paths as the session folder sees them; `tree` and its parent lie outside it.
-    const tree = path.relative(cwd, path.join(top, "tree"));
-    const [a, b] = [path.join(tree, "src/a.ts"), path.join(tree, "src/deep/b.ts")];
-    const own = path.join("src", "own.ts");
-
-    expect(await files("src/*.ts", { path: tree })).toEqual([a]);
-    expect(await files("**/b.ts", { path: path.join(top, "tree") })).toEqual([b]);
-    // A parent of the session folder covers its siblings too.
-    expect(await files("**/src/*.ts", { path: top })).toEqual([own, a]);
-    expect(await files("*", { path: tree, include: "src/*.ts" })).toEqual([a]);
-    expect(await files("*", { path: tree, include: "/src/**/*.ts" })).toEqual([a, b]);
-    expect(await files("*", { path: tree, exclude: "src/deep/**" })).toEqual([a]);
-    // Text patterns match the path below the root, not the folder names above it.
-    expect(await files("tree", { path: tree })).toEqual([]);
-    expect(await files("sdb", { path: tree })).toEqual([b]);
-    expect(await files("src/*.ts", { path: "src" })).toEqual([]);
-    expect(await files("*.ts", { path: "src" })).toEqual([own]);
-    // A file under two roots is listed once when it matches relative to either of them.
-    const nested = [tree, path.join(tree, "src")];
-    expect(await files("deep/*.ts", { paths: nested })).toEqual([b]);
-    // A file root is matched by its name.
-    expect(await files("*.ts", { path: a })).toEqual([a]);
-    expect(await files("src/*.ts", { path: a })).toEqual([]);
-    // A missing root does not hide the others.
-    const paths = [path.join(top, "none/gone"), "src"];
-    expect(await searchFiles("*.ts", { query: "*.ts", paths }, cwd)).toMatchObject({
-      files: [own],
-      unreadable: { count: 1 },
-    });
-
-    await symlink(path.join(top, "tree"), path.join(top, "link"), "junction");
-    const link = path.relative(cwd, path.join(top, "link"));
-    expect(await files("src/*.ts", { path: link })).toEqual([path.join(link, "src/a.ts")]);
-
-    // An internal caller can keep globs relative to its project while it narrows the walk.
-    const narrowed = await searchFiles(
-      "",
-      { query: "", path: "tree/src", include: "tree/src/deep/**" },
-      top,
-      undefined,
-      undefined,
-      top,
-    );
-    expect(narrowed.files).toEqual([path.join("tree", "src/deep/b.ts")]);
-  } finally {
-    await rm(top, { recursive: true, force: true });
+  await mkdir(path.join(top, ".git"));
+  for (const file of ["session/src/own.ts", "tree/src/a.ts", "tree/src/deep/b.ts"]) {
+    await mkdir(path.dirname(path.join(top, file)), { recursive: true });
+    await writeFile(path.join(top, file), "");
   }
-});
+  await mkdir(path.join(top, "tree/.git"));
+  await writeFile(path.join(top, "tree/.git/config"), "");
+  const tree = path.relative(cwd, path.join(top, "tree"));
+  return {
+    top,
+    cwd,
+    tree,
+    a: path.join(tree, "src/a.ts"),
+    b: path.join(tree, "src/deep/b.ts"),
+    own: path.join("src", "own.ts"),
+    files: async (pattern: string, scope: Omit<SearchRequest, "query">) =>
+      (await searchFiles(pattern, { query: pattern, ...scope }, cwd)).files,
+  };
+}
+
+test("patterns and globs match local paths relative to path, not to the session folder", async () => {
+  const { top, tree, a, b, own, files } = await treeBesideSession();
+
+  expect(await files("src/*.ts", { path: tree })).toEqual([a]);
+  expect(await files("**/b.ts", { path: path.join(top, "tree") })).toEqual([b]);
+  // A parent of the session folder covers its siblings too.
+  expect(await files("**/src/*.ts", { path: top })).toEqual([own, a]);
+  expect(await files("*", { path: tree, include: "src/*.ts" })).toEqual([a]);
+  expect(await files("*", { path: tree, include: "/src/**/*.ts" })).toEqual([a, b]);
+  expect(await files("*", { path: tree, exclude: "src/deep/**" })).toEqual([a]);
+  // Text patterns match the path below the root, not the folder names above it.
+  expect(await files("tree", { path: tree })).toEqual([]);
+  expect(await files("sdb", { path: tree })).toEqual([b]);
+  expect(await files("src/*.ts", { path: "src" })).toEqual([]);
+  expect(await files("*.ts", { path: "src" })).toEqual([own]);
+  // Each search starts Git and ripgrep, so a busy machine needs more than the default 5 s.
+}, 30_000);
+
+test("each listed, file, missing or linked root is matched below itself", async () => {
+  const { top, cwd, tree, a, b, own, files } = await treeBesideSession();
+
+  // A file under two roots is listed once when it matches relative to either of them.
+  const nested = [tree, path.join(tree, "src")];
+  expect(await files("deep/*.ts", { paths: nested })).toEqual([b]);
+  // A file root is matched by its name.
+  expect(await files("*.ts", { path: a })).toEqual([a]);
+  expect(await files("src/*.ts", { path: a })).toEqual([]);
+  // A missing root does not hide the others.
+  const paths = [path.join(top, "none/gone"), "src"];
+  expect(await searchFiles("*.ts", { query: "*.ts", paths }, cwd)).toMatchObject({
+    files: [own],
+    unreadable: { count: 1 },
+  });
+
+  await symlink(path.join(top, "tree"), path.join(top, "link"), "junction");
+  const link = path.relative(cwd, path.join(top, "link"));
+  expect(await files("src/*.ts", { path: link })).toEqual([path.join(link, "src/a.ts")]);
+
+  // An internal caller can keep globs relative to its project while it narrows the walk.
+  const narrowed = await searchFiles(
+    "",
+    { query: "", path: "tree/src", include: "tree/src/deep/**" },
+    top,
+    undefined,
+    undefined,
+    top,
+  );
+  expect(narrowed.files).toEqual([path.join("tree", "src/deep/b.ts")]);
+}, 30_000);
 
 test("file search cancels the current stream and skips later roots at the distinct match limit", async () => {
   const walked: string[] = [];

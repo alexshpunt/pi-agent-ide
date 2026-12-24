@@ -60,6 +60,7 @@ test("real Pi discovers file globs below an ignored parent", async () => {
     await rm(parent, { recursive: true, force: true });
   }
 }, 120_000);
+
 test("real Pi matches globs with / below the searched folder, not the session folder", async () => {
   const root = path.resolve(".agents/tmp/file-search-runtime");
   await mkdir(root, { recursive: true });
