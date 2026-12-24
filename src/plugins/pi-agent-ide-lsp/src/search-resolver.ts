@@ -341,11 +341,8 @@ export function createLspSearchResolver(
         };
         const initialGroups = await groupScope(initialScope, context.signal);
         // A server's workspace can be another folder than the session's, such as a project
-        // outside it, so it gets every local path in full.
-        const fromSession = (source: string) =>
-          context.cwd.includes("://") || source.includes("://")
-            ? source
-            : path.resolve(context.cwd, source);
+        // outside it, so every path reaches it resolved against the session folder.
+        const fromSession = (source: string) => resolveCodeViewPath(source, context.cwd);
         const limit = request.limit ?? 100;
         // A refresh, such as for an all-anchor after other edits, finds the scope in the current
         // text first, like text and AST search; the scope as first resolved is stale by then. A

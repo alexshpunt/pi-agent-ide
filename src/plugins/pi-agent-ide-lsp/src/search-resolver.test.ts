@@ -296,10 +296,16 @@ test("a path names the same folder to a server whose workspace is elsewhere", as
     { cwd },
   );
 
+  const remote = path.posix.relative("/session", "/other/src");
+  await resolver.tryResolve(request({ query: "label" }, { path: remote }), {
+    cwd: "ssh://box/session",
+  });
+
   const scopes: unknown[] = backend.searchSymbols.mock.calls.map((call) => call[4]);
   expect(scopes).toEqual([
     { path: path.join(other, "src") },
     { paths: [other, "ssh://box/project"] },
+    { path: "ssh://box/other/src" },
   ]);
 });
 
