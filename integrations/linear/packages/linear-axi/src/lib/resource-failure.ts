@@ -84,6 +84,8 @@ export function isConnectPhaseFailure(error: unknown): boolean {
 /** Describe only closed resource error codes; arbitrary exception text is never rendered. */
 export function resourceFailureDescription(code: string): string | undefined {
   const dropped = /^LINEAR_([A-Z_]+)_NO_LONGER_OFFERED$/u.exec(code)?.[1];
+  if (dropped?.endsWith("_SIGN_IN"))
+    return `Linear no longer offers the ${dropped.slice(0, -"_SIGN_IN".length).toLowerCase()} operation to this sign-in. Nothing was changed. Add a Linear API key or your own OAuth app connection with /linear, then retry.`;
   if (dropped)
     return `Linear no longer offers the ${dropped.toLowerCase()} operation. Nothing was changed. Do not retry.`;
   for (const stage of Object.keys(stageDescriptions) as ResourceFailureStage[]) {

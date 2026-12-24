@@ -283,6 +283,11 @@ export class ManagedConnection {
   async isManaged(): Promise<boolean> {
     return (await this.read()) !== undefined;
   }
+  /** Whether a managed credential is one Linear's GraphQL API accepts, expired or not. */
+  async usesNativeApi(): Promise<boolean> {
+    const store = await this.read();
+    return store?.credential !== undefined && store.credential.native !== false;
+  }
   /** Native callers must not acquire an MCP-only token or fall back to another account. */
   async authorization(
     forceRefresh = false,

@@ -1,0 +1,675 @@
+// Old write operations served by GraphQL. A handler returns undefined for input it cannot express.
+import { randomUUID } from "node:crypto";
+import { asArrayOfUnknown, type InputRecord } from "../types.ts";
+import { ResourceOperationFailure, resourceOperationFailure } from "../lib/resource-failure.ts";
+import {
+  accepts,
+  isUuid,
+  issueFilter,
+  LABEL_FIELDS,
+  labelReply,
+  projectFilter,
+  teamFilter,
+  userFilter,
+} from "./reads.ts";
+import { applyPatch, unsigned, v4aDiff } from "./patch.ts";
+import {
+  COMMENT_FIELDS,
+  commentReply,
+  DEFAULT_ISSUE_FIELDS,
+  detailedIssue,
+  ISSUE_EXTRAS,
+  ISSUE_RELATIONS,
+  issueSelection,
+  nodes,
+  relationsOf,
+  row,
+  type Relation,
+  type Row,
+} from "./shapes.ts";
+import { MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
+
+/** An answer the old operations gave as an error text; nothing was written. */
+export class Refused extends Error {}
+
+/** Applies a V4A diff to the issue description on Linear's side, or throws `Refused`. */
+export type PatchDescription = (issueId: string, diff: string) => Promise<void>;
+
+export interface WriteContext {
+  api: LinearApi;
+  patchDescription: PatchDescription;
+}
+
+export type WriteHandler = (context: WriteContext, input: InputRecord) => Promise<unknown>;
+
+const given = (value: unknown): string | undefined =>
+  typeof value === "string" && value !== "" ? value : undefined;
+const list = (value: unknown): string[] =>
+  (asArrayOfUnknown(value) ?? []).map((item) => String(item));
+
+/**
+ * Create with an id chosen here. When the outcome is unknown, a read of that id settles it;
+ * the create is never sent again.
+ */
+async function create(
+  api: LinearApi,
+  entity: "issue" | "comment" | "issueRelation" | "issueLabel",
+  selection: string,
+  input: Row,
+): Promise<Row> {
+  const id = randomUUID();
+  const mutation = `${entity}Create`;
+  const type = `${mutation.charAt(0).toUpperCase()}${mutation.slice(1)}Input`;
+  try {
+    const data = await api.write(
+      `mutation LinearCreate($input: ${type}!) { ${mutation}(input: $input) { success ${entity} { ${selection} } } }`,
+      { input: { id, ...input } },
+    );
+    return row(succeeded(data[mutation])[entity]);
+  } catch (error) {
+    if (!(error instanceof WriteFailed) || error.failure.effect !== "unknown") throw error;
+    let found: Row;
+    try {
+      const data = await api.read(
+        `query LinearSettle($id: String!) { ${entity}(id: $id) { ${selection} } }`,
+        { id },
+      );
+      found = row(data[entity]);
+    } catch (settle) {
+      // Absence proves nothing about a request that may still be on its way.
+      if (!(settle instanceof MissingEntity) || !error.failure.answered) throw error;
+      throw new WriteFailed({
+        error: new ResourceOperationFailure(
+          "OPERATION",
+          (error.failure.error as ResourceOperationFailure).reason,
+          (error.failure.error as ResourceOperationFailure).rateLimit,
+          "not-applied",
+        ),
+        answered: true,
+        effect: "not-applied",
+      });
+    }
+    return found;
+  }
+}
+
+function succeeded(payload: unknown): Row {
+  const result = row(payload);
+  if (result.success !== true) throw new Error("LINEAR_INVALID_RESPONSE");
+  return result;
+}
+
+async function mutate(
+  api: LinearApi,
+  name: string,
+  variables: Record<string, [type: string, value: unknown]>,
+  selection = "",
+): Promise<Row> {
+  const names = Object.keys(variables);
+  const declared = names.map((key) => `$${key}: ${variables[key]?.[0]}`).join(", ");
+  const passed = names.map((key) => `${key}: $${key}`).join(", ");
+  const data = await api.write(
+    `mutation LinearChange(${declared}) { ${name}(${passed}) { success ${selection} } }`,
+    Object.fromEntries(names.map((key) => [key, variables[key]?.[1]])),
+  );
+  return succeeded(data[name]);
+}
+
+/** Lookups by name, gathered into one query; each must match before anything is written. */
+class References {
+  private readonly lookups: Array<{
+    root: string;
+    type: string;
+    filter: Row;
+    fields: string;
+    missing: string;
+    use: (found: Row[]) => void;
+  }> = [];
+
+  add(
+    root: string,
+    type: string,
+    filter: Row | undefined,
+    missing: string,
+    use: (found: Row) => void,
+    pick: (found: Row[]) => Row | undefined = (found) => found[0],
+    fields = "id",
+  ): void {
+    if (!filter) throw new Refused(missing);
+    this.lookups.push({
+      root,
+      type,
+      filter,
+      fields,
+      missing,
+      use: (found) => {
+        const chosen = pick(found);
+        if (!chosen) throw new Refused(missing);
+        use(chosen);
+      },
+    });
+  }
+
+  async resolve(api: LinearApi): Promise<void> {
+    if (!this.lookups.length) return;
+    const declared = this.lookups.map((item, at) => `$f${at}: ${item.type}`).join(", ");
+    const selected = this.lookups
+      .map((item, at) => {
+        const archived = item.root === "issues" ? ", includeArchived: true" : "";
+        return `r${at}: ${item.root}(filter: $f${at}, first: 10${archived}) { nodes { ${item.fields} } }`;
+      })
+      .join(" ");
+    const data = await api.read(
+      `query LinearReferences(${declared}) { ${selected} }`,
+      Object.fromEntries(this.lookups.map((item, at) => [`f${at}`, item.filter])),
+    );
+    this.lookups.forEach((item, at) => item.use(nodes(data[`r${at}`])));
+  }
+}
+
+const SAVE_ISSUE_KEYS = [
+  "id",
+  "title",
+  "description",
+  "patch",
+  "team",
+  "cycle",
+  "milestone",
+  "priority",
+  "project",
+  "state",
+  "assignee",
+  "delegate",
+  "labels",
+  "addLabels",
+  "removeLabels",
+  "dueDate",
+  "slaBreachesAt",
+  "slaType",
+  "parentId",
+  "estimate",
+  "links",
+  "blocks",
+  "blockedBy",
+  "relatedTo",
+  "duplicateOf",
+  "removeBlocks",
+  "removeBlockedBy",
+  "removeRelatedTo",
+];
+
+const PLAIN_INPUT = ["title", "priority", "estimate", "dueDate", "slaBreachesAt", "slaType"];
+
+const REPLY = `${issueSelection(DEFAULT_ISSUE_FIELDS)} ${ISSUE_EXTRAS}`;
+
+interface Current {
+  id: string;
+  identifier: string;
+  description: string;
+  teamId: string;
+  projectId?: string;
+  relations: Relation[];
+}
+
+const RELATION_INPUTS = [
+  "blocks",
+  "blockedBy",
+  "relatedTo",
+  "duplicateOf",
+  "removeBlocks",
+  "removeBlockedBy",
+  "removeRelatedTo",
+];
+
+async function currentIssue(api: LinearApi, id: string, input: InputRecord): Promise<Current> {
+  const relations = RELATION_INPUTS.some((key) => input[key] !== undefined);
+  try {
+    const data = await api.read(
+      `query LinearCurrent($id: String!) { issue(id: $id) { id identifier description team { id } project { id } ${relations ? ISSUE_RELATIONS : ""} } }`,
+      { id },
+      // A patch is matched against the stored text.
+      { signed: false },
+    );
+    const issue = row(data.issue);
+    return {
+      id: String(issue.id),
+      identifier: String(issue.identifier),
+      description: typeof issue.description === "string" ? issue.description : "",
+      teamId: String(row(issue.team).id),
+      ...(issue.project ? { projectId: String(row(issue.project).id) } : {}),
+      relations: relations ? relationsOf(issue) : [],
+    };
+  } catch (error) {
+    if (!(error instanceof MissingEntity)) throw error;
+    throw new Refused(
+      `Error: Could not find issue "${id}". To create a new issue, omit the "id" parameter. The "id" parameter should only be used to update an existing issue.`,
+    );
+  }
+}
+
+interface Step {
+  /** What is missing from the issue when this step does not happen. */
+  what: string;
+  run: () => Promise<unknown>;
+}
+
+const saveIssue: WriteHandler = async ({ api, patchDescription }, input) => {
+  if (!accepts(input, SAVE_ISSUE_KEYS)) return undefined;
+  const id = given(input.id);
+  const current = id ? await currentIssue(api, id, input) : undefined;
+  const teamName = given(input.team);
+  if (!current && (!teamName || !given(input.title)))
+    throw new Refused('Error: "title" and "team" are required to create an issue.');
+
+  const fields: Row = {};
+  for (const key of PLAIN_INPUT) if (input[key] !== undefined) fields[key] = input[key];
+  if (typeof input.description === "string") fields.description = unsigned(input.description);
+  const relations: Array<{ key: string; name: string; id: string; identifier: string }> = [];
+
+  const references = new References();
+  const team = teamName ? teamFilter(teamName) : { id: { eq: current?.teamId } };
+  if (teamName)
+    references.add(
+      "teams",
+      "TeamFilter",
+      team,
+      `Error: Could not find team "${teamName}"`,
+      (found) => {
+        fields.teamId = found.id;
+      },
+    );
+  const state = given(input.state);
+  if (state)
+    references.add(
+      "workflowStates",
+      "WorkflowStateFilter",
+      {
+        team,
+        ...(isUuid(state)
+          ? { id: { eq: state } }
+          : { or: [{ name: { eqIgnoreCase: state } }, { type: { eq: state.toLowerCase() } }] }),
+      },
+      `Error: Could not find state "${state}"`,
+      (found) => (fields.stateId = found.id),
+      // A name wins over a type; a type means its first state.
+      (found) =>
+        found.find((item) => String(item.name).toLowerCase() === state.toLowerCase()) ??
+        found.toSorted((a, b) => Number(a.position) - Number(b.position))[0],
+      "id name position",
+    );
+  for (const [key, field] of [
+    ["assignee", "assigneeId"],
+    ["delegate", "delegateId"],
+  ] as const) {
+    const user = given(input[key]);
+    if (input[key] === null) fields[field] = null;
+    if (user)
+      references.add(
+        "users",
+        "UserFilter",
+        userFilter(user),
+        `Error: Could not find user "${user}" for ${key}`,
+        (found) => (fields[field] = found.id),
+      );
+  }
+  const project = given(input.project);
+  if (input.project === null) fields.projectId = null;
+  if (project)
+    references.add(
+      "projects",
+      "ProjectFilter",
+      projectFilter(project),
+      `Error: Could not find project "${project}"`,
+      (found) => (fields.projectId = found.id),
+    );
+  const milestone = given(input.milestone);
+  if (milestone) {
+    const owner = project
+      ? projectFilter(project)
+      : current?.projectId
+        ? { id: { eq: current.projectId } }
+        : undefined;
+    references.add(
+      "projectMilestones",
+      "ProjectMilestoneFilter",
+      owner && {
+        project: owner,
+        ...(isUuid(milestone) ? { id: { eq: milestone } } : { name: { eqIgnoreCase: milestone } }),
+      },
+      `Error: Could not find milestone "${milestone}"`,
+      (found) => (fields.projectMilestoneId = found.id),
+    );
+  }
+  const cycle = given(input.cycle);
+  if (input.cycle === null) fields.cycleId = null;
+  if (cycle)
+    references.add(
+      "cycles",
+      "CycleFilter",
+      {
+        team,
+        ...(isUuid(cycle)
+          ? { id: { eq: cycle } }
+          : /^\d+$/u.test(cycle)
+            ? { number: { eq: Number(cycle) } }
+            : { name: { eqIgnoreCase: cycle } }),
+      },
+      `Error: Could not find cycle "${cycle}"`,
+      (found) => (fields.cycleId = found.id),
+    );
+  const parent = given(input.parentId);
+  if (input.parentId === null) fields.parentId = null;
+  if (parent)
+    references.add(
+      "issues",
+      "IssueFilter",
+      issueFilter(parent),
+      `Error: Could not find issue "${parent}" for parentId`,
+      (found) => (fields.parentId = found.id),
+    );
+  for (const [key, field] of [
+    ["labels", "labelIds"],
+    ["addLabels", current ? "addedLabelIds" : "labelIds"],
+    ["removeLabels", "removedLabelIds"],
+  ] as const) {
+    if (input[key] === undefined) continue;
+    const ids = list(fields[field]);
+    fields[field] = ids;
+    for (const label of list(input[key]))
+      references.add(
+        "issueLabels",
+        "IssueLabelFilter",
+        isUuid(label)
+          ? { id: { eq: label } }
+          : { name: { eqIgnoreCase: label }, or: [{ team }, { team: { null: true } }] },
+        `Error: Could not find label "${label}" for ${key}. Each may not exist, or your current permissions may not allow access to it. No labels are changed while any entry is unresolved`,
+        (found) => ids.push(String(found.id)),
+      );
+  }
+  for (const key of RELATION_INPUTS) {
+    const names = key === "duplicateOf" ? [given(input[key])] : list(input[key]);
+    for (const name of names) {
+      if (!name) continue;
+      references.add(
+        "issues",
+        "IssueFilter",
+        issueFilter(name),
+        `Error: Could not find issue "${name}" for ${key}`,
+        (found) =>
+          relations.push({ key, name, id: String(found.id), identifier: String(found.identifier) }),
+        undefined,
+        "id identifier",
+      );
+    }
+  }
+  await references.resolve(api);
+
+  // The description edit goes first: when it no longer matches, nothing else is written either.
+  let patched = false;
+  if (input.patch !== undefined && current) {
+    const next = applyPatch(current.description, input.patch);
+    if (next !== current.description) {
+      if (current.description === "") fields.description = next;
+      else {
+        await patchDescription(current.id, v4aDiff(current.description, next));
+        patched = true;
+      }
+    }
+  } else if (input.patch !== undefined)
+    throw new Refused("Error: `patch` is only valid when updating an issue.");
+
+  let reply: Row | undefined;
+  let issueId: string;
+  let identifier: string;
+  if (current) {
+    issueId = current.id;
+    identifier = current.identifier;
+  } else {
+    reply = await create(api, "issue", REPLY, fields);
+    issueId = String(reply.id);
+    identifier = String(reply.identifier);
+  }
+
+  const steps: Step[] = [];
+  if (current && Object.keys(fields).length)
+    steps.push({
+      what: `the fields ${Object.keys(fields).join(", ")}`,
+      run: async () => {
+        const result = await mutate(
+          api,
+          "issueUpdate",
+          { id: ["String!", issueId], input: ["IssueUpdateInput!", fields] },
+          `issue { ${REPLY} }`,
+        );
+        reply = row(result.issue);
+      },
+    });
+  const relationSteps = relationChanges(api, issueId, current, input, relations);
+  steps.push(...relationSteps);
+  for (const link of asArrayOfUnknown(input.links) ?? []) {
+    const { url, title } = row(link);
+    steps.push({
+      what: `link ${String(url)}`,
+      run: () =>
+        mutate(api, "attachmentLinkURL", {
+          issueId: ["String!", issueId],
+          url: ["String!", url],
+          title: ["String", title],
+        }),
+    });
+  }
+
+  let written = patched || !current;
+  for (const [at, step] of steps.entries()) {
+    try {
+      await step.run();
+      written = true;
+    } catch (error) {
+      if (!written) throw error;
+      const missing = steps.slice(at).map((rest) => rest.what);
+      const cause = (
+        error instanceof WriteFailed
+          ? error.failure.error
+          : resourceOperationFailure("OPERATION", error)
+      ).message;
+      return {
+        ...(reply ? detailedIssue(reply) : { id: identifier, uuid: issueId }),
+        incomplete: `Issue ${identifier} was ${current ? "changed" : "created"}, but not everything was saved (${cause}). Not saved or unconfirmed: ${missing.join("; ")}. ${current ? "Read the issue before changing it again." : "Do not create it again; update this issue."}`,
+      };
+    }
+  }
+
+  // Relations, links and the description edit are not in the payload of an earlier mutation.
+  const stale = patched || steps.length > (current && Object.keys(fields).length ? 1 : 0);
+  if (!reply || stale) {
+    try {
+      const data = await api.read(
+        `query LinearSaved($id: String!) { issue(id: $id) { ${REPLY} } }`,
+        { id: issueId },
+      );
+      reply = row(data.issue);
+    } catch (error) {
+      if (!written) throw error;
+      return {
+        id: identifier,
+        uuid: issueId,
+        incomplete: `Issue ${identifier} was saved, but reading it back failed. Do not repeat the save.`,
+      };
+    }
+  }
+  return detailedIssue(reply);
+};
+
+function relationChanges(
+  api: LinearApi,
+  issueId: string,
+  current: Current | undefined,
+  input: InputRecord,
+  relations: Array<{ key: string; name: string; id: string; identifier: string }>,
+): Step[] {
+  const existing = current?.relations ?? [];
+  const steps: Step[] = [];
+  const remove = (what: string, found: Relation[]) => {
+    for (const relation of found)
+      steps.push({
+        what,
+        run: () => mutate(api, "issueRelationDelete", { id: ["String!", relation.id] }),
+      });
+  };
+  const add = (what: string, type: string, from: string, to: string) =>
+    steps.push({
+      what,
+      run: () => create(api, "issueRelation", "id", { type, issueId: from, relatedIssueId: to }),
+    });
+  if (input.duplicateOf === null)
+    remove(
+      "removal of duplicateOf",
+      existing.filter((relation) => relation.kind === "duplicateOf"),
+    );
+  for (const { key, name, id } of relations) {
+    const removal = key.startsWith("remove");
+    const kind = removal ? `${key.charAt(6).toLowerCase()}${key.slice(7)}` : key;
+    const matching = existing.filter(
+      (relation) => relation.kind === kind && relation.other.id === id,
+    );
+    if (removal) remove(`${key} ${name}`, matching);
+    else if (!matching.length) {
+      if (kind === "blocks") add(`blocks ${name}`, "blocks", issueId, id);
+      else if (kind === "blockedBy") add(`blockedBy ${name}`, "blocks", id, issueId);
+      else if (kind === "relatedTo") add(`relatedTo ${name}`, "related", issueId, id);
+      else add(`duplicateOf ${name}`, "duplicate", issueId, id);
+    }
+  }
+  return steps;
+}
+
+const saveComment: WriteHandler = async ({ api }, input) => {
+  const { id, issueId, parentId, body } = input;
+  if (!accepts(input, ["id", "issueId", "parentId", "body"]) || !given(body)) return undefined;
+  const text = unsigned(String(body));
+  if (given(id)) {
+    const result = await mutate(
+      api,
+      "commentUpdate",
+      { id: ["String!", id], input: ["CommentUpdateInput!", { body: text }] },
+      `comment { ${COMMENT_FIELDS} }`,
+    );
+    return commentReply(row(result.comment));
+  }
+  const target = given(issueId);
+  if (!target) return undefined;
+  let issue: Row;
+  try {
+    const data = await api.read("query LinearCommented($id: String!) { issue(id: $id) { id } }", {
+      id: target,
+    });
+    issue = row(data.issue);
+  } catch (error) {
+    if (!(error instanceof MissingEntity)) throw error;
+    throw new Refused(`Error: Could not find issue "${target}"`);
+  }
+  return commentReply(
+    await create(api, "comment", COMMENT_FIELDS, {
+      issueId: issue.id,
+      body: text,
+      ...(given(parentId) ? { parentId } : {}),
+    }),
+  );
+};
+
+async function labelInput(api: LinearApi, input: InputRecord): Promise<Row> {
+  const fields: Row = {};
+  for (const key of ["name", "description", "color", "isGroup"])
+    if (input[key] !== undefined) fields[key] = input[key];
+  const parent = given(input.parent);
+  if (input.parent === null) fields.parentId = null;
+  if (parent) {
+    const references = new References();
+    references.add(
+      "issueLabels",
+      "IssueLabelFilter",
+      isUuid(parent) ? { id: { eq: parent } } : { name: { eqIgnoreCase: parent } },
+      `Error: Could not find label "${parent}"`,
+      (found) => (fields.parentId = found.id),
+    );
+    await references.resolve(api);
+  }
+  return fields;
+}
+
+const createLabel: WriteHandler = async ({ api }, input) => {
+  if (!accepts(input, ["name", "description", "color", "teamId", "parent", "isGroup"]))
+    return undefined;
+  const fields = await labelInput(api, input);
+  if (given(input.teamId)) fields.teamId = input.teamId;
+  return labelReply(await create(api, "issueLabel", LABEL_FIELDS, fields));
+};
+
+const saveLabel: WriteHandler = async (context, input) => {
+  const id = given(input.id);
+  if (!id) return createLabel(context, input);
+  if (!accepts(input, ["id", "name", "description", "color", "parent", "isGroup"]))
+    return undefined;
+  const fields = await labelInput(context.api, input);
+  const result = await mutate(
+    context.api,
+    "issueLabelUpdate",
+    { id: ["String!", id], input: ["IssueLabelUpdateInput!", fields] },
+    `issueLabel { ${LABEL_FIELDS} }`,
+  );
+  return labelReply(row(result.issueLabel));
+};
+
+/** Old operations whose whole input is one object id. */
+function byId(mutation: string): WriteHandler {
+  return async ({ api }, input) => {
+    const id = given(input.id);
+    if (!accepts(input, ["id"]) || !id) return undefined;
+    await mutate(api, mutation, { id: ["String!", id] });
+    return { success: true, id };
+  };
+}
+
+function sharing(mutation: "issueShare" | "issueUnshare"): WriteHandler {
+  return async ({ api }, input) => {
+    const issue = given(input.issue);
+    const user = given(input.user);
+    if (!accepts(input, ["issue", "user"]) || !issue || !user) return undefined;
+    const references = new References();
+    let issueId = "";
+    let userId = "";
+    references.add(
+      "issues",
+      "IssueFilter",
+      issueFilter(issue),
+      `Error: Could not find issue "${issue}"`,
+      (found) => (issueId = String(found.id)),
+    );
+    references.add(
+      "users",
+      "UserFilter",
+      userFilter(user),
+      `Error: Could not find user "${user}"`,
+      (found) => (userId = String(found.id)),
+    );
+    await references.resolve(api);
+    await mutate(api, mutation, { id: ["String!", issueId], userId: ["String!", userId] });
+    return { success: true, id: issueId };
+  };
+}
+
+export const WRITES: Readonly<Record<string, WriteHandler>> = {
+  save_issue: saveIssue,
+  save_comment: saveComment,
+};
+
+/** Writes that cannot be tried out safely: used only when the old operation is gone. */
+export const LAST_RESORT_WRITES: Readonly<Record<string, WriteHandler>> = {
+  create_issue_label: createLabel,
+  save_issue_label: saveLabel,
+  retire_issue_label: byId("issueLabelRetire"),
+  restore_issue_label: byId("issueLabelRestore"),
+  delete_comment: byId("commentDelete"),
+  share_issue: sharing("issueShare"),
+  unshare_issue: sharing("issueUnshare"),
+};
