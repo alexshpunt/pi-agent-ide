@@ -63,11 +63,18 @@ function localExitCode(
   });
 }
 
-/** Paths ripgrep could not read while it searched the rest of its scope. */
+export interface PathReport {
+  readonly path: string;
+  readonly error: string;
+}
+
+/** Paths a search could not read while it searched the rest of its scope. */
 export interface UnreadablePaths {
   readonly count: number;
-  /** The first report: the path ripgrep printed, resolved by the caller, and its error. */
-  readonly first: { readonly path: string; readonly error: string };
+  /** The first report: the path, resolved by the caller, and its error. */
+  readonly first: PathReport;
+  /** The reports of paths the caller asked to search. */
+  readonly requested?: readonly PathReport[];
 }
 
 const maximumStderrLength = 64 * 1024;
@@ -154,5 +161,10 @@ export function mergeUnreadablePaths(
   right: UnreadablePaths | undefined,
 ): UnreadablePaths | undefined {
   if (left === undefined || right === undefined) return left ?? right;
-  return { count: left.count + right.count, first: left.first };
+  const requested = [...(left.requested ?? []), ...(right.requested ?? [])];
+  return {
+    count: left.count + right.count,
+    first: left.first,
+    ...(requested.length === 0 ? {} : { requested }),
+  };
 }

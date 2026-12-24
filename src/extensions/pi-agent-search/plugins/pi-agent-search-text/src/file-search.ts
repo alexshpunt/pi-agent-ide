@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { access, constants, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
@@ -10,6 +10,7 @@ import {
   RipgrepStderr,
   type UnreadablePaths,
 } from "#src/ripgrep.ts";
+import { readableRoots } from "#src/unreadable-paths.ts";
 
 import { splitGlobList, type SearchRequest } from "pi-agent-search/api/search";
 import type { SearchEnvironment } from "pi-agent-search/api/search";
@@ -137,11 +138,20 @@ export async function searchFiles(
       if (roots.some((root) => root.includes("://")) || cwd.includes("://"))
         throw new Error("No search environment owns this scope.");
       // As above: ripgrep matches globs with / against paths below the directory it runs in.
-      const targets = (roots.length === 0 ? ["."] : roots)
-        .map((root) => path.resolve(cwd, root))
-        .toSorted();
+      // No process starts in a missing folder or one closed to this user, so those are reported
+      // here.
+      const local = await readableRoots(
+        roots.length === 0 ? ["."] : roots,
+        (root) => path.resolve(cwd, root),
+        cwd,
+        false,
+      );
+      unreadable = local.unreadable;
+      const targets = local.roots.map((root) => path.resolve(cwd, root)).toSorted();
       for (const target of targets) {
-        const { base, listed, directory } = await localListing(target, cwd, localBase);
+        const directory = (await stat(target)).isDirectory();
+        const base = localBase ?? (directory ? target : path.dirname(target));
+        const listed = path.relative(base, target) || ".";
         const runArgs = [
           ...arguments_,
           // Ripgrep lists a file root even when an ignore file names it.
@@ -168,27 +178,6 @@ export async function searchFiles(
     complete: !stop.signal.aborted,
     ...(unreadable === undefined ? {} : { unreadable }),
   };
-}
-
-/**
- * Where ripgrep lists one local root: the directory it runs in and the root as seen from there.
- * No process starts in a missing folder or one closed to this user, so such a root is listed
- * from the session folder, where ripgrep reports it as unreadable.
- */
-async function localListing(target: string, cwd: string, localBase: string | undefined) {
-  const stats = await stat(target).catch(() => undefined);
-  const directory = stats?.isDirectory() === true;
-  if (stats === undefined || (directory && !(await canEnter(target))))
-    return { base: cwd, listed: target, directory: false };
-  const base = localBase ?? (directory ? target : path.dirname(target));
-  return { base, listed: path.relative(base, target) || ".", directory };
-}
-
-function canEnter(directory: string): Promise<boolean> {
-  return access(directory, constants.X_OK).then(
-    () => true,
-    () => false,
-  );
 }
 
 function runLocalLines(

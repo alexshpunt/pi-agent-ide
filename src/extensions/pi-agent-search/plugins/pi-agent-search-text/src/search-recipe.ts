@@ -102,6 +102,8 @@ export async function runSearchRecipe(
   if (result.unreadable !== undefined) notices.push(unreadableNotice(result.unreadable, cwd));
   return {
     ...result,
+    // Fallbacks and the limit see the backend's coverage; a caller also loses unreadable paths.
+    complete: result.complete && result.unreadable === undefined,
     query,
     notices,
     ...(selectedFallback === undefined ? {} : { fallback: selectedFallback }),

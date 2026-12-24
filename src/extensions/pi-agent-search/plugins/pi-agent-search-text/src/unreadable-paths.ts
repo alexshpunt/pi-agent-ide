@@ -1,0 +1,58 @@
+import { access, constants, stat } from "node:fs/promises";
+import { getSystemErrorMap } from "node:util";
+
+import { mergeUnreadablePaths, type PathReport, type UnreadablePaths } from "#src/ripgrep.ts";
+import { describePathReport } from "#src/search-result.ts";
+
+export { mergeUnreadablePaths, type PathReport, type UnreadablePaths } from "#src/ripgrep.ts";
+export { unreadableNotice } from "#src/search-result.ts";
+
+/** A path that could not be read, with the reason of the failed file system call. */
+export function pathReport(source: string, failure: unknown): PathReport {
+  const { code, errno } = failure as NodeJS.ErrnoException;
+  const reason = errno === undefined ? undefined : getSystemErrorMap().get(errno)?.[1];
+  return {
+    path: source,
+    error: code === undefined ? String(failure) : `${reason ?? "cannot be read"} (${code})`,
+  };
+}
+
+/**
+ * Split the local paths a caller asked to search into those that can be read and a report of the
+ * others. A search that could read none of them fails, so it never reads as one without matches.
+ * `content` also requires a file to be readable; listing its name does not.
+ */
+export async function readableRoots(
+  roots: readonly string[],
+  resolve: (root: string) => string,
+  cwd: string,
+  content: boolean,
+): Promise<{ readonly roots: string[]; readonly unreadable?: UnreadablePaths }> {
+  const readable: string[] = [];
+  let unreadable: UnreadablePaths | undefined;
+  for (const root of roots) {
+    // A resource owner reads its own paths.
+    if (root.includes("://")) {
+      readable.push(root);
+      continue;
+    }
+    const target = resolve(root);
+    try {
+      if ((await stat(target)).isDirectory()) await access(target, constants.R_OK | constants.X_OK);
+      else if (content) await access(target, constants.R_OK);
+      readable.push(root);
+    } catch (error) {
+      const report = pathReport(target, error);
+      unreadable = mergeUnreadablePaths(unreadable, {
+        count: 1,
+        first: report,
+        requested: [report],
+      });
+    }
+  }
+  if (readable.length === 0 && unreadable?.requested !== undefined) {
+    const reports = unreadable.requested.map((report) => describePathReport(report, cwd));
+    throw new Error(`Could not read ${reports.join("; ")}. Nothing was searched.`);
+  }
+  return { roots: readable, ...(unreadable === undefined ? {} : { unreadable }) };
+}

@@ -1,5 +1,6 @@
 import spawn from "cross-spawn";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { accessSync, constants } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -23,6 +24,14 @@ import {
   type ResultSourceTarget,
 } from "pi-agent-resource";
 import { renderSearchResult } from "pi-agent-search-text/rendering";
+import {
+  mergeUnreadablePaths,
+  pathReport,
+  readableRoots,
+  unreadableNotice,
+  type PathReport,
+  type UnreadablePaths,
+} from "pi-agent-search-text/unreadable-paths";
 
 import { localAstGrepCommand } from "./ast-grep-binary.ts";
 import { createAstSearchPresentation } from "./search-presentation.ts";
@@ -57,6 +66,10 @@ export interface AstSearchOptions {
   /** `inside` keeps matches within the scope ranges; `enclosing` keeps the innermost match containing each range. */
   readonly relation?: "inside" | "enclosing";
 }
+
+const inspectedFileLine = /^sg: entity\|file\|(.+): language=/u;
+// ast-grep reports a path it cannot walk as `ERROR: <path>: <error> (os error <n>)` and goes on.
+const unreadablePathLine = /^ERROR: (.+?): (.+\(os error \d+\))$/u;
 
 /** What a search past the capture budget can narrow besides its path and globs. */
 const narrowedQuery = "the pattern or rule";
@@ -182,6 +195,7 @@ export function createAstSearchResolver(
             capture,
             signal,
             environment,
+            (report) => walked.set(report.path, report),
           );
           // ast-grep read the file itself, so the scope must still describe it.
           if (scoped !== undefined)
@@ -191,21 +205,44 @@ export function createAstSearchResolver(
         snapshots.set(snapshot.source, snapshot.bytes);
         return snapshot.matches;
       };
+      // Paths found unreadable while ast-grep walked the requested ones.
+      let walked = new Map<string, PathReport>();
       // The first attempt uses the scope as resolved; a retry resolves it again.
       let scope = context.scope;
       const collect = async (signal?: AbortSignal, again = true) => {
         snapshots = new Map();
         snapshotTexts = new Map();
+        walked = new Map();
         if (again && scope !== undefined) scope = await currentScope(context, signal);
         // One budget covers every path and scope target of this run, as in text search.
         const capture = new SearchCaptureGuard(narrowedQuery);
         // Matches are appended one at a time: a catch-all pattern returns every node of a file,
         // far more than a spread call can pass as arguments.
         const found: AstGrepMatch[] = [];
-        if (scope === undefined && request.paths !== undefined) {
+        let paths = request.paths;
+        let requested: UnreadablePaths | undefined;
+        // ast-grep reports a missing path only on stderr and still exits as for no matches, so
+        // the requested local paths are checked here; an owner reads its own.
+        const roots = paths ?? (request.path === undefined ? undefined : [request.path]);
+        if (
+          scope === undefined &&
+          roots !== undefined &&
+          context.environment === undefined &&
+          !context.cwd.includes("://")
+        ) {
+          const local = await readableRoots(
+            roots,
+            (root) => path.resolve(context.cwd, root),
+            context.cwd,
+            true,
+          );
+          requested = local.unreadable;
+          if (paths !== undefined) paths = local.roots;
+        }
+        if (scope === undefined && paths !== undefined) {
           // Each listed path is searched on its own; a file found under an earlier one counts once.
           const searched = new Set<string>();
-          for (const root of request.paths) {
+          for (const root of paths) {
             signal?.throwIfAborted();
             const files = new Set<string>();
             const read = new Set(snapshots.keys());
@@ -274,17 +311,30 @@ export function createAstSearchResolver(
         const candidates =
           enclosing && scope !== undefined ? innermostEnclosing(eligible, scope.targets) : eligible;
         const kept = candidates.slice(0, request.limit ?? 100);
+        const unreadable = mergeUnreadablePaths(
+          requested,
+          walked.size === 0
+            ? undefined
+            : { count: walked.size, first: requiredValue(walked.values().next().value) },
+        );
         // The search session keeps this result and its refresh closure for as long as its anchors
         // live. A copy keeps only the matched text, not each file the text was cut from.
         const result = structuredClone({
           raw: kept.map((item) => item.raw),
           matches: kept.map((item) => item.selection),
-          complete: (scope?.complete ?? true) && candidates.length <= (request.limit ?? 100),
+          complete:
+            (scope?.complete ?? true) &&
+            candidates.length <= (request.limit ?? 100) &&
+            unreadable === undefined,
         });
         // The text the matches were found in, so registering their anchors and a later refresh
         // need no second read that another writer could change in between. It is used once and
         // not retained.
-        return { ...result, contents: searchedText(result.matches) };
+        return {
+          ...result,
+          notices: unreadable === undefined ? [] : [unreadableNotice(unreadable, context.cwd)],
+          contents: searchedText(result.matches),
+        };
       };
       // Anchors register only while the file still has the searched text; another process may
       // write it in between, so search again, with the scope resolved against the new text.
@@ -374,6 +424,7 @@ export function createAstSearchResolver(
         payload: {
           data: {
             ...data,
+            ...(selected.notices.length === 0 ? {} : { notices: selected.notices }),
             matches: data.matches.map((match, index) => ({ ...match, captures: captures[index] })),
           },
           captureGroups,
@@ -401,6 +452,7 @@ export function createAstSearchResolver(
       const result = payload as {
         readonly data: {
           matches: { captures?: Record<string, ReturnType<typeof selectionData>["matches"]> }[];
+          notices?: readonly string[];
         };
         readonly pattern: string;
         readonly captureGroups: Record<string, { target: string; nodes: number }>[];
@@ -409,10 +461,11 @@ export function createAstSearchResolver(
         readonly complete: boolean;
         readonly presentation: unknown;
       };
+      const notices = result.data.notices ?? [];
 
       if (result.matches.length === 0) {
         return {
-          content: [{ type: "text", text: "No AST matches found." }],
+          content: [{ type: "text", text: [...notices, "No AST matches found."].join("\n") }],
           details: result.presentation,
         };
       }
@@ -430,6 +483,7 @@ export function createAstSearchResolver(
 
       if (result.complete)
         lines.unshift(`SEARCH#${result.sessionId}:all:match selects all exact AST matches.`);
+      lines.unshift(...notices);
 
       return {
         content: [{ type: "text", text: lines.join("\n") }],
@@ -556,6 +610,7 @@ async function runAstGrep(
   capture: SearchCaptureGuard,
   signal?: AbortSignal,
   environment?: SearchEnvironment,
+  report?: (unread: PathReport) => void,
 ): Promise<AstGrepMatch[]> {
   signal?.throwIfAborted();
   const { rule, language } = astOptions(request) ?? {};
@@ -585,8 +640,7 @@ async function runAstGrep(
   }
   const scope = resolveSource(cwd, request.path ?? ".");
   // ast-grep matches globs with / against paths below the directory it runs in, so a search with
-  // globs runs in the searched one. A file or missing path is passed as is: ast-grep applies no
-  // globs to it.
+  // globs runs in the searched one. A file is passed as is: ast-grep applies no globs to it.
   const globbed = request.include !== undefined || request.exclude !== undefined;
   const runInScope =
     globbed &&
@@ -596,7 +650,16 @@ async function runAstGrep(
     ));
   const executionCwd = runInScope ? scope : cwd;
   arguments_.push(runInScope ? "." : (request.path ?? "."));
-  const result = await runLocalAstGrep(arguments_, executionCwd, capture, signal);
+  // Names each file ast-grep takes on stderr: it skips one it cannot read without a word.
+  if (report !== undefined) arguments_.splice(1, 0, "--inspect", "entity");
+  const result = await runLocalAstGrep(
+    arguments_,
+    executionCwd,
+    capture,
+    signal,
+    undefined,
+    report,
+  );
   if (result.code !== 0 && result.code !== 1)
     throw new Error(result.stderr.trim() || `ast-grep exited with code ${String(result.code)}`);
   if (result.matches === undefined) throw new TypeError("ast-grep returned invalid JSON");
@@ -658,6 +721,7 @@ function runLocalAstGrep(
   capture: SearchCaptureGuard,
   signal: AbortSignal | undefined,
   input?: Buffer,
+  report?: (unread: PathReport) => void,
 ): Promise<{ code: number | null; stderr: string; matches: AstGrepMatch[] | undefined }> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -697,8 +761,24 @@ function runLocalAstGrep(
         stop(error);
       }
     });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => (stderr += chunk));
+    createInterface({ input: child.stderr, crlfDelay: Infinity }).on("line", (line) => {
+      const inspected = inspectedFileLine.exec(line)?.[1];
+      if (inspected !== undefined) {
+        const file = path.resolve(cwd, inspected);
+        try {
+          accessSync(file, constants.R_OK);
+        } catch (error) {
+          report?.(pathReport(file, error));
+        }
+        return;
+      }
+      // The rest of `--inspect` output is no error of the run.
+      if (line.startsWith("sg: ")) return;
+      const [, source, error] = unreadablePathLine.exec(line) ?? [];
+      if (source !== undefined && error !== undefined)
+        report?.({ path: path.resolve(cwd, source), error });
+      stderr += `${line}\n`;
+    });
     const abort = (): void => {
       child.kill("SIGTERM");
     };

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
+import path from "node:path";
 import {
   FuzzyVocabulary,
   fuzzyLimits,
@@ -10,6 +11,7 @@ import {
 } from "pi-agent-search/api/search";
 import { ripgrepScope, searchText, type TextSearchRequest } from "#src/search-backend.ts";
 import { resolveRipgrepExecutable, RipgrepStderr } from "#src/ripgrep.ts";
+import { readableRoots } from "#src/unreadable-paths.ts";
 
 /** Scan fresh names, then capture only bounded exact alternatives in the same scope. */
 export async function searchFuzzy(
@@ -117,8 +119,13 @@ async function collectNames(
   vocabulary = new FuzzyVocabulary(),
 ): Promise<FuzzyVocabulary> {
   if (request.paths !== undefined) {
-    // Each listed path adds its names to one vocabulary with one budget.
-    for (const root of request.paths) {
+    // Each listed path adds its names to one vocabulary with one budget. The search of the
+    // query itself reports the paths this leaves out.
+    const { roots } =
+      environment === undefined
+        ? await readableRoots(request.paths, (root) => path.resolve(cwd, root), cwd, true)
+        : { roots: request.paths };
+    for (const root of roots) {
       if (vocabulary.limited) break;
       await collectNames(
         { ...request, paths: undefined, path: root },
