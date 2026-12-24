@@ -171,13 +171,13 @@ export class LinearApiTransport {
       const extensions = asRecord(first.extensions);
       const presentable = extensions?.userPresentableMessage;
       if (typeof presentable === "string") {
-        // No data, and no failure inside the reply of a mutation that already ran.
-        const nothingRan = !data && (asArrayOfUnknown(first.path)?.length ?? 0) <= 1;
+        // Data, or a failure inside the reply of a mutation, shows that something ran.
+        const executed = !!data || (asArrayOfUnknown(first.path)?.length ?? 0) > 1;
         if (String(first.message).startsWith("Entity not found"))
-          throw new Rejection(new MissingEntity(presentable), !nothingRan, true);
+          throw new Rejection(new MissingEntity(presentable), executed, true);
         // Invalid input is checked before anything runs; no data confirms that nothing did.
         if (!data && extensions?.code === "INVALID_INPUT")
-          throw new Rejection(new Declined(presentable), !nothingRan, true);
+          throw new Rejection(new Declined(presentable), executed, true);
       }
       throw reject(new Error("LINEAR_GRAPHQL_FAILED"));
     }

@@ -1031,6 +1031,7 @@ void test("server read-only hints cannot turn uncertain merge writes into clean 
   assert.match(output, /effect: unknown/);
   assert.equal(calls.filter(([name]) => name === "merge_diff").length, 1);
 });
+
 /** `save_issue` served by our GraphQL client, with a fake API and a fake old server. */
 function apiSetup(
   mutation: () => Response | Error,
