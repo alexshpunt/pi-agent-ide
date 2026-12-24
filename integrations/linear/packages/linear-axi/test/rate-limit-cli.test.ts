@@ -177,16 +177,17 @@ void test(
     const fixture = await createMcpRequestCountFixture();
     t.after(() => fixture.close());
     await fixture.readProject();
+    const beforeWorkflow = fixture.snapshot().nativeRequests;
     const failed = await fixture.readNativeWorkflow();
     assert.equal(failed.error, "LINEAR_OPERATION_RATE_LIMITED");
     retryMetadata(failed);
     const after = fixture.snapshot();
-    assert.equal(after.nativeRequests, 1);
+    assert.equal(after.nativeRequests, beforeWorkflow + 1);
     const blocked = await fixture.readNativeWorkflow();
     assert.equal(blocked.error, "LINEAR_OPERATION_RATE_LIMITED");
     retryMetadata(blocked);
     assert.equal(fixture.snapshot().httpRequests, after.httpRequests);
-    assert.equal(fixture.snapshot().nativeRequests, 1);
+    assert.equal(fixture.snapshot().nativeRequests, after.nativeRequests);
     assert.ok(!fixture.commandOutput().includes(PRIVATE_RATE_LIMIT_BODY));
   },
 );
@@ -207,7 +208,7 @@ void test(
     const blocked = await fixture.readNativeWorkflow();
     assert.equal(blocked.error, "LINEAR_OPERATION_RATE_LIMITED");
     assert.equal(fixture.snapshot().httpRequests, after.httpRequests);
-    assert.equal(fixture.snapshot().nativeRequests, 1);
+    assert.equal(fixture.snapshot().nativeRequests, after.nativeRequests);
     assert.ok(!fixture.commandOutput().includes(PRIVATE_RATE_LIMIT_BODY));
   },
 );
@@ -240,8 +241,11 @@ for (const structured of [false, true]) {
       assert.equal(fixture.snapshot().mutations, 0);
       retryMetadata(blocked);
       assert.ok(!fixture.commandOutput().includes(PRIVATE_RATE_LIMIT_BODY));
-      const readers = await Promise.all(Array.from({ length: 20 }, () => fixture.readProject()));
-      for (const result of readers) assertReadRateLimit(result.invocation);
+      // A project read no longer goes through MCP, so only further MCP calls are blocked.
+      const concurrent = await Promise.all(
+        Array.from({ length: 20 }, () => fixture.writeComment()),
+      );
+      for (const result of concurrent) assert.equal(result.error, "LINEAR_OPERATION_RATE_LIMITED");
       assert.equal(subtractCounts(fixture.snapshot(), after).httpRequests, 0);
     },
   );

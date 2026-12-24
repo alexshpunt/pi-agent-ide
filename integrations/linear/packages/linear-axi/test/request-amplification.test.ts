@@ -20,7 +20,9 @@ function assertProjectRead(fixture: Fixture, result: Awaited<ReturnType<Fixture[
   assert.equal(result.invocation.effect, "applied");
   assert.equal(result.invocation.operation, "get_project");
   assert.equal(result.invocation.workspace, fixture.workspace);
-  assert.equal(jsonRecord(result.invocation.data).id, fixture.projectId);
+  const data = jsonRecord(result.invocation.data);
+  // The GraphQL reply names the project by identifier and keeps the UUID beside it.
+  assert.equal(data.uuid ?? data.id, fixture.projectId);
 }
 
 // The frontend acquires capabilities and invokes the resource through separate actual CLI processes.
