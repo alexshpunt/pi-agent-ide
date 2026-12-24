@@ -91,6 +91,7 @@ export function applyPatch(current: string, patch: unknown): string {
       case "replace": {
         const before = given("old_string");
         const after = given("new_string", true);
+        if (before === after) return fail("old_string and new_string are identical");
         if (operation.replace_all === true && content.includes(before))
           return content.split(before).join(after);
         const at = locate(
