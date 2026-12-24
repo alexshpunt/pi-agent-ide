@@ -20,13 +20,14 @@ export function pathReport(source: string, failure: unknown): PathReport {
 /**
  * Split the local paths a caller asked to search into those that can be read and a report of the
  * others. A search that could read none of them fails, so it never reads as one without matches.
- * `content` also requires a file to be readable; listing its name does not.
+ * `needs` says what the search takes from a requested file: its content, which a file closed to
+ * this user cannot give, or only its name.
  */
 export async function readableRoots(
   roots: readonly string[],
   resolve: (root: string) => string,
   cwd: string,
-  content: boolean,
+  needs: "content" | "name",
 ): Promise<{ readonly roots: string[]; readonly unreadable?: UnreadablePaths }> {
   const readable: string[] = [];
   let unreadable: UnreadablePaths | undefined;
@@ -39,7 +40,7 @@ export async function readableRoots(
     const target = resolve(root);
     try {
       if ((await stat(target)).isDirectory()) await access(target, constants.R_OK | constants.X_OK);
-      else if (content) await access(target, constants.R_OK);
+      else if (needs === "content") await access(target, constants.R_OK);
       readable.push(root);
     } catch (error) {
       const report = pathReport(target, error);

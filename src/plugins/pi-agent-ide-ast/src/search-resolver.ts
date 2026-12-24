@@ -159,6 +159,8 @@ export function createAstSearchResolver(
       // The same bytes as text, converted once per file: every anchor of this search registers
       // from the text its matches were found in, with no second read another writer could change.
       let snapshotTexts = new Map<string, string>();
+      // Paths found unreadable while ast-grep walked the requested ones.
+      let walked = new Map<string, PathReport>();
       const searchedText = (matches: readonly SearchSelectionMatch[]) => {
         const contents = new Map<string, string>();
         for (const match of matches) {
@@ -205,8 +207,6 @@ export function createAstSearchResolver(
         snapshots.set(snapshot.source, snapshot.bytes);
         return snapshot.matches;
       };
-      // Paths found unreadable while ast-grep walked the requested ones.
-      let walked = new Map<string, PathReport>();
       // The first attempt uses the scope as resolved; a retry resolves it again.
       let scope = context.scope;
       const collect = async (signal?: AbortSignal, again = true) => {
@@ -219,26 +219,11 @@ export function createAstSearchResolver(
         // Matches are appended one at a time: a catch-all pattern returns every node of a file,
         // far more than a spread call can pass as arguments.
         const found: AstGrepMatch[] = [];
-        let paths = request.paths;
-        let requested: UnreadablePaths | undefined;
-        // ast-grep reports a missing path only on stderr and still exits as for no matches, so
-        // the requested local paths are checked here; an owner reads its own.
-        const roots = paths ?? (request.path === undefined ? undefined : [request.path]);
-        if (
-          scope === undefined &&
-          roots !== undefined &&
-          context.environment === undefined &&
-          !context.cwd.includes("://")
-        ) {
-          const local = await readableRoots(
-            roots,
-            (root) => path.resolve(context.cwd, root),
-            context.cwd,
-            true,
-          );
-          requested = local.unreadable;
-          if (paths !== undefined) paths = local.roots;
-        }
+        // A scope is searched as the text it holds, and an owner reads its own paths.
+        const { paths, unreadable: requested } =
+          scope === undefined && context.environment === undefined
+            ? await checkRequestedPaths(request, context.cwd)
+            : { paths: request.paths, unreadable: undefined };
         if (scope === undefined && paths !== undefined) {
           // Each listed path is searched on its own; a file found under an earlier one counts once.
           const searched = new Set<string>();
@@ -603,6 +588,28 @@ function lineIndexAt(starts: readonly number[], offset: number): number {
   }
   return low;
 }
+/**
+ * ast-grep reports a missing path only on stderr and still exits as for no matches, so the local
+ * paths a search asks for are checked before it runs. `paths` is the listed ones that can be read.
+ */
+async function checkRequestedPaths(
+  request: SearchRequest,
+  cwd: string,
+): Promise<{
+  readonly paths: readonly string[] | undefined;
+  readonly unreadable: UnreadablePaths | undefined;
+}> {
+  const roots = request.paths ?? (request.path === undefined ? undefined : [request.path]);
+  if (roots === undefined || cwd.includes("://"))
+    return { paths: request.paths, unreadable: undefined };
+
+  const local = await readableRoots(roots, (root) => path.resolve(cwd, root), cwd, "content");
+  return {
+    paths: request.paths === undefined ? undefined : local.roots,
+    unreadable: local.unreadable,
+  };
+}
+
 async function runAstGrep(
   pattern: string,
   request: SearchRequest,

@@ -156,7 +156,7 @@ export async function searchText(
   // Only local requested paths are checked here; an owner reads its own.
   const readable = (roots: readonly string[]) =>
     environment === undefined && !cwd.includes("://")
-      ? readableRoots(roots, (root) => path.resolve(cwd, stripFilePrefix(root)), cwd, true)
+      ? readableRoots(roots, (root) => path.resolve(cwd, stripFilePrefix(root)), cwd, "content")
       : Promise.resolve({ roots, unreadable: undefined });
 
   if (request.paths !== undefined) {

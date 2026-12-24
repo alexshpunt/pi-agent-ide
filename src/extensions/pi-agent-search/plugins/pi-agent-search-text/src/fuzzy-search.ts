@@ -123,7 +123,7 @@ async function collectNames(
     // query itself reports the paths this leaves out.
     const { roots } =
       environment === undefined
-        ? await readableRoots(request.paths, (root) => path.resolve(cwd, root), cwd, true)
+        ? await readableRoots(request.paths, (root) => path.resolve(cwd, root), cwd, "content")
         : { roots: request.paths };
     for (const root of roots) {
       if (vocabulary.limited) break;

@@ -144,7 +144,7 @@ export async function searchFiles(
         roots.length === 0 ? ["."] : roots,
         (root) => path.resolve(cwd, root),
         cwd,
-        false,
+        "name",
       );
       unreadable = local.unreadable;
       const targets = local.roots.map((root) => path.resolve(cwd, root)).toSorted();
