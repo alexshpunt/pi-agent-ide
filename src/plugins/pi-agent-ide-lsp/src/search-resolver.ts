@@ -340,6 +340,9 @@ export function createLspSearchResolver(
           return groups;
         };
         const initialGroups = await groupScope(initialScope, context.signal);
+        // A server's workspace can be another folder than the session's, such as a project
+        // outside it, so every path reaches it resolved against the session folder.
+        const fromSession = (source: string) => resolveCodeViewPath(source, context.cwd);
         const limit = request.limit ?? 100;
         // A refresh, such as for an all-anchor after other edits, finds the scope in the current
         // text first, like text and AST search; the scope as first resolved is stale by then. A
@@ -366,8 +369,8 @@ export function createLspSearchResolver(
               limit,
               signal,
               {
-                ...(request.path === undefined ? {} : { path: request.path }),
-                ...(request.paths === undefined ? {} : { paths }),
+                ...(request.path === undefined ? {} : { path: fromSession(request.path) }),
+                ...(request.paths === undefined ? {} : { paths: paths.map(fromSession) }),
                 ...(request.include === undefined ? {} : { include: request.include }),
                 ...(request.exclude === undefined ? {} : { exclude: request.exclude }),
                 ...(references ? { navigation: "references" as const } : {}),

@@ -13,6 +13,7 @@
 - A refused Linear write now tells the agent why, for example `Could not find state "Reviewed"`, instead of only a failure code. The reason is the Linear extension's own sentence; Linear's error text is still never shown.
 - `file_search` with a `/` in the glob found nothing when `path` lay outside the session folder, and missed files outside it when `path` was a parent. A text pattern could also match the folder names above `path`. Globs with `/` and text patterns now match local paths relative to `path`, and `.git` is skipped outside the session folder too. `include` and `exclude` globs with `/` had the same fault in `ast_search` and `lsp_search`, which now match them below `path` too. A pattern that repeats the folder of `path`, such as `src/*.ts` with `path: "src"`, no longer matches: write `*.ts`.
 - A missing or unreadable `path` is now named: `search` and `ast_search` no longer report a missing folder as no matches or fail a whole path list because of one entry, and `file_search` no longer ends with `Result adapter returned data outside its public schema`. A search that could read none of its paths fails. One that could not read some returns the rest, names the others and is marked incomplete, so it offers no `all` anchor.
+- `lsp_search` with a folder outside the session folder as `path` failed with `No language server project for this source`. It now searches the project that the folder is in, also when `path` is relative. A folder that only holds several projects, with no project file of its own, is still refused.
 
 ## 1.1.0 — 2026-11-24
 
