@@ -171,6 +171,23 @@ test("each listed, file, missing or linked root is matched below itself", async 
   expect(narrowed.files).toEqual([path.join("tree", "src/deep/b.ts")]);
 }, 30_000);
 
+// Root enters every folder, and Windows has no folder permission bits.
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "a root the user cannot enter is reported unreadable and does not hide the others",
+  async () => {
+    const { top, cwd, own } = await treeBesideSession();
+    const closed = path.join(top, "closed");
+    await mkdir(closed, { mode: 0o000 });
+
+    const paths = [closed, "src"];
+    expect(await searchFiles("*.ts", { query: "*.ts", paths }, cwd)).toMatchObject({
+      files: [own],
+      unreadable: { count: 1 },
+    });
+  },
+  30_000,
+);
+
 test("file search cancels the current stream and skips later roots at the distinct match limit", async () => {
   const walked: string[] = [];
   let streamStopped = false;

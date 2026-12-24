@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { access, constants, stat } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
@@ -143,10 +143,12 @@ export async function searchFiles(
       for (const target of targets) {
         const stats = await stat(target).catch(() => undefined);
         const directory = stats?.isDirectory() === true;
+        // No process starts in a missing folder or one closed to this user. Such a root is
+        // listed from the session folder, so ripgrep reports it as unreadable.
+        const reachable = stats !== undefined && (!directory || (await canEnter(target)));
         const ownBase = directory ? target : path.dirname(target);
-        // A missing root runs from the session folder, so ripgrep reports it as unreadable.
-        const base = stats === undefined ? cwd : (localBase ?? ownBase);
-        const listed = stats === undefined ? target : path.relative(base, target) || ".";
+        const base = reachable ? (localBase ?? ownBase) : cwd;
+        const listed = reachable ? path.relative(base, target) || "." : target;
         const runArgs = [
           ...arguments_,
           // Ripgrep lists a file root even when an ignore file names it.
@@ -173,6 +175,13 @@ export async function searchFiles(
     complete: !stop.signal.aborted,
     ...(unreadable === undefined ? {} : { unreadable }),
   };
+}
+
+function canEnter(directory: string): Promise<boolean> {
+  return access(directory, constants.X_OK).then(
+    () => true,
+    () => false,
+  );
 }
 
 function runLocalLines(
