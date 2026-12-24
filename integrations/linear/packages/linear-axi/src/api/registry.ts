@@ -8,8 +8,13 @@ import { releases } from "./kinds/releases.ts";
 import { teams } from "./kinds/teams.ts";
 import { workspace } from "./kinds/workspace.ts";
 import type { InputRecord } from "#axi/types.ts";
-import { READS as ISSUE_READS, type ReadHandler } from "./reads.ts";
-import { LAST_RESORT_WRITES, WRITES as ISSUE_WRITES, type WriteHandler } from "./writes.ts";
+import { READS as ISSUE_READS, UNPROVEN_READS, type ReadHandler } from "./reads.ts";
+import {
+  LAST_RESORT_WRITES,
+  UNPROVEN_WRITES,
+  WRITES as ISSUE_WRITES,
+  type WriteHandler,
+} from "./writes.ts";
 
 export interface Kind {
   reads?: Record<string, ReadHandler>;
@@ -18,7 +23,7 @@ export interface Kind {
   writes?: Record<string, WriteHandler>;
   /** The old operation first: the write could not be proven without changing real objects. */
   lastResortWrites?: Record<string, WriteHandler>;
-  /** Inputs of a `writes` operation that make this one write "old first". */
+  /** Inputs of a `reads` or `writes` operation that make this one call "old first". */
   unproven?: Record<string, (input: InputRecord) => boolean>;
 }
 
@@ -26,6 +31,7 @@ const issues: Kind = {
   reads: ISSUE_READS as Record<string, ReadHandler>,
   writes: ISSUE_WRITES as Record<string, WriteHandler>,
   lastResortWrites: LAST_RESORT_WRITES as Record<string, WriteHandler>,
+  unproven: { ...UNPROVEN_READS, ...UNPROVEN_WRITES },
 };
 
 const KINDS: readonly Kind[] = [
@@ -41,7 +47,8 @@ const KINDS: readonly Kind[] = [
 ];
 
 function merged<K extends keyof Kind>(key: K): Readonly<Partial<NonNullable<Kind[K]>>> {
-  return Object.assign({}, ...KINDS.map((kind) => kind[key]));
+  const parts = KINDS.map((kind) => kind[key] ?? {});
+  return Object.assign({}, ...parts) as Partial<NonNullable<Kind[K]>>;
 }
 
 export const READS = merged("reads");

@@ -58,12 +58,15 @@ export class LinearApiClient implements McpClientLike {
 
   async callTool(name: string, input: InputRecord): Promise<McpResult> {
     const { mcp } = this.options;
-    const read = READS[name];
+    let read = READS[name];
     let write = WRITES[name];
     let lastResort = LAST_RESORT[name];
-    const lastResortRead = LAST_RESORT_READS[name];
+    let lastResortRead = LAST_RESORT_READS[name];
     if (!read && !write && !lastResort && !lastResortRead) return mcp.callTool(name, input);
-    if (write && UNPROVEN[name]?.(input)) [write, lastResort] = [undefined, write];
+    if (UNPROVEN[name]?.(input)) {
+      [write, lastResort] = [undefined, write ?? lastResort];
+      [read, lastResortRead] = [undefined, read ?? lastResortRead];
+    }
     if (!(await this.options.usesApi())) {
       try {
         return await mcp.callTool(name, input);
@@ -109,7 +112,7 @@ export class LinearApiClient implements McpClientLike {
       failure = error;
     }
     // The old operation is already known to be gone.
-    if (unsupported) throw failure ?? unsupported;
+    if (unsupported) throw failure instanceof Error ? failure : unsupported;
     try {
       return await this.options.mcp.callTool(name, input);
     } catch (error) {

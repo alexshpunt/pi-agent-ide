@@ -12,6 +12,8 @@ import {
   teamFilter,
   userFilter,
 } from "./reads.ts";
+import { COMMENT_PARENTS, commentParent } from "./parents.ts";
+import { addReleaseReferences, templateInput } from "./templates.ts";
 import { applyPatch, hasMention, storedMentions, unsigned, v4aDiff } from "./patch.ts";
 import {
   COMMENT_FIELDS,
@@ -200,6 +202,10 @@ const SAVE_ISSUE_KEYS = [
   "removeBlocks",
   "removeBlockedBy",
   "removeRelatedTo",
+  "template",
+  "setReleases",
+  "addReleases",
+  "removeReleases",
 ];
 
 const PLAIN_INPUT = ["title", "priority", "estimate", "dueDate", "slaBreachesAt", "slaType"];
@@ -262,10 +268,12 @@ const EXCLUSIVE_INPUTS = [
   ["patch", "description"],
   ["labels", "addLabels"],
   ["labels", "removeLabels"],
+  ["setReleases", "addReleases"],
+  ["setReleases", "removeReleases"],
 ] as const;
 
 /** Inputs that change something only an existing issue has. */
-const UPDATE_ONLY_INPUTS = ["patch", "removeLabels"] as const;
+const UPDATE_ONLY_INPUTS = ["patch", "removeLabels", "removeReleases"] as const;
 
 /** Refuses, before any request, what the old operation refused. */
 function checkSaveInput(input: InputRecord): void {
@@ -273,11 +281,15 @@ function checkSaveInput(input: InputRecord): void {
     if (input[first] !== undefined && input[second] !== undefined)
       throw new Refused(`Error: \`${first}\` cannot be combined with \`${second}\`.`);
 
-  if (given(input.id)) return;
+  if (given(input.id)) {
+    if (input.template !== undefined)
+      throw new Refused("Error: `template` is only valid when creating an issue.");
+    return;
+  }
   for (const key of UPDATE_ONLY_INPUTS)
     if (input[key] !== undefined)
       throw new Refused(`Error: \`${key}\` is only valid when updating an issue.`);
-  if (!given(input.team) || !given(input.title))
+  if (!given(input.team) || !(given(input.title) ?? given(input.template)))
     throw new Refused('Error: "title" and "team" are required to create an issue.');
 }
 
@@ -541,13 +553,14 @@ async function runSteps(
 }
 
 const saveIssue: WriteHandler = async (context, input) => {
-  const project = given(input.project);
-  if (!accepts(input, SAVE_ISSUE_KEYS) || (project && !projectFilter(project))) return undefined;
-  checkSaveInput(input);
   const { api } = context;
+  if (!accepts(input, SAVE_ISSUE_KEYS)) return undefined;
+  checkSaveInput(input);
   const id = given(input.id);
   const current = id ? await currentIssue(api, id, input) : undefined;
   const { fields, relations } = await resolveInput(api, input, current);
+  await addReleaseReferences(api, input, fields, !current);
+  if (!current && given(input.template)) await templateInput(api, input, fields);
 
   // The description edit goes first: when it no longer matches, nothing else is written either.
   const patched =
@@ -650,7 +663,8 @@ function relationChanges(
 
 const saveComment: WriteHandler = async ({ api }, input) => {
   const { id, issueId, parentId, body } = input;
-  if (!accepts(input, ["id", "issueId", "parentId", "body"]) || !given(body)) return undefined;
+  const known = ["id", "issueId", "parentId", "body", ...COMMENT_PARENTS, "statusUpdateType"];
+  if (!accepts(input, known) || !given(body)) return undefined;
   const text = unsigned(String(body));
   if (given(id)) {
     const result = await mutate(
@@ -662,20 +676,32 @@ const saveComment: WriteHandler = async ({ api }, input) => {
     return commentReply(row(result.comment));
   }
   const target = given(issueId);
-  if (!target) return undefined;
-  let issue: Row;
-  try {
-    const data = await api.read("query LinearCommented($id: String!) { issue(id: $id) { id } }", {
-      id: target,
-    });
-    issue = row(data.issue);
-  } catch (error) {
-    if (!(error instanceof MissingEntity)) throw error;
-    throw new Refused(`Error: Could not find issue "${target}"`);
+  let on: Row;
+  if (target) {
+    if (COMMENT_PARENTS.some((key) => input[key] !== undefined)) return undefined;
+    try {
+      const data = await api.read("query LinearCommented($id: String!) { issue(id: $id) { id } }", {
+        id: target,
+      });
+      on = { issueId: row(data.issue).id };
+    } catch (error) {
+      if (!(error instanceof MissingEntity)) throw error;
+      throw new Refused(`Error: Could not find issue "${target}"`);
+    }
+  } else {
+    let parent: Awaited<ReturnType<typeof commentParent>>;
+    try {
+      parent = await commentParent(api, input);
+    } catch (error) {
+      if (!(error instanceof MissingEntity)) throw error;
+      throw new Refused(`Error: ${error.message}`);
+    }
+    if (!parent) return undefined;
+    on = parent.create;
   }
   return commentReply(
     await create(api, "comment", COMMENT_FIELDS, {
-      issueId: issue.id,
+      ...on,
       body: text,
       ...(given(parentId) ? { parentId } : {}),
     }),
@@ -784,6 +810,16 @@ function sharing(mutation: "issueShare" | "issueUnshare"): WriteHandler {
 export const WRITES: Readonly<Record<string, WriteHandler | undefined>> = {
   save_issue: saveIssue,
   save_comment: saveComment,
+};
+
+/** Calls whose effect could not be proven without changing real objects. */
+export const UNPROVEN_WRITES: Record<string, (input: InputRecord) => boolean> = {
+  save_issue: (input) =>
+    ["template", "setReleases", "addReleases", "removeReleases"].some(
+      (key) => input[key] !== undefined,
+    ),
+  // Comments elsewhere than on an issue; an existing comment is edited the same way anywhere.
+  save_comment: (input) => input.id === undefined && input.issueId === undefined,
 };
 
 /** Writes that cannot be tried out safely: used only when the old operation is gone. */
