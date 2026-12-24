@@ -59,7 +59,7 @@ export async function resourceOperationCommand(args: string[], runtime: Runtime)
     example: "resources capabilities --workspace example",
   });
   if (parsed.help)
-    return "usage: linear-axi resources capabilities --workspace <slug>\nusage: linear-axi resources invoke <approved-operation> --workspace <slug> --input-file <local-json-file>\ndescription: Internal provider transport. Reads only approved live schemas, checks workspace and input before invoking a closed-catalog operation. Inputs are at most 2 MiB. Mutation failures after dispatch are unknown and never retried. The caller owns target-specific approval and saved-resource verification.\n";
+    return "usage: linear-axi resources capabilities --workspace <slug>\nusage: linear-axi resources invoke <approved-operation> --workspace <slug> --input-file <local-json-file>\ndescription: Internal provider transport. Reads only approved live schemas, checks workspace and input before invoking a closed-catalog operation. Inputs are at most 2 MiB. Mutation failures after dispatch are unknown unless the write was certainly refused, and are never retried. The caller owns target-specific approval and saved-resource verification.\n";
   const [action, candidateOperation] = parsed.positionals;
   const workspace = parsed.workspace;
   const flags = new Set([

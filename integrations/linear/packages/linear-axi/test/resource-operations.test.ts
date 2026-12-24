@@ -1114,6 +1114,11 @@ void test("a refusal after the description was already saved is not reported as 
   assert.match(output, /incomplete/);
 });
 
+const oldRefusal: McpResult = {
+  isError: true,
+  content: [{ type: "text", text: "Could not find state" }],
+};
+
 for (const [failure, input, mutation, old] of [
   ["a lost connection", { id: "ENG-1", title: "New" }, () => new TypeError("socket closed")],
   [
@@ -1128,13 +1133,13 @@ for (const [failure, input, mutation, old] of [
     "an error reply of the old server",
     { title: "New", team: "Example", template: "Bug" },
     () => assert.fail("the old server saves a template"),
-    { isError: true, content: [{ type: "text", text: "Could not find state" }] },
+    oldRefusal,
   ],
 ] as const) {
   void test(`a write with ${failure} has an unknown effect`, async (t) => {
     const output = await run(
       invocation("save_issue", await inputFile(t, input)),
-      apiSetup(mutation, old && { ...old, content: [...old.content] }),
+      apiSetup(mutation, old),
     );
 
     assert.match(output, /effect: unknown/);
