@@ -26,10 +26,7 @@ const calls = ${JSON.stringify(tools)};
 const report = {};
 for (const [name, args] of Object.entries(calls)) {
   const value = await tools[name]({ ...args, path: ${JSON.stringify(mixed)} });
-  const alone = await tools[name]({ ...args, path: "gone" }).then(
-    () => "resolved",
-    (error) => String(error.message ?? error),
-  );
+  const alone = await tools[name]({ ...args, path: "gone" });
   report[name] = { complete: value.complete, notices: value.notices, alone };
 }
 return JSON.stringify(report);
