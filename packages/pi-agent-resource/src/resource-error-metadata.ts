@@ -17,6 +17,21 @@ export type ResourceRateLimit = Readonly<
 /** Explicit public diagnostics. Arbitrary provider details are never metadata. */
 export interface ResourceErrorMetadata {
   readonly rateLimit?: ResourceRateLimit;
+  /**
+   * Why this failure happened, shown to the agent and user beside its code. Set it only to a
+   * sentence that the provider's extension wrote itself, never to text of a remote service.
+   */
+  readonly providerReason?: string;
+}
+
+const MAX_PROVIDER_REASON = 500;
+
+/** A failure's own reason followed by the provider's sentence, when it has one. */
+export function withProviderReason(reason: string, error: unknown): string {
+  const sentence = resourceErrorMetadataOf(error)?.providerReason;
+  if (sentence === undefined) return reason;
+  const ended = (text: string) => `${text.replace(/[.!?]+$/u, "")}.`;
+  return `${ended(reason)} ${ended(sentence)}`;
 }
 
 export const resourceErrorMetadataSchema = Type.Object(
@@ -42,6 +57,7 @@ export const resourceErrorMetadataSchema = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    providerReason: Type.Optional(Type.String({ minLength: 1, maxLength: MAX_PROVIDER_REASON })),
   },
   { additionalProperties: false },
 );
@@ -72,8 +88,14 @@ export function resourceErrorMetadata(value: unknown): ResourceErrorMetadata | u
     const endpoint = own(input, "endpoint");
     if (typeof endpoint === "string" && /^[A-Za-z0-9_:-]{1,80}$/u.test(endpoint))
       rateLimit.endpoint = endpoint;
-    if (Object.keys(rateLimit).length)
-      return Object.freeze({ rateLimit: Object.freeze(rateLimit) });
+    const offered = own(value, "providerReason");
+    const metadata: ResourceErrorMetadata = {
+      ...(Object.keys(rateLimit).length ? { rateLimit: Object.freeze(rateLimit) } : {}),
+      ...(typeof offered === "string" && offered !== "" && offered.length <= MAX_PROVIDER_REASON
+        ? { providerReason: offered }
+        : {}),
+    };
+    if (Object.keys(metadata).length) return Object.freeze(metadata);
   } catch {
     // Optional metadata cannot replace the owning failure when a foreign object is unreadable.
   }

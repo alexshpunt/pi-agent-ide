@@ -18,8 +18,11 @@ export class Declined extends Error {
   }
 }
 
-/** The refusal was that a referenced object does not exist. */
+/** A referenced object does not exist. Our own lookups throw it with our own sentence. */
 export class MissingEntity extends Declined {}
+
+/** Linear's "Entity not found": its sentence is Linear's text, which a receipt never repeats. */
+export class LinearMissingEntity extends MissingEntity {}
 
 export interface TransportOptions {
   endpoint?: string;
@@ -174,7 +177,7 @@ export class LinearApiTransport {
         // Data, or a failure inside the reply of a mutation, shows that something ran.
         const executed = !!data || (asArrayOfUnknown(first.path)?.length ?? 0) > 1;
         if (String(first.message).startsWith("Entity not found"))
-          throw new Rejection(new MissingEntity(presentable), executed, true);
+          throw new Rejection(new LinearMissingEntity(presentable), executed, true);
         // Invalid input is checked before anything runs; no data confirms that nothing did.
         if (!data && extensions?.code === "INVALID_INPUT")
           throw new Rejection(new Declined(presentable), executed, true);

@@ -34,14 +34,15 @@ async function only(
   type: string,
   filter: Row | undefined,
   what: string,
+  named: string,
 ): Promise<Row> {
   const data = await api.read(
     `query LinearParentNamed($filter: ${type}) { ${root}(filter: $filter, first: 2) { nodes { id } } }`,
     { filter },
   );
   const found = nodes(data[root]);
-  if (found.length > 1) throw new MissingEntity(`Several ${root} match. Pass the ID.`);
-  if (!found.length) throw new MissingEntity(`Could not find referenced ${what}.`);
+  if (found.length > 1) throw new MissingEntity(`Several ${root} match "${named}". Pass the ID.`);
+  if (!found.length) throw new MissingEntity(`Could not find referenced ${what} "${named}".`);
   return row(found[0]);
 }
 
@@ -81,14 +82,21 @@ export async function commentParent(
     case "projectId": {
       const found = isUuid(value)
         ? await entity(api, "project", value)
-        : await only(api, "projects", "ProjectFilter", entityFilter(value), "Project");
+        : await only(api, "projects", "ProjectFilter", entityFilter(value), "Project", value);
       return { filter: { project: { id: { eq: found.id } } }, create: { projectId: found.id } };
     }
     case "initiativeId": {
       const found =
         isUuid(value) || INITIATIVE_IDENTIFIER.test(value)
           ? await entity(api, "initiative", value)
-          : await only(api, "initiatives", "InitiativeFilter", entityFilter(value), "Initiative");
+          : await only(
+              api,
+              "initiatives",
+              "InitiativeFilter",
+              entityFilter(value),
+              "Initiative",
+              value,
+            );
       return {
         filter: { initiative: { id: { eq: found.id } } },
         create: { initiativeId: found.id },

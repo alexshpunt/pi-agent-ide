@@ -37,7 +37,7 @@ async function pipelineId(
     (item) => item.slugId === value || String(item.name).toLowerCase() === value.toLowerCase(),
   );
   const found = pick(matching);
-  if (!found) throw new MissingEntity("Could not find referenced ReleasePipeline.");
+  if (!found) throw new MissingEntity(`Could not find referenced ReleasePipeline "${value}".`);
   return String(found.id);
 }
 
@@ -175,7 +175,10 @@ const listPipelines: ReadHandler = async (api, input) => {
   });
 };
 
-const onePipeline = (found: Row[]): Row | undefined => sole(found, "release pipelines");
+const onePipeline =
+  (value: string) =>
+  (found: Row[]): Row | undefined =>
+    sole(found, `release pipelines named "${value}"`);
 
 const DATES = ["startDate", "targetDate", "startedAt", "completedAt"];
 const PLAIN_RELEASE = ["name", "description", "version", "commitSha", "createdAt"];
@@ -210,7 +213,7 @@ const saveRelease: WriteHandler = async ({ api }, input) => {
   const data: Row = {};
   for (const key of [...PLAIN_RELEASE, ...DATES])
     if (input[key] !== undefined) data[key] = input[key];
-  const target = pipeline ? await pipelineId(api, pipeline, onePipeline) : undefined;
+  const target = pipeline ? await pipelineId(api, pipeline, onePipeline(pipeline)) : undefined;
   if (target) data.pipelineId = target;
   if (stage) {
     const of =
@@ -264,7 +267,7 @@ const saveNote: WriteHandler = async ({ api }, input) => {
   const data: Row = await rangeInput(api, input);
   if (input.title !== undefined) data.title = input.title;
   if (input.content !== undefined) data.content = input.content;
-  if (pipeline) data.pipelineId = await pipelineId(api, pipeline, onePipeline);
+  if (pipeline) data.pipelineId = await pipelineId(api, pipeline, onePipeline(pipeline));
   const selection = noteFields(true, true);
   if (!id) return noteReply(await create(api, "releaseNote", selection, data));
   const result = await mutate(

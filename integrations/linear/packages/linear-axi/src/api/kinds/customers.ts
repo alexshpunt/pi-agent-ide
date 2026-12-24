@@ -103,7 +103,7 @@ const saveNeed: WriteHandler = async ({ api }, input) => {
       { name: same(customer) },
       `Could not find referenced Customer: ${customer}.`,
       (found) => (data.customerId = found.id),
-      (found) => sole(found, "customers"),
+      (found) => sole(found, `customers named "${customer}"`),
     );
   if (issue)
     references.add(
@@ -112,6 +112,7 @@ const saveNeed: WriteHandler = async ({ api }, input) => {
       issueFilter(issue),
       `Could not find referenced Issue: ${issue}.`,
       (found) => (data.issueId = found.id),
+      (found) => sole(found, `issues named "${issue}"`),
     );
   await references.resolve(api);
   const result = id

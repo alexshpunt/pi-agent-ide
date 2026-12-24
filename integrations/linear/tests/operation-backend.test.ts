@@ -139,6 +139,23 @@ test("an unknown mutation is preserved without replay or raw backend text", asyn
   expect(run).toHaveBeenCalledOnce();
 });
 
+test("a refused write keeps the backend's own reason", async () => {
+  const run = vi.fn(async () =>
+    encode({
+      invocation: {
+        workspace,
+        operation: "save_issue",
+        effect: "not-applied",
+        error: "LINEAR_OPERATION_VALIDATION_FAILED",
+        refusal: 'Could not find state "Nope"',
+      },
+    }),
+  );
+  expect(
+    await createLinearOperationBackend(run).invoke(workspace, "save_issue", { id: "ENG-12" }, cwd),
+  ).toMatchObject({ effect: "not-applied", refusal: 'Could not find state "Nope"' });
+});
+
 test("native creation correlation survives an uncertain CLI receipt", async () => {
   const targetId = "cc4a56e3-8306-4f29-a859-bbc94618630c";
   const run = vi.fn(async () =>

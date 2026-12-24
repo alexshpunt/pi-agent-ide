@@ -8,12 +8,13 @@ import {
   type McpClientLike,
   type McpResult,
   type McpTool,
+  OWN_REFUSAL,
 } from "#axi/types.ts";
 import { PatchRejected } from "./patch.ts";
 import { declinedReply, type ReadHandler } from "./reads.ts";
 import { LAST_RESORT, LAST_RESORT_READS, READS, UNPROVEN, WRITES } from "./registry.ts";
-import { Declined, MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
-import { Refused, type WriteHandler } from "./writes.ts";
+import { Declined, WriteFailed, MissingEntity, type LinearApi } from "./transport.ts";
+import { ownRefusal, Refused, type WriteHandler } from "./writes.ts";
 
 const reply = (value: unknown): McpResult => ({
   content: [{ type: "text", text: JSON.stringify(value) }],
@@ -152,17 +153,20 @@ export class LinearApiClient implements McpClientLike {
       sent.saved = true;
     };
     // A refusal says that nothing changed only when no earlier request of this call may have.
-    const refused = (text: string): McpResult => ({
+    const refused = (text: string, own: string | undefined): McpResult => ({
       ...refusal(text),
       ...(sent.saved ? {} : { nothingApplied: true }),
+      ...(sent.saved || own === undefined ? {} : { [OWN_REFUSAL]: own }),
     });
     try {
       const storedDescription = (issueId: string) => this.storedDescription(issueId);
       const value = await handler({ api, patchDescription, storedDescription }, input);
       if (value !== undefined) return reply(value);
     } catch (error) {
-      if (error instanceof Refused || error instanceof PatchRejected) return refused(error.message);
-      if (error instanceof Declined) return refused(JSON.stringify(declinedReply(error)));
+      const own = ownRefusal(error);
+      if (error instanceof Refused || error instanceof PatchRejected)
+        return refused(error.message, own);
+      if (error instanceof Declined) return refused(JSON.stringify(declinedReply(error)), own);
       if (error instanceof WriteFailed) throw error.failure.error;
       throw sent.write ? error : resourceOperationFailure("OPERATION", error, "not-applied");
     }

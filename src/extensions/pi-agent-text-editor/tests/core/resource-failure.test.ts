@@ -90,6 +90,24 @@ test.each(["not-applied", "unknown"] as const)(
   },
 );
 
+test("each failed write adds only its own provider sentence to its reason", async () => {
+  const failed = (providerReason?: string) =>
+    rejectedWrite(
+      new ResourceError("REFUSED", source, "not-applied", {
+        ...(providerReason === undefined ? {} : { metadata: { providerReason } }),
+      }),
+    );
+  const [first, second, silent] = await Promise.all([
+    failed("Sentence-alpha"),
+    failed("Sentence-beta"),
+    failed(),
+  ]);
+  const reason = (result: typeof first) => result.details.results?.[0]?.data.errors?.[0]?.reason;
+  expect(reason(first)).toBe(`${reason(silent)} Sentence-alpha.`);
+  expect(reason(second)).toBe(`${reason(silent)} Sentence-beta.`);
+  expect(JSON.stringify(silent)).not.toContain("Sentence-");
+});
+
 test("Write does not promote metadata on an unbranded exception", async () => {
   const result = await rejectedWrite(
     Object.assign(new Error(privateDiagnostic), {

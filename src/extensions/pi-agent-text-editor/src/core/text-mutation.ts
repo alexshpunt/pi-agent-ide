@@ -6,6 +6,7 @@ import {
   reportToolEffect,
   resultValueId,
   resultValueReference,
+  withProviderReason,
   type ResourceErrorMetadata,
 } from "pi-agent-resource";
 import path from "node:path";
@@ -451,7 +452,7 @@ export function createTextTool<TParameters extends TSchema>(
                       "transaction" in input ? String(input.transaction) : "",
                       code,
                       error instanceof ResourceError
-                        ? `${error.code}: ${error.source}`
+                        ? withProviderReason(`${error.code}: ${error.source}`, error)
                         : error instanceof Error
                           ? error.message
                           : String(error),
@@ -2100,10 +2101,11 @@ async function buildToolResult(
       safe === undefined
         ? outcome.failure.message
         : `${safe.code}: ${source}${safe.effect === "unknown" ? "; inspect the resource before retrying" : ""}`;
+    const ended =
+      outcome.failure.code === "MUTATION_REJECTED" ? reason : `${reason.replace(/[.!?]+$/u, "")}.`;
+    const explained = safe === undefined ? ended : withProviderReason(ended, safe);
     const message =
-      outcome.failure.code === "MUTATION_REJECTED"
-        ? reason
-        : `${reason.replace(/[.!?]+$/u, "")}.${completed}`;
+      outcome.failure.code === "MUTATION_REJECTED" ? explained : `${explained}${completed}`;
     return safe === undefined
       ? buildFailedTextMutationResult(core, { ...outcome.failure, message }, context, effect)
       : failureToolResult(
