@@ -33,7 +33,7 @@ const IDENTIFIER = /^([A-Za-z][A-Za-z0-9]*)-([1-9]\d*)$/u;
 const LIMIT = 250;
 
 /** Text of an input given as a string or number; other types cannot be expressed. */
-function text(value: unknown): string | undefined {
+export function text(value: unknown): string | undefined {
   return typeof value === "string" && value !== ""
     ? value
     : typeof value === "number"

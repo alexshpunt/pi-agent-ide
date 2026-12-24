@@ -46,18 +46,18 @@ export interface WriteContext {
 
 export type WriteHandler = (context: WriteContext, input: InputRecord) => Promise<unknown>;
 
-const given = (value: unknown): string | undefined =>
+export const given = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
-const list = (value: unknown): string[] =>
+export const list = (value: unknown): string[] =>
   (asArrayOfUnknown(value) ?? []).map((item) => String(item));
 
 /**
  * Create with an id chosen here. When the outcome is unknown, a read of that id settles it;
  * the create is never sent again.
  */
-async function create(
+export async function create(
   api: LinearApi,
-  entity: "issue" | "comment" | "issueRelation" | "issueLabel",
+  entity: string,
   selection: string,
   input: Row,
 ): Promise<Row> {
@@ -97,13 +97,13 @@ async function create(
   }
 }
 
-function succeeded(payload: unknown): Row {
+export function succeeded(payload: unknown): Row {
   const result = row(payload);
   if (result.success !== true) throw new Error("LINEAR_INVALID_RESPONSE");
   return result;
 }
 
-async function mutate(
+export async function mutate(
   api: LinearApi,
   name: string,
   variables: Record<string, [type: string, value: unknown]>,
@@ -120,7 +120,7 @@ async function mutate(
 }
 
 /** Lookups by name, gathered into one query; each must match before anything is written. */
-class References {
+export class References {
   private readonly lookups: Array<{
     root: string;
     type: string;
@@ -744,7 +744,7 @@ const saveLabel: WriteHandler = async (context, input) => {
 };
 
 /** Old operations whose whole input is one object id. */
-function byId(mutation: string): WriteHandler {
+export function byId(mutation: string): WriteHandler {
   return async ({ api }, input) => {
     const id = given(input.id);
     if (!accepts(input, ["id"]) || !id) return undefined;
