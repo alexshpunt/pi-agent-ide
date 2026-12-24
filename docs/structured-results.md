@@ -65,6 +65,8 @@ throw new ResourceError("SERVICE_RATE_LIMITED", source, "not-applied", {
 
 `metadata.rateLimit` accepts `retryAfterMs`, `resetAt`, `requestsLimit`, `requestsRemaining`, `complexityLimit`, `complexityRemaining`, `endpointLimit`, `endpointRemaining` and `endpoint`. Numeric values must be non-negative safe integers; `retryAfterMs` must not exceed 24 hours. `resetAt` is a Unix timestamp in milliseconds. `endpoint` is an identifier of at most 80 characters using letters, digits, underscores, colons or hyphens.
 
+`metadata.providerReason` is one sentence of at most 500 characters that says why the failure happened. A failed write shows it after the code and source, and a structured result carries it in `message` and `metadata`. Set it only to a sentence your extension wrote itself, never to text of a remote service. A longer value or a value that is not a string is dropped.
+
 Construction keeps a fresh frozen snapshot of the allowed fields. Unknown keys and malformed values are dropped. Read preserves this metadata while rebuilding safe errors and includes it in `ResultError.metadata`. Arbitrary exception properties, private causes, response bodies and raw headers are excluded. Other tool adapters must opt into the same public metadata contract.
 
 Metadata does not change an operation's effect or authorize a retry. A renderer or provider adapter may present the supplied timing without exposing its private transport diagnostics.

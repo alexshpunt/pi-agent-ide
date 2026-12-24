@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Resource plugins can say why a failure happened: `metadata.providerReason` on a `ResourceError` is shown with its code.
+
 ### Fixed
 
 - `lsp_search` and other language-server operations no longer fail with `crashed — call restart()` when another session takes the server's slot halfway through them. A server that several sessions share is now stopped for another session's slot, or because the machine is low on memory, only between operations.

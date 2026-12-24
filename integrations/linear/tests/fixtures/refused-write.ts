@@ -2,7 +2,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectTextEditorPlugin, TEXT_EDITOR_API_VERSION, TEXT_EDITOR_PROTOCOL } from "pi-agent-ide/api/text-editor";
 import { connectLinearOperationReceipts, createLinearOperationHandlers } from "#linear/operation-actions.ts";
 import type { LinearOperationBackend } from "#linear/operation-backend.ts";
-import { createLinearRefusals } from "#linear/refusals.ts";
 
 const properties = (names: string[]) => ({
   type: "object",
@@ -14,25 +13,43 @@ export default async function refusedWrite(pi: ExtensionAPI): Promise<void> {
   const backend: LinearOperationBackend = {
     capabilities: async () => [
       { name: "get_issue", inputSchema: properties(["id"]), annotations: { readOnlyHint: true } },
-      { name: "save_issue", inputSchema: properties(["id", "state", "title"]), annotations: {} },
+      {
+        name: "save_issue",
+        inputSchema: {
+          type: "object",
+          properties: {
+            ...properties(["id", "state", "title", "team"]).properties,
+            labels: { type: "array", items: { type: "string" } },
+          },
+        },
+        annotations: {},
+      },
     ],
     async invoke(workspace, operation, input) {
       if (operation === "get_issue") {
-        const data = { id: "issue-1", identifier: "ENG-1", title: "Example", status: "Todo" };
+        const id = String(input.id);
+        const data = { id, identifier: id, title: "Example", status: "Todo" };
         return { workspace, operation, effect: "applied", data };
       }
+      // Saves stay in flight together, so parallel refusals overlap.
+      await new Promise((done) => setTimeout(done, 300));
+      const labels = Array.isArray(input.labels) ? input.labels : undefined;
+      const refusal = labels
+        ? `Could not find label "${String(labels[0])}"`
+        : input.state === "No-reason"
+          ? undefined
+          : `Could not find state "${String(input.state)}"`;
       return {
         workspace,
         operation,
         effect: "not-applied",
         error: "LINEAR_OPERATION_VALIDATION_FAILED",
-        refusal: `Could not find state "${String(input.state)}"`,
+        ...(refusal === undefined ? {} : { refusal }),
       };
     },
   };
-  const refusals = createLinearRefusals();
-  const handlers = createLinearOperationHandlers(backend, () => {}, refusals);
-  connectLinearOperationReceipts(pi, refusals);
+  const handlers = createLinearOperationHandlers(backend, () => {});
+  connectLinearOperationReceipts(pi);
   await connectTextEditorPlugin(pi, {
     protocol: TEXT_EDITOR_PROTOCOL,
     apiVersion: TEXT_EDITOR_API_VERSION,
