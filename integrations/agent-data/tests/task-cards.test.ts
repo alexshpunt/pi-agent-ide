@@ -60,6 +60,37 @@ async function openKit(
   return { tasks, prefix: mode === "local" ? "APP" : "FAKE", state, dispose };
 }
 
+describe("task writes that Linear saved only in part", () => {
+  it.each(["create", "field"] as const)(
+    "says what was left out after a %s, even without a whole issue in the reply",
+    async (write) => {
+      const linear = new FakeLinear("FAKE");
+      const kit = await openKit("failing", linear);
+      try {
+        const create = () =>
+          executeWrite(kit.state, call, { path: "task://new", content: '{"title":"Partial"}' });
+        if (write === "field") await create();
+        const invoke = linear.invoke.bind(linear);
+        linear.invoke = async (operation, input) => {
+          const receipt = await invoke(operation, input);
+          if (operation !== "save_issue") return receipt;
+          const { id } = receipt.data as { id: string };
+          return { ...receipt, data: { id, uuid: "uuid", incomplete: "Not saved: the labels." } };
+        };
+
+        const result = await (write === "create"
+          ? create()
+          : executeWrite(kit.state, call, { path: "task://FAKE-1/status", content: "Done" }));
+
+        expect(result.source).toBe(write === "create" ? "task://FAKE-1" : "task://FAKE-1/status");
+        expect(result.summary).toContain("Not saved: the labels.");
+      } finally {
+        await kit.dispose();
+      }
+    },
+  );
+});
+
 describe.each(["local", "linear"] as const)("task cards on the %s provider", (mode) => {
   const disposers: (() => Promise<void>)[] = [];
   afterEach(async () => {

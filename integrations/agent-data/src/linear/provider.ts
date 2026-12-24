@@ -200,6 +200,19 @@ export class LinearTaskProvider implements TaskProvider {
     return toTask(issue);
   }
 
+  /**
+   * The answer to `save_issue`. With `incomplete` the change happened, so a reply that holds no
+   * whole issue is not an error: `known` stands in for it under the saved identifier.
+   */
+  private saved(data: unknown, known?: Task): Receipt & { task: Task } {
+    const reply = object(data)?.issue ?? data;
+    const { id, title, incomplete } = object(reply) ?? {};
+    if (typeof incomplete !== "string") return { task: toTask(reply) };
+    if (typeof title === "string" || !known || typeof id !== "string")
+      return { task: toTask(reply), incomplete };
+    return { task: { ...known, id: normalizeTaskId(id) }, incomplete };
+  }
+
   async create(input: NewTask): Promise<Receipt & { task: Task }> {
     const title = checkOneLine("The title", input.title);
     if (input.status !== undefined) checkOneLine("The status", input.status, 100);
@@ -214,7 +227,17 @@ export class LinearTaskProvider implements TaskProvider {
       ...(labels.length ? { labels } : {}),
       ...(input.assignee === undefined ? {} : { assignee: input.assignee }),
     });
-    return { task: toTask(object(data)?.issue ?? data) };
+    const now = new Date().toISOString();
+    return this.saved(data, {
+      id: "",
+      title,
+      status: input.status ?? "",
+      description: input.description ?? "",
+      labels,
+      createdAt: now,
+      updatedAt: now,
+      version: 0,
+    });
   }
 
   async get(taskId: string): Promise<Task> {
@@ -252,8 +275,7 @@ export class LinearTaskProvider implements TaskProvider {
     if (changes.assignee !== undefined && (changes.assignee ?? undefined) !== current.assignee)
       save.assignee = changes.assignee;
     if (Object.keys(save).length === 1) return { task: current };
-    const data = await this.call("save_issue", save, id);
-    return { task: toTask(object(data)?.issue ?? data) };
+    return this.saved(await this.call("save_issue", save, id), current);
   }
 
   async list(filter: TaskFilter = {}): Promise<TaskPage> {

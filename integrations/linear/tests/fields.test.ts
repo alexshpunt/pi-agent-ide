@@ -145,6 +145,26 @@ test("a projected Read cannot replace the full pre-save state of a later edit", 
   ).toEqual([{ id: "ENG-12", fields: ["status"] }, { id: "ENG-12" }]);
   expect(f.invoke.mock.calls.filter(([, operation]) => operation === "save_issue")).toHaveLength(1);
 });
+test("a field write whose save left something out fails as applied", async () => {
+  const f = fixture();
+  const invoke = f.backend.invoke;
+  f.backend.invoke = async (...args) => {
+    const result = await invoke(...args);
+    return args[1] === "save_issue"
+      ? { ...result, data: { ...(result.data as object), incomplete: "left out" } }
+      : result;
+  };
+  const result = await createLinearFields(f.backend).resolver.tryResolve(`${issue}#status`, {
+    cwd: process.cwd(),
+  });
+  if (result.kind !== "resolved" || !result.resource.write)
+    throw new Error("Expected writable field");
+  await expect(result.resource.write([{ type: "text", text: "Done" }], {})).rejects.toMatchObject({
+    code: "LINEAR_SAVE_INCOMPLETE",
+    effect: "applied",
+  });
+});
+
 test("labels are a typed set; appending preserves current members", async () => {
   const f = fixture();
   const fields = createLinearFields(f.backend);

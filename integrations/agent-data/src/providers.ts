@@ -20,6 +20,8 @@ export type Domain = (typeof DOMAINS)[number];
 export interface Receipt {
   /** The short hash of the Git commit that holds the change, when the provider commits. */
   readonly commit?: string;
+  /** Set when a change was saved only in part: what was left out, in words for the agent. */
+  readonly incomplete?: string;
 }
 
 // ---------------------------------------------------------------- tasks

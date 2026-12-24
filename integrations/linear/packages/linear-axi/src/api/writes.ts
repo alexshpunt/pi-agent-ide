@@ -594,9 +594,9 @@ const saveIssue: WriteHandler = async (context, input) => {
     return detailedIssue(row(data.issue));
   } catch (error) {
     if (!saved) throw error;
+    // A create needs its reply: without the address the caller creates the issue again.
     return {
-      id: identifier,
-      uuid: issueId,
+      ...(reply ? detailedIssue(reply) : { id: identifier, uuid: issueId }),
       incomplete: `Issue ${identifier} was saved, but reading it back failed. Do not repeat the save.`,
     };
   }

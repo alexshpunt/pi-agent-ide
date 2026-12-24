@@ -93,9 +93,33 @@ export const DEFAULT_ISSUE_FIELDS: readonly string[] = ISSUE_FIELDS.filter(
   (field) => !["estimate", "slaType", "startedTriageAt", "triagedAt"].includes(field),
 );
 
+export const PAGE_INFO = "pageInfo { hasNextPage endCursor }";
+
+/** The lists of an issue: the size of the first page and what is selected of each entry. */
+const ISSUE_LISTS = {
+  labels: [20, "name"],
+  attachments: [50, "id title subtitle url"],
+  documents: [50, "id title"],
+  stateHistory: [50, "state { id name type } startedAt endedAt"],
+  relations: [50, "id type relatedIssue { id identifier title }"],
+  inverseRelations: [50, "id type issue { id identifier title }"],
+  needs: [25, "id body priority customer { id name }"],
+  releases: [25, "id name version"],
+} as const;
+
+export type IssueList = keyof typeof ISSUE_LISTS;
+
+export const isIssueList = (name: string): name is IssueList => Object.hasOwn(ISSUE_LISTS, name);
+
+/** One page of an issue list; `pageInfo` tells whether the reply has to go on. */
+export function issueList(name: IssueList, first?: number, after = ""): string {
+  const [size, fields] = ISSUE_LISTS[name];
+  return `${name}(first: ${first ?? size}${after}) { nodes { ${fields} } ${PAGE_INFO} }`;
+}
+
 const NESTED: ReadonlyArray<[fields: string[], selection: string]> = [
   [["status", "statusType"], "state { name type }"],
-  [["labels"], "labels(first: 20) { nodes { name } }"],
+  [["labels"], issueList("labels")],
   [["createdBy", "createdById"], "creator { id name }"],
   [["assignee", "assigneeId"], "assignee { id name }"],
   [["delegate", "delegateId"], "delegate { id name }"],
@@ -168,18 +192,15 @@ export function defaultIssue(issue: Row, fields = DEFAULT_ISSUE_FIELDS): Row {
   return reply;
 }
 
-export const ISSUE_EXTRAS =
-  "attachments(first: 50) { nodes { id title subtitle url } } documents(first: 50) { nodes { id title } }";
-export const ISSUE_HISTORY =
-  "stateHistory(first: 50) { nodes { state { id name type } startedAt endedAt } }";
-const relationsSelection = (first: number): string =>
-  `relations(first: ${first}) { nodes { id type relatedIssue { id identifier title } } } ` +
-  `inverseRelations(first: ${first}) { nodes { id type issue { id identifier title } } }`;
-export const ISSUE_RELATIONS = relationsSelection(50);
+export const ISSUE_EXTRAS = `${issueList("attachments")} ${issueList("documents")}`;
+export const ISSUE_HISTORY = issueList("stateHistory");
+const relationsSelection = (first?: number): string =>
+  `${issueList("relations", first)} ${issueList("inverseRelations", first)}`;
+export const ISSUE_RELATIONS = relationsSelection();
 /** A removal has to see every relation, so a write takes Linear's largest page. */
 export const ALL_ISSUE_RELATIONS = relationsSelection(250);
-export const ISSUE_NEEDS = "needs(first: 25) { nodes { id body priority customer { id name } } }";
-export const ISSUE_RELEASES = "releases(first: 25) { nodes { id name version } }";
+export const ISSUE_NEEDS = issueList("needs");
+export const ISSUE_RELEASES = issueList("releases");
 
 export interface Relation {
   id: string;
@@ -273,5 +294,3 @@ export function page(connection: unknown, key: string, items: unknown[]): Row {
     ...(info.hasNextPage === true ? { cursor: info.endCursor } : {}),
   };
 }
-
-export const PAGE_INFO = "pageInfo { hasNextPage endCursor }";

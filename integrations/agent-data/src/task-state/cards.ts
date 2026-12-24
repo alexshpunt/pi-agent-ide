@@ -82,6 +82,8 @@ export function parseNewTask(content: string, source: string): NewTask {
 export interface SavedField {
   readonly version: number;
   readonly unchanged: boolean;
+  /** What the provider did not save, in words for the agent. */
+  readonly incomplete?: string;
 }
 
 /**
@@ -158,7 +160,11 @@ export class TaskCards {
       // A change that alters nothing keeps the version.
       return {
         version: saved.task.version,
-        unchanged: expectedVersion !== undefined && saved.task.version === expectedVersion,
+        unchanged:
+          !saved.incomplete &&
+          expectedVersion !== undefined &&
+          saved.task.version === expectedVersion,
+        ...(saved.incomplete ? { incomplete: saved.incomplete } : {}),
       };
     } catch (error) {
       throw TaskCards.refusal(error, address.source);
@@ -185,11 +191,15 @@ export class TaskCards {
     return this.update(call, address, text, seen);
   }
 
-  async create(call: TaskStateCall, source: string, content: string): Promise<Task> {
+  async create(
+    call: TaskStateCall,
+    source: string,
+    content: string,
+  ): Promise<{ task: Task; incomplete?: string }> {
     const { tasks } = await this.open(call, source);
     const input = parseNewTask(content, source);
     try {
-      return (await tasks.create(input)).task;
+      return await tasks.create(input);
     } catch (error) {
       throw TaskCards.refusal(error, source);
     }

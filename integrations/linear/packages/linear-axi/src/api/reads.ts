@@ -1,5 +1,5 @@
 // Old read operations served by GraphQL. A handler returns undefined for input it cannot express.
-import { asArrayOfUnknown, type InputRecord } from "#axi/types.ts";
+import { asArrayOfUnknown, asRecord, type InputRecord } from "#axi/types.ts";
 import {
   COMMENT_FIELDS,
   commentReply,
@@ -7,12 +7,14 @@ import {
   defaultIssue,
   detailedIssue,
   includedSections,
+  isIssueList,
   ISSUE_EXTRAS,
   ISSUE_FIELDS,
   ISSUE_HISTORY,
   ISSUE_NEEDS,
   ISSUE_RELATIONS,
   ISSUE_RELEASES,
+  issueList,
   issueSelection,
   nodes,
   page,
@@ -181,6 +183,29 @@ const listIssues: ReadHandler = async (api, input) => {
   );
 };
 
+/**
+ * Reads what the first page of each list left out: a reader takes a list as complete. A further
+ * page that fails fails the read, so it goes to the old operation.
+ */
+async function readRest(api: LinearApi, issue: Row): Promise<void> {
+  for (const [name, first] of Object.entries(issue)) {
+    if (!isIssueList(name)) continue;
+    let info = asRecord(asRecord(first)?.pageInfo);
+    if (info?.hasNextPage !== true) continue;
+    const all = [...nodes(first)];
+    while (info?.hasNextPage === true) {
+      const data = await api.read(
+        `query LinearIssueMore($id: String!, $after: String) { issue(id: $id) { ${issueList(name, 250, ", after: $after")} } }`,
+        { id: issue.id, after: info.endCursor },
+      );
+      const next = row(row(data.issue)[name]);
+      all.push(...nodes(next));
+      info = asRecord(next.pageInfo);
+    }
+    issue[name] = { nodes: all };
+  }
+}
+
 const getIssue: ReadHandler = async (api, input) => {
   const { id, fields: rawFields, includeRelations, includeReleases, includeCustomerNeeds } = input;
   const fields = requestedFields(rawFields);
@@ -205,6 +230,7 @@ const getIssue: ReadHandler = async (api, input) => {
     },
   );
   const issue = row(data.issue);
+  await readRest(api, issue);
   if (!fields) return { ...detailedIssue(issue), estimate: issue.estimate ?? null };
   return { ...pickedIssue(issue, fields), ...includedSections(issue) };
 };

@@ -774,6 +774,10 @@ export function createLinearFields(
             } catch {
               expected = undefined;
             }
+            // A field write returns nothing, so a save that left something out has to fail.
+            const saved = receipt.data as { incomplete?: unknown } | null | undefined;
+            if (typeof saved?.incomplete === "string")
+              throw new ResourceError("LINEAR_SAVE_INCOMPLETE", source, "applied");
           },
         },
       };

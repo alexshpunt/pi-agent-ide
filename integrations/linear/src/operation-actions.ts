@@ -277,9 +277,11 @@ export function createLinearOperationHandlers(
             throw new ResourceError("LINEAR_CREATION_RECEIPT_INVALID", source, "unknown");
         }
       }
+      // A save that took several requests says here what it left out; the agent reads only this.
+      const incomplete = typeof row?.incomplete === "string" ? `\n${row.incomplete}` : "";
       return {
         source: canonical,
-        summary: `Linear ${receipt.operation}: ${receipt.effect}.\nRead: ${canonical}\nRead again before editing. Uncertain effects must never be replayed.`,
+        summary: `Linear ${receipt.operation}: ${receipt.effect}.${incomplete}\nRead: ${canonical}\nRead again before editing. Uncertain effects must never be replayed.`,
         data: { kind: "linear-operation", ...receipt, source: canonical },
         ...(receipt.effect === "applied" && !receipt.error
           ? { script: { source: canonical } }

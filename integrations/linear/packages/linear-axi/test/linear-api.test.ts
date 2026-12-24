@@ -384,6 +384,66 @@ void test("a create with a failed second step reports the issue and what is miss
   assert.equal(api.requests.filter((request) => request.query.includes("issueCreate")).length, 1);
 });
 
+void test("a create that cannot be read back still gives the address of the issue", async () => {
+  const api = connect((request) => {
+    if (request.name === "LinearReferences")
+      return { r0: { nodes: [{ id: "team-1" }] }, r1: { nodes: [{ id: "i2" }] } };
+    if (request.name === "LinearCreate" && request.query.includes("issueCreate"))
+      return { issueCreate: { success: true, issue: storedIssue } };
+    if (request.query.startsWith("mutation"))
+      return { issueRelationCreate: { success: true, issueRelation: { id: "relation-1" } } };
+    return failed(503, "INTERNAL_SERVER_ERROR");
+  });
+
+  const reply = await api.call("save_issue", {
+    title: "Example",
+    team: "Example",
+    blocks: ["ABC-2"],
+  });
+
+  const saved = reply.json();
+  assert.equal(reply.isError, false);
+  assert.equal(saved.url, storedIssue.url);
+  assert.equal(typeof saved.incomplete, "string");
+});
+
+void test("an issue read continues every list that has more than one page", async () => {
+  const api = connect((request) => {
+    if (request.name === "LinearIssue")
+      return {
+        issue: {
+          ...storedIssue,
+          labels: { nodes: [{ name: "A" }], pageInfo: { hasNextPage: true, endCursor: "l1" } },
+          relations: {
+            nodes: [{ id: "r1", type: "blocks", relatedIssue: { identifier: "ABC-2" } }],
+            pageInfo: { hasNextPage: true, endCursor: "r1" },
+          },
+          inverseRelations: { nodes: [], pageInfo: { hasNextPage: false } },
+        },
+      };
+    if (request.variables.after === "l1")
+      return { issue: { labels: { nodes: [{ name: "B" }], pageInfo: { hasNextPage: false } } } };
+    return {
+      issue: {
+        relations: {
+          nodes: [{ id: "r2", type: "blocks", relatedIssue: { identifier: "ABC-3" } }],
+          pageInfo: { hasNextPage: false },
+        },
+      },
+    };
+  });
+
+  const reply = await api.call("get_issue", { id: "ABC-1", includeRelations: true });
+
+  const issue = reply.json() as { labels: string[]; relations: { blocks: Array<{ id: string }> } };
+  assert.deepEqual(issue.labels, ["A", "B"]);
+  assert.deepEqual(
+    issue.relations.blocks.map((other) => other.id),
+    ["ABC-2", "ABC-3"],
+  );
+  assert.equal(api.requests.length, 3);
+});
+
 void test("an unresolved name refuses the save before anything is written", async () => {
   const api = connect((request) =>
     request.name === "LinearCurrent" ? { issue: storedIssue } : { r0: { nodes: [] } },
