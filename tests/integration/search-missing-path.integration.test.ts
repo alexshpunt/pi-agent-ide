@@ -80,13 +80,17 @@ test("search tools name a missing path, alone and beside one they can read", asy
     }
     const script = getToolResultText(result, "script");
     expect(getToolExecution(result, "script").isError, script).toBe(false);
-    const report = JSON.parse(script.slice(script.indexOf("{"), script.lastIndexOf("}") + 1)) as {
-      [name: string]: { complete: boolean; notices: string[]; alone: string };
+    const end = script.lastIndexOf("}") + 1;
+    const report = JSON.parse(script.slice(script.indexOf("{"), end)) as {
+      [name: string]: { complete: boolean; notices: string[]; alone: unknown };
     };
+    // A failed IDE call resolves to no value in a script; its error follows the script's output.
+    const failures = script.slice(end);
     for (const name of names) {
       expect(report[name]?.complete).toBe(false);
       expect(report[name]?.notices.join("\n")).toContain("gone");
-      expect(report[name]?.alone).toContain("gone");
+      expect(report[name]?.alone).toBeNull();
+      expect(failures).toContain(`${name} gone`);
     }
   });
 }, 180_000);
