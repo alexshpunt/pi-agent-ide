@@ -8,11 +8,18 @@ import {
   type McpClientLike,
   type McpResult,
   type McpTool,
+  OWN_REFUSAL,
 } from "#axi/types.ts";
 import { PatchRejected } from "./patch.ts";
 import { declinedReply, type ReadHandler } from "./reads.ts";
 import { LAST_RESORT, LAST_RESORT_READS, READS, UNPROVEN, WRITES } from "./registry.ts";
-import { Declined, MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
+import {
+  Declined,
+  LinearMissingEntity,
+  MissingEntity,
+  WriteFailed,
+  type LinearApi,
+} from "./transport.ts";
 import { Refused, type WriteHandler } from "./writes.ts";
 
 const reply = (value: unknown): McpResult => ({
@@ -152,17 +159,22 @@ export class LinearApiClient implements McpClientLike {
       sent.saved = true;
     };
     // A refusal says that nothing changed only when no earlier request of this call may have.
-    const refused = (text: string): McpResult => ({
+    const refused = (text: string, own?: string): McpResult => ({
       ...refusal(text),
       ...(sent.saved ? {} : { nothingApplied: true }),
+      ...(sent.saved || own === undefined ? {} : { [OWN_REFUSAL]: own.replace(/^Error: /u, "") }),
     });
     try {
       const storedDescription = (issueId: string) => this.storedDescription(issueId);
       const value = await handler({ api, patchDescription, storedDescription }, input);
       if (value !== undefined) return reply(value);
     } catch (error) {
-      if (error instanceof Refused || error instanceof PatchRejected) return refused(error.message);
-      if (error instanceof Declined) return refused(JSON.stringify(declinedReply(error)));
+      if (error instanceof Refused || error instanceof PatchRejected)
+        return refused(error.message, error.message);
+      if (error instanceof Declined) {
+        const ours = error instanceof MissingEntity && !(error instanceof LinearMissingEntity);
+        return refused(JSON.stringify(declinedReply(error)), ours ? error.presentable : undefined);
+      }
       if (error instanceof WriteFailed) throw error.failure.error;
       throw sent.write ? error : resourceOperationFailure("OPERATION", error, "not-applied");
     }

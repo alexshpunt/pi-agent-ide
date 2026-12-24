@@ -39,6 +39,7 @@ import { createLinearUploadTool } from "./upload.ts";
 import { createLinearAssetResolver } from "./asset-read.ts";
 import { createLinearOperationBackend } from "./operation-backend.ts";
 import { createCustomerRequestBackend } from "./customer-requests.ts";
+import { createLinearRefusals } from "./refusals.ts";
 import {
   connectLinearOperationReceipts,
   connectLinearPermissionGate,
@@ -102,7 +103,8 @@ export default async function linearExtension(pi: ExtensionAPI): Promise<void> {
   const textBackend = createLinearTextBackend();
   const textResolver = auth.resolver(createLinearTextResolver(textBackend));
   const operations = createCustomerRequestBackend(createLinearOperationBackend());
-  const handlers = createLinearOperationHandlers(operations, requirePermit);
+  const refusals = createLinearRefusals();
+  const handlers = createLinearOperationHandlers(operations, requirePermit, refusals);
   const apiRequests = createLinearApi(createLinearApiExecutor());
   const apiResolver = auth.resolver(apiRequests.resolver);
   const fieldResolver = auth.resolver(handlers.fields.resolver);
@@ -113,7 +115,7 @@ export default async function linearExtension(pi: ExtensionAPI): Promise<void> {
   const domains = auth.resolver(createLinearDomainResolver(operations));
   const comments = auth.resolver(createLinearCommentResolver(operations));
   const collectionReader = createAxiCollectionReader();
-  connectLinearOperationReceipts(pi);
+  connectLinearOperationReceipts(pi, refusals);
   connectLinearApiReceipts(pi);
   connectLinearReadErrorGuidance(pi);
   connectLinearSearchErrorGuidance(pi);

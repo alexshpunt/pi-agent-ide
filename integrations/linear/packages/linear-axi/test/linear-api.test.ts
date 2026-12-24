@@ -294,6 +294,16 @@ void test("a comment on a project uses the API once the old operation is gone", 
   assert.equal(result.json().id, "comment-1");
 });
 
+void test("a comment on an unknown parent is refused without Linear's words", async () => {
+  const api = connect(() => missing("SERVER-WORDS"));
+
+  const result = await api.call("save_comment", { projectId: storedIssue.id, body: "Hello" });
+
+  assert.equal(result.isError, true);
+  assert.match(result.text, new RegExp(storedIssue.id));
+  assert.doesNotMatch(result.text, /SERVER-WORDS/);
+});
+
 void test("a new issue from a template keeps the template's labels beside the given ones", async () => {
   const api = connect((request) => {
     if (request.name === "LinearReferences")

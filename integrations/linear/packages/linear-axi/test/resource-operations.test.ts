@@ -1079,17 +1079,19 @@ const linearError = (message: string, code: string, extra: Record<string, unknow
   });
 const invalidInput = () => linearError("priority too high", "INVALID_INPUT");
 
-for (const [refusal, input, mutation] of [
+for (const [refusal, input, mutation, own] of [
   [
     "a name our own lookup cannot find",
     { id: "ENG-1", state: "Nope" },
     () => assert.fail("nothing may be written"),
+    /refusal: .*Nope/,
   ],
-  ["input Linear refuses before it runs", { id: "ENG-1", title: "New" }, invalidInput],
+  ["input Linear refuses before it runs", { id: "ENG-1", title: "New" }, invalidInput, undefined],
   [
     "an object the write cannot find",
     { id: "ENG-1", title: "New" },
     () => linearError("Entity not found: Issue", "INPUT_ERROR"),
+    undefined,
   ],
 ] as const) {
   void test(`a write refused for ${refusal} was not applied`, async (t) => {
@@ -1100,6 +1102,9 @@ for (const [refusal, input, mutation] of [
 
     assert.match(output, /effect: not-applied/);
     assert.match(output, /LINEAR_OPERATION_VALIDATION_FAILED/);
+    // Only our own reasons reach the receipt; Linear's words never do.
+    if (own) assert.match(output, own);
+    else assert.doesNotMatch(output, /refusal:|priority too high|Entity not found/);
   });
 }
 

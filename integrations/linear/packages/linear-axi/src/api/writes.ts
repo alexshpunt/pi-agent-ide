@@ -29,7 +29,13 @@ import {
   type Relation,
   type Row,
 } from "./shapes.ts";
-import { Declined, MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
+import {
+  Declined,
+  LinearMissingEntity,
+  MissingEntity,
+  WriteFailed,
+  type LinearApi,
+} from "./transport.ts";
 
 /** An answer the old operations gave as an error text; nothing was written. */
 export class Refused extends Error {}
@@ -731,8 +737,9 @@ const saveComment: WriteHandler = async ({ api }, input) => {
     try {
       parent = await commentParent(api, input);
     } catch (error) {
-      if (!(error instanceof MissingEntity)) throw error;
-      throw new Refused(`Error: ${error.message}`);
+      if (!(error instanceof LinearMissingEntity)) throw error;
+      const key = COMMENT_PARENTS.find((key) => input[key] !== undefined) ?? "parent";
+      throw new Refused(`Error: Could not find the object named by ${key} "${String(input[key])}"`);
     }
     if (!parent) return undefined;
     on = parent.create;

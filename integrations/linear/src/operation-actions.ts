@@ -9,6 +9,7 @@ import type { LinearOperationBackend, LinearOperationReceipt } from "./operation
 import { customerRequestSource } from "./customer-requests.ts";
 import { isDocumentId } from "./urls.ts";
 import { linearErrorRateLimit, safeLinearRateLimitInfo } from "./resource-failure.ts";
+import type { LinearRefusals } from "./refusals.ts";
 
 import type { LinearSemanticHandler as SemanticHandler } from "./semantic.ts";
 function isStringArray(value: unknown): value is string[] {
@@ -133,7 +134,19 @@ export function connectLinearPermissionGate(
   );
 }
 /** Keep canonical action links visible in compact ordinary-tool receipts. */
-export function connectLinearOperationReceipts(pi: ExtensionAPI) {
+export function connectLinearOperationReceipts(pi: ExtensionAPI, refusals?: LinearRefusals) {
+  pi.on("tool_result", (event) => {
+    const reasons = refusals?.take(
+      event.content.map((part) => (part.type === "text" ? part.text : "")).join("\n"),
+    );
+    if (!reasons?.length) return;
+    return {
+      content: [
+        ...event.content,
+        ...reasons.map((reason) => ({ type: "text" as const, text: `Refused: ${reason}` })),
+      ],
+    };
+  });
   pi.on("tool_result", (event) => {
     // Standalone handlers already return their complete canonical receipt.
     if (event.toolName.startsWith("linear_")) return;
@@ -169,8 +182,9 @@ export function connectLinearOperationReceipts(pi: ExtensionAPI) {
 export function createLinearOperationHandlers(
   backend: LinearOperationBackend,
   requirePermit: (source: string, content: string) => void,
+  refusals?: LinearRefusals,
 ) {
-  const fields = createLinearFields(backend, requirePermit);
+  const fields = createLinearFields(backend, requirePermit, refusals);
   const write: SemanticHandler = {
     matches(value) {
       const input = object(value);

@@ -12,6 +12,7 @@ import {
 } from "./operation-routes.ts";
 import { isDocumentId } from "./urls.ts";
 import { linearResourceError } from "./resource-failure.ts";
+import type { LinearRefusals } from "./refusals.ts";
 import {
   linearApiPageCoverage,
   linearJsonContent,
@@ -261,6 +262,7 @@ function creationRoute(
 export function createLinearFields(
   backend: LinearOperationBackend,
   requirePermit?: (source: string, content: string) => void,
+  refusals?: LinearRefusals,
 ) {
   async function capabilities(address: LinearFieldAddress, cwd: string, signal?: AbortSignal) {
     return backend.capabilities(address.workspace, cwd, signal);
@@ -316,7 +318,14 @@ export function createLinearFields(
         if (typeof id === "string" && isDocumentId(id))
           source = `linear://${address.workspace}/${address.kind}/${id}`;
       }
-      fail(result.error ?? "LINEAR_OPERATION_FAILED", source, result.effect, result.rateLimit);
+      const failure = linearResourceError(
+        result.error ?? "LINEAR_OPERATION_FAILED",
+        source,
+        result.effect,
+        result.rateLimit,
+      );
+      if (result.refusal) refusals?.note(failure, result.refusal);
+      throw failure;
     }
     return result;
   }

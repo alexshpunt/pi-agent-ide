@@ -6,6 +6,7 @@
 
 - `lsp_search` and other language-server operations no longer fail with `crashed — call restart()` when another session takes the server's slot halfway through them. A server that several sessions share is now stopped for another session's slot, or because the machine is low on memory, only between operations.
 - A Linear write that is refused before anything is saved, for example for an unknown state, label or issue, now reports that nothing was applied instead of an unknown effect.
+- A refused Linear write now tells the agent why, for example `Could not find state "Reviewed"`, instead of only a failure code. The reason is the Linear extension's own sentence; Linear's error text is still never shown. A `patch` that matches several places no longer quotes the description.
 
 ## 1.1.0 — 2026-11-24
 

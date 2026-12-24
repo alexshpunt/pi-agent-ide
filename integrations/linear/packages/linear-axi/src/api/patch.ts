@@ -20,12 +20,6 @@ function positions(content: string, needle: string): number[] {
   return found;
 }
 
-function excerpt(content: string, at: number, length: number): string {
-  const before = content.slice(Math.max(0, at - 30), at);
-  const after = content.slice(at + length, at + length + 30);
-  return `"…${before}«${content.slice(at, at + length)}»${after}…"`.replaceAll("\n", "\\n");
-}
-
 const MENTION_LINK = /\]\(<?https:\/\/linear\.app\//u;
 const MENTION_TAG = /<\w+ id="[^"]*" label="([^"]*)" href="([^"]*)" \/>/gu;
 
@@ -82,12 +76,9 @@ export function applyPatch(current: string, patch: unknown): string {
           `\`${key}\` not found in the current content. Fetch the latest content and copy the text exactly.`,
         );
       if (found.length === 1) return first;
-      const listed = found
-        .slice(0, 4)
-        .map((at, number) => `${number + 1}. ${excerpt(text, at, needle.length)}`)
-        .join("\n");
+      // No excerpts: the description is Linear's text, and this sentence reaches the receipt.
       return fail(
-        `\`${key}\` matches ${found.length} locations:\n${listed}\nAdd surrounding text to make it unique${advice}.`,
+        `\`${key}\` matches ${found.length} locations. Add surrounding text to make it unique${advice}.`,
       );
     };
     switch (name) {
