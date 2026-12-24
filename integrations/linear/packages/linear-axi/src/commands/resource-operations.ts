@@ -177,9 +177,12 @@ export async function resourceOperationCommand(args: string[], runtime: Runtime)
     }
   } catch (error) {
     const failure = resourceOperationFailure("OPERATION", error);
-    // One MCP tools/call request: a connection that never opened sent nothing.
+    // One MCP tools/call request: a connection that never opened, or an operation the server
+    // does not have, ran nothing.
     receipt.effect =
-      isReadOnlyOperation(receipt.operation) || failure.reason === "CONNECT_FAILED"
+      isReadOnlyOperation(receipt.operation) ||
+      failure.reason === "CONNECT_FAILED" ||
+      failure.reason === "NOT_OFFERED"
         ? "not-applied"
         : "unknown";
     receipt.error = failure.message;

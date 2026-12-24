@@ -207,7 +207,9 @@ export function createLinearOperationBackend(
         if (error instanceof ResourceError) throw error;
         const code = safeCode(error);
         const stage = parseLinearResourceFailure(code)?.stage;
-        const preflight = stage === "CAPABILITIES" || stage === "WORKSPACE";
+        // Linear has no such operation, or the call never got past preflight: nothing ran.
+        const preflight =
+          stage === "CAPABILITIES" || stage === "WORKSPACE" || code.endsWith("_NO_LONGER_OFFERED");
         throw linearResourceError(
           code,
           `linear://${workspace}`,

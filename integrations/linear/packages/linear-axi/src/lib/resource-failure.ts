@@ -23,6 +23,7 @@ export type ResourceFailureReason =
   | "VALIDATION_FAILED"
   | "INVALID_RESPONSE"
   | "IDENTITY_MISMATCH"
+  | "NOT_OFFERED"
   | "CANCELLED"
   | "UNKNOWN";
 
@@ -54,6 +55,7 @@ const reasonDescriptions: Record<ResourceFailureReason, string> = {
     "Linear rejected the request as invalid. Check the submitted fields against the current schema and allowed values.",
   INVALID_RESPONSE: "The backend returned an invalid response.",
   IDENTITY_MISMATCH: "The returned workspace or resource did not match the request.",
+  NOT_OFFERED: "Linear no longer offers this operation.",
   CANCELLED: "The request was cancelled.",
   UNKNOWN: "The backend did not provide a recognized safe cause.",
 };
@@ -81,6 +83,9 @@ export function isConnectPhaseFailure(error: unknown): boolean {
 
 /** Describe only closed resource error codes; arbitrary exception text is never rendered. */
 export function resourceFailureDescription(code: string): string | undefined {
+  const dropped = /^LINEAR_([A-Z_]+)_NO_LONGER_OFFERED$/u.exec(code)?.[1];
+  if (dropped)
+    return `Linear no longer offers the ${dropped.toLowerCase()} operation. Nothing was changed. Do not retry.`;
   for (const stage of Object.keys(stageDescriptions) as ResourceFailureStage[]) {
     const prefix = `LINEAR_${stage}_`;
     if (!code.startsWith(prefix)) continue;
@@ -134,8 +139,13 @@ export class ResourceOperationFailure extends AxiError {
     reason: ResourceFailureReason,
     rateLimit?: RateLimitInfo,
     effect?: "applied" | "not-applied" | "unknown",
+    /** The operation Linear no longer offers: the code names it instead of the stage. */
+    operation?: string,
   ) {
-    super("operational", `LINEAR_${stage}_${reason}`, [description(stage, reason)]);
+    const code = operation
+      ? `LINEAR_${operation.toUpperCase()}_NO_LONGER_OFFERED`
+      : `LINEAR_${stage}_${reason}`;
+    super("operational", code, [resourceFailureDescription(code) ?? description(stage, reason)]);
     this.stage = stage;
     this.reason = reason;
     this.effect = effect;

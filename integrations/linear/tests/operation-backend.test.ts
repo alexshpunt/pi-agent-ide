@@ -39,6 +39,16 @@ test("an unclassified capability failure stays private and does not become an au
   });
   expect(run).toHaveBeenCalledOnce();
 });
+test("a failed command for an operation Linear dropped is not an uncertain mutation", async () => {
+  const code = "LINEAR_GET_WORKSPACE_NO_LONGER_OFFERED";
+  const run = vi.fn(async () => {
+    throw new Error(code);
+  });
+  await expect(
+    createLinearOperationBackend(run).invoke(workspace, "save_issue", {}, cwd),
+  ).rejects.toMatchObject({ code, effect: "not-applied" });
+  expect(run).toHaveBeenCalledOnce();
+});
 test.each(["CAPABILITIES", "WORKSPACE"])(
   "a %s failure before remote dispatch is not an uncertain mutation",
   async (stage) => {
