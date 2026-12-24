@@ -387,7 +387,7 @@ async function milestonesOf(
     { filter: entityFilter(project) },
   );
   const found = pick(nodes(data.projects));
-  if (!found) throw new MissingEntity("Could not find referenced Project.");
+  if (!found) throw new MissingEntity(`Could not find referenced Project "${project}".`);
   await readLists(api, found, ["projectMilestones"]);
   return { id: String(found.id), milestones: bySortOrder(nodes(found.projectMilestones)) };
 }
@@ -423,7 +423,7 @@ const saveMilestone: WriteHandler = async ({ api }, input) => {
   if (!accepts(input, ["project", "id", "name", "description", "targetDate"]) || !project)
     return undefined;
   const { id: projectId, milestones } = await milestonesOf(api, project, (found) =>
-    sole(found, "projects"),
+    sole(found, `projects named "${project}"`),
   );
   const fields = Object.fromEntries(
     Object.entries({
@@ -439,7 +439,7 @@ const saveMilestone: WriteHandler = async ({ api }, input) => {
       await create(api, "projectMilestone", MILESTONE_FIELDS, { projectId, ...fields }),
     );
   }
-  const current = sole(milestonesNamed(milestones, named), "milestones");
+  const current = sole(milestonesNamed(milestones, named), `milestones named "${named}"`);
   if (!current) throw new Refused(`Error: Could not find milestone "${named}"`);
   const result = await mutate(
     api,
@@ -493,12 +493,13 @@ export async function idOf(
   filterType: string,
   filter: Row,
   missing: string,
+  value: string,
 ): Promise<string> {
   const data = await api.read(
     `query LinearFind($filter: ${filterType}) { ${root}(filter: $filter, first: 2) { nodes { id } } }`,
     { filter },
   );
-  const found = sole(nodes(data[root]), root);
+  const found = sole(nodes(data[root]), `${root} named "${value}"`);
   if (!found) throw new Refused(`Error: ${missing}`);
   return String(found.id);
 }
@@ -523,7 +524,7 @@ async function idsOf(
 ): Promise<string[]> {
   const ids: string[] = [];
   for (const value of values)
-    ids.push(await idOf(api, root, filterType, filter(value), `Could not find "${value}"`));
+    ids.push(await idOf(api, root, filterType, filter(value), `Could not find "${value}"`, value));
   return ids;
 }
 
@@ -536,6 +537,7 @@ const labelId = (api: LinearApi, value: string, teamId?: string): Promise<string
         "ProjectLabelFilter",
         { ...byIdOrName(value), ...(teamId ? { team: { id: { eq: teamId } } } : {}) },
         `Could not find label "${value}"`,
+        value,
       );
 
 const saveProjectLabel: WriteHandler = async ({ api }, input) => {
@@ -644,7 +646,7 @@ async function templateId(api: LinearApi, template: string): Promise<string> {
       (item) =>
         item.type === "project" && String(item.name).toLowerCase() === template.toLowerCase(),
     );
-  const found = sole(named, "project templates");
+  const found = sole(named, `project templates named "${template}"`);
   if (!found) throw new Refused(`Error: Could not find project template "${template}"`);
   return String(found.id);
 }
@@ -672,7 +674,7 @@ async function currentProject(
     }`,
     { filter: entityFilter(value) },
   );
-  const found = sole(nodes(data.projects), "projects");
+  const found = sole(nodes(data.projects), `projects named "${value}"`);
   if (!found) throw new Refused(`Error: Could not find project "${value}"`);
   await readLists(api, found, ["teams"]);
   const joined = links
@@ -747,6 +749,7 @@ async function projectFields(
       "UserFilter",
       userFilter(lead),
       `Could not find user "${lead}"`,
+      lead,
     );
   return fields;
 }

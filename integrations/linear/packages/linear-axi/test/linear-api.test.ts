@@ -586,10 +586,10 @@ for (const scenario of settleCases) {
   });
 }
 
-for (const [shared, input] of [
-  ["project", { project: "Rollout" }],
-  ["user", { assignee: "Sam" }],
-  ["workspace label", { labels: ["Bug"] }],
+for (const [shared, input, value] of [
+  ["project", { project: "Rollout" }, "Rollout"],
+  ["user", { assignee: "Sam" }, "Sam"],
+  ["workspace label", { labels: ["Bug"] }, "Bug"],
 ] as const) {
   void test(`a save naming a ${shared} that several share writes nothing`, async () => {
     const matches = {
@@ -604,6 +604,7 @@ for (const [shared, input] of [
 
     assert.equal(reply.isError, true);
     assert.match(reply.text, /Pass the ID/u);
+    assert.ok(reply.text.includes(value));
     assert.equal(api.requests.length, 1);
     assert.equal(api.oldCalls.length, 0);
   });
@@ -673,6 +674,37 @@ void test("a create with a failed second step reports the issue and what is miss
   assert.match(String(saved.incomplete), /ABC-1.*ABC-2/su);
   assert.equal(api.requests.filter((request) => request.query.includes("issueCreate")).length, 1);
 });
+
+void test("a partial save does not repeat Linear's words about the refused step", async () => {
+  const api = connect((request) => {
+    if (request.name === "LinearReferences")
+      return { r0: { nodes: [{ id: "team-1" }] }, r1: { nodes: [{ id: "i2" }] } };
+    if (request.name === "LinearCreate" && request.query.includes("issueCreate"))
+      return { issueCreate: { success: true, issue: storedIssue } };
+    return missing("Zyzzyva");
+  });
+
+  const reply = await api.call("save_issue", {
+    title: "Example",
+    team: "Example",
+    blocks: ["ABC-2"],
+  });
+
+  const incomplete = String(reply.json().incomplete);
+  assert.ok(incomplete.includes("LINEAR_GRAPHQL_FAILED"));
+  assert.ok(!incomplete.includes("Zyzzyva"));
+});
+
+for (const matches of [[], [{ id: "a" }, { id: "b" }]]) {
+  void test(`a comment on a project name with ${matches.length} matches names it`, async () => {
+    const api = connect(() => ({ projects: { nodes: matches } }));
+
+    const reply = await api.call("save_comment", { projectId: "Zyzzyva", body: "Hello" });
+
+    assert.equal(reply.isError, true);
+    assert.ok(reply.text.includes("Zyzzyva"));
+  });
+}
 
 void test("a create that cannot be read back still gives the address of the issue", async () => {
   const api = connect((request) => {

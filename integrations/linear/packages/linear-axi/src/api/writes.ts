@@ -14,7 +14,14 @@ import {
 } from "./reads.ts";
 import { COMMENT_PARENTS, commentParent } from "./parents.ts";
 import { addReleaseReferences, templateInput } from "./templates.ts";
-import { applyPatch, hasMention, storedMentions, unsigned, v4aDiff } from "./patch.ts";
+import {
+  applyPatch,
+  hasMention,
+  PatchRejected,
+  storedMentions,
+  unsigned,
+  v4aDiff,
+} from "./patch.ts";
 import {
   COMMENT_FIELDS,
   commentReply,
@@ -58,6 +65,15 @@ export const given = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
 export const list = (value: unknown): string[] =>
   (asArrayOfUnknown(value) ?? []).map((item) => String(item));
+
+/** Our own sentence for a refusal; Linear's words never qualify. */
+export function ownRefusal(error: unknown): string | undefined {
+  if (error instanceof Refused || error instanceof PatchRejected)
+    return error.message.replace(/^Error: /u, "");
+  if (error instanceof MissingEntity && !(error instanceof LinearMissingEntity))
+    return error.presentable;
+  return undefined;
+}
 
 /** A write goes to one object: several matches are refused, not guessed. */
 export function sole(found: Row[], what: string): Row | undefined {
@@ -161,7 +177,7 @@ export class References {
     filter: Row | undefined,
     missing: string,
     use: (found: Row) => void,
-    pick: (found: Row[]) => Row | undefined = (found) => sole(found, root),
+    pick: (found: Row[]) => Row | undefined,
     fields = "id",
   ): void {
     if (!filter) throw new Refused(missing);
@@ -431,6 +447,7 @@ function addFieldReferences(
       issueFilter(parent),
       `Error: Could not find issue "${parent}" for parentId`,
       (found) => (fields.parentId = found.id),
+      (found) => sole(found, `issues named "${parent}"`),
     );
 }
 
@@ -488,6 +505,7 @@ function addRelationReferences(references: References, input: InputRecord): Rela
         issueFilter(name),
         `Error: Could not find issue "${name}" for ${key}`,
         (found) => targets.push({ key, name, id: String(found.id) }),
+        (found) => sole(found, `issues named "${name}"`),
       );
     }
   }
@@ -566,7 +584,9 @@ function linkSteps(api: LinearApi, issueId: string, links: unknown): Step[] {
 }
 
 function failureText(error: unknown): string {
-  if (error instanceof Declined) return error.presentable;
+  const own = ownRefusal(error);
+  if (own !== undefined) return own;
+  if (error instanceof Declined) return error.message;
   if (error instanceof WriteFailed) return error.failure.error.message;
   return resourceOperationFailure("OPERATION", error).message;
 }
@@ -847,6 +867,7 @@ function sharing(mutation: "issueShare" | "issueUnshare"): WriteHandler {
       issueFilter(issue),
       `Error: Could not find issue "${issue}"`,
       (found) => (issueId = String(found.id)),
+      (found) => sole(found, `issues named "${issue}"`),
     );
     references.add(
       "users",
@@ -854,6 +875,7 @@ function sharing(mutation: "issueShare" | "issueUnshare"): WriteHandler {
       userFilter(user),
       `Error: Could not find user "${user}"`,
       (found) => (userId = String(found.id)),
+      (found) => sole(found, `users named "${user}"`),
     );
     await references.resolve(api);
     await mutate(api, mutation, { id: ["String!", issueId], userId: ["String!", userId] });
