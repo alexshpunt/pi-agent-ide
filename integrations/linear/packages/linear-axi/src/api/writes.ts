@@ -1,7 +1,7 @@
 // Old write operations served by GraphQL. A handler returns undefined for input it cannot express.
 import { randomUUID } from "node:crypto";
-import { asArrayOfUnknown, type InputRecord } from "../types.ts";
-import { ResourceOperationFailure, resourceOperationFailure } from "../lib/resource-failure.ts";
+import { asArrayOfUnknown, type InputRecord } from "#axi/types.ts";
+import { ResourceOperationFailure, resourceOperationFailure } from "#axi/lib/resource-failure.ts";
 import {
   accepts,
   isUuid,
@@ -81,8 +81,8 @@ async function create(
       throw new WriteFailed({
         error: new ResourceOperationFailure(
           "OPERATION",
-          (error.failure.error as ResourceOperationFailure).reason,
-          (error.failure.error as ResourceOperationFailure).rateLimit,
+          error.failure.error.reason,
+          error.failure.error.rateLimit,
           "not-applied",
         ),
         answered: true,
@@ -658,13 +658,13 @@ function sharing(mutation: "issueShare" | "issueUnshare"): WriteHandler {
   };
 }
 
-export const WRITES: Readonly<Record<string, WriteHandler>> = {
+export const WRITES: Readonly<Record<string, WriteHandler | undefined>> = {
   save_issue: saveIssue,
   save_comment: saveComment,
 };
 
 /** Writes that cannot be tried out safely: used only when the old operation is gone. */
-export const LAST_RESORT_WRITES: Readonly<Record<string, WriteHandler>> = {
+export const LAST_RESORT_WRITES: Readonly<Record<string, WriteHandler | undefined>> = {
   create_issue_label: createLabel,
   save_issue_label: saveLabel,
   retire_issue_label: byId("issueLabelRetire"),

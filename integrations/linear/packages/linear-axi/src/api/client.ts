@@ -1,7 +1,7 @@
 // Serves the old operations of Linear's MCP server from the public GraphQL API.
-import { mcpToolFailure } from "../lib/mcp-error.ts";
-import { ResourceOperationFailure, resourceOperationFailure } from "../lib/resource-failure.ts";
-import type { InputRecord, McpClientLike, McpResult, McpTool } from "../types.ts";
+import { mcpToolFailure } from "#axi/lib/mcp-error.ts";
+import { ResourceOperationFailure, resourceOperationFailure } from "#axi/lib/resource-failure.ts";
+import type { InputRecord, McpClientLike, McpResult, McpTool } from "#axi/types.ts";
 import { PatchRejected } from "./patch.ts";
 import { missingReply, READS, type ReadHandler } from "./reads.ts";
 import { MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
@@ -102,16 +102,17 @@ export class LinearApiClient implements McpClientLike {
     input: InputRecord,
     unsupported?: ResourceOperationFailure,
   ): Promise<McpResult> {
-    let dispatched = false;
+    // Holds whether anything was sent that could have changed Linear.
+    const sent = { write: false };
     const api: LinearApi = {
       read: (...args) => this.options.api.read(...args),
       write: (...args) => {
-        dispatched = true;
+        sent.write = true;
         return this.options.api.write(...args);
       },
     };
     const patchDescription = async (issueId: string, diff: string) => {
-      dispatched = true;
+      sent.write = true;
       await this.patchDescription(issueId, diff);
     };
     try {
@@ -121,7 +122,7 @@ export class LinearApiClient implements McpClientLike {
       if (error instanceof Refused || error instanceof PatchRejected) return refusal(error.message);
       if (error instanceof MissingEntity) return refusal(JSON.stringify(missingReply(error)));
       if (error instanceof WriteFailed) throw error.failure.error;
-      throw dispatched ? error : resourceOperationFailure("OPERATION", error, "not-applied");
+      throw sent.write ? error : resourceOperationFailure("OPERATION", error, "not-applied");
     }
     // The input needs the old operation.
     if (unsupported) throw unsupported;

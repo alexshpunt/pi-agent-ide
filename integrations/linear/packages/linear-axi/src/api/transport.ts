@@ -1,12 +1,12 @@
-import { authorizationHeader, type RefreshableNativeTokenProvider } from "../app-token.ts";
-import { isConnectionFailure } from "../lib/connection-failure.ts";
+import { authorizationHeader, type RefreshableNativeTokenProvider } from "#axi/app-token.ts";
+import { isConnectionFailure } from "#axi/lib/connection-failure.ts";
 import {
   isConnectPhaseFailure,
   resourceOperationFailure,
   type ResourceOperationFailure,
-} from "../lib/resource-failure.ts";
-import { rejectRateLimit, type RateLimitObserver } from "../rate-limit.ts";
-import { asArrayOfUnknown, asRecord } from "../types.ts";
+} from "#axi/lib/resource-failure.ts";
+import { rejectRateLimit, type RateLimitObserver } from "#axi/rate-limit.ts";
+import { asArrayOfUnknown, asRecord } from "#axi/types.ts";
 
 /** Linear reported that a referenced object does not exist, so nothing was read or written. */
 export class MissingEntity extends Error {
@@ -36,13 +36,14 @@ export interface ReadOptions {
 export type LinearApi = Pick<LinearApiTransport, "read" | "write">;
 
 /** A request that failed; `executed` is false only when Linear certainly ran nothing. */
-class Rejection {
+class Rejection extends Error {
   readonly error: unknown;
   readonly executed: boolean;
   /** Linear answered, so a later read reflects anything this request did. */
   readonly answered: boolean;
 
   constructor(error: unknown, executed: boolean, answered: boolean) {
+    super("LINEAR_GRAPHQL_FAILED", { cause: error });
     this.error = error;
     this.executed = executed;
     this.answered = answered;

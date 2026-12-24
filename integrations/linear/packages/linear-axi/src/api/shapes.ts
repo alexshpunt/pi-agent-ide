@@ -1,5 +1,5 @@
 // GraphQL selections and their mapping back to the reply shapes of the old MCP operations.
-import { asArrayOfUnknown, asRecord } from "../types.ts";
+import { asArrayOfUnknown, asRecord } from "#axi/types.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -118,52 +118,36 @@ export function issueSelection(fields: readonly string[]): string {
   return selected.join(" ");
 }
 
+const nested = (value: unknown, part: string) => asRecord(value)?.[part];
+/** Reply fields that are not the GraphQL property of the same name. */
+const ISSUE_VALUES: Readonly<Record<string, ((issue: Row) => unknown) | undefined>> = {
+  uuid: (issue) => issue.id,
+  priority: (issue) => ({ value: issue.priority, name: issue.priorityLabel }),
+  gitBranchName: (issue) => issue.branchName,
+  status: (issue) => nested(issue.state, "name"),
+  statusType: (issue) => nested(issue.state, "type"),
+  labels: (issue) => nodes(issue.labels).map((label) => label.name),
+  createdBy: (issue) => nested(issue.creator, "name"),
+  createdById: (issue) => nested(issue.creator, "id"),
+  assignee: (issue) => nested(issue.assignee, "name"),
+  assigneeId: (issue) => nested(issue.assignee, "id"),
+  delegate: (issue) => nested(issue.delegate, "name"),
+  delegateId: (issue) => nested(issue.delegate, "id"),
+  project: (issue) => nested(issue.project, "name"),
+  projectId: (issue) => nested(issue.project, "id"),
+  projectMilestone: (issue) => {
+    const milestone = asRecord(issue.projectMilestone);
+    return milestone ? { id: milestone.id, name: milestone.name } : undefined;
+  },
+  parentId: (issue) => nested(issue.parent, "identifier"),
+  team: (issue) => nested(issue.team, "name"),
+  teamId: (issue) => nested(issue.team, "id"),
+  cycleId: (issue) => nested(issue.cycle, "id"),
+};
+
 function issueValue(issue: Row, field: string): unknown {
-  const nested = (key: string, part: string) => asRecord(issue[key])?.[part];
-  switch (field) {
-    case "uuid":
-      return issue.id;
-    case "priority":
-      return { value: issue.priority, name: issue.priorityLabel };
-    case "gitBranchName":
-      return issue.branchName;
-    case "status":
-      return nested("state", "name");
-    case "statusType":
-      return nested("state", "type");
-    case "labels":
-      return nodes(issue.labels).map((label) => label.name);
-    case "createdBy":
-      return nested("creator", "name");
-    case "createdById":
-      return nested("creator", "id");
-    case "assignee":
-      return nested("assignee", "name");
-    case "assigneeId":
-      return nested("assignee", "id");
-    case "delegate":
-      return nested("delegate", "name");
-    case "delegateId":
-      return nested("delegate", "id");
-    case "project":
-      return nested("project", "name");
-    case "projectId":
-      return nested("project", "id");
-    case "projectMilestone": {
-      const milestone = asRecord(issue.projectMilestone);
-      return milestone ? { id: milestone.id, name: milestone.name } : undefined;
-    }
-    case "parentId":
-      return nested("parent", "identifier");
-    case "team":
-      return nested("team", "name");
-    case "teamId":
-      return nested("team", "id");
-    case "cycleId":
-      return nested("cycle", "id");
-    default:
-      return issue[field];
-  }
+  const value = ISSUE_VALUES[field];
+  return value ? value(issue) : issue[field];
 }
 
 /** The reply to a request with `fields`: exactly those, null when unset, then `id`. */

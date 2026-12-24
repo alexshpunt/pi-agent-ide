@@ -1,5 +1,5 @@
 // Old read operations served by GraphQL. A handler returns undefined for input it cannot express.
-import { asArrayOfUnknown, type InputRecord } from "../types.ts";
+import { asArrayOfUnknown, type InputRecord } from "#axi/types.ts";
 import {
   COMMENT_FIELDS,
   commentReply,
@@ -61,7 +61,7 @@ export function userFilter(value: string): Row {
 export function issueFilter(value: string): Row | undefined {
   if (isUuid(value)) return { id: { eq: value } };
   const match = IDENTIFIER.exec(value);
-  if (match) return { team: { key: same(match[1] ?? "") }, number: { eq: Number(match[2]) } };
+  if (match) return { team: { key: same(match[1]) }, number: { eq: Number(match[2]) } };
 }
 
 export function projectFilter(value: string): Row {
@@ -252,7 +252,7 @@ const getUser: ReadHandler = async (api, input) => {
     `query LinearUser($filter: UserFilter) { users(filter: $filter, first: 1, includeDisabled: true) { nodes { ${USER_FIELDS} } } }`,
     { filter: userFilter(query) },
   );
-  const [user] = nodes(data.users);
+  const user = nodes(data.users).at(0);
   if (!user) throw new MissingEntity("Could not find referenced User.");
   return userReply(user);
 };
@@ -284,7 +284,7 @@ const getStatus: ReadHandler = async (api, input) => {
       },
     },
   );
-  const [status] = nodes(data.workflowStates);
+  const status = nodes(data.workflowStates).at(0);
   if (!status) throw new MissingEntity("Could not find referenced WorkflowState.");
   return status;
 };
@@ -330,7 +330,7 @@ const listLabels: ReadHandler = async (api, input) => {
   return page(data.issueLabels, "labels", nodes(data.issueLabels).map(labelReply));
 };
 
-export const READS: Readonly<Record<string, ReadHandler>> = {
+export const READS: Readonly<Record<string, ReadHandler | undefined>> = {
   get_workspace: getWorkspace,
   get_user: getUser,
   get_issue: getIssue,

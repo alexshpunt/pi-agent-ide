@@ -1,7 +1,7 @@
 // The old `patch` operations of save_issue, turned into a V4A diff of the current description.
 // Linear applies the diff to the content it holds at that moment and refuses all of it when a
 // hunk no longer matches, so an edit made in between is never overwritten.
-import { asArrayOfUnknown, asRecord } from "../types.ts";
+import { asArrayOfUnknown, asRecord } from "#axi/types.ts";
 
 /** A patch that cannot be applied to the current content; nothing was sent. */
 export class PatchRejected extends Error {}
@@ -47,7 +47,7 @@ export function applyPatch(current: string, patch: unknown): string {
     };
     const locate = (key: string, needle: string, text: string, advice = ""): number => {
       const found = positions(text, needle);
-      const [first] = found;
+      const first = found.at(0);
       if (first === undefined)
         return fail(
           `\`${key}\` not found in the current content. Fetch the latest content and copy the text exactly.`,
@@ -82,10 +82,12 @@ export function applyPatch(current: string, patch: unknown): string {
           locate("anchor", anchor, content) + (name === "insert_after" ? anchor.length : 0);
         return content.slice(0, at) + given("text") + content.slice(at);
       }
-      case "prepend":
+      case "prepend": {
         return given("text") + content;
-      case "append":
+      }
+      case "append": {
         return content + given("text");
+      }
       case "replace_range": {
         const from = given("from");
         const to = given("to");
@@ -94,8 +96,9 @@ export function applyPatch(current: string, patch: unknown): string {
         const end = start + from.length + locate("to", to, rest);
         return content.slice(0, start) + given("new_string", true) + content.slice(end);
       }
-      default:
+      default: {
         return fail("unknown operation.");
+      }
     }
   }, current);
 }
