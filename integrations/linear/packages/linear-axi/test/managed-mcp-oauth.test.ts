@@ -28,6 +28,7 @@ async function fixture(
     issuer?: string;
     beforeRegister?: () => Promise<void>;
     redirectUri?: string;
+    dropped?: boolean;
   } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), "linear-managed-mcp-"));
@@ -116,11 +117,13 @@ async function fixture(
             }
           : decoded.method === "tools/list"
             ? { tools: [] }
-            : asRecord(decoded.params)?.name === "get_user"
-              ? { content: [{ type: "text", text: JSON.stringify(viewer) }] }
-              : asRecord(decoded.params)?.name === "get_workspace"
-                ? { structuredContent: workspace, content: [] }
-                : undefined;
+            : options.dropped && decoded.method === "tools/call"
+              ? { isError: true, content: [{ type: "text", text: "Tool get_user not found" }] }
+              : asRecord(decoded.params)?.name === "get_user"
+                ? { content: [{ type: "text", text: JSON.stringify(viewer) }] }
+                : asRecord(decoded.params)?.name === "get_workspace"
+                  ? { structuredContent: workspace, content: [] }
+                  : undefined;
       if (result === undefined) throw new Error("Unexpected fixture MCP method");
       return json({ jsonrpc: "2.0", id: decoded.id, result });
     }
@@ -146,6 +149,15 @@ async function connect(f: Awaited<ReturnType<typeof fixture>>) {
   const start = await f.connection.beginLogin({ actor: "user", scopes: ["read"] });
   return { start, status: await f.connection.finishLogin({ callbackUrl: callback(start) }) };
 }
+
+void test("a sign-in that only reaches MCP says what to add when the identity operations are gone", async () => {
+  const f = await fixture({ dropped: true });
+  try {
+    await assert.rejects(connect(f), /LINEAR_AUTH_SIGN_IN_NOT_OFFERED/);
+  } finally {
+    await f.cleanup();
+  }
+});
 
 void test("default login uses public MCP registration and reports verified native limits without a product client", async () => {
   const f = await fixture();

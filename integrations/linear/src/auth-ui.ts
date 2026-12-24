@@ -170,6 +170,8 @@ const explanations: Record<string, string> = {
     "The existing token does not identify an App. No App connection was saved, and the selected connection was kept.",
   LINEAR_AUTH_IDENTITY_UNAVAILABLE:
     "Could not reach Linear to verify this connection. No new connection was saved. Check network access to api.linear.app; changing the key or revoking the app will not fix a network failure.",
+  LINEAR_AUTH_SIGN_IN_NOT_OFFERED:
+    "Linear no longer offers the operations that identify an account signed in through MCP, so this connection cannot be used. Add a personal API key or your own OAuth app connection with /linear.",
   LINEAR_AUTH_IDENTITY_TIMEOUT:
     "The request to verify this connection timed out. No new connection was saved. Check network access to api.linear.app before retrying.",
   LINEAR_AUTH_IDENTITY_CONNECTION_FAILED:
