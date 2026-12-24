@@ -413,7 +413,7 @@ const saveIssue: WriteHandler = async ({ api, patchDescription, storedDescriptio
   if (input.patch !== undefined && current) {
     // The diff must match what `UpdateIssue` holds, where a mention is a tag and not a link.
     const held = hasMention(current.description) ? await storedDescription(current.id) : undefined;
-    const base = held ?? current.description;
+    const base = held === undefined ? current.description : unsigned(held);
     const next = applyPatch(
       base,
       held === undefined ? input.patch : storedMentions(input.patch, held),
