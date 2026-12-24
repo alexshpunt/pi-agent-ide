@@ -69,35 +69,37 @@ export interface SymbolHit extends SearchSelectionMatch {
   readonly symbol: SearchSymbol;
 }
 
-/** Whether `file` is inside the workspace `cwd` and the path, include and exclude of `scope`. */
+/**
+ * Whether `file` is inside a path of `scope`, or the workspace `cwd` without one, and its include
+ * and exclude. Globs with / match the file below that path, as in text search.
+ */
 export function withinScope(file: string, cwd: string, scope: SymbolSearchScope): boolean {
   const remote = cwd.startsWith("ssh://");
   const filesystem = remote ? path.posix : path;
   const native = (source: string) =>
     remote ? decodeURIComponent(new URL(documentUri(source, cwd)).pathname) : source;
-  const inside = (root: string | undefined) => {
+  const name = filesystem.basename(native(file));
+  return (scope.paths ?? [scope.path]).some((root) => {
     const base = remote ? native(root ?? cwd) : path.resolve(cwd, root ?? ".");
     const relative = filesystem.relative(base, native(file));
-    return !(
+    if (
       // oxlint-disable-next-line repo/no-parent-paths -- containment check only.
       relative === ".." ||
       relative.startsWith(`..${filesystem.sep}`) ||
       filesystem.isAbsolute(relative)
+    )
+      return false;
+    // A path that is the file itself leaves its name.
+    const below = relative.split(filesystem.sep).join("/") || name;
+    const matches = (patterns: string) =>
+      splitGlobList(patterns).some((glob) =>
+        filesystem.matchesGlob(glob.includes("/") ? below : name, glob),
+      );
+    return (
+      (scope.include === undefined || matches(scope.include)) &&
+      (scope.exclude === undefined || !matches(scope.exclude))
     );
-  };
-  if (!(scope.paths ?? [scope.path]).some(inside)) return false;
-  const candidate = filesystem.relative(native(cwd), native(file)).split(filesystem.sep).join("/");
-  const matches = (patterns: string) =>
-    splitGlobList(patterns).some((glob) =>
-      filesystem.matchesGlob(
-        glob.includes("/") ? candidate : filesystem.basename(native(file)),
-        glob,
-      ),
-    );
-  return (
-    (scope.include === undefined || matches(scope.include)) &&
-    (scope.exclude === undefined || !matches(scope.exclude))
-  );
+  });
 }
 function sourceOf(uri: string, cwd: string): string {
   const canonical = documentUri(uri, cwd);

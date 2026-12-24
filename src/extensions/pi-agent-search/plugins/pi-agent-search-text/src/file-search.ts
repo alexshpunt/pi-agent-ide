@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { access, constants, stat } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
@@ -28,13 +28,18 @@ export interface FileSearchResult {
   readonly unreadable?: UnreadablePaths;
 }
 
-/** List matching paths, stopping the walk once the requested number has been found. */
+/**
+ * List matching paths, stopping the walk once the requested number has been found. Globs with /
+ * and text patterns see each path below the root that lists it, or below `localBase` when an
+ * internal caller gives one to keep its globs while it narrows a local walk.
+ */
 export async function searchFiles(
   query: string,
   request: SearchRequest,
   cwd: string,
   parent?: AbortSignal,
   environment?: SearchEnvironment,
+  localBase?: string,
 ): Promise<FileSearchResult> {
   const limit = request.limit ?? 100;
   // Ascending path sort orders entries within each directory as ripgrep walks it. It does
@@ -131,19 +136,28 @@ export async function searchFiles(
     } else {
       if (roots.some((root) => root.includes("://")) || cwd.includes("://"))
         throw new Error("No search environment owns this scope.");
-      const sortedRoots = roots.toSorted((a, b) =>
-        comparePaths(path.resolve(cwd, a), path.resolve(cwd, b)),
-      );
-      arguments_.push(...(await localParentIgnoreArguments(sortedRoots, cwd, signal)));
-      if (sortedRoots.length > 0) arguments_.push("--", ...sortedRoots);
-      signal.throwIfAborted();
-      const stderr = new RipgrepStderr((printed) => path.resolve(cwd, printed));
-      const code = await runLocalLines(arguments_, cwd, stderr, signal, (line) => {
-        const file = path.relative(cwd, path.resolve(cwd, line));
-        accept(file, file);
-      });
-      recordExit(stderr, code);
-      signal.throwIfAborted();
+      // As above: ripgrep matches globs with / against paths below the directory it runs in.
+      const targets = (roots.length === 0 ? ["."] : roots)
+        .map((root) => path.resolve(cwd, root))
+        .toSorted();
+      for (const target of targets) {
+        const { base, listed, directory } = await localListing(target, cwd, localBase);
+        const runArgs = [
+          ...arguments_,
+          // Ripgrep lists a file root even when an ignore file names it.
+          ...(directory ? await parentIgnoreArguments(target, undefined, signal) : []),
+          "--",
+          listed,
+        ];
+        signal.throwIfAborted();
+        const stderr = new RipgrepStderr((printed) => path.resolve(base, printed));
+        const code = await runLocalLines(runArgs, base, stderr, signal, (line) => {
+          const file = path.resolve(base, line);
+          accept(path.relative(base, file), path.relative(cwd, file));
+        });
+        recordExit(stderr, code);
+        signal.throwIfAborted();
+      }
     }
   } catch (error) {
     parent?.throwIfAborted();
@@ -156,8 +170,25 @@ export async function searchFiles(
   };
 }
 
-function comparePaths(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
+/**
+ * Where ripgrep lists one local root: the directory it runs in and the root as seen from there.
+ * No process starts in a missing folder or one closed to this user, so such a root is listed
+ * from the session folder, where ripgrep reports it as unreadable.
+ */
+async function localListing(target: string, cwd: string, localBase: string | undefined) {
+  const stats = await stat(target).catch(() => undefined);
+  const directory = stats?.isDirectory() === true;
+  if (stats === undefined || (directory && !(await canEnter(target))))
+    return { base: cwd, listed: target, directory: false };
+  const base = localBase ?? (directory ? target : path.dirname(target));
+  return { base, listed: path.relative(base, target) || ".", directory };
+}
+
+function canEnter(directory: string): Promise<boolean> {
+  return access(directory, constants.X_OK).then(
+    () => true,
+    () => false,
+  );
 }
 
 function runLocalLines(
@@ -201,28 +232,6 @@ function runLocalLines(
     });
   });
 }
-/**
- * One run lists every root, so it follows the ignore files above them only when each directory
- * root does. Ripgrep lists a file root even when an ignore file names it.
- */
-async function localParentIgnoreArguments(
-  roots: readonly string[],
-  cwd: string,
-  signal?: AbortSignal,
-): Promise<string[]> {
-  const perRoot = await Promise.all(
-    (roots.length === 0 ? ["."] : roots).map(async (root) => {
-      const target = path.resolve(cwd, root);
-      const directory = await stat(target).then(
-        (stats) => stats.isDirectory(),
-        () => false,
-      );
-      return directory ? parentIgnoreArguments(target, undefined, signal) : [];
-    }),
-  );
-  return perRoot.some((arguments_) => arguments_.length > 0) ? ["--no-ignore-parent"] : [];
-}
-
 function matchFile(file: string, query: string): boolean {
   if (/[*?[\]{}]/u.test(query)) {
     const pattern = query.replace(/^\.\//u, "");

@@ -7,7 +7,7 @@ import { requiredValue } from "pi-agent-invariant";
 import { LspClient } from "./client.ts";
 import { LspManager } from "./manager.ts";
 import { LspServerRegistry } from "./registry.ts";
-import { searchSymbols } from "./symbol-search.ts";
+import { searchSymbols, withinScope, type SymbolSearchScope } from "./symbol-search.ts";
 import type { LspWorkspaceOwner } from "./workspace-owner.ts";
 
 const workspaces: string[] = [];
@@ -82,6 +82,32 @@ test("an explicitly excluded file is an empty scope, not an unavailable provider
   );
   expect(result).toEqual({ hits: [], contents: new Map(), complete: true });
   expect(manager.prepareWorkspaceSymbols).not.toHaveBeenCalled();
+});
+
+test("include and exclude globs match paths below the scope path, not below the workspace", () => {
+  const cwd = path.resolve("session");
+  const tree = path.resolve("tree");
+  const source = path.join(tree, "src/a.ts");
+  const within = (scope: SymbolSearchScope, workspace = cwd, file = source) =>
+    withinScope(file, workspace, scope);
+
+  expect(within({ path: tree, include: "src/*.ts" })).toBe(true);
+  expect(within({ path: tree, include: "**/*.ts" })).toBe(true);
+  expect(within({ path: tree, exclude: "src/*.ts" })).toBe(false);
+  expect(within({ path: path.join(tree, "src"), include: "src/*.ts" })).toBe(false);
+  // Either of two paths can select the file, and a file path matches by its name.
+  expect(within({ paths: [tree, path.join(tree, "src")], include: "src/*.ts" })).toBe(true);
+  expect(within({ path: source, include: "a.*" })).toBe(true);
+  expect(within({ path: source, exclude: "a.ts" })).toBe(false);
+  // The same on a remote workspace.
+  const remote = "ssh://host/work/session";
+  expect(
+    within(
+      { path: "ssh://host/work/tree", include: "src/*.ts" },
+      remote,
+      "ssh://host/work/tree/src/a.ts",
+    ),
+  ).toBe(true);
 });
 
 test("include globs keep comma-separated brace alternatives", async () => {
