@@ -50,21 +50,19 @@ async function watch(t: TestContext, refusal?: string) {
   const statePath = path.join(await directory(t), "watch.json");
   const sent: ProjectNotice[] = [];
   const answer = { refusal, project: PROJECT as string | undefined, lookups: 0 };
-  const subject = new McpListWatch({
-    statePath,
-    project: async () => ({
-      name: "Fixture",
-      id: async () => {
+  const open = () =>
+    new McpListWatch({
+      statePath,
+      project: async () => async () => {
         answer.lookups++;
         return answer.project;
       },
-    }),
-    deliver: async (notice) => {
-      sent.push(notice);
-      return answer.refusal;
-    },
-  });
-  return { subject, sent, answer, state: () => readWatchState(statePath) };
+      deliver: async (notice) => {
+        sent.push(notice);
+        return answer.refusal;
+      },
+    });
+  return { subject: open(), open, sent, answer, state: () => readWatchState(statePath) };
 }
 
 void test("only what is still needed from the list counts as a difference", () => {
@@ -88,6 +86,14 @@ void test("a difference is delivered once, also across later loads", async (t) =
   assert.match(sent[0]?.id ?? "", /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.match(sent[0]?.message ?? "", /UpdateIssue/);
   assert.deepEqual((await state()).pending, []);
+});
+
+void test("a difference delivered to one project is not repeated to another", async (t) => {
+  const { subject, open, sent, answer } = await watch(t);
+  await subject.listed(FULL.slice(1));
+  answer.project = "99999999-2222-4333-8444-555555555555";
+  await open().listed(FULL.slice(1));
+  assert.equal(sent.length, 1);
 });
 
 void test("an undelivered difference stays pending and is tried again", async (t) => {

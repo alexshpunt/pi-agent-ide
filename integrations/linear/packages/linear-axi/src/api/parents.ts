@@ -40,7 +40,8 @@ async function only(
     { filter },
   );
   const found = nodes(data[root]);
-  if (found.length !== 1) throw new MissingEntity(`Could not find referenced ${what}.`);
+  if (found.length > 1) throw new MissingEntity(`Several ${root} match. Pass the ID.`);
+  if (!found.length) throw new MissingEntity(`Could not find referenced ${what}.`);
   return row(found[0]);
 }
 

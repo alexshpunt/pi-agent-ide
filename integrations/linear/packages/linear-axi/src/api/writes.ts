@@ -1,6 +1,6 @@
 // Old write operations served by GraphQL. A handler returns undefined for input it cannot express.
 import { randomUUID } from "node:crypto";
-import { asArrayOfUnknown, type InputRecord } from "#axi/types.ts";
+import { asArrayOfUnknown, asRecord, type InputRecord } from "#axi/types.ts";
 import { ResourceOperationFailure, resourceOperationFailure } from "#axi/lib/resource-failure.ts";
 import {
   accepts,
@@ -58,6 +58,17 @@ export function sole(found: Row[], what: string): Row | undefined {
   if (found.length > 1) throw new Refused(`Error: Several ${what} match. Pass the ID`);
   return found.at(0);
 }
+
+/** The matches with the clearer claim to the name, such as a team of that key, when there are any. */
+export function preferred(found: Row[], wins: (item: Row) => boolean): Row[] {
+  const winners = found.filter(wins);
+  return winners.length ? winners : found;
+}
+
+export const keyIs =
+  (value: string) =>
+  (team: unknown): boolean =>
+    String(asRecord(team)?.key).toLowerCase() === value.toLowerCase();
 
 /**
  * Create with an id chosen here. When the outcome is unknown, a read of that id settles it;
@@ -144,7 +155,7 @@ export class References {
     filter: Row | undefined,
     missing: string,
     use: (found: Row) => void,
-    pick: (found: Row[]) => Row | undefined = (found) => found[0],
+    pick: (found: Row[]) => Row | undefined = (found) => sole(found, root),
     fields = "id",
   ): void {
     if (!filter) throw new Refused(missing);
@@ -305,6 +316,7 @@ function addFieldReferences(
   input: InputRecord,
   fields: Row,
   team: Row,
+  ofTeam: (found: Row[]) => Row[],
   current: Current | undefined,
 ): void {
   const teamName = given(input.team);
@@ -317,6 +329,8 @@ function addFieldReferences(
       (found) => {
         fields.teamId = found.id;
       },
+      (found) => sole(preferred(found, keyIs(teamName)), `teams named "${teamName}"`),
+      "id key",
     );
   const state = given(input.state);
   if (state)
@@ -333,9 +347,9 @@ function addFieldReferences(
       (found) => (fields.stateId = found.id),
       // A name wins over a type; a type means its first state.
       (found) =>
-        found.find((item) => String(item.name).toLowerCase() === state.toLowerCase()) ??
-        found.toSorted((a, b) => Number(a.position) - Number(b.position))[0],
-      "id name position",
+        ofTeam(found).find((item) => String(item.name).toLowerCase() === state.toLowerCase()) ??
+        ofTeam(found).toSorted((a, b) => Number(a.position) - Number(b.position))[0],
+      "id name position team { id }",
     );
   for (const [key, field] of [
     ["assignee", "assigneeId"],
@@ -350,6 +364,7 @@ function addFieldReferences(
         userFilter(user),
         `Error: Could not find user "${user}" for ${key}`,
         (found) => (fields[field] = found.id),
+        (found) => sole(found, `users for ${key} "${user}"`),
       );
   }
   const project = given(input.project);
@@ -361,6 +376,7 @@ function addFieldReferences(
       entityFilter(project),
       `Error: Could not find project "${project}"`,
       (found) => (fields.projectId = found.id),
+      (found) => sole(found, `projects named "${project}"`),
     );
   const milestone = given(input.milestone);
   if (milestone) {
@@ -378,6 +394,7 @@ function addFieldReferences(
       },
       `Error: Could not find milestone "${milestone}"`,
       (found) => (fields.projectMilestoneId = found.id),
+      (found) => sole(found, `milestones named "${milestone}"`),
     );
   }
   const cycle = given(input.cycle);
@@ -396,6 +413,8 @@ function addFieldReferences(
       },
       `Error: Could not find cycle "${cycle}"`,
       (found) => (fields.cycleId = found.id),
+      (found) => sole(ofTeam(found), `cycles named "${cycle}"`),
+      "id team { id }",
     );
   const parent = given(input.parentId);
   if (input.parentId === null) fields.parentId = null;
@@ -414,6 +433,7 @@ function addLabelReferences(
   input: InputRecord,
   fields: Row,
   team: Row,
+  ofTeam: (found: Row[]) => Row[],
   creating: boolean,
 ): void {
   for (const [key, field] of [
@@ -433,9 +453,14 @@ function addLabelReferences(
           : { name: { eqIgnoreCase: label }, or: [{ team }, { team: { null: true } }] },
         `Error: Could not find label "${label}" for ${key}. Each may not exist, or your current permissions may not allow access to it. No labels are changed while any entry is unresolved`,
         (found) => ids.push(String(found.id)),
+        // The team's own label wins over a workspace label of the same name.
+        (found) => sole(preferred(ofTeam(found), ownedByTeam), `labels named "${label}"`),
+        "id team { id }",
       );
   }
 }
+
+const ownedByTeam = (label: Row): boolean => asRecord(label.team) !== undefined;
 
 interface RelationTarget {
   /** The input that named the other issue, such as `blockedBy`. */
@@ -475,9 +500,16 @@ async function resolveInput(
 
   const teamName = given(input.team);
   const team = teamName ? teamFilter(teamName) : { id: { eq: current?.teamId } };
+  // `teamFilter` also matches a team that is merely named like the key; its objects are dropped
+  // once the team is chosen, which the first lookup does.
+  const ofTeam = (found: Row[]): Row[] =>
+    found.filter((item) => {
+      const owner = asRecord(item.team);
+      return !owner || owner.id === (fields.teamId ?? current?.teamId);
+    });
   const references = new References();
-  addFieldReferences(references, input, fields, team, current);
-  addLabelReferences(references, input, fields, team, !current);
+  addFieldReferences(references, input, fields, team, ofTeam, current);
+  addLabelReferences(references, input, fields, team, ofTeam, !current);
   const relations = addRelationReferences(references, input);
   await references.resolve(api);
 
@@ -721,13 +753,22 @@ async function labelInput(api: LinearApi, input: InputRecord): Promise<Row> {
   const parent = given(input.parent);
   if (input.parent === null) fields.parentId = null;
   if (parent) {
+    const teamId = given(input.teamId);
     const references = new References();
     references.add(
       "issueLabels",
       "IssueLabelFilter",
-      isUuid(parent) ? { id: { eq: parent } } : { name: { eqIgnoreCase: parent } },
+      isUuid(parent)
+        ? { id: { eq: parent } }
+        : {
+            name: { eqIgnoreCase: parent },
+            ...(teamId ? { or: [{ team: { id: { eq: teamId } } }, { team: { null: true } }] } : {}),
+          },
       `Error: Could not find label "${parent}"`,
       (found) => (fields.parentId = found.id),
+      // Within a named team, its own group wins over a workspace group of the same name.
+      (found) => sole(teamId ? preferred(found, ownedByTeam) : found, `labels named "${parent}"`),
+      "id team { id }",
     );
     await references.resolve(api);
   }

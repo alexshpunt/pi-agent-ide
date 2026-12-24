@@ -17,7 +17,17 @@ import {
 import type { Kind } from "#axi/api/registry.ts";
 import { allNodes, nodes, page, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
 import { MissingEntity, type LinearApi } from "#axi/api/transport.ts";
-import { create, given, list, mutate, Refused, sole, type WriteHandler } from "#axi/api/writes.ts";
+import {
+  create,
+  given,
+  keyIs,
+  list,
+  mutate,
+  preferred,
+  Refused,
+  sole,
+  type WriteHandler,
+} from "#axi/api/writes.ts";
 
 const LIMIT = 250;
 
@@ -493,9 +503,20 @@ export async function idOf(
   return String(found.id);
 }
 
+/** The one team of that id, key or name; a key wins over another team's name. */
+async function teamId(api: LinearApi, value: string): Promise<string> {
+  const data = await api.read(
+    "query LinearFindTeam($filter: TeamFilter) { teams(filter: $filter, first: 10) { nodes { id key } } }",
+    { filter: teamFilter(value) },
+  );
+  const found = sole(preferred(nodes(data.teams), keyIs(value)), `teams named "${value}"`);
+  if (!found) throw new Refused(`Error: Could not find "${value}"`);
+  return String(found.id);
+}
+
 async function idsOf(
   api: LinearApi,
-  root: "projectLabels" | "teams" | "initiatives",
+  root: "projectLabels" | "initiatives",
   filterType: string,
   values: readonly string[],
   filter: (value: string) => Row,
@@ -683,7 +704,11 @@ async function teamIds(
   const { setTeams, addTeams, removeTeams } = input;
   if (setTeams !== undefined && (addTeams !== undefined || removeTeams !== undefined))
     throw new Refused("Error: `setTeams` cannot be combined with `addTeams` or `removeTeams`.");
-  const resolve = (values: unknown) => idsOf(api, "teams", "TeamFilter", list(values), teamFilter);
+  const resolve = async (values: unknown) => {
+    const ids: string[] = [];
+    for (const value of list(values)) ids.push(await teamId(api, value));
+    return ids;
+  };
   if (setTeams !== undefined) return resolve(setTeams);
   if (addTeams === undefined && removeTeams === undefined) return undefined;
   const added = await resolve(addTeams);

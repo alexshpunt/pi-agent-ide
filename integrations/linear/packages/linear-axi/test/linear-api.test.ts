@@ -576,6 +576,70 @@ for (const scenario of settleCases) {
   });
 }
 
+for (const [shared, input] of [
+  ["project", { project: "Rollout" }],
+  ["user", { assignee: "Sam" }],
+  ["workspace label", { labels: ["Bug"] }],
+] as const) {
+  void test(`a save naming a ${shared} that several share writes nothing`, async () => {
+    const matches = {
+      r0: { nodes: [{ id: "team-1" }] },
+      r1: { nodes: [{ id: "a" }, { id: "b" }] },
+    };
+    const api = connect((request) =>
+      request.name === "LinearReferences" ? matches : assert.fail(request.query),
+    );
+
+    const reply = await api.call("save_issue", { title: "Example", team: "EX", ...input });
+
+    assert.equal(reply.isError, true);
+    assert.match(reply.text, /Pass the ID/u);
+    assert.equal(api.requests.length, 1);
+    assert.equal(api.oldCalls.length, 0);
+  });
+}
+
+void test("a team key and the team's own label win over namesakes", async () => {
+  const api = connect((request) => {
+    if (request.name === "LinearReferences")
+      return {
+        r0: {
+          nodes: [
+            { id: "team-named-ex", key: "OTHER" },
+            { id: "team-1", key: "EX" },
+          ],
+        },
+        r1: {
+          nodes: [
+            { id: "state-other", name: "Done", position: 0, team: { id: "team-named-ex" } },
+            { id: "state-own", name: "Done", position: 1, team: { id: "team-1" } },
+          ],
+        },
+        r2: {
+          nodes: [
+            { id: "label-workspace", team: null },
+            { id: "label-other", team: { id: "team-named-ex" } },
+            { id: "label-own", team: { id: "team-1" } },
+          ],
+        },
+      };
+    return { issueCreate: { success: true, issue: storedIssue } };
+  });
+
+  const reply = await api.call("save_issue", {
+    title: "Example",
+    team: "ex",
+    state: "Done",
+    labels: ["Bug"],
+  });
+
+  assert.equal(reply.isError, false);
+  const input = api.requests.at(-1)?.variables.input as Record<string, unknown>;
+  assert.equal(input.teamId, "team-1");
+  assert.equal(input.stateId, "state-own");
+  assert.deepEqual(input.labelIds, ["label-own"]);
+});
+
 void test("a create with a failed second step reports the issue and what is missing", async () => {
   const api = connect((request) => {
     if (request.name === "LinearReferences")

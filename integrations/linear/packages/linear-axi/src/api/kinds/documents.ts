@@ -15,7 +15,9 @@ import {
   byId,
   create,
   given,
+  keyIs,
   mutate,
+  preferred,
   References,
   Refused,
   sole,
@@ -231,6 +233,8 @@ async function addParent(api: LinearApi, input: InputRecord, fields: Row): Promi
     value: string,
     filter: Row | undefined,
     field: string,
+    pick?: (found: Row[]) => Row | undefined,
+    selection?: string,
   ) =>
     references.add(
       root,
@@ -238,7 +242,8 @@ async function addParent(api: LinearApi, input: InputRecord, fields: Row): Promi
       filter,
       `Error: Could not find ${root.slice(0, -1)} "${value}"`,
       (found) => (fields[field] = found.id),
-      (found) => sole(found, root),
+      pick,
+      selection,
     );
   const project = given(input.project);
   const initiative = given(input.initiative);
@@ -254,9 +259,18 @@ async function addParent(api: LinearApi, input: InputRecord, fields: Row): Promi
       const number = /^\d+$/u.test(cycle)
         ? { number: { eq: Number(cycle) } }
         : { name: { eqIgnoreCase: cycle } };
-      named("cycles", "CycleFilter", cycle, { ...number, team: teamFilter(team) }, "cycleId");
+      const ofKey = (found: Row[]): Row | undefined =>
+        sole(
+          preferred(found, (item) => keyIs(team)(item.team)),
+          "cycles",
+        );
+      const filter = { ...number, team: teamFilter(team) };
+      named("cycles", "CycleFilter", cycle, filter, "cycleId", ofKey, "id team { key }");
     }
-  } else if (team) named("teams", "TeamFilter", team, teamFilter(team), "teamId");
+  } else if (team) {
+    const ofKey = (found: Row[]) => sole(preferred(found, keyIs(team)), "teams");
+    named("teams", "TeamFilter", team, teamFilter(team), "teamId", ofKey, "id key");
+  }
   await references.resolve(api);
 }
 
