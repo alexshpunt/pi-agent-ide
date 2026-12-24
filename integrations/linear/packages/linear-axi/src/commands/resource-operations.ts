@@ -59,7 +59,7 @@ export async function resourceOperationCommand(args: string[], runtime: Runtime)
     example: "resources capabilities --workspace example",
   });
   if (parsed.help)
-    return "usage: linear-axi resources capabilities --workspace <slug>\nusage: linear-axi resources invoke <approved-operation> --workspace <slug> --input-file <local-json-file>\ndescription: Internal provider transport. Reads only approved live schemas, checks workspace and input before invoking a closed-catalog operation. Inputs are at most 2 MiB. Mutation failures after dispatch are unknown and never retried. The caller owns target-specific approval and saved-resource verification.\n";
+    return "usage: linear-axi resources capabilities --workspace <slug>\nusage: linear-axi resources invoke <approved-operation> --workspace <slug> --input-file <local-json-file>\ndescription: Internal provider transport. Reads only approved live schemas, checks workspace and input before invoking a closed-catalog operation. Inputs are at most 2 MiB. Mutation failures after dispatch are unknown unless the write was certainly refused, and are never retried. The caller owns target-specific approval and saved-resource verification.\n";
   const [action, candidateOperation] = parsed.positionals;
   const workspace = parsed.workspace;
   const flags = new Set([
@@ -159,8 +159,12 @@ export async function resourceOperationCommand(args: string[], runtime: Runtime)
   try {
     const result = await runtime.client.callTool(operation, input);
     if (result.isError) {
-      receipt.effect = isReadOnlyOperation(receipt.operation) ? "not-applied" : "unknown";
-      const failure = mcpToolFailure("OPERATION", result);
+      receipt.effect =
+        isReadOnlyOperation(receipt.operation) || result.nothingApplied ? "not-applied" : "unknown";
+      let failure = mcpToolFailure("OPERATION", result);
+      // Our own refusal is a sentence, which names no closed cause: the input was not accepted.
+      if (result.nothingApplied && failure.reason === "BACKEND_REJECTED")
+        failure = new ResourceOperationFailure("OPERATION", "VALIDATION_FAILED");
       receipt.error = failure.message;
       if (failure.rateLimit) receipt.rateLimit = JSON.stringify(failure.rateLimit);
     } else {

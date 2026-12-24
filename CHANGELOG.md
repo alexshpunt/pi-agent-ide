@@ -5,6 +5,7 @@
 ### Fixed
 
 - `lsp_search` and other language-server operations no longer fail with `crashed — call restart()` when another session takes the server's slot halfway through them. A server that several sessions share is now stopped for another session's slot, or because the machine is low on memory, only between operations.
+- A Linear write that is refused before anything is saved, for example for an unknown state, label or issue, now reports that nothing was applied instead of an unknown effect.
 
 ## 1.1.0 — 2026-11-24
 

@@ -76,7 +76,7 @@ For direct children, resolve the parent UUID first. Use \`search issues --parent
 
 \`resources capabilities --workspace <slug>\` exposes only approved live operation schemas and annotations as JSON-encoded rows. \`resources invoke <approved-operation> --workspace <slug> --input-file <local-json-file>\` is bounded internal transport for resource providers, not a new agent tool family. It validates the workspace, fixed 68-operation catalog and actual JSON Schema before dispatch. Unknown fields, invalid values, empty targets and input above 2 MiB refuse before mutation. Local UTF-8 JSON input must be a regular file, not a symlink.
 
-Successful receipts preserve full JSON resource data with an effect. A read failure is not-applied; any mutating failure after dispatch is unknown and is never replayed. Raw error bodies and credentials are not printed. The calling provider owns explicit approval for destructive actions and saved-resource verification; server annotations do not authorize them.
+Successful receipts preserve full JSON resource data with an effect. A read failure is not-applied; a mutating failure after dispatch is unknown unless the write was certainly refused, and is never replayed. Raw error bodies and credentials are not printed. The calling provider owns explicit approval for destructive actions and saved-resource verification; server annotations do not authorize them.
 
 ## Private files
 
