@@ -28,6 +28,7 @@ import {
 } from "./types.ts";
 import type { ManagedConnection } from "./managed-connection.ts";
 import type { LinearPreflightCache } from "./preflight-cache.ts";
+import type { McpListWatch } from "./api/watch.ts";
 import {
   ListToolsResultSchema,
   CallToolResultSchema,
@@ -63,6 +64,8 @@ interface ClientOptions {
   authStorePath?: string;
   connection?: ManagedConnection;
   preflightCache?: LinearPreflightCache;
+  /** Told of each freshly loaded tool list and of calls Linear has no tool for. */
+  watch?: McpListWatch;
 }
 
 interface OAuthStore {
@@ -83,10 +86,13 @@ export class LinearMcpClient {
 
   private readonly connection?: ManagedConnection;
   private readonly preflightCache?: LinearPreflightCache;
+  private readonly watch?: McpListWatch;
   private tools?: Tool[];
   private readonly outputValidator = new AjvJsonSchemaValidator();
 
-  constructor({ url, token, fetchImpl, authStorePath, connection, preflightCache }: ClientOptions) {
+  constructor(options: ClientOptions) {
+    const { url, token, fetchImpl, authStorePath, connection, preflightCache } = options;
+    this.watch = options.watch;
     this.preflightCache = preflightCache;
     this.connection = connection;
     this.url = url;
@@ -141,7 +147,9 @@ export class LinearMcpClient {
   async listTools(): Promise<McpTool[]> {
     const load = async () => {
       const client = await this.connectedClient();
-      return (await client.listTools()).tools;
+      const listed = (await client.listTools()).tools;
+      await this.watch?.listed(listed);
+      return listed;
     };
     const tools = this.preflightCache
       ? await this.preflightCache.get(
@@ -169,12 +177,13 @@ export class LinearMcpClient {
     // Validate the protocol envelope here, then validate only successful tool output below.
     const result = await client
       .request({ method: "tools/call", params: { name, arguments: args } }, CallToolResultSchema)
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         // The server has no such tool, so nothing ran.
         if (
           error instanceof McpError &&
           error.message.endsWith(`MCP error -32602: Tool ${name} not found`)
-        )
+        ) {
+          await this.watch?.refused(name);
           throw new ResourceOperationFailure(
             "OPERATION",
             "NOT_OFFERED",
@@ -182,6 +191,7 @@ export class LinearMcpClient {
             "not-applied",
             name,
           );
+        }
         throw error;
       });
     if (result.isError && this.preflightCache) {

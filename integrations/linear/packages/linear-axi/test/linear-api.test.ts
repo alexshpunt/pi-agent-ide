@@ -387,8 +387,9 @@ void test("a document is read whole with its sub-documents, and cut short in a l
   assert.deepEqual(one.issue, { id: "ABC-1", title: "Example" });
   assert.deepEqual(one.subDocuments, [{ id: "child-1", title: "Part" }]);
   const [listed] = many.documents as Array<Record<string, string>>;
-  assert.deepEqual(Object.keys(listed ?? {}), ["content", "issue", "id"]);
-  assert.equal(listed?.content?.length, 500);
+  assert.ok(listed);
+  assert.deepEqual(Object.keys(listed), ["content", "issue", "id"]);
+  assert.equal(listed.content.length, 500);
 });
 
 void test("teams, members and templates are answered in the old shapes", async () => {
@@ -441,8 +442,9 @@ void test("teams, members and templates are answered in the old shapes", async (
 
   assert.equal(found.parentId, null);
   const [member] = members.users as Array<Record<string, unknown>>;
-  assert.equal(member?.isAdmin, true);
-  assert.equal("teams" in (member ?? {}), false);
+  assert.ok(member);
+  assert.equal(member.isAdmin, true);
+  assert.equal("teams" in member, false);
   assert.equal(template.scope, "EX");
   assert.deepEqual(template.content, {
     title: "Broken",

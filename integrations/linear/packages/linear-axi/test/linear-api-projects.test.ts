@@ -119,7 +119,7 @@ const milestone = (id: string, sortOrder: number, progress: number, description?
   sortOrder,
 });
 
-test("get_project maps the old reply with milestones and resources, reading every page", async () => {
+void test("get_project maps the old reply with milestones and resources, reading every page", async () => {
   const link = { id: "link-1", label: "Repository", url: "https://example.com/repo" };
   const document = { id: "doc-1", title: "Notes", url: "https://example.com/doc" };
   const api = connect((request) =>
@@ -161,7 +161,7 @@ test("get_project maps the old reply with milestones and resources, reading ever
   assert.deepEqual(api.oldCalls, []);
 });
 
-test("a missing project is refused and a refused read falls back to the old operation", async () => {
+void test("a missing project is refused and a refused read falls back to the old operation", async () => {
   const gone = connect(() => ({ projects: connection() }));
   assert.equal((await gone.call("get_project", { query: "nope" })).isError, true);
   assert.deepEqual(gone.oldCalls, []);
@@ -173,7 +173,7 @@ test("a missing project is refused and a refused read falls back to the old oper
   assert.deepEqual((await broken.call("get_project", { query: "Tooling" })).json(), oldProject);
 });
 
-test("list_projects sends the old filters and returns only the requested fields", async () => {
+void test("list_projects sends the old filters and returns only the requested fields", async () => {
   const api = connect(() => ({ projects: connection([storedProject], "next-1") }));
   const reply = (
     await api.call("list_projects", {
@@ -191,10 +191,11 @@ test("list_projects sends the old filters and returns only the requested fields"
     cursor: "next-1",
   });
   assert.equal(api.requests[0]?.variables.first, 50);
-  assert.equal((api.requests[0]?.variables.filter as { and: unknown[] }).and.length, 2);
+  const filter = api.requests[0]?.variables.filter as { and: unknown[] } | undefined;
+  assert.equal(filter?.and.length, 2);
 });
 
-test("milestones come in their order, without unset fields", async () => {
+void test("milestones come in their order, without unset fields", async () => {
   const api = connect(() => ({
     projects: connection([
       {
@@ -217,7 +218,7 @@ test("milestones come in their order, without unset fields", async () => {
   );
 });
 
-test("project writes and unproven reads use the old operation while it is offered", async () => {
+void test("project writes and unproven reads use the old operation while it is offered", async () => {
   const api = connect(
     () => ({}),
     () => ({ content: [{ type: "text", text: "{}" }] }),
@@ -234,7 +235,7 @@ test("project writes and unproven reads use the old operation while it is offere
   assert.equal(api.requests.length, 0);
 });
 
-test("save_project reports what was not saved when a later request fails", async () => {
+void test("save_project reports what was not saved when a later request fails", async () => {
   const api = connect((request) => {
     if (request.name === "LinearProjectCurrent")
       return {
@@ -259,7 +260,7 @@ test("save_project reports what was not saved when a later request fails", async
   assert.deepEqual(update?.variables.input, { content: "new" });
 });
 
-test("status updates are read, saved and archived when the old operations are gone", async () => {
+void test("status updates are read, saved and archived when the old operations are gone", async () => {
   const update = {
     id: "update-1",
     body: "On track",
