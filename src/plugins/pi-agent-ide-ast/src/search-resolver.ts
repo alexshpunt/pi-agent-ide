@@ -34,6 +34,7 @@ import {
 } from "pi-agent-search-text/unreadable-paths";
 
 import { localAstGrepCommand } from "./ast-grep-binary.ts";
+import { wholeStderrLines } from "./ast-grep-stderr.ts";
 import { createAstSearchPresentation } from "./search-presentation.ts";
 
 interface AstGrepMatch {
@@ -768,7 +769,7 @@ function runLocalAstGrep(
         stop(error);
       }
     });
-    createInterface({ input: child.stderr, crlfDelay: Infinity }).on("line", (line) => {
+    const readLine = (line: string): void => {
       const inspected = inspectedFileLine.exec(line)?.[1];
       if (inspected !== undefined) {
         const file = path.resolve(cwd, inspected);
@@ -785,7 +786,11 @@ function runLocalAstGrep(
       if (source !== undefined && error !== undefined)
         report?.({ path: path.resolve(cwd, source), error });
       stderr += `${line}\n`;
-    });
+    };
+    createInterface({ input: child.stderr, crlfDelay: Infinity }).on(
+      "line",
+      wholeStderrLines(readLine),
+    );
     const abort = (): void => {
       child.kill("SIGTERM");
     };
