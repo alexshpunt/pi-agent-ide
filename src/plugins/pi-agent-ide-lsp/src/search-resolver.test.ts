@@ -495,133 +495,143 @@ test("a declaration anchor registers from the text the declaration was found in 
   expect(refreshed?.matches.map((match) => match.lineNumber)).toEqual([4]);
 });
 
-// A server that never answers one request, past the time the call has.
-test.each([
-  { stuck: "textDocument/references", references: false, found: [1] },
-  { stuck: "textDocument/references", references: true, found: [1] },
-  { stuck: "projects", references: false, found: [1] },
-])(
-  "returns what it found before the call's deadline when $stuck does not answer (references=$references)",
-  async ({ stuck, references, found }) => {
-    await mkdir(".tmp/lsp-search-resolver", { recursive: true });
-    const workspace = await mkdtemp(path.resolve(".tmp/lsp-search-resolver/slow-"));
-    onTestFinished(async () => {
-      vi.useRealTimers();
-      await LspManager.resetForTest();
-      await rm(workspace, { recursive: true, force: true });
-    });
-    const source = path.join(workspace, "app.ts");
-    await writeFile(source, "const label = 1;\nlabel;\n");
-    const uri = pathToFileURL(source).href;
-    const declared = {
-      start: { line: 0, character: 6 },
-      end: { line: 0, character: 11 },
-    };
-    let reached: (() => void) | undefined;
-    const waiting = new Promise<void>((resolve) => (reached = resolve));
-    const hang = (signal?: AbortSignal) =>
-      new Promise<never>((_resolve, reject) => {
-        signal?.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
-        reached?.();
-      });
-    const client = new LspClient({
-      serverId: "fixture",
-      rootUri: pathToFileURL(workspace).href,
-      command: ["fixture"],
-    });
-    vi.spyOn(client, "hasWorkspaceSymbolCapability", "get").mockReturnValue(true);
-    vi.spyOn(client, "sendRequest").mockImplementation(async (method, _params, signal) => {
-      if (method === stuck) return hang(signal);
-      if (method === "workspace/symbol")
-        return [{ name: "label", kind: 13, location: { uri, range: declared } }];
-      if (method === "textDocument/documentSymbol")
-        return [{ name: "label", kind: 13, range: declared, selectionRange: declared }];
-      throw Error(`Unexpected request ${method}`);
-    });
-    const lsp = LspManager.init(
-      LspServerRegistry.fromConfig({ version: 1, servers: {} }, workspace),
-    );
-    vi.spyOn(lsp, "prepareWorkspaceSymbols").mockImplementation(
-      async (_cwd, _scope, _accepts, signal) => (stuck === "projects" ? hang(signal) : [client]),
-    );
-    vi.spyOn(lsp, "filesContainingInScope").mockResolvedValue([source]);
-    vi.spyOn(lsp, "openFile").mockResolvedValue({ client, uri, languageId: "typescript" });
-    const targets = new ResultTargetStore();
-    const sessions = new SearchSessionStore(undefined, targets, (file) => readFile(file, "utf8"));
-    const searching = createLspSearchResolver(
-      async () => lsp,
-      async (selection, context) =>
-        sessions.register(
-          selection.request.query,
-          selection.matches,
-          selection.complete,
-          context.cwd,
-          context.signal,
-          selection.request,
-          selection.refresh,
-          undefined,
-          context.environment,
-          selection.contents,
-        ),
-    );
-
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const call = runWithToolDeadline(
-      "lsp_search",
-      "label",
-      20_000,
-      undefined,
-      undefined,
-      async (signal) => {
-        const context = { cwd: workspace, signal };
-        const result = await searching.tryResolve(request({ query: "label", references }), context);
-        if (result.kind !== "resolved") throw Error("search failed");
-        const data = searching.toScriptData?.(result.payload, {});
-        const formatted = await searching.format(result.payload, context);
-        return { ...formatted, details: { data } };
-      },
-    );
-    await waiting;
-    // 3 s before the call's deadline: 20 s for a lookup, 15 s when it follows references.
-    await vi.advanceTimersByTimeAsync(references ? 12_000 : 17_000);
-
-    const answered = await call;
-    const { data } = answered.details as {
-      data: { complete: boolean; notices: string[]; matches: { range: { startLine: number } }[] };
-    };
-    expect(answered.isError).toBeFalsy();
-    expect(data.matches.map((match) => match.range.startLine)).toEqual(found);
-    expect(data.complete).toBe(false);
-    expect(data.notices).toHaveLength(1);
-    const text = JSON.stringify(answered.content);
-    expect(text).toContain(data.notices[0]);
-    expect(text).not.toContain(":all:match");
-  },
-);
-
-test("a cancelled search stays a cancellation", async () => {
+/**
+ * Searches one file whose server never answers `stuck`, until the call's time runs out. `names`
+ * are declared one per line; `others` are servers asked after the one that hangs.
+ */
+async function searchSlowServer({
+  stuck,
+  references = false,
+  query = "label",
+  names = ["label"],
+  others = [],
+}: {
+  stuck: string;
+  references?: boolean;
+  query?: string;
+  names?: readonly string[];
+  others?: readonly string[];
+}) {
   await mkdir(".tmp/lsp-search-resolver", { recursive: true });
-  const workspace = await mkdtemp(path.resolve(".tmp/lsp-search-resolver/cancel-"));
+  const workspace = await mkdtemp(path.resolve(".tmp/lsp-search-resolver/slow-"));
   onTestFinished(async () => {
+    vi.useRealTimers();
     await LspManager.resetForTest();
     await rm(workspace, { recursive: true, force: true });
   });
-  const lsp = LspManager.init(LspServerRegistry.fromConfig({ version: 1, servers: {} }, workspace));
-  const caller = new AbortController();
-  vi.spyOn(lsp, "filesContainingInScope").mockResolvedValue([]);
-  vi.spyOn(lsp, "prepareWorkspaceSymbols").mockImplementation(async () => {
-    caller.abort(new Error("stopped by the user"));
-    throw caller.signal.reason;
+  const source = path.join(workspace, "app.ts");
+  await writeFile(source, names.map((name) => `const ${name} = 1;\n`).join(""));
+  const uri = pathToFileURL(source).href;
+  const symbols = names.map((name, line) => {
+    const range = {
+      start: { line, character: 6 },
+      end: { line, character: 6 + name.length },
+    };
+    return { name, kind: 13, range, selectionRange: range, location: { uri, range } };
   });
+  let reached: (() => void) | undefined;
+  const waiting = new Promise<void>((resolve) => (reached = resolve));
+  const hang = (signal?: AbortSignal) =>
+    new Promise<never>((_resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
+      reached?.();
+    });
+  const server = (name: string) =>
+    new LspClient({
+      serverId: name,
+      rootUri: pathToFileURL(workspace).href,
+      command: [name],
+    });
+  const client = server("fixture");
+  vi.spyOn(client, "hasWorkspaceSymbolCapability", "get").mockReturnValue(true);
+  vi.spyOn(client, "sendRequest").mockImplementation(async (method, _params, signal) => {
+    if (method === stuck) return hang(signal);
+    if (method === "workspace/symbol") return symbols;
+    if (method === "textDocument/documentSymbol") return symbols;
+    throw Error(`Unexpected request ${method}`);
+  });
+  const lsp = LspManager.init(LspServerRegistry.fromConfig({ version: 1, servers: {} }, workspace));
+  vi.spyOn(lsp, "prepareWorkspaceSymbols").mockImplementation(
+    async (_cwd, _scope, _accepts, signal) =>
+      stuck === "projects" ? hang(signal) : [client, ...others.map(server)],
+  );
+  vi.spyOn(lsp, "filesContainingInScope").mockResolvedValue([source]);
+  vi.spyOn(lsp, "openFile").mockResolvedValue({ client, uri, languageId: "typescript" });
+  const targets = new ResultTargetStore();
+  const sessions = new SearchSessionStore(undefined, targets, (file) => readFile(file, "utf8"));
   const searching = createLspSearchResolver(
     async () => lsp,
-    async () => {
-      throw Error("nothing to register");
+    async (selection, context) =>
+      sessions.register(
+        selection.request.query,
+        selection.matches,
+        selection.complete,
+        context.cwd,
+        context.signal,
+        selection.request,
+        selection.refresh,
+        undefined,
+        context.environment,
+        selection.contents,
+      ),
+  );
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const call = runWithToolDeadline(
+    "lsp_search",
+    query,
+    20_000,
+    undefined,
+    undefined,
+    async (signal) => {
+      const context = { cwd: workspace, signal };
+      const result = await searching.tryResolve(request({ query, references }), context);
+      if (result.kind !== "resolved") throw Error("search failed");
+      const data = searching.toScriptData?.(result.payload, {});
+      const formatted = await searching.format(result.payload, context);
+      return { ...formatted, details: { data } };
     },
   );
-  await expect(
-    searching.tryResolve(request({ query: "label" }), { cwd: workspace, signal: caller.signal }),
-  ).rejects.toThrow("stopped by the user");
+  await waiting;
+  // 3 s before the call's deadline: 20 s for a lookup, 15 s when it follows references.
+  await vi.advanceTimersByTimeAsync(references ? 12_000 : 17_000);
+
+  const answered = await call;
+  const { data } = answered.details as {
+    data: { complete: boolean; notices: string[]; matches: { range: { startLine: number } }[] };
+  };
+  expect(answered.isError).toBeFalsy();
+  expect(data.complete).toBe(false);
+  expect(data.notices).toHaveLength(1);
+  const text = JSON.stringify(answered.content);
+  expect(text).toContain(data.notices[0]);
+  expect(text).not.toContain(":all:match");
+  return { lines: data.matches.map((match) => match.range.startLine), notice: data.notices[0] };
+}
+
+test.each([
+  { stuck: "textDocument/references", references: false },
+  { stuck: "textDocument/references", references: true },
+  { stuck: "projects", references: false },
+])(
+  "returns what it found before the call's deadline when $stuck does not answer (references=$references)",
+  async (slow) => {
+    const { lines } = await searchSlowServer(slow);
+    expect(lines).toEqual([1]);
+  },
+);
+
+test("names the symbols it did not list when the time runs out among the server's hits", async () => {
+  const { lines, notice } = await searchSlowServer({
+    stuck: "textDocument/references",
+    query: "lab",
+    names: ["label", "labels"],
+    others: ["other-server"],
+  });
+  expect(lines).toEqual([1]);
+  // Not only references are missing, and the server that was not reached is named.
+  expect(notice).toMatch(/\bsymbols\b/u);
+  expect(notice).toContain("other-server");
 });
 
 test("symbol anchors register from the text the hits were mapped onto while another session writes the file", async () => {

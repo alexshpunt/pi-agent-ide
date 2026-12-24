@@ -456,12 +456,18 @@ async function searchSymbolsOnce(
         "LSP symbol search is unavailable: no provider supports workspace/symbol in this scope.",
       );
     for (const client of scan?.declarations.keys() ?? []) clients.add(client);
-    for (const client of clients) {
+    const asked = [...clients];
+    for (const [position, client] of asked.entries()) {
       const typescript = hasTypeScriptProjectQueries(client);
+      // The servers after this one have not been asked yet, so their index is unsearched too.
+      const later = new Set(asked.slice(position + 1).map((other) => other.commandName));
+      const rest = later.size > 0 ? `the symbol index of ${[...later].join(", ")}, ` : "";
+      pending = `${rest}the workspace symbol index and references (the language server was still loading)`;
       signal?.throwIfAborted();
-      pending = "the workspace symbol index and references (the language server was still loading)";
       const indexed = await requestWorkspaceSymbols(client, query, Number.MAX_SAFE_INTEGER, signal);
-      pending = "some references";
+      // Until the loop over them ends, symbols of this index are in neither the result nor its
+      // references.
+      pending = `${rest}some of the symbols the server found, and references`;
       // Count the raw reply. Candidates omitted here could have had declarations or references
       // inside the scope. The exact-name scan cannot recover all of the server's fuzzy matches.
       const candidateLimit = client.workspaceSymbolCandidateLimit;
