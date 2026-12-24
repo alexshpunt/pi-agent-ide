@@ -35,7 +35,7 @@ export class Refused extends Error {}
 /** Applies a V4A diff to the issue description on Linear's side, or throws `Refused`. */
 export type PatchDescription = (issueId: string, diff: string) => Promise<void>;
 
-/** The description as `UpdateIssue` holds it, or undefined when Linear no longer serves that form. */
+/** The description as `UpdateIssue` holds it, or undefined when Linear does not serve that form. */
 export type StoredDescription = (issueId: string) => Promise<string | undefined>;
 
 export interface WriteContext {
@@ -257,8 +257,18 @@ interface Step {
   run: () => Promise<unknown>;
 }
 
+/** Inputs the old operation refused together, because one would silently overwrite the other. */
+const EXCLUSIVE_INPUTS = [
+  ["patch", "description"],
+  ["labels", "addLabels"],
+  ["labels", "removeLabels"],
+] as const;
+
 const saveIssue: WriteHandler = async ({ api, patchDescription, storedDescription }, input) => {
   if (!accepts(input, SAVE_ISSUE_KEYS)) return undefined;
+  for (const [first, second] of EXCLUSIVE_INPUTS)
+    if (input[first] !== undefined && input[second] !== undefined)
+      throw new Refused(`Error: \`${first}\` cannot be combined with \`${second}\`.`);
   const id = given(input.id);
   const current = id ? await currentIssue(api, id, input) : undefined;
   const teamName = given(input.team);
@@ -407,6 +417,11 @@ const saveIssue: WriteHandler = async ({ api, patchDescription, storedDescriptio
     }
   }
   await references.resolve(api);
+  const movesTeam = current && fields.teamId !== undefined && fields.teamId !== current.teamId;
+  if (movesTeam && (input.addLabels !== undefined || input.removeLabels !== undefined))
+    throw new Refused(
+      "Error: `addLabels` and `removeLabels` cannot be combined with a team change.",
+    );
 
   // The description edit goes first: when it no longer matches, nothing else is written either.
   let patched = false;
@@ -531,11 +546,14 @@ function relationChanges(
       what,
       run: () => create(api, "issueRelation", "id", { type, issueId: from, relatedIssueId: to }),
     });
-  if (input.duplicateOf === null)
+  // An issue is a duplicate of at most one issue: a new target, or null, drops the old one.
+  if (input.duplicateOf !== undefined) {
+    const kept = relations.find((relation) => relation.key === "duplicateOf")?.id;
     remove(
-      "removal of duplicateOf",
-      existing.filter((relation) => relation.kind === "duplicateOf"),
+      "removal of the previous duplicateOf",
+      existing.filter((relation) => relation.kind === "duplicateOf" && relation.other.id !== kept),
     );
+  }
   for (const { key, name, id } of relations) {
     const removal = key.startsWith("remove");
     const kind = removal ? `${key.charAt(6).toLowerCase()}${key.slice(7)}` : key;

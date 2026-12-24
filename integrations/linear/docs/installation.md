@@ -83,7 +83,7 @@ Linear's MCP server no longer lists the older operations that this extension was
 | Personal API key, own app or App identity | Public GraphQL API. A partial description edit (`patch`) also needs the MCP operation `UpdateIssue`; a full description replacement does not.                                                                     | MCP operations, as before. When Linear removes one, that resource fails with an error and writes nothing. |
 | OAuth → MCP                               | MCP operations. When Linear removes one, it fails and the error says to add an API key or an own OAuth app. Once the workspace operation is removed, resources stop loading and a new sign-in of this kind fails. | MCP operations, as before. When Linear removes one, that resource fails with an error and writes nothing. |
 
-Use an API key or your own OAuth app to keep working when the older operations are removed.
+Use an API key or your own OAuth app to keep working when the older operations are removed. A setup configured only through environment variables, without a saved `/linear` connection, keeps using the MCP operations like OAuth → MCP.
 
 For an already installed App, choose **Connect installed App**. AXI verifies the existing local App token and saves a named connection without opening a browser, exchanging tokens or changing grants. It retains the token's expiry; unreported scopes remain unknown. The local cache is unchanged, and the connection is selected only in this chat. Your default stays unchanged. If no usable cached token exists, import an existing App access token with `/linear token` through the private prompt. Do not revoke or reinstall the App to connect it.
 

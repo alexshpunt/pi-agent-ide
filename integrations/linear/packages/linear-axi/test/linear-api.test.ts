@@ -263,6 +263,43 @@ void test("a connection without API access stays on the old operations and says 
   assert.equal(api.oldCalls.length, 1);
 });
 
+void test("inputs that would overwrite each other refuse the save before any request", async () => {
+  const api = connect(() => assert.fail("no API request"));
+  for (const input of [
+    { id: "ABC-1", description: "New", patch: [{ op: "append", text: "!" }] },
+    { id: "ABC-1", labels: ["Bug"], addLabels: ["Docs"] },
+  ])
+    assert.equal((await api.call("save_issue", input)).isError, true);
+});
+
+void test("a new duplicateOf replaces the previous one", async () => {
+  const previous = { id: "i2", identifier: "ABC-2", title: "Old target" };
+  const api = connect((request) => {
+    if (request.name === "LinearCurrent")
+      return {
+        issue: {
+          ...storedIssue,
+          relations: { nodes: [{ id: "r1", type: "duplicate", relatedIssue: previous }] },
+          inverseRelations: { nodes: [] },
+        },
+      };
+    if (request.name === "LinearReferences")
+      return { r0: { nodes: [{ id: "i3", identifier: "ABC-3" }] } };
+    if (request.name === "LinearChange") return { issueRelationDelete: { success: true } };
+    if (request.name === "LinearCreate")
+      return { issueRelationCreate: { success: true, issueRelation: { id: "r2" } } };
+    return { issue: storedIssue };
+  });
+
+  await api.call("save_issue", { id: "ABC-1", duplicateOf: "ABC-3" });
+
+  const writes = api.requests.filter((request) => request.query.startsWith("mutation"));
+  assert.deepEqual(
+    writes.map((request) => /issueRelation\w+/u.exec(request.query)?.[0]),
+    ["issueRelationDelete", "issueRelationCreate"],
+  );
+});
+
 const settleCases = [
   { title: "the lost create landed", settle: { comment: { id: "c9", body: "Hi" } } },
   { title: "Linear answered without creating", answer: failed, settle: missing("Comment") },
@@ -366,7 +403,9 @@ void test("a patch on a line with a mention is diffed against the content that h
           {
             type: "text",
             text:
-              name === "get_issue" ? JSON.stringify({ description: `See ${tag} today.` }) : "{}",
+              name === "RetrieveEntities"
+                ? JSON.stringify({ entities: [{ description: `See ${tag} today.` }] })
+                : "{}",
           },
         ],
       }),

@@ -2,6 +2,7 @@
 import { mcpToolFailure } from "#axi/lib/mcp-error.ts";
 import { ResourceOperationFailure, resourceOperationFailure } from "#axi/lib/resource-failure.ts";
 import {
+  asArrayOfUnknown,
   asRecord,
   type InputRecord,
   type McpClientLike,
@@ -138,9 +139,15 @@ export class LinearApiClient implements McpClientLike {
 
   private async storedDescription(issueId: string): Promise<string | undefined> {
     try {
-      const result = await this.options.mcp.callTool("get_issue", { id: issueId });
+      const result = await this.options.mcp.callTool("RetrieveEntities", {
+        entities: [{ type: "Issue", id: issueId }],
+        selectByType: { Issue: { description: true } },
+      });
       if (result.isError) return undefined;
-      const issue = asRecord(JSON.parse(result.content?.[0]?.text ?? "null"));
+      const data = asRecord(
+        result.structuredContent ?? JSON.parse(result.content?.[0]?.text ?? "null"),
+      );
+      const issue = asRecord(asArrayOfUnknown(data?.entities)?.at(0));
       return typeof issue?.description === "string" ? issue.description : undefined;
     } catch (error) {
       if (dropped(error)) return undefined;
