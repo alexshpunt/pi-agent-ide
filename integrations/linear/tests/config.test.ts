@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { backendCli } from "#linear/backend.mjs";
 import { axiPath } from "#linear/config.ts";
 
 let directory: string;
@@ -51,10 +52,24 @@ test("missing configurations use the package CLI from an unrelated project witho
   vi.stubEnv("PATH", "");
   const executable = await axiPath(cwd);
   expect(path.isAbsolute(executable)).toBe(true);
-  expect(executable).toMatch(/[\\/]dist[\\/]bin\.js$/u);
   expect(await realpath(executable)).toBe(
-    await realpath(fileURLToPath(import.meta.resolve("#linear-axi/dist/bin.js"))),
+    await realpath(fileURLToPath(import.meta.resolve("#linear-axi/src/bin.ts"))),
   );
+});
+
+test("a working copy runs the backend's source beside a stale build, an installed package its build", async () => {
+  const layout = async (name: string, files: readonly string[]) => {
+    const backend = path.join(directory, name);
+    for (const file of files) {
+      await mkdir(path.dirname(path.join(backend, file)), { recursive: true });
+      await writeFile(path.join(backend, file), "");
+    }
+    return backend;
+  };
+  const checkout = await layout("checkout", ["src/bin.ts", "dist/bin.js"]);
+  const installed = await layout("node_modules/@nikolauska/linear-axi", ["dist/bin.js"]);
+  expect(backendCli(checkout)).toBe(path.join(checkout, "src/bin.ts"));
+  expect(backendCli(installed)).toBe(path.join(installed, "dist/bin.js"));
 });
 
 test("an explicit PATH command is not converted to a local filename", async () => {

@@ -26,6 +26,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { NODE_SCRIPT, backendCli } from "./backend.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const COMMAND_TIMEOUT_MS = 30_000;
 const LOGIN_TIMEOUT_MS = 300_000; // AXI's own maximum for a listening login
@@ -56,19 +58,23 @@ function backend(ctx) {
   }
   let executable = configured;
   if (!executable) {
+    let directory;
     try {
-      executable = createRequire(import.meta.url).resolve("@nikolauska/linear-axi/dist/bin.js");
+      directory = path.dirname(
+        createRequire(import.meta.url).resolve("@nikolauska/linear-axi/package.json"),
+      );
     } catch {
-      const inTree = path.join(path.dirname(HERE), "packages", "linear-axi", "dist", "bin.js");
-      if (existsSync(inTree)) executable = inTree;
+      directory = path.join(path.dirname(HERE), "packages", "linear-axi");
     }
+    const cli = backendCli(directory);
+    if (existsSync(cli)) executable = cli;
   }
   if (!executable)
     throw new SettingsError(
       "EXTENSION_UNAVAILABLE",
       "The Linear command line is not installed on this machine.",
     );
-  return /\.[cm]?js$/u.test(executable)
+  return NODE_SCRIPT.test(executable)
     ? { command: process.execPath, prefix: [executable] }
     : { command: executable, prefix: [] };
 }

@@ -17,7 +17,7 @@ import { appendFileSync, unlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { createInterface } from "node:readline";
 const endpoint = process.argv[3];
-appendFileSync(new URL("./worker-started", import.meta.url), process.pid + "\n");
+appendFileSync(process.env.LINEAR_TEST_WORKER_STARTED, process.pid + "\n");
 const serve = (socket) => {
   const requests = new Map();
   const reply = (value) => socket.write(JSON.stringify(value) + "\n");
@@ -57,6 +57,8 @@ beforeEach(async () => {
   await mkdir(path.join(cwd, ".pi"));
   await mkdir(path.join(cwd, "dist"));
   bin = path.join(cwd, "dist", "bin.js");
+  // Outside the backend's folders: a file a worker writes there would change a source version.
+  vi.stubEnv("LINEAR_TEST_WORKER_STARTED", path.join(cwd, "worker-started"));
   // The one-process path prints its own marker, so a fallback is visible.
   await writeFile(
     bin,
@@ -67,7 +69,7 @@ beforeEach(async () => {
 });
 /** Process ids of every stand-in worker started for the current test, oldest first. */
 const startedWorkers = async (): Promise<number[]> =>
-  (await readFile(path.join(cwd, "dist", "worker-started"), "utf8").catch(() => ""))
+  (await readFile(path.join(cwd, "worker-started"), "utf8").catch(() => ""))
     .split("\n")
     .filter(Boolean)
     .map(Number);
@@ -187,6 +189,24 @@ test("a rebuilt worker script takes over from the next command", async () => {
   await utimes(path.join(cwd, "dist", "worker.js"), later, later);
   const after = await echo();
   expect(after.pid).not.toBe(before.pid);
+});
+
+test("a backend run from source gets a new worker when a file the worker loads changes", async () => {
+  const source = path.join(cwd, "src");
+  await mkdir(path.join(source, "lib"), { recursive: true });
+  await writeFile(path.join(cwd, "package.json"), '{ "type": "module" }\n');
+  await writeFile(path.join(source, "bin.ts"), 'process.stdout.write("spawned\\n");\n');
+  await writeFile(path.join(source, "worker.ts"), worker);
+  await writeFile(path.join(source, "lib", "helper.ts"), "export const version = 1;\n");
+  await writeFile(
+    path.join(cwd, ".pi", "linear.json"),
+    JSON.stringify({ axiPath: path.join(source, "bin.ts") }),
+  );
+
+  const before = await echo();
+  expect((await echo()).pid).toBe(before.pid);
+  await writeFile(path.join(source, "lib", "helper.ts"), "export const version = 2;\n");
+  expect((await echo()).pid).not.toBe(before.pid);
 });
 
 test("a worker script that cannot serve falls back to the CLI and is not retried at once", async () => {

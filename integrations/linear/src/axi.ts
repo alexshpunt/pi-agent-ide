@@ -6,6 +6,7 @@ import { decode } from "@toon-format/toon-v4";
 
 import { runAxiWorker, type AxiWorkerOutput } from "./axi-worker.ts";
 import { axiPath } from "./config.ts";
+import { NODE_SCRIPT } from "./backend.mjs";
 import { isDocumentId, parseDocumentUrl, parseIssueUrl } from "./urls.ts";
 
 /** Issue fields returned by the full AXI issue view. */
@@ -247,7 +248,7 @@ export async function runAxi(
 ): Promise<string> {
   signal?.throwIfAborted();
   const executable = await axiPath(cwd);
-  const javascript = /\.[cm]?js$/u.test(executable);
+  const javascript = NODE_SCRIPT.test(executable);
   const epoch = currentLinearAuthEpoch();
   const connectionId = currentLinearConnectionId();
   const environment: NodeJS.ProcessEnv = { ...process.env, LINEAR_USAGE_SOURCE: usageSource };

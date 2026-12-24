@@ -27,7 +27,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { unlinkSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
-import { dirname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { Readable, type Writable } from "node:stream";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -60,7 +60,8 @@ let commands = 0;
 let lastActivity = Date.now();
 
 // Commands resolve their own executable path for display; report the CLI, not the worker.
-process.argv[1] = join(dirname(fileURLToPath(import.meta.url)), "bin.js");
+const self = fileURLToPath(import.meta.url);
+process.argv[1] = join(dirname(self), `bin${extname(self)}`);
 configureNetwork();
 
 // Every request made while a command runs carries that command's cancellation signal, so a

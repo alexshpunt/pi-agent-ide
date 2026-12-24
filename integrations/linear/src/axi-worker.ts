@@ -1,12 +1,13 @@
 import { spawn } from "node:child_process";
 import { connect, type Socket } from "node:net";
-import { stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { workerEndpoint } from "./axi-worker-endpoint.ts";
+import { workerDirectory, workerEndpoint } from "./axi-worker-endpoint.ts";
+import { NODE_SCRIPT } from "./backend.mjs";
 
 /**
- * Client for the backend's shared `worker.js`, which runs AXI commands in one process.
+ * Client for the backend's shared worker script, which runs AXI commands in one process.
  *
  * Starting `linear-axi` costs about a second of module loading per command, and one typed
  * Write runs several commands. One worker per machine and backend version keeps the modules
@@ -197,13 +198,36 @@ class Connection {
   }
 }
 
-/** The backend's worker script and its build version, when the backend ships one. */
+/**
+ * The version of the code a worker script runs. A build is one file. Run from source, the worker
+ * loads the modules beside it and reads the package manifest, so a change of any of them is
+ * another version. Stats only: every command of every Pi computes it.
+ */
+async function codeVersion(script: string): Promise<string> {
+  const files = [script];
+  if (path.extname(script) === ".ts") {
+    const source = path.dirname(script);
+    const entries = await readdir(source, { recursive: true, withFileTypes: true });
+    files.push(path.join(path.dirname(source), "package.json"));
+    for (const entry of entries)
+      if (entry.isFile()) files.push(path.join(entry.parentPath, entry.name));
+  }
+  const versions = await Promise.all(
+    files.sort().map(async (file) => {
+      const info = await stat(file);
+      return `${file}:${info.mtimeMs}:${info.size}`;
+    }),
+  );
+  return versions.join("\n");
+}
+
+/** The backend's worker script and its code version, when the backend ships one. */
 async function workerScript(executable: string): Promise<WorkerScript | undefined> {
-  if (!/\.[cm]?js$/u.test(executable)) return undefined;
-  const script = path.join(path.dirname(executable), "worker.js");
+  if (!NODE_SCRIPT.test(executable)) return undefined;
+  const script = path.join(path.dirname(executable), `worker${path.extname(executable)}`);
   try {
-    const info = await stat(script);
-    return info.isFile() ? { path: script, version: `${info.mtimeMs}:${info.size}` } : undefined;
+    if (!(await stat(script)).isFile()) return undefined;
+    return { path: script, version: await codeVersion(script) };
   } catch {
     return undefined;
   }
@@ -230,6 +254,10 @@ async function reachWorker(endpoint: string, script: WorkerScript): Promise<Sock
   const environment = { ...process.env };
   delete environment.LINEAR_AXI_AUTH_EPOCH;
   delete environment.LINEAR_AXI_CONNECTION_ID;
+  // Run from source, a start strips the types of every module, which Node's compile cache keeps
+  // for the next one. The cache holds code this user runs, so it lives in the private directory.
+  const directory = await workerDirectory();
+  if (directory) environment.NODE_COMPILE_CACHE ??= path.join(directory, "compile-cache");
   // The worker belongs to the machine, not to this Pi: its own session, no inherited pipes.
   // stderr is discarded like the one-shot path: it may contain a credential.
   const child = spawn(process.execPath, [script.path, "--listen", endpoint], {
