@@ -435,7 +435,7 @@ async function searchSymbolsOnce(
             ...(signal && { signal }),
           });
     coverages.push(scan?.coverage);
-    pending = "the workspace symbol index and references: the language server was still loading";
+    pending = "the workspace symbol index and references (the language server was still loading)";
     const clients = new Set(
       (
         await Promise.all(
@@ -459,7 +459,7 @@ async function searchSymbolsOnce(
     for (const client of clients) {
       const typescript = hasTypeScriptProjectQueries(client);
       signal?.throwIfAborted();
-      pending = "the workspace symbol index and references: the language server was still loading";
+      pending = "the workspace symbol index and references (the language server was still loading)";
       const indexed = await requestWorkspaceSymbols(client, query, Number.MAX_SAFE_INTEGER, signal);
       pending = "some references";
       // Count the raw reply. Candidates omitted here could have had declarations or references
