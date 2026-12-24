@@ -83,6 +83,7 @@ import {
  * @property {Map<string, SessionDocument>} documents
  * @property {Set<CancellationTokenSource>} requests
  * @property {number} holds Operations of the session that hold the server.
+ * @property {boolean} starting Attached, and not yet initialized with the server.
  */
 
 /**
@@ -463,7 +464,7 @@ async function withAdmissionLock(action) {
 function isBusy() {
   if (server !== undefined && running === undefined) return true;
   if (inFlight > 0) return true;
-  for (const session of sessions) if (session.holds > 0) return true;
+  for (const session of sessions) if (session.starting || session.holds > 0) return true;
   for (const document of documents.values()) if (document.holders.size > 0) return true;
   return false;
 }
@@ -828,7 +829,14 @@ function openSession(socket, started) {
     new StreamMessageWriter(socket),
   );
   /** @type {Session} */
-  const session = { socket, connection, documents: new Map(), requests: new Set(), holds: 0 };
+  const session = {
+    socket,
+    connection,
+    documents: new Map(),
+    requests: new Set(),
+    holds: 0,
+    starting: true,
+  };
   sessions.add(session);
   connection.onError(() => void 0);
   connection.onClose(() => detach(session));
@@ -854,7 +862,10 @@ function openSession(socket, started) {
     markActive();
   });
   // The host initialized the server and serves settings itself.
-  connection.onNotification("initialized", () => void 0);
+  connection.onNotification("initialized", () => {
+    session.starting = false;
+    markActive();
+  });
   connection.onNotification("workspace/didChangeConfiguration", () => void 0);
   connection.onNotification(
     "textDocument/didOpen",

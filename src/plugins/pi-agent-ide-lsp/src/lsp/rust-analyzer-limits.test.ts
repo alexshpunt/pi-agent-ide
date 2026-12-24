@@ -220,6 +220,27 @@ test("a search keeps its server when another search asks for the only slot", asy
   expect((await other)?.hits.length).toBeGreaterThan(0);
 });
 
+test("a search keeps its server when another search asks for the slot while it starts", async () => {
+  const { search, separately } = await oneSlotSearches();
+  // eslint-disable-next-line typescript/unbound-method -- called with the registry below
+  const attach = LspSharedServers.prototype.attach;
+  let other: ReturnType<typeof search> | undefined;
+  vi.spyOn(LspSharedServers.prototype, "attach").mockImplementationOnce(async function (
+    this: LspSharedServers,
+    request,
+  ) {
+    const stream = await attach.call(this, request);
+    // The other search asks for the slot before this session initialized with the server.
+    other = separately();
+    other.catch(() => void 0);
+    await Promise.race([other, new Promise((resolve) => setTimeout(resolve, 1500))]);
+    return stream;
+  });
+
+  expect((await search("a")).hits.length).toBeGreaterThan(0);
+  expect((await other)?.hits.length).toBeGreaterThan(0);
+});
+
 test("a search starts its server again when it stopped before the search could hold it", async () => {
   const { search, separately } = await oneSlotSearches();
   // eslint-disable-next-line typescript/unbound-method -- called with the client below
