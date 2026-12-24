@@ -151,6 +151,8 @@ void test("several named keys can be added without logout and a failed addition 
     });
     assert.notEqual(a.connectionId, b.connectionId);
     assert.equal(await f.manager.authorization(), "key-b");
+    // The selected profile decides whether requests go to the public API.
+    assert.equal(await f.manager.usesNativeApi(), true);
     await assert.rejects(
       f.manager.importCredential({ type: "api-key", token: "bad-key", name: "Invalid" }),
       /LINEAR_AUTH_INVALID_CREDENTIAL/,
