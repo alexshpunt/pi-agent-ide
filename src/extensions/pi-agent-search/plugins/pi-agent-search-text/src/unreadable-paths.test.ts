@@ -4,6 +4,7 @@ import { searchDataSchema } from "pi-agent-search/api/search";
 import { Value } from "typebox/value";
 import { expect, onTestFinished, test } from "vitest";
 
+import { searchFuzzy } from "#src/fuzzy-search.ts";
 import { createFileResolver } from "#src/resolvers.ts";
 import { searchText } from "#src/search-backend.ts";
 import { createSearchRecipe, runSearchRecipe } from "#src/search-recipe.ts";
@@ -82,6 +83,14 @@ test("a text search beside missing paths returns the rest and is not complete", 
   expect(result.matches.map((match) => path.relative(cwd, match.source))).toEqual(["open/kept.ts"]);
   expect(result.complete).toBe(false);
   expect(result.notices.join("\n")).toMatch(/absent.*gone/u);
+});
+
+test("possible names are found in listed paths written with a leading @", async () => {
+  const cwd = await workspace();
+
+  const result = await searchFuzzy({ query: "cosnt", paths: ["@open", "@absent"] }, cwd);
+
+  expect(result?.candidates.map((candidate) => candidate.identifier)).toContain("const");
 });
 
 test("a closed folder and a file without read permission are named", async (context) => {

@@ -153,14 +153,8 @@ export async function searchText(
 
   assertSupportedPattern(request);
 
-  // Only local requested paths are checked here; an owner reads its own.
-  const readable = (roots: readonly string[]) =>
-    environment === undefined && !cwd.includes("://")
-      ? readableRoots(roots, (root) => path.resolve(cwd, stripFilePrefix(root)), cwd, "content")
-      : Promise.resolve({ roots, unreadable: undefined });
-
   if (request.paths !== undefined) {
-    const { roots, unreadable } = await readable(request.paths);
+    const { roots, unreadable } = await readableTextRoots(request.paths, cwd, environment);
     const result = await searchEachPath(
       roots,
       budget,
@@ -179,7 +173,7 @@ export async function searchText(
     return { ...result, ...(merged === undefined ? {} : { unreadable: merged }) };
   }
   // One path that cannot be read fails the search.
-  if (request.path !== undefined) await readable([request.path]);
+  if (request.path !== undefined) await readableTextRoots([request.path], cwd, environment);
 
   if (request.condition !== undefined)
     return searchBoolean(
@@ -188,6 +182,16 @@ export async function searchText(
       signal,
     );
   return searchPattern(request, cwd, signal, undefined, budget, environment, observe);
+}
+
+/** The requested paths a text search can read. Only local ones are checked: an owner reads its own. */
+export async function readableTextRoots(
+  roots: readonly string[],
+  cwd: string,
+  environment?: SearchEnvironment,
+) {
+  if (environment !== undefined || cwd.includes("://")) return { roots, unreadable: undefined };
+  return readableRoots(roots, (root) => path.resolve(cwd, stripFilePrefix(root)), cwd, "content");
 }
 
 /**

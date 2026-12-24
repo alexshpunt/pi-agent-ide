@@ -589,6 +589,7 @@ function lineIndexAt(starts: readonly number[], offset: number): number {
   }
   return low;
 }
+
 /**
  * ast-grep reports a missing path only on stderr and still exits as for no matches, so the local
  * paths a search asks for are checked before it runs. `paths` is the listed ones that can be read.
