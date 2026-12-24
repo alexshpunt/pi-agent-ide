@@ -14,6 +14,13 @@ export const SHARED_SERVER_PROTOCOL = 5;
  * limit, and closes the session next. The parameters name the reason.
  */
 export const SHARED_SERVER_STOPPED = "pi/sharedServerStopped";
+/**
+ * Request of a session whose operation uses the server: until the matching release, the host
+ * does not stop it to free a slot or memory. The reply confirms the hold; a host that is already
+ * stopping refuses it or closes the connection.
+ */
+export const SHARED_SERVER_HOLD = "pi/holdServer";
+export const SHARED_SERVER_RELEASE = "pi/releaseServer";
 
 /** Error code of an attach that waited for a free slot in vain. */
 export const SHARED_SERVER_LIMIT = "SERVER_LIMIT";

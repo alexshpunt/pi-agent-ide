@@ -48,7 +48,8 @@ test("three Pi sessions never run more than two rust-analyzer servers at once", 
 
     for (const outcome of outcomes) {
       // Each request found `label`, including those of a server that another session evicted.
-      expect(outcome.served).toBe(ROUNDS);
+      // The message is the script's result with every failed call.
+      expect(outcome.served, outcome.report).toBe(ROUNDS);
       for (const live of outcome.counts) expect(live).toBeLessThanOrEqual(MAX_INSTANCES);
     }
     const starts = (await readFile(startLog, "utf8")).trim().split("\n").length;
@@ -63,7 +64,7 @@ async function withSession(
   id: string,
   executable: string,
   tmp: string,
-): Promise<{ served: number; counts: number[] }> {
+): Promise<{ served: number; counts: number[]; report: string }> {
   return withTempWorkspace(async (cwd) => {
     await enableNativeCodemode(cwd);
     await writeFile(path.join(cwd, "note.ts"), 'const label = "café";\n');
@@ -120,9 +121,20 @@ text("served=" + served + ";counts=" + counts.join(","));`,
       ],
     }).run("Search for label three times.");
     const result = getToolResultText(run, callId);
-    expect(getToolExecution(run, callId).isError, result).toBe(false);
+    const execution = getToolExecution(run, callId);
+    expect(execution.isError, result).toBe(false);
     const match = /served=(\d+);counts=([\d,]+)/u.exec(result);
     expect(match, result).not.toBeNull();
-    return { served: Number(match?.[1]), counts: (match?.[2] ?? "").split(",").map(Number) };
+    // A failed `lsp_search` resolves to null in the script; its error is only in the call record.
+    const { details } = execution.result as {
+      details: { calls: { name: string; status: string; error?: string }[] };
+    };
+    const { calls } = details;
+    const failed = calls.filter((call) => call.status !== "ok");
+    return {
+      served: Number(match?.[1]),
+      counts: (match?.[2] ?? "").split(",").map(Number),
+      report: `session ${index}: ${result}\nfailed calls: ${JSON.stringify(failed)}`,
+    };
   });
 }

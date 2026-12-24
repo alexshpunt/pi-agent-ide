@@ -28,8 +28,10 @@ import {
   configurationItems,
   LspFileWatchers,
   SHARED_DIAGNOSTICS_SUPERSEDED,
+  SHARED_SERVER_HOLD,
   SHARED_SERVER_LIMIT,
   SHARED_SERVER_PROTOCOL,
+  SHARED_SERVER_RELEASE,
   SHARED_SERVER_STOPPED,
   SHARED_SOURCE_CHANGED,
 } from "./server-request-handlers.mjs";
@@ -80,6 +82,7 @@ import {
  * @property {import("vscode-jsonrpc/node").MessageConnection} connection
  * @property {Map<string, SessionDocument>} documents
  * @property {Set<CancellationTokenSource>} requests
+ * @property {number} holds Operations of the session that hold the server.
  */
 
 /**
@@ -460,6 +463,7 @@ async function withAdmissionLock(action) {
 function isBusy() {
   if (server !== undefined && running === undefined) return true;
   if (inFlight > 0) return true;
+  for (const session of sessions) if (session.holds > 0) return true;
   for (const document of documents.values()) if (document.holders.size > 0) return true;
   return false;
 }
@@ -824,7 +828,7 @@ function openSession(socket, started) {
     new StreamMessageWriter(socket),
   );
   /** @type {Session} */
-  const session = { socket, connection, documents: new Map(), requests: new Set() };
+  const session = { socket, connection, documents: new Map(), requests: new Set(), holds: 0 };
   sessions.add(session);
   connection.onError(() => void 0);
   connection.onClose(() => detach(session));
@@ -837,6 +841,17 @@ function openSession(socket, started) {
   });
   connection.onNotification("exit", () => {
     socket.end();
+  });
+  connection.onRequest(SHARED_SERVER_HOLD, () => {
+    // This host already decided to stop: the session must attach to a new server.
+    if (stopping) throw new Error("The language server stops.");
+    session.holds++;
+    markActive();
+    return null;
+  });
+  connection.onNotification(SHARED_SERVER_RELEASE, () => {
+    session.holds = Math.max(0, session.holds - 1);
+    markActive();
   });
   // The host initialized the server and serves settings itself.
   connection.onNotification("initialized", () => void 0);

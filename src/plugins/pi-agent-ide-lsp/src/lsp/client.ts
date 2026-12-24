@@ -23,6 +23,8 @@ import { LspFileWatchers, type LspFileWatcherSubscriptions } from "./file-watche
 import {
   configurationItems,
   SHARED_DIAGNOSTICS_SUPERSEDED,
+  SHARED_SERVER_HOLD,
+  SHARED_SERVER_RELEASE,
   SHARED_SERVER_STOPPED,
   SHARED_SOURCE_CHANGED,
 } from "./server-request-handlers.mjs";
@@ -55,6 +57,13 @@ export interface LspPulledDiagnosticReport {
   readonly version: number;
   readonly resultId: string;
   readonly diagnostics: readonly LspDiagnostic[];
+}
+
+/** A confirmed hold on a client's server. */
+export interface ServerHold {
+  /** Whether the hold still covers the client's connection; a restart ends it. */
+  current(): boolean;
+  release(): void;
 }
 
 /**
@@ -791,6 +800,36 @@ export class LspClient {
       // The shared host is optional: an own process gives the same results.
       return undefined;
     }
+  }
+
+  /**
+   * Keep a shared server from being stopped for another session's slot while an operation uses
+   * it; an own process needs no hold. Undefined: the host stopped the server before it could be
+   * held, and this client is no longer ready.
+   */
+  async hold(signal?: AbortSignal): Promise<ServerHold | undefined> {
+    const server = this._sharedServer;
+    if (server === null) return { current: () => true, release: () => void 0 };
+    const connection = this._connection;
+    if (connection !== null && this.ready) {
+      const release = () => {
+        if (this._connection !== connection) return;
+        void connection.sendNotification(SHARED_SERVER_RELEASE).catch(() => void 0);
+      };
+      const held = connection.sendRequest(SHARED_SERVER_HOLD);
+      try {
+        await waitWithSignal(held, signal);
+        return { current: () => this._connection === connection, release };
+      } catch {
+        // A cancelled caller must not leave the hold the host may still confirm.
+        if (signal?.aborted) void held.then(release, () => void 0);
+        signal?.throwIfAborted();
+      }
+    }
+    // The host is stopping. The disconnect marks this client for a restart, and the host's
+    // reason arrives before it.
+    await waitWithSignal(server.completion, signal);
+    return undefined;
   }
 
   /** Restart the idle period; requests and open operations keep the server busy. */
