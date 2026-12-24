@@ -26,6 +26,32 @@ function excerpt(content: string, at: number, length: number): string {
   return `"…${before}«${content.slice(at, at + length)}»${after}…"`.replaceAll("\n", "\\n");
 }
 
+const MENTION_LINK = /\]\(<?https:\/\/linear\.app\//u;
+const MENTION_TAG = /<\w+ id="[^"]*" label="([^"]*)" href="([^"]*)" \/>/gu;
+
+/** Whether the text may hold a mention, which the public API shows as a markdown link. */
+export const hasMention = (markdown: string): boolean => MENTION_LINK.test(markdown);
+
+/** The patch with each link to a mention in `stored` written as the tag that `stored` holds. */
+export function storedMentions(patch: unknown, stored: string): unknown {
+  const tags = [...stored.matchAll(MENTION_TAG)];
+  const asStored = (value: unknown) => {
+    if (typeof value !== "string") return value;
+    let text = value;
+    for (const [tag, label, href] of tags)
+      text = text.replaceAll(`[${label}](${href})`, tag).replaceAll(`[${label}](<${href}>)`, tag);
+    return text;
+  };
+  return (
+    asArrayOfUnknown(patch)?.map((operation) => {
+      const fields = asRecord(operation);
+      return fields
+        ? Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, asStored(value)]))
+        : operation;
+    }) ?? patch
+  );
+}
+
 /** Apply the operations in order with the old matching rules; all or nothing. */
 export function applyPatch(current: string, patch: unknown): string {
   const operations = asArrayOfUnknown(patch);

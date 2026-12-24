@@ -1,7 +1,13 @@
 // Serves the old operations of Linear's MCP server from the public GraphQL API.
 import { mcpToolFailure } from "#axi/lib/mcp-error.ts";
 import { ResourceOperationFailure, resourceOperationFailure } from "#axi/lib/resource-failure.ts";
-import type { InputRecord, McpClientLike, McpResult, McpTool } from "#axi/types.ts";
+import {
+  asRecord,
+  type InputRecord,
+  type McpClientLike,
+  type McpResult,
+  type McpTool,
+} from "#axi/types.ts";
 import { PatchRejected } from "./patch.ts";
 import { missingReply, READS, type ReadHandler } from "./reads.ts";
 import { MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
@@ -116,7 +122,8 @@ export class LinearApiClient implements McpClientLike {
       await this.patchDescription(issueId, diff);
     };
     try {
-      const value = await handler({ api, patchDescription }, input);
+      const storedDescription = (issueId: string) => this.storedDescription(issueId);
+      const value = await handler({ api, patchDescription, storedDescription }, input);
       if (value !== undefined) return reply(value);
     } catch (error) {
       if (error instanceof Refused || error instanceof PatchRejected) return refusal(error.message);
@@ -127,6 +134,18 @@ export class LinearApiClient implements McpClientLike {
     // The input needs the old operation.
     if (unsupported) throw unsupported;
     return this.options.mcp.callTool(name, input);
+  }
+
+  private async storedDescription(issueId: string): Promise<string | undefined> {
+    try {
+      const result = await this.options.mcp.callTool("get_issue", { id: issueId });
+      if (result.isError) return undefined;
+      const issue = asRecord(JSON.parse(result.content?.[0]?.text ?? "null"));
+      return typeof issue?.description === "string" ? issue.description : undefined;
+    } catch (error) {
+      if (dropped(error)) return undefined;
+      throw error;
+    }
   }
 
   /** Linear applies the diff to its current content and refuses all of it if a hunk fails. */

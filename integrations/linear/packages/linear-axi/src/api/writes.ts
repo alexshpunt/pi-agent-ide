@@ -12,7 +12,7 @@ import {
   teamFilter,
   userFilter,
 } from "./reads.ts";
-import { applyPatch, unsigned, v4aDiff } from "./patch.ts";
+import { applyPatch, hasMention, storedMentions, unsigned, v4aDiff } from "./patch.ts";
 import {
   COMMENT_FIELDS,
   commentReply,
@@ -35,9 +35,13 @@ export class Refused extends Error {}
 /** Applies a V4A diff to the issue description on Linear's side, or throws `Refused`. */
 export type PatchDescription = (issueId: string, diff: string) => Promise<void>;
 
+/** The description as `UpdateIssue` holds it, or undefined when Linear no longer serves that form. */
+export type StoredDescription = (issueId: string) => Promise<string | undefined>;
+
 export interface WriteContext {
   api: LinearApi;
   patchDescription: PatchDescription;
+  storedDescription: StoredDescription;
 }
 
 export type WriteHandler = (context: WriteContext, input: InputRecord) => Promise<unknown>;
@@ -253,7 +257,7 @@ interface Step {
   run: () => Promise<unknown>;
 }
 
-const saveIssue: WriteHandler = async ({ api, patchDescription }, input) => {
+const saveIssue: WriteHandler = async ({ api, patchDescription, storedDescription }, input) => {
   if (!accepts(input, SAVE_ISSUE_KEYS)) return undefined;
   const id = given(input.id);
   const current = id ? await currentIssue(api, id, input) : undefined;
@@ -407,11 +411,17 @@ const saveIssue: WriteHandler = async ({ api, patchDescription }, input) => {
   // The description edit goes first: when it no longer matches, nothing else is written either.
   let patched = false;
   if (input.patch !== undefined && current) {
-    const next = applyPatch(current.description, input.patch);
-    if (next !== current.description) {
-      if (current.description === "") fields.description = next;
+    // The diff must match what `UpdateIssue` holds, where a mention is a tag and not a link.
+    const held = hasMention(current.description) ? await storedDescription(current.id) : undefined;
+    const base = held ?? current.description;
+    const next = applyPatch(
+      base,
+      held === undefined ? input.patch : storedMentions(input.patch, held),
+    );
+    if (next !== base) {
+      if (base === "") fields.description = next;
       else {
-        await patchDescription(current.id, v4aDiff(current.description, next));
+        await patchDescription(current.id, v4aDiff(base, next));
         patched = true;
       }
     }

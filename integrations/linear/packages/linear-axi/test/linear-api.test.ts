@@ -355,6 +355,37 @@ void test("a patch is sent as a diff of the stored text, and refused as a whole 
   assert.deepEqual(sent.input.issue, { id: storedIssue.id });
 });
 
+void test("a patch on a line with a mention is diffed against the content that holds the tag", async () => {
+  const href = "https://linear.app/example/issue/ABC-2/other";
+  const tag = `<issue id="i2" label="ABC-2" href="${href}" />`;
+  const api = connect(
+    () => ({ issue: { ...storedIssue, description: `See [ABC-2](${href}) today.` } }),
+    {
+      mcp: (name) => ({
+        content: [
+          {
+            type: "text",
+            text:
+              name === "get_issue" ? JSON.stringify({ description: `See ${tag} today.` }) : "{}",
+          },
+        ],
+      }),
+    },
+  );
+
+  await api.call("save_issue", {
+    id: "ABC-1",
+    patch: [
+      { op: "replace", old_string: `[ABC-2](${href}) today`, new_string: `[ABC-2](${href}) now` },
+    ],
+  });
+
+  const sent = api.oldCalls.find((old) => old.name === "UpdateIssue");
+  assert.ok(sent);
+  const [operation] = sent.input.description as Array<{ value: string }>;
+  assert.equal(applyV4a(`See ${tag} today.`, operation.value), `See ${tag} now.`);
+});
+
 /** Applies each hunk where its old lines occur, which must be exactly one place. */
 function applyV4a(current: string, diff: string): string {
   let lines = current.split("\n");
