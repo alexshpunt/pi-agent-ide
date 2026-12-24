@@ -336,7 +336,7 @@ test("Search input scopes reject unknown, cross-worktree and incomplete all refe
   const store = new SearchSessionStore();
   const partial = await store.register("old", [searchMatch(source, "old")], false, cwd);
   await expect(store.resolveSearchScope(`SEARCH#${partial.id}:all:line`, { cwd })).rejects.toThrow(
-    /limited/u,
+    /higher limit/u,
   );
   await expect(
     store.resolveSearchScope(`SEARCH#${partial.id}:1:line`, { cwd: path.join(cwd, "other") }),

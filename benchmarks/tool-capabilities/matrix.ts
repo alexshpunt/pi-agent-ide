@@ -173,6 +173,10 @@ const groups: [string[], string[]][] = [
   [["search.boolean", "search.regex", "file_search.glob", "search.flags"], ["search-query"]],
   [["search.path-list", "file_search.path-list", "ast_search.path-list"], ["search-path-list"]],
   [
+    ["search.missing-path", "file_search.missing-path", "ast_search.missing-path"],
+    ["search-missing-path"],
+  ],
+  [
     [
       "file_search.script-paths",
       "file_search.script-limit",

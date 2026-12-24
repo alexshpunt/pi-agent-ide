@@ -18,6 +18,7 @@ import {
   type CapturedMatches,
 } from "#src/current-matches.ts";
 import { searchFiles, type FileSearchResult } from "#src/file-search.ts";
+import { readEveryRequestedPath } from "#src/ripgrep.ts";
 import type { TextSearchRequest } from "#src/search-backend.ts";
 import {
   booleanQueryNotice,
@@ -219,7 +220,7 @@ export function createFileResolver(): SearchResolver {
       return {
         kind: "files",
         files: [...result.files],
-        complete: result.complete,
+        complete: result.complete && readEveryRequestedPath(result.unreadable),
         ...(result.notices.length === 0 ? {} : { notices: [...result.notices] }),
       };
     },
@@ -270,7 +271,7 @@ export function createFileResolver(): SearchResolver {
         details: {
           query: result.query,
           files: result.files,
-          complete: result.complete,
+          complete: result.complete && readEveryRequestedPath(result.unreadable),
           cwd: context.cwd,
         },
       };
@@ -378,7 +379,8 @@ function createMatchResolver(
         context.scope === undefined &&
         id === "text" &&
         request.multiline !== true &&
-        result.complete &&
+        // Possible names still help when the paths that could be read had no match.
+        (result.complete || !readEveryRequestedPath(result.unreadable)) &&
         result.matches.length === 0 &&
         isFuzzyQuery(request.query)
           ? await searchFuzzy(

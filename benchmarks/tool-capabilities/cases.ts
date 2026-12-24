@@ -2368,6 +2368,18 @@ add(
 );
 
 add(
+  "search-missing-path",
+  ["search.missing-path", "file_search.missing-path", "ast_search.missing-path"],
+  "Pass the directories src/code-view and src/gone together as one path list in each call: search for formatSymbolSelector, file_search for *.ts files, and ast_search for the calls formatSymbolSelector($$$ARGS). src/gone does not exist. Report the path each tool could not read. Do not change files.",
+  [
+    { tool: "search", args: { path: ["src/code-view", "src/gone"] }, contains: "src/gone" },
+    { tool: "file_search", args: { path: ["src/code-view", "src/gone"] }, contains: "src/gone" },
+    { tool: "ast_search", args: { path: ["src/code-view", "src/gone"] }, contains: "src/gone" },
+  ],
+  { files: pathListFiles, answer: "src/gone" },
+);
+
+add(
   "file-search-script-paths",
   [
     "file_search.script-paths",

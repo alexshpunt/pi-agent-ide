@@ -19,6 +19,10 @@
       "types": "./src/search-renderer.ts",
       "default": "./src/search-renderer.ts"
     },
+    "./unreadable-paths": {
+      "types": "./src/unreadable-paths.ts",
+      "default": "./src/unreadable-paths.ts"
+    },
     "./result": {
       "types": "./src/search-result.ts",
       "default": "./src/search-result.ts"

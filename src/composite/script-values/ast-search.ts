@@ -1,6 +1,12 @@
 import type { JsonValue } from "@earendil-works/pi-ai";
 import { scriptMatchSchema } from "./match.ts";
-import { matchList, matchListSchema, record, scriptMatch } from "./search-matches.ts";
+import {
+  matchList,
+  matchListSchema,
+  record,
+  scriptMatch,
+  searchNotices,
+} from "./search-matches.ts";
 import type { ScriptValue } from "./types.ts";
 
 export const captureSchema = {
@@ -15,17 +21,20 @@ export const captureSchema = {
  * the nodes of each metavariable, keyed by its name without `$`, as `{ text, id }`.
  */
 export const astSearchValue: ScriptValue = {
-  schema: matchListSchema({
-    ...scriptMatchSchema,
-    properties: {
-      ...scriptMatchSchema.properties,
-      captures: {
-        type: "object",
-        additionalProperties: { type: "array", items: captureSchema },
+  schema: matchListSchema(
+    {
+      ...scriptMatchSchema,
+      properties: {
+        ...scriptMatchSchema.properties,
+        captures: {
+          type: "object",
+          additionalProperties: { type: "array", items: captureSchema },
+        },
       },
+      required: [...scriptMatchSchema.required, "captures"],
     },
-    required: [...scriptMatchSchema.required, "captures"],
-  }),
+    { notices: { type: "array", items: { type: "string" } } },
+  ),
   project(input) {
     const list = matchList(input);
     if (list === undefined) return input.shown;
@@ -47,10 +56,12 @@ export const astSearchValue: ScriptValue = {
       }
       matches.push({ ...match, captures });
     }
+    const notices = searchNotices(record(input.outcome) ? input.outcome.data : undefined);
     return {
       ...(list.id !== undefined && { id: list.id }),
       complete: list.complete,
       matches,
+      ...(notices.length === 0 ? {} : { notices }),
     };
   },
 };

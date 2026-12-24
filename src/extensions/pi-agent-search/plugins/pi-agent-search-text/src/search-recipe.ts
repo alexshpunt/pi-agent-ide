@@ -1,5 +1,6 @@
 import type { SearchEnvironment } from "pi-agent-search/api/search";
 import { unreadableNotice } from "#src/search-result.ts";
+import { readEveryRequestedPath } from "#src/ripgrep.ts";
 import {
   searchText,
   type TextSearchRequest,
@@ -102,6 +103,8 @@ export async function runSearchRecipe(
   if (result.unreadable !== undefined) notices.push(unreadableNotice(result.unreadable, cwd));
   return {
     ...result,
+    // Fallbacks and the limit see the backend's coverage; a caller also loses a requested path.
+    complete: result.complete && readEveryRequestedPath(result.unreadable),
     query,
     notices,
     ...(selectedFallback === undefined ? {} : { fallback: selectedFallback }),
