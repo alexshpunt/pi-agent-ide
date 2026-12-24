@@ -5,7 +5,7 @@ import path from "node:path";
 
 /**
  * Where the machine's shared `linear-axi` worker listens, and how that place stays private to
- * the user. Every Pi derives the same endpoint from the backend script and its build version,
+ * the user. Every Pi derives the same endpoint from the backend script and its code version,
  * so Pis share a worker of one version and never reach one of another.
  *
  * - Linux and macOS: a Unix socket in a directory only the user can enter (mode 0700, owned by

@@ -33,11 +33,10 @@ Run from the Pi Agent IDE repository root:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm --filter pi-agent-linear run build
 pi install ./integrations/linear --local
 ```
 
-The build compiles the AXI backend included in the workspace. Enable the package at `integrations/linear`. You do not need a global AXI command or a separate backend checkout.
+A checkout runs the AXI backend of the workspace from source, so it needs no build. Enable the package at `integrations/linear`. You do not need a global AXI command or a separate backend checkout.
 
 Reload Pi after changing enabled resources. Use `pi list` to check configured packages. Run `pi remove ./integrations/linear --local` from the same project to remove the Linear package entry without changing the IDE.
 
@@ -238,9 +237,9 @@ These files store the backend path only. Keep credentials out of them. Remove an
 
 ### Backend worker
 
-When the backend is a JavaScript entry point with a `worker.js` next to it, as in the installed package, one long-lived worker process per machine and backend build serves every Pi you run. A Pi starts it only when none is running and talks to it over a socket that only your user can reach: a Unix socket in a private directory, or on Windows a named pipe whose name only your user's processes can compute. Ordinary commands and auth status reads run in that worker, so they don't pay the backend's module loading on every call, and one worker's memory serves all your Pis instead of one copy each. Each command still gets its own working directory, environment, timeout and cancellation, and a Pi that exits or fails never affects another Pi's commands. Sign-in, commands with secret input and backends without `worker.js`, such as a native executable, start a separate backend process for each command.
+When the backend is a Node script with a worker next to it, `worker.js` in the installed package and `worker.ts` in a checkout, one long-lived worker process per machine and backend version serves every Pi you run. A Pi starts it only when none is running and talks to it over a socket that only your user can reach: a Unix socket in a private directory, or on Windows a named pipe whose name only your user's processes can compute. Ordinary commands and auth status reads run in that worker, so they don't pay the backend's module loading on every call, and one worker's memory serves all your Pis instead of one copy each. Each command still gets its own working directory, environment, timeout and cancellation, and a Pi that exits or fails never affects another Pi's commands. Sign-in, commands with secret input and backends without a worker, such as a native executable, start a separate backend process for each command.
 
-The worker stops after five minutes in which no Pi used it. After you rebuild the backend, the next command goes to a new worker of that build; the older one is not reused and stops on its own. A worker that exits while a command runs fails that command with `LINEAR_AXI_FAILED`; a mutation that was already sent keeps an unknown effect and is not resent.
+The worker stops after five minutes in which no Pi used it. After the backend changes, by a rebuild or by a source edit in a checkout, the next command goes to a new worker of that version; the older one is not reused and stops on its own. A worker that exits while a command runs fails that command with `LINEAR_AXI_FAILED`; a mutation that was already sent keeps an unknown effect and is not resent.
 
 ## If tools are missing
 
