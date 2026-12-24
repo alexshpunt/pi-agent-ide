@@ -159,8 +159,12 @@ export async function resourceOperationCommand(args: string[], runtime: Runtime)
   try {
     const result = await runtime.client.callTool(operation, input);
     if (result.isError) {
-      receipt.effect = isReadOnlyOperation(receipt.operation) ? "not-applied" : "unknown";
-      const failure = mcpToolFailure("OPERATION", result);
+      receipt.effect =
+        isReadOnlyOperation(receipt.operation) || result.nothingApplied ? "not-applied" : "unknown";
+      let failure = mcpToolFailure("OPERATION", result);
+      // Our own refusal is a sentence, which names no closed cause: the input was not accepted.
+      if (result.nothingApplied && failure.reason === "BACKEND_REJECTED")
+        failure = new ResourceOperationFailure("OPERATION", "VALIDATION_FAILED");
       receipt.error = failure.message;
       if (failure.rateLimit) receipt.rateLimit = JSON.stringify(failure.rateLimit);
     } else {

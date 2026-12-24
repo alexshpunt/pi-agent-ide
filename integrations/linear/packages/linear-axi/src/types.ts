@@ -54,6 +54,8 @@ export interface McpResult {
   structuredContent?: unknown;
   content?: Array<{ type: string; text?: string }>;
   isError?: boolean;
+  /** Set by our GraphQL client on a refused write when it knows that nothing was changed. */
+  nothingApplied?: true;
 }
 
 export interface Runtime {

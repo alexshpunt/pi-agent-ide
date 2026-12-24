@@ -87,7 +87,8 @@ export class LinearApiTransport {
       return await this.send(query, variables, true);
     } catch (rejection) {
       if (!(rejection instanceof Rejection)) throw rejection;
-      if (rejection.error instanceof Declined) throw rejection.error;
+      // A refusal is passed on as one only when it proves that nothing ran.
+      if (rejection.error instanceof Declined && !rejection.executed) throw rejection.error;
       const effect = rejection.executed ? "unknown" : "not-applied";
       throw new WriteFailed({
         error: resourceOperationFailure("OPERATION", rejection.error, effect),
@@ -170,10 +171,13 @@ export class LinearApiTransport {
       const extensions = asRecord(first.extensions);
       const presentable = extensions?.userPresentableMessage;
       if (typeof presentable === "string") {
+        // No data, and no failure inside the reply of a mutation that already ran.
+        const nothingRan = !data && (asArrayOfUnknown(first.path)?.length ?? 0) <= 1;
         if (String(first.message).startsWith("Entity not found"))
-          throw reject(new MissingEntity(presentable));
+          throw new Rejection(new MissingEntity(presentable), !nothingRan, true);
         // Invalid input is checked before anything runs; no data confirms that nothing did.
-        if (!data && extensions?.code === "INVALID_INPUT") throw reject(new Declined(presentable));
+        if (!data && extensions?.code === "INVALID_INPUT")
+          throw new Rejection(new Declined(presentable), !nothingRan, true);
       }
       throw reject(new Error("LINEAR_GRAPHQL_FAILED"));
     }

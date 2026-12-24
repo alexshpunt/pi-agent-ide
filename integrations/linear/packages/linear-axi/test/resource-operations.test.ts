@@ -5,7 +5,9 @@ import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { formatError, run } from "#axi/cli.ts";
-import type { Runtime } from "#axi/types.ts";
+import type { McpResult, Runtime } from "#axi/types.ts";
+import { LinearApiClient } from "#axi/api/client.ts";
+import { LinearApiTransport } from "#axi/api/transport.ts";
 import { unexpectedSearch } from "./fixtures/native-search.ts";
 import { LINEAR_OPERATIONS } from "#axi/lib/operation-catalog.ts";
 import { WORKFLOW_OPERATIONS } from "#axi/native-workflow.ts";
@@ -1029,3 +1031,111 @@ void test("server read-only hints cannot turn uncertain merge writes into clean 
   assert.match(output, /effect: unknown/);
   assert.equal(calls.filter(([name]) => name === "merge_diff").length, 1);
 });
+/** `save_issue` served by our GraphQL client, with a fake API and a fake old server. */
+function apiSetup(
+  mutation: () => Response | Error,
+  old: McpResult = { content: [{ type: "text", text: "{}" }] },
+) {
+  const { runtime } = setup([
+    {
+      name: "save_issue",
+      inputSchema: {
+        type: "object",
+        properties: Object.fromEntries(
+          ["id", "title", "state", "patch", "template", "team"].map((key) => [key, {}]),
+        ),
+      },
+    },
+  ]);
+  const workspace = runtime.client.callTool;
+  const api = new LinearApiClient({
+    usesApi: async () => true,
+    mcp: { listTools: runtime.client.listTools, callTool: async () => old },
+    api: new LinearApiTransport({
+      tokenProvider: { getToken: async () => "token", clearCache: async () => {} },
+      fetchImpl: async (_url, init) => {
+        const { query } = JSON.parse(init?.body as string) as { query: string };
+        if (query.startsWith("mutation")) {
+          const answer = mutation();
+          if (answer instanceof Error) throw answer;
+          return answer;
+        }
+        const issue = { id: "i1", identifier: "ENG-1", description: "Text", team: { id: "t1" } };
+        return Response.json({
+          data: query.includes("LinearReferences") ? { r0: { nodes: [] } } : { issue },
+        });
+      },
+    }),
+  });
+  runtime.client.callTool = (name, input) =>
+    name === "get_workspace" ? workspace(name, input) : api.callTool(name, input);
+  return runtime;
+}
+const linearError = (message: string, code: string, extra: Record<string, unknown> = {}) =>
+  Response.json({
+    errors: [{ message, extensions: { code, userPresentableMessage: message } }],
+    ...extra,
+  });
+const invalidInput = () => linearError("priority too high", "INVALID_INPUT");
+
+for (const [refusal, input, mutation] of [
+  [
+    "a name our own lookup cannot find",
+    { id: "ENG-1", state: "Nope" },
+    () => assert.fail("nothing may be written"),
+  ],
+  ["input Linear refuses before it runs", { id: "ENG-1", title: "New" }, invalidInput],
+  [
+    "an object the write cannot find",
+    { id: "ENG-1", title: "New" },
+    () => linearError("Entity not found: Issue", "INPUT_ERROR"),
+  ],
+] as const) {
+  void test(`a write refused for ${refusal} was not applied`, async (t) => {
+    const output = await run(
+      invocation("save_issue", await inputFile(t, input)),
+      apiSetup(mutation),
+    );
+
+    assert.match(output, /effect: not-applied/);
+    assert.match(output, /LINEAR_OPERATION_VALIDATION_FAILED/);
+  });
+}
+
+void test("a refusal after the description was already saved is not reported as not applied", async (t) => {
+  const patch = [{ op: "append", text: "!" }];
+  const output = await run(
+    invocation("save_issue", await inputFile(t, { id: "ENG-1", patch, title: "New" })),
+    apiSetup(invalidInput),
+  );
+
+  assert.match(output, /effect: applied/);
+  assert.match(output, /incomplete/);
+});
+
+for (const [failure, input, mutation, old] of [
+  ["a lost connection", { id: "ENG-1", title: "New" }, () => new TypeError("socket closed")],
+  [
+    "a missing object in an answer that carries data",
+    { id: "ENG-1", title: "New" },
+    () =>
+      linearError("Entity not found: Issue", "INPUT_ERROR", {
+        data: { issueUpdate: { success: true } },
+      }),
+  ],
+  [
+    "an error reply of the old server",
+    { title: "New", team: "Example", template: "Bug" },
+    () => assert.fail("the old server saves a template"),
+    { isError: true, content: [{ type: "text", text: "Could not find state" }] },
+  ],
+] as const) {
+  void test(`a write with ${failure} has an unknown effect`, async (t) => {
+    const output = await run(
+      invocation("save_issue", await inputFile(t, input)),
+      apiSetup(mutation, old && { ...old, content: [...old.content] }),
+    );
+
+    assert.match(output, /effect: unknown/);
+  });
+}

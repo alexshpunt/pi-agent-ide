@@ -129,26 +129,34 @@ export class LinearApiClient implements McpClientLike {
     input: InputRecord,
     unsupported?: ResourceOperationFailure,
   ): Promise<McpResult> {
-    // Holds whether anything was sent that could have changed Linear.
-    const sent = { write: false };
+    // Whether anything was sent that could have changed Linear, and whether such a request succeeded.
+    const sent = { write: false, applied: false };
     const api: LinearApi = {
       read: (...args) => this.options.api.read(...args),
-      write: (...args) => {
+      write: async (...args) => {
         sent.write = true;
-        return this.options.api.write(...args);
+        const data = await this.options.api.write(...args);
+        sent.applied = true;
+        return data;
       },
     };
     const patchDescription = async (issueId: string, diff: string) => {
       sent.write = true;
       await this.patchDescription(issueId, diff);
+      sent.applied = true;
     };
+    // A refusal says that nothing changed only when no earlier request of this call succeeded.
+    const refused = (text: string): McpResult => ({
+      ...refusal(text),
+      ...(sent.applied ? {} : { nothingApplied: true }),
+    });
     try {
       const storedDescription = (issueId: string) => this.storedDescription(issueId);
       const value = await handler({ api, patchDescription, storedDescription }, input);
       if (value !== undefined) return reply(value);
     } catch (error) {
-      if (error instanceof Refused || error instanceof PatchRejected) return refusal(error.message);
-      if (error instanceof Declined) return refusal(JSON.stringify(declinedReply(error)));
+      if (error instanceof Refused || error instanceof PatchRejected) return refused(error.message);
+      if (error instanceof Declined) return refused(JSON.stringify(declinedReply(error)));
       if (error instanceof WriteFailed) throw error.failure.error;
       throw sent.write ? error : resourceOperationFailure("OPERATION", error, "not-applied");
     }
