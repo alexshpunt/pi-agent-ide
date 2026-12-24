@@ -632,10 +632,30 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
 
+      # setup-java asks api.adoptium.net for the download address, so fetch the release asset here.
+      - name: Download pinned JDK
+        id: jdk
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            file="OpenJDK21U-jdk_x64_windows_hotspot_21.0.8_9.zip"
+            sha256="5dbb74a4edda94c2aae97a1e30f448db0ad9023a9466fe31a8c68377d9dfbac4"
+          else
+            file="OpenJDK21U-jdk_x64_linux_hotspot_21.0.8_9.tar.gz"
+            sha256="f2dc5418092c43003db8f9005c4a286e1c0104fea96ccdd49e8ebd037cac9219"
+          fi
+          cd "$RUNNER_TEMP"
+          curl --fail --location --silent --show-error \
+            "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.8%2B9/$file" \
+            --output "$file"
+          echo "$sha256  $file" | sha256sum --check
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
       - name: Setup pinned JDK
         uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
-          distribution: temurin
+          distribution: jdkfile
+          jdkFile: ${{ runner.temp }}/${{ steps.jdk.outputs.file }}
           java-version: "21.0.8+9.0.LTS"
 
       - name: Setup npm and pnpm
@@ -787,6 +807,8 @@ jobs:
             curl --fail --location --silent --show-error \
               "$jdk_url" \
               --output /tmp/jdk.tar.gz
+            echo "f2dc5418092c43003db8f9005c4a286e1c0104fea96ccdd49e8ebd037cac9219  /tmp/jdk.tar.gz" \
+              | sha256sum --check
             sudo mkdir --parents /opt/jdk
             sudo tar --extract --gzip \
               --file /tmp/jdk.tar.gz \
