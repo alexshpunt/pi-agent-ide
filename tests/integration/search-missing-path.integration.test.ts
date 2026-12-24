@@ -12,6 +12,7 @@ import {
   toolCall,
 } from "#integration/support/pi-runtime/native-pi-coding-agent-test.ts";
 import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
+import { codemodeFailures } from "#integration/support/codemode-failures.ts";
 
 const tools = {
   search: { query: "kept" },
@@ -27,7 +28,7 @@ const report = {};
 for (const [name, args] of Object.entries(calls)) {
   const value = await tools[name]({ ...args, path: ${JSON.stringify(mixed)} });
   const alone = await tools[name]({ ...args, path: "gone" });
-  report[name] = { complete: value.complete, notices: value.notices, alone };
+  report[name] = { value, alone };
 }
 return JSON.stringify(report);
 `;
@@ -80,17 +81,25 @@ test("search tools name a missing path, alone and beside one they can read", asy
     }
     const script = getToolResultText(result, "script");
     expect(getToolExecution(result, "script").isError, script).toBe(false);
-    const end = script.lastIndexOf("}") + 1;
-    const report = JSON.parse(script.slice(script.indexOf("{"), end)) as {
-      [name: string]: { complete: boolean; notices: string[]; alone: unknown };
+    const failures = codemodeFailures(script);
+    const returned = script.slice(0, script.length - failures.length);
+    const end = returned.lastIndexOf("}") + 1;
+    const report = JSON.parse(returned.slice(returned.indexOf("{"), end)) as {
+      [name: string]: { value: unknown; alone: unknown };
     };
-    // A failed IDE call resolves to no value in a script; its error follows the script's output.
-    const failures = script.slice(end);
     for (const name of names) {
-      expect(report[name]?.complete).toBe(false);
-      expect(report[name]?.notices.join("\n")).toContain("gone");
+      // A failed IDE call resolves to no value in a script; its error follows the script's output.
       expect(report[name]?.alone).toBeNull();
       expect(failures).toContain(`${name} gone`);
     }
+    for (const name of ["search", "ast_search"]) {
+      expect(report[name]?.value).toMatchObject({
+        complete: false,
+        notices: [expect.stringContaining("gone")],
+      });
+    }
+    // file_search's script value is a plain path list; the notice reaches the script's output.
+    expect(report["file_search"]?.value).toEqual(["src/kept.ts"]);
+    expect(returned.slice(end)).toContain("gone");
   });
 }, 180_000);
