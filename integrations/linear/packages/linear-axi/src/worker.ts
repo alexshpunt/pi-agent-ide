@@ -30,6 +30,7 @@ import { connect, createServer, type Server } from "node:net";
 import { dirname, extname, join } from "node:path";
 import { Readable, type Writable } from "node:stream";
 import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isWorkerCommand, runCommand } from "./cli.ts";
 import { configureNetwork } from "./lib/network.ts";
@@ -53,6 +54,7 @@ interface Client {
 }
 
 const DEFAULT_IDLE_MS = 5 * 60_000;
+const RECHECK_MS = 50;
 
 const requestSignal = new AsyncLocalStorage<AbortSignal>();
 let clients = 0;
@@ -220,7 +222,10 @@ async function serveEndpoint(endpoint: string, idleMs: number): Promise<void> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") process.exit(1);
     // Another worker of this version is alive: it serves everyone. A leftover socket file of
-    // a worker that died is replaced.
+    // a worker that died is replaced. A worker that has bound the path and does not listen yet
+    // refuses a connection too, so look twice before the file is taken from it.
+    if (await answers(endpoint)) process.exit(0);
+    await sleep(RECHECK_MS);
     if (await answers(endpoint)) process.exit(0);
     try {
       unlinkSync(endpoint);
