@@ -5,7 +5,7 @@ import {
   resourceOperationFailure,
   type ResourceOperationFailure,
 } from "#axi/lib/resource-failure.ts";
-import { rejectRateLimit, type RateLimitObserver } from "#axi/rate-limit.ts";
+import { LinearRateLimitError, rejectRateLimit, type RateLimitObserver } from "#axi/rate-limit.ts";
 import { asArrayOfUnknown, asRecord } from "#axi/types.ts";
 
 /** Linear refused the request and said why, so nothing was read or written. */
@@ -126,7 +126,10 @@ export class LinearApiTransport {
           signal: AbortSignal.timeout(60_000),
         });
       } catch (error) {
-        throw new Rejection(error, !isConnectPhaseFailure(error), false);
+        // The shared cooldown throws this for a request it holds back and for an HTTP 429
+        // answer: nothing ran in either case.
+        const executed = !(error instanceof LinearRateLimitError) && !isConnectPhaseFailure(error);
+        throw new Rejection(error, executed, false);
       }
       if (response.status !== 401 || attempt === 1) break;
       await this.options.tokenProvider.clearCache();

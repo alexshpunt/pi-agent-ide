@@ -19,13 +19,19 @@ interface CommentFixture {
 const fixturePath = fileURLToPath(
   import.meta.resolve("#linear-axi/test/fixtures/comment-create.ts"),
 );
-const { COMMENT_ID, COMMENT_WORKSPACE, PRIVATE_COMMENT_ERROR, commentCreateFixture } =
-  (await import(fixturePath)) as {
-    COMMENT_ID: string;
-    COMMENT_WORKSPACE: string;
-    PRIVATE_COMMENT_ERROR: string;
-    commentCreateFixture(): Promise<CommentFixture>;
-  };
+const {
+  COMMENT_ID,
+  COMMENT_ISSUE_ID,
+  COMMENT_WORKSPACE,
+  PRIVATE_COMMENT_ERROR,
+  commentCreateFixture,
+} = (await import(fixturePath)) as {
+  COMMENT_ID: string;
+  COMMENT_ISSUE_ID: string;
+  COMMENT_WORKSPACE: string;
+  PRIVATE_COMMENT_ERROR: string;
+  commentCreateFixture(): Promise<CommentFixture>;
+};
 
 const path = `linear://${COMMENT_WORKSPACE}/issue/ENG-12/comments/new`;
 // Each creation starts the backend CLI cold, which takes seconds on a loaded machine; the CLI's
@@ -90,7 +96,7 @@ test.each([undefined, "qa"])(
         source: `linear://${COMMENT_WORKSPACE}/issue/ENG-12/comment/${COMMENT_ID}`,
       });
       expect(fixture.attempts).toEqual([
-        { transport: "mcp", input: { issueId: "ENG-12", body: "Fixture comment" } },
+        { transport: "native", input: { issueId: COMMENT_ISSUE_ID, body: "Fixture comment" } },
       ]);
       expect(JSON.stringify(result)).not.toContain(PRIVATE_COMMENT_ERROR);
     } finally {
@@ -128,7 +134,7 @@ test.each(["config", "role"])(
         source: `linear://${COMMENT_WORKSPACE}/issue/ENG-12/comment/${COMMENT_ID}`,
       });
       expect(fixture.attempts).toEqual([
-        { transport: "mcp", input: { issueId: "ENG-12", body: "Fixture comment" } },
+        { transport: "native", input: { issueId: COMMENT_ISSUE_ID, body: "Fixture comment" } },
       ]);
     } finally {
       await fixture.close();
