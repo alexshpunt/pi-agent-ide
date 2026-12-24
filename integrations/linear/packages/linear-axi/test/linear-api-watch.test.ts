@@ -49,10 +49,16 @@ async function directory(t: TestContext): Promise<string> {
 async function watch(t: TestContext, refusal?: string) {
   const statePath = path.join(await directory(t), "watch.json");
   const sent: ProjectNotice[] = [];
-  const answer = { refusal, project: PROJECT as string | undefined };
+  const answer = { refusal, project: PROJECT as string | undefined, lookups: 0 };
   const subject = new McpListWatch({
     statePath,
-    project: async () => answer.project,
+    project: async () => ({
+      name: "Fixture",
+      id: async () => {
+        answer.lookups++;
+        return answer.project;
+      },
+    }),
     deliver: async (notice) => {
       sent.push(notice);
       return answer.refusal;
@@ -71,12 +77,13 @@ void test("only what is still needed from the list counts as a difference", () =
 });
 
 void test("a difference is delivered once, also across later loads", async (t) => {
-  const { subject, sent, state } = await watch(t);
+  const { subject, sent, answer, state } = await watch(t);
   await subject.listed(FULL);
   assert.equal(sent.length, 0);
   await subject.listed(FULL.slice(1));
   await subject.listed(FULL.slice(1));
   assert.equal(sent.length, 1);
+  assert.equal(answer.lookups, 1);
   assert.equal(sent[0]?.project, PROJECT);
   assert.match(sent[0]?.id ?? "", /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.match(sent[0]?.message ?? "", /UpdateIssue/);

@@ -14,7 +14,7 @@ import {
 import type { Kind } from "#axi/api/registry.ts";
 import { row, type Row } from "#axi/api/shapes.ts";
 import { mutate, References, Refused, type WriteHandler } from "#axi/api/writes.ts";
-import { all, directory, PAGING, since, typed } from "./workspace.ts";
+import { all, directory, PAGING, since, typed } from "#axi/api/kinds/workspace.ts";
 
 const CUSTOMER_FIELDS =
   "id name domains externalIds logoUrl revenue size slugId url createdAt updatedAt archivedAt approximateNeedCount owner { id name } status { id name displayName } tier { id name displayName }";

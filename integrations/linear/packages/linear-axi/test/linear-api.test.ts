@@ -453,7 +453,7 @@ void test("teams, members and templates are answered in the old shapes", async (
   });
 });
 
-void test("a file upload is prepared on the API with the headers the upload needs", async () => {
+void test("once the old operation is gone, an upload is prepared with the headers it needs", async () => {
   const api = connect((request) =>
     request.name === "LinearIssueId"
       ? { issue: { id: "issue-1" } }
@@ -478,7 +478,7 @@ void test("a file upload is prepared on the API with the headers the upload need
     })
   ).json();
 
-  assert.equal(api.oldCalls.length, 0);
+  assert.equal(api.oldCalls.length, 1);
   assert.equal(reply.issueId, "issue-1");
   assert.deepEqual(reply.uploadRequest, {
     method: "PUT",

@@ -13,7 +13,7 @@ import type { Kind } from "#axi/api/registry.ts";
 import { nodes, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
 import { MissingEntity, type LinearApi } from "#axi/api/transport.ts";
 import { create, list, mutate, Refused, type WriteHandler } from "#axi/api/writes.ts";
-import { all, directory, PAGING, since, single, typed } from "./workspace.ts";
+import { all, directory, PAGING, since, single, typed } from "#axi/api/kinds/workspace.ts";
 
 const NOTE_SUMMARY = "id title slugId url createdAt updatedAt";
 

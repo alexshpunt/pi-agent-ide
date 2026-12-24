@@ -93,10 +93,17 @@ function noticeId(difference: string, project: string): string {
     .join("-");
 }
 
+export interface BoundProject {
+  /** The project as the repository names it, read without a request. */
+  name: string;
+  /** Its UUID, looked up in Linear. */
+  id: () => Promise<string | undefined>;
+}
+
 export interface McpListWatchOptions {
   statePath: string;
-  /** The UUID of the Linear project bound to the repository in use. */
-  project: () => Promise<string | undefined>;
+  /** The Linear project bound to the repository in use. */
+  project: () => Promise<BoundProject | undefined>;
   /** Resolves with why the notice was not accepted, or nothing when it was. */
   deliver: (notice: ProjectNotice) => Promise<string | undefined>;
 }
@@ -133,30 +140,32 @@ export class McpListWatch {
       const due = new Map(
         [...kept, ...found].map((entry) => [entry.difference, entry.refused === true]),
       );
-      if (!due.size) {
+      const bound = await this.options.project().catch(() => undefined);
+      const delivered = new Set(state.delivered);
+      // Remembered under the name as bound, so a reported difference costs no request.
+      const unreported = [...due].filter(
+        ([difference]) => !bound || !delivered.has(noticeId(difference, bound.name)),
+      );
+      if (!unreported.length) {
         if (state.pending.length) await this.save({ ...state, pending: [] });
         return;
       }
-      const project = await this.options.project().catch(() => undefined);
-      const delivered = new Set(state.delivered);
+      const project = await bound?.id().catch(() => undefined);
       const pending: Undelivered[] = [];
-      for (const [difference, refused] of due) {
-        if (!project) {
-          pending.push({
-            difference,
-            refused,
-            reason: "no Linear project is bound to this repository",
-          });
+      for (const [difference, refused] of unreported) {
+        if (!bound || !project) {
+          const reason = bound
+            ? "the Linear project bound to this repository was not found"
+            : "no Linear project is bound to this repository";
+          pending.push({ difference, refused, reason });
           continue;
         }
-        const id = noticeId(difference, project);
-        if (delivered.has(id)) continue;
         const reason = await this.options.deliver({
-          id,
+          id: noticeId(difference, project),
           project,
           message: `Linear's MCP tools changed: ${difference}. The Linear integration (pi-agent-linear) may need an update.`,
         });
-        if (reason === undefined) delivered.add(id);
+        if (reason === undefined) delivered.add(noticeId(difference, bound.name));
         else pending.push({ difference, refused, reason });
       }
       await this.save({ delivered: [...delivered], pending });
@@ -228,12 +237,15 @@ export function listWatch(options: {
     project: async () => {
       const bound = await readRepoProject(cwd);
       if (!bound) return undefined;
-      const data = await api.read(
-        "query LinearWatchProject($filter: ProjectFilter) { projects(filter: $filter, first: 2) { nodes { id } } }",
-        { filter: entityFilter(bound.project) },
-      );
-      const found = nodes(data.projects);
-      return found.length === 1 ? String(found[0]?.id).toLowerCase() : undefined;
+      const id = async () => {
+        const data = await api.read(
+          "query LinearWatchProject($filter: ProjectFilter) { projects(filter: $filter, first: 2) { nodes { id } } }",
+          { filter: entityFilter(bound.project) },
+        );
+        const found = nodes(data.projects);
+        return found.length === 1 ? String(found[0]?.id).toLowerCase() : undefined;
+      };
+      return { name: bound.project, id };
     },
   });
 }

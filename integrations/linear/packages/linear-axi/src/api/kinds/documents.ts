@@ -327,8 +327,9 @@ export const documents: Kind = {
     list_documents: listDocuments,
     get_attachment: getAttachment,
   },
-  writes: { prepare_attachment_upload: prepareUpload },
   lastResortWrites: {
+    // With its finalize step: a reserved upload was never attached to anything.
+    prepare_attachment_upload: prepareUpload,
     save_document: saveDocument,
     create_attachment_from_upload: attachFromUpload,
     delete_attachment: byId("attachmentDelete"),

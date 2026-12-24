@@ -4,7 +4,7 @@ import { accepts, text, type ReadHandler } from "#axi/api/reads.ts";
 import type { Kind } from "#axi/api/registry.ts";
 import { nodes, page, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
 import { mutate, type WriteHandler } from "#axi/api/writes.ts";
-import { pageSize, typed } from "./workspace.ts";
+import { pageSize, typed } from "#axi/api/kinds/workspace.ts";
 
 const FIELDS = `id type category createdAt updatedAt readAt archivedAt snoozedUntilAt
   ... on IssueNotification { issue { identifier title url } comment { url } }
