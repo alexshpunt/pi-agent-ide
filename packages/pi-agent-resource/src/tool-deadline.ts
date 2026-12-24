@@ -71,8 +71,15 @@ interface ActiveDeadline {
   readonly cleanup: Set<Promise<unknown>>;
   effect?: DeadlineEffect;
   readonly configure: (timeoutMs: number) => void;
+  endsAt?: number;
 }
 const active = new AsyncLocalStorage<ActiveDeadline>();
+
+/** Time the running tool call has left, for work that can stop early with what it has. */
+export function toolTimeLeftMs(): number | undefined {
+  const endsAt = active.getStore()?.endsAt;
+  return endsAt === undefined ? undefined : endsAt - performance.now();
+}
 
 /** Supply observed data only; an incomplete search must not create editable selections. */
 export function snapshotOnToolDeadline(snapshot: Snapshot): void {
@@ -159,6 +166,7 @@ export async function runWithinToolDeadline<T, F>(
         finish(error);
         active.run(deadline, () => controller.abort(error));
       };
+      deadline.endsAt = started + ms;
       const remaining = ms - (performance.now() - started);
       if (remaining <= 0) expire();
       else timer = setTimeout(expire, Math.ceil(remaining));
