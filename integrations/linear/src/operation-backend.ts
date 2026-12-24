@@ -28,6 +28,8 @@ export interface LinearOperationReceipt {
   /** Native creation correlation, retained even when the dispatch outcome is unknown. */
   readonly targetId?: string;
   readonly error?: string;
+  /** Why the backend's own client refused the write, in its words; never Linear's text. */
+  readonly refusal?: string;
   readonly rateLimit?: LinearRateLimitInfo;
 }
 
@@ -164,6 +166,7 @@ export function createLinearOperationBackend(
               "error",
               "targetId",
               "rateLimit",
+              "refusal",
             ]).invocation,
           );
           if (
@@ -175,6 +178,8 @@ export function createLinearOperationBackend(
             (row.error !== undefined &&
               (typeof row.error !== "string" || !/^LINEAR_[A-Z_]+$/u.test(row.error))) ||
             (row.data !== undefined && typeof row.data !== "string") ||
+            (row.refusal !== undefined &&
+              (typeof row.refusal !== "string" || row.refusal.length > 500)) ||
             (row.targetId !== undefined &&
               (typeof row.targetId !== "string" ||
                 !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(
@@ -190,6 +195,7 @@ export function createLinearOperationBackend(
             effect: row.effect,
             ...(row.data === undefined ? {} : { data: JSON.parse(row.data) as unknown }),
             ...(row.error === undefined ? {} : { error: row.error }),
+            ...(row.refusal === undefined ? {} : { refusal: row.refusal }),
             ...(rateLimit ? { rateLimit } : {}),
             ...(row.targetId === undefined ? {} : { targetId: row.targetId }),
           };

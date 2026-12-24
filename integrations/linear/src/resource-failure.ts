@@ -142,10 +142,13 @@ export function linearResourceError(
   source: string,
   effect: "applied" | "not-applied" | "unknown",
   rateLimit?: unknown,
+  /** This extension's own sentence, never Linear's text. */
+  providerReason?: string,
 ): ResourceError & { readonly rateLimit?: LinearRateLimitInfo } {
   const safe = safeLinearRateLimitInfo(rateLimit);
-  return withLinearRateLimit(
-    new ResourceError(code, source, effect, safe ? { metadata: { rateLimit: safe } } : undefined),
-    safe,
-  );
+  const metadata = {
+    ...(safe ? { rateLimit: safe } : {}),
+    ...(providerReason === undefined ? {} : { providerReason }),
+  };
+  return withLinearRateLimit(new ResourceError(code, source, effect, { metadata }), safe);
 }

@@ -242,7 +242,7 @@ async function addParent(api: LinearApi, input: InputRecord, fields: Row): Promi
       filter,
       `Error: Could not find ${root.slice(0, -1)} "${value}"`,
       (found) => (fields[field] = found.id),
-      pick,
+      pick ?? ((found) => sole(found, `${root} named "${value}"`)),
       selection,
     );
   const project = given(input.project);
@@ -262,13 +262,13 @@ async function addParent(api: LinearApi, input: InputRecord, fields: Row): Promi
       const ofKey = (found: Row[]): Row | undefined =>
         sole(
           preferred(found, (item) => keyIs(team)(item.team)),
-          "cycles",
+          `cycles named "${cycle}"`,
         );
       const filter = { ...number, team: teamFilter(team) };
       named("cycles", "CycleFilter", cycle, filter, "cycleId", ofKey, "id team { key }");
     }
   } else if (team) {
-    const ofKey = (found: Row[]) => sole(preferred(found, keyIs(team)), "teams");
+    const ofKey = (found: Row[]) => sole(preferred(found, keyIs(team)), `teams named "${team}"`);
     named("teams", "TeamFilter", team, teamFilter(team), "teamId", ofKey, "id key");
   }
   await references.resolve(api);

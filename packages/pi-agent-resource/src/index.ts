@@ -49,6 +49,7 @@ export {
   resourceErrorMetadata,
   resourceErrorMetadataOf,
   resourceErrorMetadataSchema,
+  withProviderReason,
   type ResourceErrorMetadata,
   type ResourceRateLimit,
 } from "./resource-error-metadata.ts";

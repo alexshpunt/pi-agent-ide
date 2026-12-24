@@ -1,4 +1,5 @@
 import { Text } from "@earendil-works/pi-tui";
+import { resourceErrorMetadataOf } from "pi-agent-ide/api/resource";
 import type { TextEditorPluginApi } from "pi-agent-ide/api/text-editor";
 import { parseTextAddress } from "./text-address.ts";
 import { parseLinearFieldAddress } from "./fields.ts";
@@ -48,22 +49,24 @@ function owns(source: string): boolean {
 function cause(error: Record<string, unknown>): string | undefined {
   if (typeof error.path !== "string" || !owns(error.path)) return;
   let code = error.code;
+  // Our own sentence, when this failure has one, follows the code and says more than it.
+  const sentence = resourceErrorMetadataOf(error)?.providerReason;
   if (
     (code === "WRITE_FAILED" || code === "POST_WRITE_FAILED" || code === "INVALID_REQUEST") &&
     typeof error.reason === "string"
   ) {
     const prefix = `Unable to write ${error.path}: `;
-    const reason = error.reason.startsWith(prefix)
-      ? error.reason.slice(prefix.length)
-      : error.reason;
+    let reason = error.reason.startsWith(prefix) ? error.reason.slice(prefix.length) : error.reason;
+    const tail = sentence && ` ${sentence.replace(/[.!?]+$/u, "")}.`;
+    if (tail && reason.endsWith(tail)) reason = reason.slice(0, -tail.length);
     const match = /^(LINEAR_[A-Z_]+): (.+?)(?:\.)?$/u.exec(reason);
     if (!match || match[2] !== error.path) return;
     code = match[1];
   }
   if (typeof code !== "string") return;
-  if (Object.hasOwn(causes, code)) return causes[code as keyof typeof causes];
+  if (Object.hasOwn(causes, code)) return sentence ?? causes[code as keyof typeof causes];
   const failure = parseLinearResourceFailure(code);
-  return failure ? linearFailureReasons[failure.reason] : undefined;
+  return failure ? (sentence ?? linearFailureReasons[failure.reason]) : undefined;
 }
 function panel(value: unknown): FailurePanel | undefined {
   const details = object(object(value)?.details);

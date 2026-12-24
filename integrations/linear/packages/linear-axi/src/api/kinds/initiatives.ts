@@ -102,6 +102,7 @@ const saveStatusUpdate: WriteHandler = async ({ api }, input: InputRecord) => {
           kind.filterType,
           entityFilter(parent),
           `Could not find ${kind.parent} "${parent}"`,
+          parent,
         ),
       }),
     );

@@ -73,6 +73,22 @@ test("only bounded numbers and endpoint identifiers become public retry metadata
   );
 });
 
+test("the provider's own sentence is public, bounded and only ever a string", () => {
+  const create = (providerReason: unknown) =>
+    new ResourceError("REFUSED", "fixture://resource", "not-applied", {
+      metadata: { providerReason } as never,
+    });
+  const sentence = 'Could not find label "Alpha"';
+  const error = create(sentence);
+  expect(error.metadata).toEqual({ providerReason: sentence });
+  expect(error.message).not.toContain(sentence);
+  expect(Value.Check(resultErrorSchema, resultError(error))).toBe(true);
+  expect(resultError(error).message).toContain(sentence);
+  expect(create("x".repeat(500)).metadata).toEqual({ providerReason: "x".repeat(500) });
+  for (const refused of ["", "x".repeat(501), 7, ["private"], { toString: () => "private" }])
+    expect(create(refused).metadata).toBeUndefined();
+});
+
 test("metadata accessors and inherited private fields are not evaluated or copied", () => {
   let accesses = 0;
   const value = { requestsRemaining: 0 };

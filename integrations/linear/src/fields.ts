@@ -316,7 +316,13 @@ export function createLinearFields(
         if (typeof id === "string" && isDocumentId(id))
           source = `linear://${address.workspace}/${address.kind}/${id}`;
       }
-      fail(result.error ?? "LINEAR_OPERATION_FAILED", source, result.effect, result.rateLimit);
+      throw linearResourceError(
+        result.error ?? "LINEAR_OPERATION_FAILED",
+        source,
+        result.effect,
+        result.rateLimit,
+        result.refusal,
+      );
     }
     return result;
   }
