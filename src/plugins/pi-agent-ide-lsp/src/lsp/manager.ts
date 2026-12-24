@@ -16,7 +16,7 @@ import { documentUri } from "./document-uri.ts";
 import { sourceChanged } from "./source-changes.ts";
 import type { LspWorkspaceOwner } from "./workspace-owner.ts";
 import { hasTypeScriptProjectQueries, loadQueryProject } from "./project.ts";
-import { retainForCurrentOperation } from "./document-leases.ts";
+import { holdForCurrentOperation, retainForCurrentOperation } from "./document-leases.ts";
 import { localFilesContaining } from "./files-containing.ts";
 
 import {
@@ -158,8 +158,28 @@ export class LspManager {
    * that has the requested capability, spawns it if needed, and returns
    * the ready client. Returns null if no LSP server is configured for
    * this extension or capability.
+   *
+   * Within an operation the returned client's shared server is held until the operation ends, so
+   * another session's request for a slot does not stop it halfway.
    */
   async getOrStart(
+    extension: string,
+    cwd: string,
+    capability: "diagnostics" | "symbols",
+    signal?: AbortSignal,
+  ): Promise<LspClient | null> {
+    // The server can stop between being returned and being held; then it starts again.
+    for (let attempt = 1; ; attempt++) {
+      const client = await this._getOrStartOnce(extension, cwd, capability, signal);
+      if (client === null || (await holdForCurrentOperation(client, signal))) return client;
+      if (attempt === 3)
+        throw new Error(
+          `[lsp] ${client.serverId}: the server was stopped ${String(attempt)} times before this request could use it. This machine's server slots are in demand by other sessions; try again shortly.`,
+        );
+    }
+  }
+
+  private async _getOrStartOnce(
     extension: string,
     cwd: string,
     capability: "diagnostics" | "symbols",
@@ -210,7 +230,7 @@ export class LspManager {
           pending.promise.catch(() => undefined),
           signal,
         );
-        return this.getOrStart(extension, cwd, capability, signal);
+        return this._getOrStartOnce(extension, cwd, capability, signal);
       }
       return pending.wait(signal);
     }
