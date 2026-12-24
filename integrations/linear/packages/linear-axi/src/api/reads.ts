@@ -47,7 +47,9 @@ export function accepts(input: InputRecord, keys: readonly string[]): boolean {
   return Object.entries(input).every(([key, value]) => value === undefined || keys.includes(key));
 }
 
-const same = (value: string) => ({ eqIgnoreCase: value });
+export const same = (value: string): Row => ({ eqIgnoreCase: value });
+export const byIdOrName = (value: string, field = "name"): Row =>
+  isUuid(value) ? { id: { eq: value } } : { [field]: same(value) };
 
 export function teamFilter(value: string): Row {
   return isUuid(value)
@@ -67,10 +69,24 @@ export function issueFilter(value: string): Row | undefined {
   if (match) return { team: { key: same(match[1]) }, number: { eq: Number(match[2]) } };
 }
 
-export function projectFilter(value: string): Row {
-  // The id filter also takes a project identifier such as `P-ENG-123`.
-  if (isUuid(value) || /^P-[A-Za-z0-9]+-\d+$/iu.test(value)) return { id: { eq: value } };
+export const PROJECT_IDENTIFIER = /^P-[A-Za-z0-9]+-\d+$/iu;
+const INITIATIVE_IDENTIFIER = /^I-\d+$/iu;
+
+/** A project or initiative given by id, identifier (`P-ENG-123`, `I-123`), name or slug. */
+export function entityFilter(value: string): Row {
+  // The id filter also takes an identifier.
+  if (isUuid(value) || PROJECT_IDENTIFIER.test(value) || INITIATIVE_IDENTIFIER.test(value))
+    return { id: { eq: value } };
   return { or: [{ name: same(value) }, { slugId: { eq: value.split("-").at(-1) } }] };
+}
+
+/** Linear filters releases by id only; a slug is looked up first. */
+export async function releaseId(api: LinearApi, release: string): Promise<string> {
+  if (isUuid(release)) return release;
+  const data = await api.read("query LinearRelease($id: String!) { release(id: $id) { id } }", {
+    id: release,
+  });
+  return String(row(data.release).id);
 }
 
 function cycleFilter(value: string): Row {
@@ -96,7 +112,7 @@ const LIST_FILTERS: Record<string, (value: string) => Row | undefined> = {
   assignee: (value) => ({ assignee: userFilter(value) }),
   delegate: (value) => ({ delegate: userFilter(value) }),
   creator: (value) => ({ creator: userFilter(value) }),
-  project: (value) => ({ project: projectFilter(value) }),
+  project: (value) => ({ project: entityFilter(value) }),
   cycle: (value) => ({ cycle: cycleFilter(value) }),
   release: (value) => ({ releases: { some: { id: { eq: value } } } }),
   priority: (value) => (/^[0-4]$/u.test(value) ? { priority: { eq: Number(value) } } : undefined),
@@ -148,8 +164,9 @@ async function customViewId(api: LinearApi, view: string): Promise<string | unde
   );
   const [first] = matching;
   if (matching.length === 1) return String(first.id);
-  // A view past the first page stays with the old operation.
-  if (asRecord(asRecord(data.customViews)?.pageInfo)?.hasNextPage === true) return undefined;
+  // Several views of one name, or a view past the first page, stay with the old operation.
+  if (matching.length > 1 || asRecord(asRecord(data.customViews)?.pageInfo)?.hasNextPage === true)
+    return undefined;
   throw new MissingEntity("Could not find referenced CustomView.");
 }
 
@@ -173,13 +190,7 @@ const listIssues: ReadHandler = async (api, input) => {
   if (customView !== undefined && (!view || term)) return undefined;
   const filters: InputRecord = { ...rest };
   const release = text(filters.release);
-  // Linear filters releases by id only; a slug is looked up first.
-  if (release && !isUuid(release)) {
-    const data = await api.read("query LinearRelease($id: String!) { release(id: $id) { id } }", {
-      id: release,
-    });
-    filters.release = row(data.release).id;
-  }
+  if (release) filters.release = await releaseId(api, release);
   const and: Row[] = [];
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined) continue;

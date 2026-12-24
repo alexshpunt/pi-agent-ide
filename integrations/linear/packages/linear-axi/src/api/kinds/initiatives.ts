@@ -1,11 +1,10 @@
 // Initiatives and project or initiative updates.
 // The initiative operations themselves are not in this integration's operation catalog.
 import type { InputRecord } from "#axi/types.ts";
-import { entityFilter } from "#axi/api/kinds/projects.ts";
-import { accepts, text, userFilter, type ReadHandler } from "#axi/api/reads.ts";
+import { idOf } from "#axi/api/kinds/projects.ts";
+import { accepts, entityFilter, text, userFilter, type ReadHandler } from "#axi/api/reads.ts";
 import type { Kind } from "#axi/api/registry.ts";
 import { nodes, page, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
-import type { LinearApi } from "#axi/api/transport.ts";
 import { create, given, mutate, Refused, type WriteHandler } from "#axi/api/writes.ts";
 
 /** What differs between the two kinds of update; `type` of the old operations selects one. */
@@ -82,17 +81,6 @@ const getStatusUpdates: ReadHandler = async (api, input) => {
   );
 };
 
-/** The id of the project or initiative a new update belongs to. */
-async function parentId(api: LinearApi, kind: UpdateKind, value: string): Promise<string> {
-  const data = await api.read(
-    `query LinearUpdateParent($filter: ${kind.filterType}) { ${kind.root}(filter: $filter, first: 1) { nodes { id } } }`,
-    { filter: entityFilter(value) },
-  );
-  const found = nodes(data[kind.root]).at(0);
-  if (!found) throw new Refused(`Error: Could not find ${kind.parent} "${value}"`);
-  return String(found.id);
-}
-
 const saveStatusUpdate: WriteHandler = async ({ api }, input: InputRecord) => {
   const kind = updateKind(input.type);
   const known = ["type", "id", "body", "health", "isDiffHidden"];
@@ -108,7 +96,13 @@ const saveStatusUpdate: WriteHandler = async ({ api }, input: InputRecord) => {
       await create(api, kind.entity, updateFields(kind), {
         ...fields,
         ...(input.isDiffHidden === undefined ? {} : { isDiffHidden: input.isDiffHidden }),
-        [`${kind.parent}Id`]: await parentId(api, kind, parent),
+        [`${kind.parent}Id`]: await idOf(
+          api,
+          kind.root,
+          kind.filterType,
+          entityFilter(parent),
+          `Could not find ${kind.parent} "${parent}"`,
+        ),
       }),
     );
   }

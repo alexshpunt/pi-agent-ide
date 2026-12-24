@@ -2,7 +2,7 @@
 import { asRecord, type InputRecord } from "#axi/types.ts";
 import { accepts, isUuid, teamFilter, text, userReply, type ReadHandler } from "#axi/api/reads.ts";
 import type { Kind } from "#axi/api/registry.ts";
-import { nodes, page, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
+import { allNodes, nodes, page, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
 import { MissingEntity } from "#axi/api/transport.ts";
 import { all, directory, pageSize, PAGING, since, typed } from "#axi/api/kinds/workspace.ts";
 
@@ -112,18 +112,14 @@ const listCycles: ReadHandler = async (api, input) => {
     team: { id: { eq: teamId } },
     ...(flag ? { [flag]: { eq: true } } : {}),
   };
-  const cycles: Row[] = [];
-  let after: unknown;
-  do {
+  const read = async (after?: unknown) => {
     const data = await api.read(
       `query LinearCycles($filter: CycleFilter, $after: String) { cycles(filter: $filter, first: 250, after: $after) { nodes { id number name description startsAt endsAt completedAt isActive progress createdAt updatedAt } ${PAGE_INFO} } }`,
       { filter, after },
     );
-    cycles.push(...nodes(data.cycles));
-    const info = row(row(data.cycles).pageInfo);
-    after = info.hasNextPage === true ? info.endCursor : undefined;
-  } while (after);
-  return cycles;
+    return data.cycles;
+  };
+  return allNodes(await read(), read);
 };
 
 const TEMPLATE_FIELDS = "id name description type updatedAt team { id key name }";

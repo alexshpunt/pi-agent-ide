@@ -2,8 +2,8 @@
 import type { InputRecord } from "#axi/types.ts";
 import {
   accepts,
+  entityFilter,
   isUuid,
-  projectFilter,
   teamFilter,
   text,
   type ReadHandler,
@@ -103,13 +103,8 @@ const getDocument: ReadHandler = async (api, input) => {
 
 /** Filters of `list_documents`, by input name. */
 const LIST_FILTERS: Readonly<Record<string, ((value: string) => Row | undefined) | undefined>> = {
-  projectId: (value) => ({ project: projectFilter(value) }),
-  initiativeId: (value) => ({
-    initiative:
-      isUuid(value) || /^I-\d+$/iu.test(value)
-        ? { id: { eq: value } }
-        : { or: [{ name: { eqIgnoreCase: value } }, { slugId: { eq: value.split("-").at(-1) } }] },
-  }),
+  projectId: (value) => ({ project: entityFilter(value) }),
+  initiativeId: (value) => ({ initiative: entityFilter(value) }),
   teamId: (value) => ({ team: teamFilter(value) }),
   creatorId: (value) => ({ creator: { id: { eq: value } } }),
 };
@@ -250,15 +245,9 @@ async function addParent(
   const initiative = given(input.initiative);
   const cycle = given(input.cycle);
   const team = given(input.team);
-  if (project) named("projects", "ProjectFilter", project, projectFilter(project), "projectId");
+  if (project) named("projects", "ProjectFilter", project, entityFilter(project), "projectId");
   if (initiative)
-    named(
-      "initiatives",
-      "InitiativeFilter",
-      initiative,
-      LIST_FILTERS.initiativeId?.(initiative)?.initiative as Row,
-      "initiativeId",
-    );
+    named("initiatives", "InitiativeFilter", initiative, entityFilter(initiative), "initiativeId");
   if (cycle) {
     if (isUuid(cycle)) fields.cycleId = cycle;
     else {

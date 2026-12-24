@@ -1,6 +1,6 @@
 // The template and releases of a saved issue.
 import { asArrayOfUnknown, asRecord, type InputRecord } from "#axi/types.ts";
-import { isUuid, text } from "./reads.ts";
+import { releaseId, text } from "./reads.ts";
 import { nodes, row, type Row } from "./shapes.ts";
 import { MissingEntity, type LinearApi } from "./transport.ts";
 import { Refused } from "./writes.ts";
@@ -11,15 +11,8 @@ const names = (value: unknown): string[] => (asArrayOfUnknown(value) ?? []).map(
 async function releaseIds(api: LinearApi, releases: unknown): Promise<string[]> {
   const ids: string[] = [];
   for (const release of names(releases)) {
-    if (isUuid(release)) {
-      ids.push(release);
-      continue;
-    }
     try {
-      const data = await api.read("query LinearRelease($id: String!) { release(id: $id) { id } }", {
-        id: release,
-      });
-      ids.push(String(row(data.release).id));
+      ids.push(await releaseId(api, release));
     } catch (error) {
       if (!(error instanceof MissingEntity)) throw error;
       throw new Refused(`Error: Could not find release "${release}"`);

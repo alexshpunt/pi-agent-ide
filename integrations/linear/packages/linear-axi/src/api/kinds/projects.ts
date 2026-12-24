@@ -3,49 +3,23 @@ import { asArrayOfUnknown, asRecord, type InputRecord } from "#axi/types.ts";
 import { applyPatch } from "#axi/api/patch.ts";
 import {
   accepts,
+  byIdOrName,
+  entityFilter,
   isUuid,
   LABEL_FIELDS,
   labelReply,
+  same,
   teamFilter,
   text,
   userFilter,
   type ReadHandler,
 } from "#axi/api/reads.ts";
 import type { Kind } from "#axi/api/registry.ts";
-import { nodes, page, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
+import { allNodes, nodes, page, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
 import { MissingEntity, type LinearApi } from "#axi/api/transport.ts";
 import { create, given, list, mutate, Refused, type WriteHandler } from "#axi/api/writes.ts";
 
 const LIMIT = 250;
-
-/** Linear looks these up by `id`: a UUID or an identifier such as `P-ENG-123` or `I-123`. */
-const IDENTIFIER = /^(?:P-[A-Za-z0-9]+-\d+|I-\d+)$/iu;
-
-export const same = (value: string) => ({ eqIgnoreCase: value });
-
-/** A project or initiative given by id, identifier, name or slug. */
-export function entityFilter(value: string): Row {
-  if (isUuid(value) || IDENTIFIER.test(value)) return { id: { eq: value } };
-  return { or: [{ name: same(value) }, { slugId: { eq: value.split("-").at(-1) } }] };
-}
-
-const byIdOrName = (value: string): Row =>
-  isUuid(value) ? { id: { eq: value } } : { name: same(value) };
-
-/** `first` is the page already read; `more` reads the next one. */
-export async function allNodes(
-  first: unknown,
-  more: (after: unknown) => Promise<unknown>,
-): Promise<Row[]> {
-  const all = [...nodes(first)];
-  let info = asRecord(asRecord(first)?.pageInfo);
-  while (info?.hasNextPage === true) {
-    const next = await more(info.endCursor);
-    all.push(...nodes(next));
-    info = asRecord(row(next).pageInfo);
-  }
-  return all;
-}
 
 const PROJECT_FIELDS =
   "id identifier icon color name description content url trashed createdAt updatedAt startedAt completedAt canceledAt startDate startDateResolution targetDate targetDateResolution priority priorityLabel lead { id name } leadTeam { id name key } status { id name type }";
@@ -495,7 +469,7 @@ const listProjectLabels: ReadHandler = async (api, input) => {
 };
 
 /** The id of the one entry of `root` that matches, looked up before anything is written. */
-async function idOf(
+export async function idOf(
   api: LinearApi,
   root: "projects" | "projectLabels" | "teams" | "users" | "initiatives",
   filterType: string,

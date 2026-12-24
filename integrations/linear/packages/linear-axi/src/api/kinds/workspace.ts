@@ -1,15 +1,11 @@
 // Custom view lists, agent skills and triage responsibility, and the paging shared by directories.
 import type { InputRecord } from "#axi/types.ts";
-import { accepts, isUuid, teamFilter, text, type ReadHandler } from "#axi/api/reads.ts";
+import { accepts, same, teamFilter, text, type ReadHandler } from "#axi/api/reads.ts";
 import type { Kind } from "#axi/api/registry.ts";
 import { nodes, page, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
 import { MissingEntity, type LinearApi } from "#axi/api/transport.ts";
 
 export const PAGING = ["limit", "cursor", "orderBy", "includeArchived"] as const;
-
-export const same = (value: string): Row => ({ eqIgnoreCase: value });
-export const byIdOrName = (value: string, field = "name"): Row =>
-  isUuid(value) ? { id: { eq: value } } : { [field]: same(value) };
 
 /** False when a given input has another type than the old operation declares for it. */
 export function typed(

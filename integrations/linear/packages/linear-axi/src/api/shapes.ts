@@ -14,6 +14,21 @@ export const nodes = (connection: unknown): Row[] => {
   return list.map(row);
 };
 
+/** Every entry of a connection: `first` is the page already read, `more` reads the next one. */
+export async function allNodes(
+  first: unknown,
+  more: (after: unknown) => Promise<unknown>,
+): Promise<Row[]> {
+  const all = [...nodes(first)];
+  let info = asRecord(asRecord(first)?.pageInfo);
+  while (info?.hasNextPage === true) {
+    const next = await more(info.endCursor);
+    all.push(...nodes(next));
+    info = asRecord(row(next).pageInfo);
+  }
+  return all;
+}
+
 export const ISSUE_FIELDS = [
   "id",
   "uuid",

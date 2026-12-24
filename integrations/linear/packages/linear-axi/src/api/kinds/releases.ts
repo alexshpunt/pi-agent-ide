@@ -1,11 +1,19 @@
 // Releases, release notes and release pipelines.
 import type { InputRecord } from "#axi/types.ts";
-import { accepts, isUuid, teamFilter, text, type ReadHandler } from "#axi/api/reads.ts";
+import {
+  accepts,
+  byIdOrName,
+  isUuid,
+  releaseId,
+  teamFilter,
+  text,
+  type ReadHandler,
+} from "#axi/api/reads.ts";
 import type { Kind } from "#axi/api/registry.ts";
 import { nodes, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
 import { MissingEntity, type LinearApi } from "#axi/api/transport.ts";
 import { create, list, mutate, Refused, type WriteHandler } from "#axi/api/writes.ts";
-import { all, byIdOrName, directory, PAGING, since, single, typed } from "./workspace.ts";
+import { all, directory, PAGING, since, single, typed } from "./workspace.ts";
 
 const NOTE_SUMMARY = "id title slugId url createdAt updatedAt";
 
@@ -26,11 +34,6 @@ async function pipelineId(api: LinearApi, value: string): Promise<string> {
   );
   if (!found) throw new MissingEntity("Could not find referenced ReleasePipeline.");
   return String(found.id);
-}
-
-/** The id of a release given by id or slug. */
-async function releaseId(api: LinearApi, value: string): Promise<string> {
-  return isUuid(value) ? value : String((await single(api, "release", value, "id")).id);
 }
 
 const listReleases: ReadHandler = async (api, input) => {

@@ -1,6 +1,6 @@
 // Comment parents other than an issue: a project, initiative, document, milestone or status update.
 import type { InputRecord } from "#axi/types.ts";
-import { isUuid, projectFilter, text } from "./reads.ts";
+import { entityFilter, isUuid, text } from "./reads.ts";
 import { nodes, row, type Row } from "./shapes.ts";
 import { MissingEntity, type LinearApi } from "./transport.ts";
 
@@ -82,20 +82,14 @@ export async function commentParent(
     case "projectId": {
       const found = isUuid(value)
         ? await entity(api, "project", value)
-        : await only(api, "projects", "ProjectFilter", projectFilter(value), "Project");
+        : await only(api, "projects", "ProjectFilter", entityFilter(value), "Project");
       return { filter: { project: { id: { eq: found.id } } }, create: { projectId: found.id } };
     }
     case "initiativeId": {
       const found =
         isUuid(value) || INITIATIVE_IDENTIFIER.test(value)
           ? await entity(api, "initiative", value)
-          : await only(
-              api,
-              "initiatives",
-              "InitiativeFilter",
-              { or: [{ slugId: { eq: value } }, { name: { eqIgnoreCase: value } }] },
-              "Initiative",
-            );
+          : await only(api, "initiatives", "InitiativeFilter", entityFilter(value), "Initiative");
       return {
         filter: { initiative: { id: { eq: found.id } } },
         create: { initiativeId: found.id },

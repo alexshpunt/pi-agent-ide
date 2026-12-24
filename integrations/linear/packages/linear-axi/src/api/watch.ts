@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { asArrayOfUnknown, asRecord, type McpTool } from "#axi/types.ts";
 import { readRepoProject } from "#axi/lib/repo-project.ts";
-import { projectFilter } from "./reads.ts";
+import { entityFilter } from "./reads.ts";
 import { nodes } from "./shapes.ts";
 import type { LinearApi } from "./transport.ts";
 
@@ -230,7 +230,7 @@ export function listWatch(options: {
       if (!bound) return undefined;
       const data = await api.read(
         "query LinearWatchProject($filter: ProjectFilter) { projects(filter: $filter, first: 2) { nodes { id } } }",
-        { filter: projectFilter(bound.project) },
+        { filter: entityFilter(bound.project) },
       );
       const found = nodes(data.projects);
       return found.length === 1 ? String(found[0]?.id).toLowerCase() : undefined;

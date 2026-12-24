@@ -1,9 +1,12 @@
 // Customers and customer needs.
 import {
   accepts,
+  byIdOrName,
+  entityFilter,
   isUuid,
   issueFilter,
-  projectFilter,
+  PROJECT_IDENTIFIER,
+  same,
   text,
   userFilter,
   type ReadHandler,
@@ -11,7 +14,7 @@ import {
 import type { Kind } from "#axi/api/registry.ts";
 import { row, type Row } from "#axi/api/shapes.ts";
 import { mutate, References, Refused, type WriteHandler } from "#axi/api/writes.ts";
-import { all, byIdOrName, directory, PAGING, same, since, typed } from "./workspace.ts";
+import { all, directory, PAGING, since, typed } from "./workspace.ts";
 
 const CUSTOMER_FIELDS =
   "id name domains externalIds logoUrl revenue size slugId url createdAt updatedAt archivedAt approximateNeedCount owner { id name } status { id name displayName } tier { id name displayName }";
@@ -52,9 +55,7 @@ const listCustomers: ReadHandler = async (api, input) => {
 const NEED_FIELDS =
   "id body priority url createdAt updatedAt archivedAt customer { id name } issue { id identifier title } project { id name } attachment { id url } creator { id name }";
 
-/** Project identifiers such as `P-ENG-123` are also accepted where an issue is asked for. */
-const PROJECT_IDENTIFIER = /^P-[A-Za-z0-9]+-\d+$/iu;
-
+// A project identifier is also accepted where an issue is asked for.
 const listNeeds: ReadHandler = async (api, input) => {
   // Which needs an initiative covers cannot be filtered in the public API.
   if (!accepts(input, [...PAGING, "issue", "project"]) || !typed(input, ["issue", "project"]))
@@ -62,7 +63,7 @@ const listNeeds: ReadHandler = async (api, input) => {
   const issue = text(input.issue);
   const asProject = issue && PROJECT_IDENTIFIER.test(issue) ? issue : undefined;
   const projects = [text(input.project), asProject].filter((value) => value !== undefined);
-  const filters: Row[] = projects.map((value) => ({ project: projectFilter(value) }));
+  const filters: Row[] = projects.map((value) => ({ project: entityFilter(value) }));
   if (issue && !asProject) {
     const filter = issueFilter(issue);
     if (!filter) return undefined;

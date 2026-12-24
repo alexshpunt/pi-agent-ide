@@ -8,7 +8,7 @@ import {
   issueFilter,
   LABEL_FIELDS,
   labelReply,
-  projectFilter,
+  entityFilter,
   teamFilter,
   userFilter,
 } from "./reads.ts";
@@ -352,14 +352,14 @@ function addFieldReferences(
     references.add(
       "projects",
       "ProjectFilter",
-      projectFilter(project),
+      entityFilter(project),
       `Error: Could not find project "${project}"`,
       (found) => (fields.projectId = found.id),
     );
   const milestone = given(input.milestone);
   if (milestone) {
     const owner = project
-      ? projectFilter(project)
+      ? entityFilter(project)
       : current?.projectId
         ? { id: { eq: current.projectId } }
         : undefined;
