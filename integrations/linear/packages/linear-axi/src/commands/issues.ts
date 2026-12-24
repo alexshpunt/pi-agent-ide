@@ -1,4 +1,4 @@
-import type { InputRecord, ParsedFlags, Runtime } from "#axi/types.ts";
+import { asRecord, type InputRecord, type ParsedFlags, type Runtime } from "#axi/types.ts";
 import { requireText } from "./command-input.ts";
 import { parseFlags, usage } from "#axi/args.ts";
 import {
@@ -74,6 +74,9 @@ async function viewIssueCommand(args: string[], runtime: Runtime) {
       "Run `linear-axi issues view <id>` to view one issue",
     ]);
   const detail = await ensureIssueExists(id, runtime);
+  // The view lists an estimate only when the issue has one.
+  const record = asRecord(detail);
+  if (record?.estimate === null) delete record.estimate;
   return renderDetailView({
     resource: "issue",
     detail,

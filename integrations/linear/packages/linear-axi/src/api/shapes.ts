@@ -122,6 +122,7 @@ const nested = (value: unknown, part: string) => asRecord(value)?.[part];
 /** Reply fields that are not the GraphQL property of the same name. */
 const ISSUE_VALUES: Readonly<Record<string, ((issue: Row) => unknown) | undefined>> = {
   uuid: (issue) => issue.id,
+  description: (issue) => issue.description ?? "",
   priority: (issue) => ({ value: issue.priority, name: issue.priorityLabel }),
   gitBranchName: (issue) => issue.branchName,
   status: (issue) => nested(issue.state, "name"),

@@ -94,9 +94,6 @@ const LIST_FILTERS: Record<string, (value: string) => Row | undefined> = {
     releases: { some: isUuid(value) ? { id: { eq: value } } : { slugId: { eq: value } } },
   }),
   priority: (value) => (/^[0-4]$/u.test(value) ? { priority: { eq: Number(value) } } : undefined),
-  query: (value) => ({
-    or: [{ title: { containsIgnoreCase: value } }, { description: { containsIgnoreCase: value } }],
-  }),
   createdAt: (value) => ({ createdAt: { gt: value } }),
   updatedAt: (value) => ({ updatedAt: { gt: value } }),
   triagedAt: (value) => ({ triagedAt: { gt: value } }),
@@ -110,8 +107,7 @@ const LIST_DESCRIPTION_LIMIT = 500;
 const TRUNCATED = "… (truncated, use `get_issue` for full description)";
 
 function listed(issue: Row, fields: readonly string[] | undefined): Row {
-  if (fields) return pickedIssue(issue, fields);
-  const reply = defaultIssue(issue);
+  const reply = fields ? pickedIssue(issue, fields) : defaultIssue(issue);
   const description = reply.description;
   if (typeof description === "string" && description.length > LIST_DESCRIPTION_LIMIT)
     reply.description = description.slice(0, LIST_DESCRIPTION_LIMIT - TRUNCATED.length) + TRUNCATED;
@@ -129,9 +125,11 @@ function requestedFields(value: unknown): string[] | undefined | null {
 }
 
 const listIssues: ReadHandler = async (api, input) => {
-  const { fields: rawFields, limit, cursor, orderBy, includeArchived, ...filters } = input;
+  const { fields: rawFields, limit, cursor, orderBy, includeArchived, query, ...filters } = input;
   const fields = requestedFields(rawFields);
   if (fields === null) return undefined;
+  const term = text(query);
+  if (query !== undefined && !term) return undefined;
   const and: Row[] = [];
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined) continue;
@@ -140,13 +138,18 @@ const listIssues: ReadHandler = async (api, input) => {
     if (!filter) return undefined;
     and.push(filter);
   }
+  // A text query is Linear's full-text search, as in the old operation.
+  const [root, termType, termArgument] = term
+    ? ["searchIssues", ", $term: String!", "term: $term, "]
+    : ["issues", "", ""];
   const data = await api.read(
-    `query LinearIssues($filter: IssueFilter, $first: Int!, $after: String, $orderBy: PaginationOrderBy, $includeArchived: Boolean) {
-      issues(filter: $filter, first: $first, after: $after, orderBy: $orderBy, includeArchived: $includeArchived) {
+    `query LinearIssues($filter: IssueFilter, $first: Int!, $after: String, $orderBy: PaginationOrderBy, $includeArchived: Boolean${termType}) {
+      ${root}(${termArgument}filter: $filter, first: $first, after: $after, orderBy: $orderBy, includeArchived: $includeArchived) {
         nodes { ${issueSelection(fields ?? DEFAULT_ISSUE_FIELDS)} } ${PAGE_INFO}
       }
     }`,
     {
+      ...(term ? { term } : {}),
       filter: and.length ? { and } : undefined,
       first: Math.min(typeof limit === "number" && limit > 0 ? limit : 50, LIMIT),
       after: cursor,
@@ -155,9 +158,9 @@ const listIssues: ReadHandler = async (api, input) => {
     },
   );
   return page(
-    data.issues,
+    data[root],
     "issues",
-    nodes(data.issues).map((issue) => listed(issue, fields)),
+    nodes(data[root]).map((issue) => listed(issue, fields)),
   );
 };
 
