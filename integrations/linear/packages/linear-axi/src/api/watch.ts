@@ -199,14 +199,16 @@ export function brokerDelivery(env: NodeJS.ProcessEnv): McpListWatchOptions["del
         buffer += chunk;
         const end = buffer.indexOf("\n");
         if (end === -1) return;
-        let answer;
+        let answer: Record<string, unknown> | undefined;
         try {
           answer = asRecord(JSON.parse(buffer.slice(0, end)));
         } catch {
           answer = undefined;
         }
         if (answer?.type === "project-notice-ack") finish();
-        else finish(`the CI broker refused it: ${String(answer?.reason ?? "invalid reply")}`);
+        else if (typeof answer?.reason === "string")
+          finish(`the CI broker refused it: ${answer.reason}`);
+        else finish("the CI broker sent an invalid reply");
       });
       socket.on("error", () => finish("no CI broker is reachable"));
       socket.on("close", () => finish("the CI broker closed the connection"));

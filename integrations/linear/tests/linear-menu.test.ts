@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fixtureHost } from "./fixtures/check.ts";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { expect, test, vi } from "vitest";
@@ -128,4 +131,31 @@ test("the OAuth menu starts MCP login without importing a token", async () => {
   await createLinearCommandHandler(run)("", ctx);
   expect(run.mock.calls[0]?.[1]).toContain("mcp");
   expect(run.mock.calls[0]?.[1]).not.toContain("import");
+});
+
+test("the menu shows the MCP changes that could not be reported to the project", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "linear-menu-"));
+  vi.stubEnv("PI_CODING_AGENT_DIR", directory);
+  try {
+    const run = vi.fn<AuthRunner>(async () => profile);
+    const quiet = context([]);
+    await createLinearCommandHandler(run)("", quiet);
+    expect(quiet.ui.notify).not.toHaveBeenCalled();
+
+    await writeFile(
+      path.join(directory, "linear-mcp-watch.json"),
+      JSON.stringify({
+        pending: [{ difference: "`UpdateIssue` is no longer listed", reason: "no CI broker" }],
+      }),
+    );
+    const told = context([]);
+    await createLinearCommandHandler(run)("", told);
+    expect(told.ui.notify).toHaveBeenCalledWith(
+      expect.stringMatching(/UpdateIssue.*no CI broker/),
+      "warning",
+    );
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

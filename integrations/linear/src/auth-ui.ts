@@ -22,6 +22,7 @@ import type { AuthConnection, AuthMethod, AuthRunOptions } from "./auth-process.
 import type { SessionConnectionSelection } from "./auth-session.ts";
 import { openAuthorizationPage } from "./auth-browser.ts";
 import { logoutConnection } from "./auth-logout.ts";
+import { pendingWatchNotices } from "./watch-notices.ts";
 
 /** A fresh overlay owns secret input; neither the value nor the Input's plaintext render is displayed. */
 export class MaskedAuthInput implements Component, Focusable {
@@ -616,11 +617,20 @@ export function createLinearCommandHandler(
   controls: {
     selection?: SessionConnectionSelection;
     openBrowser?: (url: string) => Promise<boolean>;
+    pendingNotices?: () => Promise<string[]>;
   } = {},
 ) {
   const legacy = createLinearAuthHandler(run, changed, execute, report, controls);
   return async (args: string, context: ExtensionCommandContext): Promise<void> => {
     const command = args.trim();
+    if (context.hasUI && (!command || command === "status")) {
+      const pending = await (controls.pendingNotices ?? pendingWatchNotices)();
+      if (pending.length)
+        context.ui.notify(
+          `Linear's MCP tools changed, and the project could not be told yet:\n${pending.map((item) => `- ${item}`).join("\n")}`,
+          "warning",
+        );
+    }
     if (!context.hasUI || (command && command !== "logout")) return legacy(args, context);
     const main = ["Log in", "Log out", "Select account"];
     let first = command === "logout" ? main[1] : undefined;
