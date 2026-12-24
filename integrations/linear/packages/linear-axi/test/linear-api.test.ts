@@ -263,6 +263,31 @@ void test("a connection without API access stays on the old operations and says 
   assert.equal(api.oldCalls.length, 1);
 });
 
+void test("a project identifier goes to the old operation, which understands it", async () => {
+  const api = connect(() => assert.fail("no API request"), { mcp: () => ({ content: [] }) });
+
+  await api.call("list_issues", { project: "P-ENG-123" });
+  await api.call("save_issue", { id: "ABC-1", project: "P-ENG-123" });
+
+  assert.deepEqual(
+    api.oldCalls.map((old) => old.name),
+    ["list_issues", "save_issue"],
+  );
+});
+
+void test("a label named for an update must match exactly once", async () => {
+  const api = connect((request) =>
+    request.name === "LinearReferences"
+      ? { r0: { nodes: [{ id: "label-1" }, { id: "label-2" }] } }
+      : assert.fail(request.query),
+  );
+
+  const reply = await api.call("save_issue_label", { id: "Bug", color: "#000000" });
+
+  assert.equal(reply.isError, true);
+  assert.ok(api.requests.every((request) => request.query.startsWith("query")));
+});
+
 void test("inputs that would overwrite each other refuse the save before any request", async () => {
   const api = connect(() => assert.fail("no API request"));
   for (const input of [
@@ -419,30 +444,27 @@ void test("a patch is sent as a diff of the stored text, and refused as a whole 
 });
 
 void test("a patch on a line with a mention is diffed against the content that holds the tag", async () => {
-  const href = "https://linear.app/example/issue/ABC-2/other";
-  const tag = `<issue id="i2" label="ABC-2" href="${href}" />`;
-  const api = connect(
-    () => ({ issue: { ...storedIssue, description: `See [ABC-2](${href}) today.` } }),
-    {
-      mcp: (name) => ({
-        content: [
-          {
-            type: "text",
-            text:
-              name === "RetrieveEntities"
-                ? JSON.stringify({ entities: [{ description: `See ${tag} today.` }] })
-                : "{}",
-          },
-        ],
-      }),
-    },
-  );
+  const href = "https://linear.app/example/document/costs-2";
+  // `$` in the label must stay literal when the link is written back as the tag.
+  const tag = `<document id="d2" label="Costs $& $$" href="${href}" />`;
+  const link = `[Costs $& $$](${href})`;
+  const api = connect(() => ({ issue: { ...storedIssue, description: `See ${link} today.` } }), {
+    mcp: (name) => ({
+      content: [
+        {
+          type: "text",
+          text:
+            name === "RetrieveEntities"
+              ? JSON.stringify({ entities: [{ description: `See ${tag} today.` }] })
+              : "{}",
+        },
+      ],
+    }),
+  });
 
   await api.call("save_issue", {
     id: "ABC-1",
-    patch: [
-      { op: "replace", old_string: `[ABC-2](${href}) today`, new_string: `[ABC-2](${href}) now` },
-    ],
+    patch: [{ op: "replace", old_string: `${link} today`, new_string: `${link} now` }],
   });
 
   const sent = api.oldCalls.find((old) => old.name === "UpdateIssue");

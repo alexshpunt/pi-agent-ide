@@ -99,6 +99,9 @@ export class LinearApiClient implements McpClientLike {
     try {
       return await this.options.mcp.callTool(name, input);
     } catch (error) {
+      // With the old operation gone, say why Linear refused the input.
+      if (failure instanceof Declined && dropped(error))
+        return refusal(JSON.stringify(declinedReply(failure)));
       throw failure !== undefined && dropped(error) ? failure : error;
     }
   }

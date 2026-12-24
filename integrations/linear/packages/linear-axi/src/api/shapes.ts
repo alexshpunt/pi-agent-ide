@@ -172,9 +172,12 @@ export const ISSUE_EXTRAS =
   "attachments(first: 50) { nodes { id title subtitle url } } documents(first: 50) { nodes { id title } }";
 export const ISSUE_HISTORY =
   "stateHistory(first: 50) { nodes { state { id name type } startedAt endedAt } }";
-export const ISSUE_RELATIONS =
-  "relations(first: 50) { nodes { id type relatedIssue { id identifier title } } } " +
-  "inverseRelations(first: 50) { nodes { id type issue { id identifier title } } }";
+const relationsSelection = (first: number): string =>
+  `relations(first: ${first}) { nodes { id type relatedIssue { id identifier title } } } ` +
+  `inverseRelations(first: ${first}) { nodes { id type issue { id identifier title } } }`;
+export const ISSUE_RELATIONS = relationsSelection(50);
+/** A removal has to see every relation, so a write takes Linear's largest page. */
+export const ALL_ISSUE_RELATIONS = relationsSelection(250);
 export const ISSUE_NEEDS = "needs(first: 25) { nodes { id body priority customer { id name } } }";
 export const ISSUE_RELEASES = "releases(first: 25) { nodes { id name version } }";
 

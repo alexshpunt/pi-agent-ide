@@ -38,8 +38,11 @@ export function storedMentions(patch: unknown, stored: string): unknown {
   const asStored = (value: unknown) => {
     if (typeof value !== "string") return value;
     let text = value;
+    // A replacer function keeps `$` in a mention's label literal.
     for (const [tag, label, href] of tags)
-      text = text.replaceAll(`[${label}](${href})`, tag).replaceAll(`[${label}](<${href}>)`, tag);
+      text = text
+        .replaceAll(`[${label}](${href})`, () => tag)
+        .replaceAll(`[${label}](<${href}>)`, () => tag);
     return text;
   };
   return (

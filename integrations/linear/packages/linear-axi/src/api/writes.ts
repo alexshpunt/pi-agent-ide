@@ -19,7 +19,7 @@ import {
   DEFAULT_ISSUE_FIELDS,
   detailedIssue,
   ISSUE_EXTRAS,
-  ISSUE_RELATIONS,
+  ALL_ISSUE_RELATIONS,
   issueSelection,
   nodes,
   relationsOf,
@@ -229,7 +229,7 @@ async function currentIssue(api: LinearApi, id: string, input: InputRecord): Pro
   const relations = RELATION_INPUTS.some((key) => input[key] !== undefined);
   try {
     const data = await api.read(
-      `query LinearCurrent($id: String!) { issue(id: $id) { id identifier description team { id } project { id } ${relations ? ISSUE_RELATIONS : ""} } }`,
+      `query LinearCurrent($id: String!) { issue(id: $id) { id identifier description team { id } project { id } ${relations ? ALL_ISSUE_RELATIONS : ""} } }`,
       { id },
       // A patch is matched against the stored text.
       { signed: false },
@@ -541,7 +541,8 @@ async function runSteps(
 }
 
 const saveIssue: WriteHandler = async (context, input) => {
-  if (!accepts(input, SAVE_ISSUE_KEYS)) return undefined;
+  const project = given(input.project);
+  if (!accepts(input, SAVE_ISSUE_KEYS) || (project && !projectFilter(project))) return undefined;
   checkSaveInput(input);
   const { api } = context;
   const id = given(input.id);
@@ -709,11 +710,29 @@ const createLabel: WriteHandler = async ({ api }, input) => {
   return labelReply(await create(api, "issueLabel", LABEL_FIELDS, fields));
 };
 
+/** The old operation also took a label's name; a write needs exactly one match. */
+async function labelId(api: LinearApi, label: string, teamId: string | undefined): Promise<string> {
+  if (isUuid(label)) return label;
+  let id = "";
+  const references = new References();
+  references.add(
+    "issueLabels",
+    "IssueLabelFilter",
+    { name: { eqIgnoreCase: label }, ...(teamId ? { team: { id: { eq: teamId } } } : {}) },
+    `Error: Could not find exactly one label "${label}". Pass its ID`,
+    (found) => (id = String(found.id)),
+    (found) => (found.length === 1 ? found[0] : undefined),
+  );
+  await references.resolve(api);
+  return id;
+}
+
 const saveLabel: WriteHandler = async (context, input) => {
-  const id = given(input.id);
-  if (!id) return createLabel(context, input);
-  if (!accepts(input, ["id", "name", "description", "color", "parent", "isGroup"]))
+  const label = given(input.id);
+  if (!label) return createLabel(context, input);
+  if (!accepts(input, ["id", "teamId", "name", "description", "color", "parent", "isGroup"]))
     return undefined;
+  const id = await labelId(context.api, label, given(input.teamId));
   const fields = await labelInput(context.api, input);
   const result = await mutate(
     context.api,

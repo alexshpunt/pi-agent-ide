@@ -78,7 +78,10 @@ export class LinearApiTransport {
     }
   }
 
-  /** Never retried. Failures are reported as `WriteFailed` with the known effect. */
+  /**
+   * Sent again only after a 401, which ran nothing. Failures are reported as `WriteFailed` with
+   * the known effect.
+   */
   async write(query: string, variables: Variables): Promise<Data> {
     try {
       return await this.send(query, variables, true);

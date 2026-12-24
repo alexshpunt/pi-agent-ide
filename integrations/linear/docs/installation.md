@@ -76,7 +76,7 @@ Choose **Log in** to add a named connection, then **Select account** to choose a
 
 ### What each login keeps working
 
-Linear's MCP server no longer lists the older operations that this extension was built on. Most of them still answer, and Linear can remove them at any time. For issues, comments, workflow states, issue labels, issue relations, users and the workspace, a connection that Linear's public GraphQL API accepts uses that API instead.
+Linear's MCP server no longer lists the older operations that this extension was built on. Most of them still answer, and Linear can remove them at any time. For issues, comments, workflow states, issue labels, issue relations, users and the workspace, a connection that Linear's public GraphQL API accepts uses that API instead. Inputs it does not serve yet, such as issue templates, releases, custom views, completion-date filters and comments outside issues, still use the MCP operations.
 
 | Login                                     | Issues, comments, states, labels, relations                                                                                                                                                                       | Other resources (projects, documents, attachments, teams, cycles and so on)                               |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |

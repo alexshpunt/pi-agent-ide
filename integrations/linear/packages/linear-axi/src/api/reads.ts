@@ -64,10 +64,13 @@ export function issueFilter(value: string): Row | undefined {
   if (match) return { team: { key: same(match[1]) }, number: { eq: Number(match[2]) } };
 }
 
-export function projectFilter(value: string): Row {
-  return isUuid(value)
-    ? { id: { eq: value } }
-    : { or: [{ name: same(value) }, { slugId: { eq: value.split("-").at(-1) } }] };
+/** A project identifier such as `P-ENG-123`, which the public API cannot look up. */
+const PROJECT_IDENTIFIER = /^P-[A-Za-z0-9]+-\d+$/iu;
+
+export function projectFilter(value: string): Row | undefined {
+  if (isUuid(value)) return { id: { eq: value } };
+  if (PROJECT_IDENTIFIER.test(value)) return undefined;
+  return { or: [{ name: same(value) }, { slugId: { eq: value.split("-").at(-1) } }] };
 }
 
 function cycleFilter(value: string): Row {
@@ -93,7 +96,10 @@ const LIST_FILTERS: Record<string, (value: string) => Row | undefined> = {
   assignee: (value) => ({ assignee: userFilter(value) }),
   delegate: (value) => ({ delegate: userFilter(value) }),
   creator: (value) => ({ creator: userFilter(value) }),
-  project: (value) => ({ project: projectFilter(value) }),
+  project: (value) => {
+    const project = projectFilter(value);
+    return project && { project };
+  },
   cycle: (value) => ({ cycle: cycleFilter(value) }),
   release: (value) => ({ releases: { some: { id: { eq: value } } } }),
   priority: (value) => (/^[0-4]$/u.test(value) ? { priority: { eq: Number(value) } } : undefined),
