@@ -180,11 +180,12 @@ export async function resourceOperationCommand(args: string[], runtime: Runtime)
     // One MCP tools/call request: a connection that never opened, or an operation the server
     // does not have, ran nothing.
     receipt.effect =
-      isReadOnlyOperation(receipt.operation) ||
+      failure.effect ??
+      (isReadOnlyOperation(receipt.operation) ||
       failure.reason === "CONNECT_FAILED" ||
       failure.reason === "NOT_OFFERED"
         ? "not-applied"
-        : "unknown";
+        : "unknown");
     receipt.error = failure.message;
     const rateLimit = rateLimitInfoFromError(error);
     if (rateLimit) receipt.rateLimit = JSON.stringify(rateLimit);

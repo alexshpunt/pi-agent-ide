@@ -4,6 +4,8 @@ import { AxiError as SdkAxiError, exitCodeForError, runAxiCli } from "axi-sdk-js
 import { usage } from "./args.ts";
 import { loadDotEnv, resolveMcpUrl } from "./config.ts";
 import { renderToon } from "./format.ts";
+import { LinearApiClient } from "./api/client.ts";
+import { LinearApiTransport } from "./api/transport.ts";
 import { defaultAuthStorePath, LinearMcpClient } from "./mcp.ts";
 import { NamedConnections } from "./named-connections.ts";
 import { LinearPreflightCache } from "./preflight-cache.ts";
@@ -286,30 +288,20 @@ export async function makeRuntime(context: MainContext): Promise<Runtime> {
     ? (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
         preflightCache.fetch(input, init, observedFetch)
     : observedFetch;
-  const graphql = new LinearGraphqlClient({
+  const native = {
     endpoint: env.LINEAR_AXI_GRAPHQL_URL,
     tokenProvider,
     fetchImpl,
     onRateLimit: preflightCache
-      ? (headers) =>
+      ? (headers: Headers) =>
           preflightCache.rateLimited(
             env.LINEAR_AXI_GRAPHQL_URL ?? "https://api.linear.app/graphql",
             headers,
           )
       : undefined,
-  });
-  const storage = new LinearStorageClient({
-    endpoint: env.LINEAR_AXI_GRAPHQL_URL,
-    tokenProvider,
-    fetchImpl,
-    onRateLimit: preflightCache
-      ? (headers) =>
-          preflightCache.rateLimited(
-            env.LINEAR_AXI_GRAPHQL_URL ?? "https://api.linear.app/graphql",
-            headers,
-          )
-      : undefined,
-  });
+  };
+  const graphql = new LinearGraphqlClient(native);
+  const storage = new LinearStorageClient(native);
   return {
     cwd: context.cwd,
     env,
@@ -321,13 +313,17 @@ export async function makeRuntime(context: MainContext): Promise<Runtime> {
     connection,
     client:
       context.client ??
-      new LinearMcpClient({
-        url,
-        token: env.LINEAR_AXI_MCP_TOKEN ?? env.LINEAR_MCP_TOKEN,
-        authStorePath: env.LINEAR_AXI_AUTH_FILE ?? defaultAuthStorePath(env),
-        connection,
-        preflightCache,
-        fetchImpl: observedFetch,
+      new LinearApiClient({
+        mcp: new LinearMcpClient({
+          url,
+          token: env.LINEAR_AXI_MCP_TOKEN ?? env.LINEAR_MCP_TOKEN,
+          authStorePath: env.LINEAR_AXI_AUTH_FILE ?? defaultAuthStorePath(env),
+          connection,
+          preflightCache,
+          fetchImpl: observedFetch,
+        }),
+        api: new LinearApiTransport(native),
+        usesApi: () => connection.usesNativeApi(),
       }),
     searchClient: graphql,
     storageClient: storage,

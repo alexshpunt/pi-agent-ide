@@ -280,6 +280,12 @@ export class NamedConnections extends ManagedConnection {
     if ((await grant.epoch()).state === "legacy") fail("LINEAR_AUTH_CONNECTION_REMOVED");
     return grant;
   }
+  override async usesNativeApi(): Promise<boolean> {
+    const catalog = await this.catalog();
+    if (!catalog) return super.usesNativeApi();
+    const profile = this.resolveProfile(catalog);
+    return profile ? this.grant(profile.id).usesNativeApi() : false;
+  }
   override async authorization(
     forceRefresh = false,
     target: "native" | "storage" = "native",

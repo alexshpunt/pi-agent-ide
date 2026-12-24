@@ -299,7 +299,7 @@ export async function executeWrite(
         const saved = await state.cards.writeWhole(call, address, input.content);
         const summary = saved.unchanged
           ? `${address.source} already has this text.`
-          : `Updated ${address.source}.`;
+          : `Updated ${address.source}.${saved.incomplete ? `\n${saved.incomplete}` : ""}`;
         return {
           source: address.source,
           summary,
@@ -313,11 +313,11 @@ export async function executeWrite(
         };
       }
       case "task-new": {
-        const task = await state.cards.create(call, address.source, input.content);
+        const { task, incomplete } = await state.cards.create(call, address.source, input.content);
         const source = `task://${task.id}`;
         return {
           source,
-          summary: `Created ${source}: ${task.title}${task.url ? `\nLink: ${task.url}` : ""}`,
+          summary: `Created ${source}: ${task.title}${task.url ? `\nLink: ${task.url}` : ""}${incomplete ? `\n${incomplete}` : ""}`,
           data: { kind: "task-created", effect: "applied", id: task.id, status: task.status },
           script: { source, id: task.id, status: task.status, url: task.url },
         };

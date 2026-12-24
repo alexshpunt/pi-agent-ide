@@ -67,12 +67,23 @@ Choose **Log in** to add a named connection, then **Select account** to choose a
 
 ### Choose a login method
 
-| Login choice         | What it authorizes                   | Setup and limits                                                                                                                                                           |
-| -------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OAuth → MCP          | MCP OAuth as your Linear user        | Uses Linear's MCP OAuth discovery, dynamic client registration and PKCE. No own-app setup is needed. Read/write scopes do not guarantee native API or private-file access. |
-| OAuth → Own app      | Your user through your own OAuth app | Requires the public client ID and callback configuration below. Changes act as you and remain subject to the grant and your Linear permissions.                            |
-| OAuth → App identity | Your installed App as the actor      | Reuses an existing local App token after verifying its identity. New installations use browser OAuth with your public client ID.                                           |
-| Personal API key     | The owner of a personal API key      | Uses the key's existing permissions. Enter it in the masked prompt. API keys are not refreshed automatically.                                                              |
+| Login choice         | What it authorizes                   | Setup and limits                                                                                                                                                                                         |
+| -------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OAuth → MCP          | MCP OAuth as your Linear user        | Uses Linear's MCP OAuth discovery, dynamic client registration and PKCE. No own-app setup is needed. Read/write scopes do not guarantee native API or private-file access. See what stops working below. |
+| OAuth → Own app      | Your user through your own OAuth app | Requires the public client ID and callback configuration below. Changes act as you and remain subject to the grant and your Linear permissions.                                                          |
+| OAuth → App identity | Your installed App as the actor      | Reuses an existing local App token after verifying its identity. New installations use browser OAuth with your public client ID.                                                                         |
+| Personal API key     | The owner of a personal API key      | Uses the key's existing permissions. Enter it in the masked prompt. API keys are not refreshed automatically.                                                                                            |
+
+### What each login keeps working
+
+Linear's MCP server no longer lists the older operations that this extension was built on. Most of them still answer, and Linear can remove them at any time. For issues, comments, workflow states, issue labels, issue relations, users and the workspace, a connection that Linear's public GraphQL API accepts uses that API instead. Inputs it does not serve yet, such as issue templates, releases, custom views, completion-date filters and comments outside issues, still use the MCP operations.
+
+| Login                                     | Issues, comments, states, labels, relations                                                                                                                                                                       | Other resources (projects, documents, attachments, teams, cycles and so on)                               |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Personal API key, own app or App identity | Public GraphQL API. A partial description edit (`patch`) also needs the MCP operation `UpdateIssue`; a full description replacement does not.                                                                     | MCP operations, as before. When Linear removes one, that resource fails with an error and writes nothing. |
+| OAuth → MCP                               | MCP operations. When Linear removes one, it fails and the error says to add an API key or an own OAuth app. Once the workspace operation is removed, resources stop loading and a new sign-in of this kind fails. | MCP operations, as before. When Linear removes one, that resource fails with an error and writes nothing. |
+
+Use an API key or your own OAuth app to keep working when the older operations are removed. A setup configured only through environment variables, without a saved `/linear` connection, keeps using the MCP operations like OAuth → MCP.
 
 For an already installed App, choose **Connect installed App**. AXI verifies the existing local App token and saves a named connection without opening a browser, exchanging tokens or changing grants. It retains the token's expiry; unreported scopes remain unknown. The local cache is unchanged, and the connection is selected only in this chat. Your default stays unchanged. If no usable cached token exists, import an existing App access token with `/linear token` through the private prompt. Do not revoke or reinstall the App to connect it.
 

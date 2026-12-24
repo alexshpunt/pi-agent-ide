@@ -80,7 +80,7 @@ const methodNames: Record<AuthMethod, string> = {
 };
 const loginHelp: Record<string, string> = {
   login:
-    "MCP OAuth signs in to Linear's MCP service as you. No OAuth app setup is needed. Native API and private files may be unavailable even with read/write access.",
+    "MCP OAuth signs in to Linear's MCP service as you. No OAuth app setup is needed. Native API and private files may be unavailable even with read/write access, and it stops working as Linear removes older MCP operations. An API key or own app keeps working.",
   user: "Own-app user OAuth acts as you. Set LINEAR_AXI_OAUTH_CLIENT_ID and configure the callback in your Linear app (see docs/installation.md). Native API access follows the grant and your Linear permissions.",
   app: "App OAuth acts as the installed app, not as you. Reuse an existing local app token or install a new app using your public OAuth client ID and configured callback. Permissions and available paths depend on the app grant.",
   key: "Create a personal API key in Linear settings. It acts as its owner with the permissions assigned in Linear and is not refreshed automatically. Enter it only in the private masked prompt.",
@@ -170,6 +170,8 @@ const explanations: Record<string, string> = {
     "The existing token does not identify an App. No App connection was saved, and the selected connection was kept.",
   LINEAR_AUTH_IDENTITY_UNAVAILABLE:
     "Could not reach Linear to verify this connection. No new connection was saved. Check network access to api.linear.app; changing the key or revoking the app will not fix a network failure.",
+  LINEAR_AUTH_SIGN_IN_NOT_OFFERED:
+    "Linear no longer offers the operations that identify an account signed in through MCP, so this connection cannot be used. Add a personal API key or your own OAuth app connection with /linear.",
   LINEAR_AUTH_IDENTITY_TIMEOUT:
     "The request to verify this connection timed out. No new connection was saved. Check network access to api.linear.app before retrying.",
   LINEAR_AUTH_IDENTITY_CONNECTION_FAILED:

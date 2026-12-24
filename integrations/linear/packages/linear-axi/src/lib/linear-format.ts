@@ -129,6 +129,8 @@ export function compactIssueMutation(value: unknown) {
     project: namedValue(issue.project),
     team: namedValue(issue.team),
     url: issue.url ?? "",
+    // A save that needed several requests may have done only part of them.
+    ...(issue.incomplete ? { incomplete: issue.incomplete } : {}),
   };
 }
 

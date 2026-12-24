@@ -12,7 +12,7 @@ import type {
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { extractData } from "./lib/mcp-tools.ts";
+import { extractData, isUnknownToolError } from "./lib/mcp-tools.ts";
 import { isRecord, isUnknownArray, type InputRecord } from "./types.ts";
 import type { ConnectionIdentity } from "./managed-connection.ts";
 
@@ -244,9 +244,13 @@ export async function mcpConnectionIdentity(
   const client = new Client({ name: "linear-axi", version: "0.1.0" });
   try {
     await client.connect(transport);
-    const userResult = await client.callTool({ name: "get_user", arguments: { query: "me" } });
-    const workspaceResult = await client.callTool({ name: "get_workspace", arguments: {} });
-    if (userResult.isError || workspaceResult.isError) fail("LINEAR_AUTH_IDENTITY_UNAVAILABLE");
+    const identify = async (name: string, input: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: input });
+      if (result.isError) throw new Error(JSON.stringify(result.content));
+      return result;
+    };
+    const userResult = await identify("get_user", { query: "me" });
+    const workspaceResult = await identify("get_workspace", {});
     const user = object(extractData(userResult)),
       workspace = object(extractData(workspaceResult));
     const url = new URL(text(workspace.url));
@@ -271,8 +275,13 @@ export async function mcpConnectionIdentity(
         slug: url.pathname.replace(/^\/|\/$/gu, ""),
       },
     };
-  } catch {
-    return fail("LINEAR_AUTH_IDENTITY_UNAVAILABLE");
+  } catch (error) {
+    // Linear no longer offers these operations to a sign-in that only reaches MCP.
+    return fail(
+      isUnknownToolError(error)
+        ? "LINEAR_AUTH_SIGN_IN_NOT_OFFERED"
+        : "LINEAR_AUTH_IDENTITY_UNAVAILABLE",
+    );
   } finally {
     try {
       await client.close();

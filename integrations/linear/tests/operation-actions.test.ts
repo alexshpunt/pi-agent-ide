@@ -147,6 +147,52 @@ test("an acknowledged creation without identity stays unknown and is never repea
   expect(f.value.invoke).toHaveBeenCalledOnce();
 });
 
+test.each(["linear://example/issue/new", "linear://example/issue/ENG-12#fields"])(
+  "what a save left out is in the text the agent reads (%s)",
+  async (path) => {
+    const incomplete = "ENG-12 was saved, but not: blockedBy ENG-1.";
+    const value: LinearOperationBackend = {
+      capabilities: async () => [
+        {
+          name: "get_issue",
+          inputSchema: { type: "object", properties: { id: { type: "string" } } },
+          annotations: {},
+        },
+        {
+          name: "save_issue",
+          inputSchema: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              title: { type: "string" },
+              team: { type: "string" },
+            },
+          },
+          annotations: {},
+        },
+      ],
+      invoke: async (workspace, operation) => ({
+        workspace,
+        operation,
+        effect: "applied",
+        data: {
+          id: "ENG-12",
+          url: "https://linear.app/example/issue/ENG-12/fixture",
+          title: "Fixture",
+          ...(operation === "save_issue" ? { incomplete } : {}),
+        },
+      }),
+    };
+
+    const result = await createLinearOperationHandlers(value, () => {}).write.execute(context, {
+      path,
+      content: '{"team":"ENG","title":"Fixture"}',
+    });
+
+    expect(result.summary).toContain(incomplete);
+  },
+);
+
 test("high-risk action cannot be dispatched through an unapproved handler", async () => {
   const f = backend();
   await expect(
