@@ -42,6 +42,9 @@ test("real Pi searches the symbols of a project folder outside the session folde
       testName: "lsp-search-outside-project",
       artifactsDir: testArtifactsDir(import.meta.filename),
       cwd,
+      // A process of its own, so relative paths start at this session folder.
+      transport: "rpc",
+      rawMode: false,
       extensions: [path.resolve("src/pi-agent-ide.ts")],
       tools: ["lsp_search"],
       conversation: [
