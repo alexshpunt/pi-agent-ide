@@ -64,6 +64,12 @@ const SHARED_SERVER_RELEASE = "pi/releaseServer";
 /** A host answers a hold, or disconnects while it stops, well within this. */
 const SHARED_SERVER_HOLD_TIMEOUT_MS = 5000;
 
+/** A document lease and the file it was opened from. */
+export interface KeptDocument {
+  readonly source: string;
+  readonly release: () => void;
+}
+
 /** A confirmed hold on a client's server. */
 export interface ServerHold {
   /** Whether the hold still covers the client's connection; a restart ends it. */
@@ -122,6 +128,9 @@ export class LspClient {
   private readonly _pendingSaves = new Set<string>();
   /** Operations that still use each open document; the last release closes it. */
   private readonly _documentLeases = new Map<string, number>();
+  /** Leases a cut search left for a later operation, by document; see keepDocuments. */
+  private readonly _keptDocuments = new Map<string, KeptDocument>();
+  private _keptTimer: ReturnType<typeof setTimeout> | undefined;
   private _pendingRequests = 0;
   private _idleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly _idleTimeoutMs: number | undefined;
@@ -869,10 +878,13 @@ export class LspClient {
 
   /**
    * Keep a document open for one operation. The returned release is idempotent; the last
-   * release of a document closes it on the server.
+   * release of a document closes it on the server. An operation that opens a document which a
+   * cut search kept takes it over, so it stays open and its new owner decides when it closes.
    */
   retainDocument(uri: string): () => void {
     this._documentLeases.set(uri, (this._documentLeases.get(uri) ?? 0) + 1);
+    const kept = this._keptDocuments.get(uri);
+    if (this._keptDocuments.delete(uri)) kept?.release();
     this.touch();
     let released = false;
     return () => {
@@ -887,6 +899,42 @@ export class LspClient {
       if (this.ready && this._documentVersions.has(uri)) this.closeDocument(uri);
       this.touch();
     };
+  }
+
+  /**
+   * Hold these document leases after their operation ended, for `delayMs` from now. The delay
+   * restarts for the documents already kept, so they close together.
+   */
+  keepDocuments(documents: ReadonlyMap<string, KeptDocument>, delayMs: number): void {
+    for (const [uri, document] of documents) {
+      this._keptDocuments.get(uri)?.release();
+      this._keptDocuments.set(uri, document);
+    }
+    clearTimeout(this._keptTimer);
+    // The timer must not keep Pi alive; shutdown ends it earlier.
+    this._keptTimer = setTimeout(() => this.releaseKeptDocuments(), delayMs);
+    this._keptTimer.unref();
+  }
+
+  /** The kept documents no operation has taken over, with the source each was opened from. */
+  get keptDocuments(): readonly (readonly [uri: string, source: string])[] {
+    return [...this._keptDocuments].map(([uri, { source }]) => [uri, source] as const);
+  }
+
+  isKept(uri: string): boolean {
+    return this._keptDocuments.has(uri);
+  }
+
+  /** Release one kept document, such as one whose file is gone, or all of them. */
+  releaseKeptDocuments(uri?: string): void {
+    for (const key of uri === undefined ? [...this._keptDocuments.keys()] : [uri]) {
+      const kept = this._keptDocuments.get(key);
+      this._keptDocuments.delete(key);
+      kept?.release();
+    }
+    if (this._keptDocuments.size > 0) return;
+    clearTimeout(this._keptTimer);
+    this._keptTimer = undefined;
   }
 
   async restart(signal?: AbortSignal): Promise<void> {
@@ -1165,6 +1213,7 @@ export class LspClient {
 
   private async _shutdown(): Promise<void> {
     this._disposed = true;
+    this.releaseKeptDocuments();
     this._setServerStatus(undefined);
     clearTimeout(this._idleTimer);
     this._idleTimer = undefined;
