@@ -1,7 +1,7 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   parseFormattersConfig,
@@ -15,8 +15,23 @@ import {
 
 const root = path.resolve(".agents", "tmp", "tool-config-tests");
 const directories: string[] = [];
+const typescriptRecipe = {
+  id: "typescript-language-server",
+  name: "typescript-language-server",
+  kind: "lsp" as const,
+  languages: ["typescript"],
+  executables: ["typescript-language-server"],
+  configFiles: ["tsconfig.json", "package.json"],
+  lsp: {
+    command: ["typescript-language-server"],
+    rootMarkers: ["tsconfig.json", "package.json"],
+    languageIds: { typescript: [".ts"] },
+  },
+  documentation: "https://example.test",
+};
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(
     directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
   );
@@ -221,6 +236,53 @@ setInterval(() => {}, 1000);`,
       resolveExternalToolProjectRoot(currentProject, file, "formatters", []),
     ).resolves.toBe(externalProject);
   });
+  it("resolves the project of an external folder, whether it is its root or below it", async () => {
+    await mkdir(root, { recursive: true });
+    const directory = await mkdtemp(path.join(root, "external-folder-"));
+    directories.push(directory);
+    const currentProject = path.join(directory, "current");
+    const externalProject = path.join(directory, "external");
+    const subfolder = path.join(externalProject, "src", "nested");
+    await mkdir(subfolder, { recursive: true });
+    await mkdir(currentProject, { recursive: true });
+    await writeFile(path.join(externalProject, "tsconfig.json"), "{}");
+    const resolve = (folder: string) =>
+      resolveExternalToolProjectRoot(currentProject, folder, "lsp-servers", [typescriptRecipe]);
+
+    await expect(resolve(externalProject)).resolves.toBe(externalProject);
+    await expect(resolve(subfolder)).resolves.toBe(externalProject);
+    await expect(resolve(path.relative(currentProject, externalProject))).resolves.toBe(
+      externalProject,
+    );
+  });
+
+  it("does not root an external folder without a project at the home folder or above its repository", async () => {
+    await mkdir(root, { recursive: true });
+    const directory = await mkdtemp(path.join(root, "external-unrelated-"));
+    directories.push(directory);
+    const currentProject = path.join(directory, "current");
+    const home = path.join(directory, "home");
+    const plain = path.join(home, "notes");
+    const holder = path.join(directory, "holder");
+    const repository = path.join(holder, "repository");
+    await mkdir(currentProject, { recursive: true });
+    await mkdir(plain, { recursive: true });
+    await mkdir(path.join(repository, ".git"), { recursive: true });
+    await mkdir(path.join(repository, "docs"));
+    await writeFile(path.join(home, "package.json"), "{}");
+    await writeFile(path.join(holder, "package.json"), "{}");
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    const resolve = (folder: string) =>
+      resolveExternalToolProjectRoot(currentProject, folder, "lsp-servers", [typescriptRecipe]);
+
+    await expect(resolve(plain)).resolves.toBeUndefined();
+    await expect(resolve(path.join(repository, "docs"))).resolves.toBeUndefined();
+    await expect(resolve(repository)).resolves.toBeUndefined();
+    // Named directly, the home folder is the project that was asked for.
+    await expect(resolve(home)).resolves.toBe(home);
+  });
+
   it("accepts optional linter enablement and rejects nonboolean values", () => {
     const clippy = {
       extensions: [".rs"],

@@ -278,7 +278,29 @@ test("follows references only when requested", async () => {
   });
 
   const scopes: unknown[] = backend.searchSymbols.mock.calls.map((call) => call[4]);
-  expect(scopes).toEqual([{ path: "src" }, { path: "src", navigation: "references" }]);
+  const src = path.resolve(cwd, "src");
+  expect(scopes).toEqual([{ path: src }, { path: src, navigation: "references" }]);
+});
+
+test("a path names the same folder to a server whose workspace is elsewhere", async () => {
+  backend.searchSymbols.mockResolvedValue({ hits: [], contents: new Map(), complete: true });
+
+  const other = path.resolve("/other");
+  const fromSession = path.relative(cwd, other);
+
+  await resolver.tryResolve(request({ query: "label" }, { path: path.join(fromSession, "src") }), {
+    cwd,
+  });
+  await resolver.tryResolve(
+    request({ query: "label" }, { paths: [fromSession, "ssh://box/project"] }),
+    { cwd },
+  );
+
+  const scopes: unknown[] = backend.searchSymbols.mock.calls.map((call) => call[4]);
+  expect(scopes).toEqual([
+    { path: path.join(other, "src") },
+    { paths: [other, "ssh://box/project"] },
+  ]);
 });
 
 test("a result-scoped symbol search survives a write to its file while the server answers", async () => {

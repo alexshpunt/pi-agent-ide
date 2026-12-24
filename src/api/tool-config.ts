@@ -9,7 +9,7 @@ import {
 } from "pi-agent-doctor/api/executable";
 import { requiredValue } from "pi-agent-invariant";
 import { spawnSync } from "node:child_process";
-import { access, readFile, writeFile } from "node:fs/promises";
+import { access, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -178,8 +178,8 @@ export interface LayeredToolConfigOptions {
 }
 
 /**
-Resolves the nearest category-specific tooling root for a file outside the current project.
-Files inside the current project keep that project's existing tool context.
+Resolves the nearest category-specific tooling root for a file or folder outside the current
+project. Paths inside the current project keep that project's existing tool context.
 */
 export async function resolveExternalToolProjectRoot(
   currentProjectRoot: string,
@@ -190,16 +190,24 @@ export async function resolveExternalToolProjectRoot(
 ): Promise<string | undefined> {
   signal?.throwIfAborted();
   const current = path.resolve(currentProjectRoot);
-  const file = path.resolve(current, filePath);
-  const relevantRecipes = recipes.filter((recipe) => recipeMatchesFile(recipe, file));
-  if (isPathInside(current, file)) return current;
+  const target = path.resolve(current, filePath);
+  if (isPathInside(current, target)) return current;
 
-  let directory = path.dirname(file);
+  // A folder names no language, so any recipe can mark its project, the folder's own included.
+  const folder = await isDirectory(target, signal);
+  const relevantRecipes = folder
+    ? recipes
+    : recipes.filter((recipe) => recipeMatchesFile(recipe, target));
+  let directory = folder ? target : path.dirname(target);
   for (;;) {
     signal?.throwIfAborted();
+    // A folder without a project takes none from the home folder or above.
+    if (folder && directory !== target && isPathInside(directory, os.homedir())) return undefined;
     if (await fileExists(projectIdeConfigPath(directory, configName), signal)) return directory;
     const evidence = await inspectRecipeEvidence(directory, relevantRecipes, undefined, signal);
     if ([...evidence.values()].some((item) => item.score > 0)) return directory;
+    // Nor from outside its own repository.
+    if (folder && (await fileExists(path.join(directory, ".git"), signal))) return undefined;
     const parent = path.dirname(directory);
     if (parent === directory) return undefined;
     directory = parent;
@@ -843,6 +851,13 @@ async function fileExists(file: string, signal?: AbortSignal): Promise<boolean> 
     signal?.throwIfAborted();
     return false;
   }
+}
+
+async function isDirectory(target: string, signal?: AbortSignal): Promise<boolean> {
+  signal?.throwIfAborted();
+  const found = await stat(target).catch(() => undefined);
+  signal?.throwIfAborted();
+  return found?.isDirectory() === true;
 }
 
 function isPathInside(directory: string, candidate: string): boolean {

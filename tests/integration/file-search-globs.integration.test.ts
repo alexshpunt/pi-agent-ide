@@ -68,8 +68,7 @@ test("real Pi matches globs with / below the searched folder, not the session fo
   const cwd = path.join(parent, "session");
   const outside = path.join(parent, "outside");
   try {
-    // A language server needs a project, and lsp_search looks for one only inside the session
-    // folder of a directory scope, so its scope is a subfolder.
+    // lsp_search searches a subfolder of the session's project.
     for (const tree of [outside, path.join(cwd, "tree")]) {
       for (const file of ["src/alpha.ts", "other/beta.ts"]) {
         await mkdir(path.dirname(path.join(tree, file)), { recursive: true });
