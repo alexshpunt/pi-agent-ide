@@ -17,7 +17,8 @@ export const SHARED_SERVER_STOPPED = "pi/sharedServerStopped";
 /**
  * Request of a session whose operation uses the server: until the matching release, the host
  * does not stop it to free a slot or memory. The reply confirms the hold; a host that is already
- * stopping refuses it or closes the connection.
+ * stopping refuses it or closes the connection. client.ts spells both names itself, because a
+ * reloaded Pi keeps its old copy of this module; only the host, started from disk, imports them.
  */
 export const SHARED_SERVER_HOLD = "pi/holdServer";
 export const SHARED_SERVER_RELEASE = "pi/releaseServer";
