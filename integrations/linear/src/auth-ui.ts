@@ -80,7 +80,7 @@ const methodNames: Record<AuthMethod, string> = {
 };
 const loginHelp: Record<string, string> = {
   login:
-    "MCP OAuth signs in to Linear's MCP service as you. No OAuth app setup is needed. Native API and private files may be unavailable even with read/write access.",
+    "MCP OAuth signs in to Linear's MCP service as you. No OAuth app setup is needed. Native API and private files may be unavailable even with read/write access, and it stops working as Linear removes older MCP operations. An API key or own app keeps working.",
   user: "Own-app user OAuth acts as you. Set LINEAR_AXI_OAUTH_CLIENT_ID and configure the callback in your Linear app (see docs/installation.md). Native API access follows the grant and your Linear permissions.",
   app: "App OAuth acts as the installed app, not as you. Reuse an existing local app token or install a new app using your public OAuth client ID and configured callback. Permissions and available paths depend on the app grant.",
   key: "Create a personal API key in Linear settings. It acts as its owner with the permissions assigned in Linear and is not refreshed automatically. Enter it only in the private masked prompt.",
