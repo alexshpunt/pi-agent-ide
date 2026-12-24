@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { AXI_WORKER_OUTPUT_TOO_LARGE, runAxiWorker, type AxiWorkerOutput } from "./axi-worker.ts";
 import { axiPath } from "./config.ts";
+import { NODE_SCRIPT } from "./backend.mjs";
 import { authorizationUrl } from "./auth-browser.ts";
 
 export const APP_AUTH_SCOPES = "read,write,comments:create,app:assignable";
@@ -304,7 +305,7 @@ export function createAuthRunner(
       throw new Error("LINEAR_AUTH_INVALID_COMMAND");
     const executable = await resolveExecutable(cwd);
     if (options.signal?.aborted) throw new Error("LINEAR_AUTH_CANCELLED");
-    const javascript = /\.[cm]?js$/u.test(executable);
+    const javascript = NODE_SCRIPT.test(executable);
     const environment = { ...process.env };
     delete environment.LINEAR_AXI_AUTH_EPOCH;
     delete environment.LINEAR_AXI_CONNECTION_ID;

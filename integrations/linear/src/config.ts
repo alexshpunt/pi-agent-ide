@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
+import { backendCli } from "./backend.mjs";
+
 const require = createRequire(import.meta.url);
 
 async function configuredPath(file: string, base: string): Promise<string | undefined> {
@@ -41,6 +43,6 @@ export async function axiPath(cwd: string): Promise<string> {
   const agentDir = getAgentDir();
   return (
     (await configuredPath(path.join(agentDir, "linear.json"), agentDir)) ??
-    require.resolve("@nikolauska/linear-axi/dist/bin.js")
+    backendCli(path.dirname(require.resolve("@nikolauska/linear-axi/package.json")))
   );
 }

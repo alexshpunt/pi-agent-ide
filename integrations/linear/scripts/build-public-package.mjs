@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   assertPackage,
   hasErrorCode,
@@ -320,8 +320,13 @@ export async function verifyInstalledPackage(report) {
   );
   const installed = path.join(consumer, "node_modules", report.name);
   const require = createRequire(path.join(installed, "package.json"));
-  const cli = require.resolve(`${backendName}/dist/bin.js`);
+  // Resolve as the installed extension does: it must run the built backend.
+  const { backendCli } = /** @type {{ backendCli: (directory: string) => string }} */ (
+    await import(pathToFileURL(path.join(installed, "src/backend.mjs")).href)
+  );
+  const cli = backendCli(path.dirname(require.resolve(`${backendName}/package.json`)));
   assert(cli.startsWith(`${consumer}${path.sep}`), "Backend resolved outside clean consumer");
+  assert.equal(path.basename(cli), "bin.js", "Installed backend did not resolve its build");
   const help = execFileSync(process.execPath, [cli, "--help"], { cwd: consumer, encoding: "utf8" });
   assert.match(help, /usage: linear-axi/u, "Installed backend did not run");
   const installedManifest = await readJsonObject(path.join(installed, "package.json"));
