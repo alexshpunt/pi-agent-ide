@@ -41,7 +41,7 @@ export async function callAvailableTool(
 
 export function isUnknownToolError(error: unknown): boolean {
   const record = asRecord(error);
-  if (record?.toolUnavailable) return true;
+  if (record?.toolUnavailable || record?.reason === "NOT_OFFERED") return true;
   const message = record?.message;
   return /unknown tool|tool .*not found|method not found|not found.*tool/iu.test(
     typeof message === "string" ? message : valueText(error),

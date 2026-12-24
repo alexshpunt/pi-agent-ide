@@ -11,6 +11,8 @@ import {
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { isLinearOperation, isReadOnlyOperation } from "./lib/operation-catalog.ts";
 import { mcpToolFailure } from "./lib/mcp-error.ts";
+import { ResourceOperationFailure } from "./lib/resource-failure.ts";
+import { withUnlistedOperations } from "./lib/unlisted-operations.ts";
 import type {
   OAuthClientInformationMixed,
   OAuthClientMetadata,
@@ -155,7 +157,7 @@ export class LinearMcpClient {
     for (const tool of tools)
       if (tool.outputSchema) this.outputValidator.getValidator(tool.outputSchema);
     this.tools = tools;
-    return tools;
+    return withUnlistedOperations(tools);
   }
 
   async callTool(name: string, args: InputRecord): Promise<McpResult> {
@@ -165,10 +167,23 @@ export class LinearMcpClient {
     const client = await this.connectedClient();
     // The SDK callTool validator also applies success schemas to isError payloads.
     // Validate the protocol envelope here, then validate only successful tool output below.
-    const result = await client.request(
-      { method: "tools/call", params: { name, arguments: args } },
-      CallToolResultSchema,
-    );
+    const result = await client
+      .request({ method: "tools/call", params: { name, arguments: args } }, CallToolResultSchema)
+      .catch((error: unknown) => {
+        // The server has no such tool, so nothing ran.
+        if (
+          error instanceof McpError &&
+          error.message.endsWith(`MCP error -32602: Tool ${name} not found`)
+        )
+          throw new ResourceOperationFailure(
+            "OPERATION",
+            "NOT_OFFERED",
+            undefined,
+            "not-applied",
+            name,
+          );
+        throw error;
+      });
     if (result.isError && this.preflightCache) {
       const failure = mcpToolFailure("OPERATION", result);
       if (failure.reason === "RATE_LIMITED")
