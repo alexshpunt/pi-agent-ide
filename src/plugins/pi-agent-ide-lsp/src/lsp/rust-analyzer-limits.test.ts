@@ -1,13 +1,26 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
-import type { LspClient } from "./client.ts";
+import { LspClient } from "./client.ts";
+import { withLspDocuments } from "./document-leases.ts";
 import { LspManager } from "./manager.ts";
 import { LspServerRegistry } from "./registry.ts";
 import { defaultLspServerLimits, type LspServerLimits } from "./server-limits.ts";
 import { LspSharedServers } from "./shared-servers.ts";
+import { searchSymbols } from "./symbol-search.ts";
+
+// The sessions here run as a Pi reloaded from a version without holds does: its copy of the
+// constants module lacks their names. The hosts are started from disk and have them. A stale module
+// copy has no seam to inject it through.
+// oxlint-disable-next-line anti-slop/no-module-mocking
+vi.mock("./server-request-handlers.mjs", async (original) => {
+  const module = await original<Record<string, unknown>>();
+  const { SHARED_SERVER_HOLD: _hold, SHARED_SERVER_RELEASE: _release, ...older } = module;
+  return older;
+});
 
 const SERVER = path.resolve(
   "src/plugins/pi-agent-ide-lsp/src/lsp/test/fixtures/document-lifecycle-server.mjs",
@@ -68,7 +81,12 @@ async function machine({ shortLinger = true } = {}) {
     }
   };
   /** A session's manager for a working directory. */
-  const manager = (cwd: string, limits?: LspServerLimits, idleTimeoutMs?: number) => {
+  const manager = (
+    cwd: string,
+    limits?: LspServerLimits,
+    idleTimeoutMs?: number,
+    language = "rust",
+  ) => {
     const created = LspManager.init(
       LspServerRegistry.fromConfig(
         {
@@ -77,7 +95,7 @@ async function machine({ shortLinger = true } = {}) {
             "rust-analyzer": {
               command: [bin],
               rootMarkers: [],
-              languages: { rust: { extensions: [".rs"] } },
+              languages: { [language]: { extensions: [language === "rust" ? ".rs" : ".ts"] } },
               capabilities: ["diagnostics"],
             },
           },
@@ -161,6 +179,104 @@ test("the manager applies the rust-analyzer maximum across projects", async () =
   await until(() => !alive(first.pid));
   expect(alive(second.pid)).toBe(true);
 });
+
+/**
+ * Two working directories that need their own server while the machine allows one, and a search
+ * in either. The server answers workspace symbols.
+ */
+async function oneSlotSearches() {
+  const { base, write, manager } = await machine();
+  await write({ "a/note.ts": 'const label = "x";\n', "b/note.ts": 'const label = "y";\n' });
+  const python = path.resolve("tests/integration/fixtures/lsp-owner-server.py");
+  await writeFile(path.join(base, "bin", "rust-analyzer"), `#!/bin/sh\nexec python3 "${python}"\n`);
+  const limits: LspServerLimits = {
+    ...defaultLspServerLimits(),
+    maxInstances: { "rust-analyzer": 1 },
+  };
+  const owner = manager(path.join(base, "a"), limits, undefined, "typescript");
+  const search = (directory: "a" | "b") =>
+    withLspDocuments(() =>
+      searchSymbols("label", path.join(base, directory), 10, undefined, { path: "note.ts" }, owner),
+    );
+  // Runs a search as its own operation even when started from inside another one.
+  const outside = AsyncLocalStorage.snapshot();
+  return { base, owner, search, separately: () => outside(search, "b") };
+}
+
+test("a search keeps its server when another search asks for the only slot", async () => {
+  const { owner, search, separately } = await oneSlotSearches();
+  const start = owner.getOrStart.bind(owner);
+  let other: ReturnType<typeof search> | undefined;
+  vi.spyOn(owner, "getOrStart").mockImplementationOnce(async (...args) => {
+    const client = await start(...args);
+    // The other search asks for the slot after this one got its server.
+    other = separately();
+    other.catch(() => void 0);
+    await Promise.race([other, new Promise((resolve) => setTimeout(resolve, 1500))]);
+    return client;
+  });
+
+  expect((await search("a")).hits.length).toBeGreaterThan(0);
+  expect((await other)?.hits.length).toBeGreaterThan(0);
+});
+
+test("a search keeps its server when another search asks for the slot while it starts", async () => {
+  const { search, separately } = await oneSlotSearches();
+  // eslint-disable-next-line typescript/unbound-method -- called with the registry below
+  const attach = LspSharedServers.prototype.attach;
+  let other: ReturnType<typeof search> | undefined;
+  vi.spyOn(LspSharedServers.prototype, "attach").mockImplementationOnce(async function (
+    this: LspSharedServers,
+    request,
+  ) {
+    const stream = await attach.call(this, request);
+    // The other search asks for the slot before this session initialized with the server.
+    other = separately();
+    other.catch(() => void 0);
+    await Promise.race([other, new Promise((resolve) => setTimeout(resolve, 1500))]);
+    return stream;
+  });
+
+  expect((await search("a")).hits.length).toBeGreaterThan(0);
+  expect((await other)?.hits.length).toBeGreaterThan(0);
+});
+
+test("a search starts its server again when it stopped before the search could hold it", async () => {
+  const { search, separately } = await oneSlotSearches();
+  // eslint-disable-next-line typescript/unbound-method -- called with the client below
+  const hold = LspClient.prototype.hold;
+  let other: number | undefined;
+  vi.spyOn(LspClient.prototype, "hold").mockImplementationOnce(async function (
+    this: LspClient,
+    signal,
+  ) {
+    // The other search takes the slot before this one holds its server.
+    other = (await separately()).hits.length;
+    return hold.call(this, signal);
+  });
+
+  expect((await search("a")).hits.length).toBeGreaterThan(0);
+  expect(other).toBeGreaterThan(0);
+});
+
+test("a search goes on when a connected host gives no hold", async () => {
+  const { base, owner, search } = await oneSlotSearches();
+  const client = await owner.getOrStart(".ts", path.join(base, "a"), "symbols");
+  assert(client !== null);
+  const connection: { sendRequest(method: string, ...rest: unknown[]): Promise<unknown> } | null =
+    client["_connection"];
+  assert(connection !== null);
+  const send = connection.sendRequest.bind(connection);
+  let refused = 0;
+  vi.spyOn(connection, "sendRequest").mockImplementation((method, ...rest) => {
+    if (method !== "pi/holdServer") return send(method, ...rest);
+    refused++;
+    return Promise.reject(new Error("No hold"));
+  });
+
+  expect((await search("a")).hits.length).toBeGreaterThan(0);
+  expect(refused).toBe(1);
+}, 30_000);
 
 test("rust-analyzer stops after its idle total even when the general timeout is long", async () => {
   const { base, write, manager, open } = await machine({ shortLinger: false });

@@ -57,6 +57,20 @@ export interface LspPulledDiagnosticReport {
   readonly diagnostics: readonly LspDiagnostic[];
 }
 
+// The names of the host's hold messages are spelled here, not imported: a Pi reloaded in place
+// keeps the old copy of server-request-handlers.mjs, where a name added since then is undefined.
+const SHARED_SERVER_HOLD = "pi/holdServer";
+const SHARED_SERVER_RELEASE = "pi/releaseServer";
+/** A host answers a hold, or disconnects while it stops, well within this. */
+const SHARED_SERVER_HOLD_TIMEOUT_MS = 5000;
+
+/** A confirmed hold on a client's server. */
+export interface ServerHold {
+  /** Whether the hold still covers the client's connection; a restart ends it. */
+  current(): boolean;
+  release(): void;
+}
+
 /**
  * Generic LSP client — JSON-RPC over stdio.
  *
@@ -791,6 +805,48 @@ export class LspClient {
       // The shared host is optional: an own process gives the same results.
       return undefined;
     }
+  }
+
+  /**
+   * Keep a shared server from being stopped for another session's slot while an operation uses
+   * it; an own process needs no hold. Undefined: the host stopped the server before it could be
+   * held, and the server must be started again. A host that stays connected but gives no hold
+   * leaves the operation without one.
+   */
+  async hold(signal?: AbortSignal): Promise<ServerHold | undefined> {
+    const server = this._sharedServer;
+    if (server === null) return { current: () => true, release: () => void 0 };
+    const connection = this._connection;
+    const current = () => this._connection === connection;
+    const bounded = () => {
+      const timeout = AbortSignal.timeout(SHARED_SERVER_HOLD_TIMEOUT_MS);
+      return signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
+    };
+    if (connection !== null && this.ready) {
+      const release = () => {
+        if (this._connection !== connection) return;
+        void connection.sendNotification(SHARED_SERVER_RELEASE).catch(() => void 0);
+      };
+      // A closed connection throws at once; the chain makes that a rejection too.
+      const held = Promise.resolve().then(() => connection.sendRequest(SHARED_SERVER_HOLD));
+      try {
+        await waitWithSignal(held, bounded());
+        return { current, release };
+      } catch {
+        // The host may still confirm a hold that nobody waits for any more.
+        void held.then(release, () => void 0);
+        signal?.throwIfAborted();
+      }
+    }
+    // A stopping host disconnects soon. That marks this client for a restart, and the host's
+    // reason arrives before it.
+    try {
+      await waitWithSignal(server.completion, bounded());
+      return undefined;
+    } catch {
+      signal?.throwIfAborted();
+    }
+    return this.ready ? { current, release: () => void 0 } : undefined;
   }
 
   /** Restart the idle period; requests and open operations keep the server busy. */
