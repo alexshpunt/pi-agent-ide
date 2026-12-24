@@ -37,7 +37,11 @@ import {
   type SymbolHit,
   type WorkspaceSymbolCandidateLimit,
 } from "./lsp/symbol-search.ts";
-import { withLspDocuments } from "./lsp/document-leases.ts";
+import {
+  KEPT_DOCUMENTS_MS,
+  keepDocumentsForRepeat,
+  withLspDocuments,
+} from "./lsp/document-leases.ts";
 import { retryWhileSourceChanges, sourceChanged } from "./lsp/source-changes.ts";
 import { lspRangeMatch } from "./lsp/range-match.ts";
 import { assertLspLines } from "./lsp/line-breaks.ts";
@@ -83,6 +87,8 @@ type PayloadBody =
       readonly candidateLimits?: readonly WorkspaceSymbolCandidateLimit[];
       /** What the search had not looked at when its time ran out. */
       readonly unfinished?: string;
+      /** The documents of this unfinished search stay open, so repeating it goes on. */
+      readonly resumable?: boolean;
       readonly references: boolean;
       readonly data: unknown;
     }
@@ -375,6 +381,7 @@ export function createLspSearchResolver(
           const skipped = new Map<string, SkippedSymbol>();
           const candidateLimits = new Map<string, WorkspaceSymbolCandidateLimit>();
           const unfinished: string[] = [];
+          let whileLoading = false;
           for (const [manager, { targets, paths }] of groups) {
             const found = await backend.searchSymbols(
               query,
@@ -407,6 +414,7 @@ export function createLspSearchResolver(
             for (const source of found.missing ?? []) missing.add(source);
             for (const candidate of found.skipped ?? [])
               skipped.set(JSON.stringify([candidate.source, candidate.name]), candidate);
+            whileLoading ||= found.whileLoading === true;
             if (found.unfinished !== undefined)
               unfinished.push(
                 groups.size > 1
@@ -425,7 +433,7 @@ export function createLspSearchResolver(
               complete: complete && hits.length <= limit,
               ...(coverage && { coverage }),
               ...(candidateLimits.size > 0 && { candidateLimits: [...candidateLimits.values()] }),
-              ...(unfinished.length > 0 && { unfinished: unfinished.join("; ") }),
+              ...(unfinished.length > 0 && { unfinished: unfinished.join("; "), whileLoading }),
               ...(missing.size > 0 && { missing: [...missing].sort() }),
               ...(skipped.size > 0 && {
                 skipped: [...skipped.values()].sort(
@@ -470,6 +478,13 @@ export function createLspSearchResolver(
           });
           return { found, session };
         }, context.signal).finally(() => clearTimeout(budgetTimer));
+        // A search cut by its own time budget keeps its documents for a repeat; one that the
+        // user cancelled closes them like any other.
+        const kept =
+          found.unfinished !== undefined &&
+          context.signal?.aborted !== true &&
+          keepDocumentsForRepeat();
+        const resumable = kept && found.whileLoading === true;
         const data = selectionData(session.matches, found.complete, session.id, session);
         return {
           kind: "resolved",
@@ -482,12 +497,15 @@ export function createLspSearchResolver(
             ...(found.missing && { missing: found.missing }),
             ...(found.candidateLimits && { candidateLimits: found.candidateLimits }),
             ...(found.skipped && { skipped: found.skipped }),
-            ...(found.unfinished !== undefined && { unfinished: found.unfinished }),
+            ...(found.unfinished !== undefined && {
+              unfinished: found.unfinished,
+              ...(resumable && { resumable }),
+            }),
             references,
             data: {
               ...data,
               ...(found.unfinished !== undefined && {
-                notices: unfinishedNotes(found.unfinished),
+                notices: unfinishedNotes(found.unfinished, resumable),
               }),
               ...(found.candidateLimits && { candidateLimits: found.candidateLimits }),
               ...(found.skipped && { skipped: found.skipped }),
@@ -599,7 +617,7 @@ export function createLspSearchResolver(
       if (result.complete && result.hits.length)
         lines.unshift(`SEARCH#${result.sessionId}:all:match selects all exact symbol matches.`);
       if (result.hits.length > 100) lines.push("Preview shortened; full source targets retained.");
-      lines.push(...unfinishedNotes(result.unfinished));
+      lines.push(...unfinishedNotes(result.unfinished, result.resumable));
       lines.push(...coverageNotes(result.coverage, display));
       lines.push(...candidateLimitNotes(result.candidateLimits));
       lines.push(...missingSourcesNotes(result.missing ?? [], display));
@@ -625,12 +643,13 @@ function withServerNotices<T>(outcome: T): T {
   return { ...outcome, payload: { ...attempt.payload, notices } };
 }
 
-function unfinishedNotes(unfinished: string | undefined): string[] {
-  return unfinished === undefined
-    ? []
-    : [
-        `Search ran out of time. Not searched: ${unfinished}. Run it again, narrow path to one folder, or search the text.`,
-      ];
+function unfinishedNotes(unfinished: string | undefined, resumable = false): string[] {
+  if (unfinished === undefined) return [];
+  // Only a server that keeps the search's documents open goes on loading between the calls.
+  const next = resumable
+    ? `The language server goes on loading for ${KEPT_DOCUMENTS_MS / 1000} s: run the same search again within that time to continue from here, or narrow path to one folder, or search the text.`
+    : "Narrow path to one folder, or search the text.";
+  return [`Search ran out of time. Not searched: ${unfinished}. ${next}`];
 }
 
 function candidateLimitNotes(limits: readonly WorkspaceSymbolCandidateLimit[] = []): string[] {

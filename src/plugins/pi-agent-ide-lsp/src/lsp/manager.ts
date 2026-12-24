@@ -16,7 +16,11 @@ import { documentUri } from "./document-uri.ts";
 import { sourceChanged } from "./source-changes.ts";
 import type { LspWorkspaceOwner } from "./workspace-owner.ts";
 import { hasTypeScriptProjectQueries, loadQueryProject } from "./project.ts";
-import { holdForCurrentOperation, retainForCurrentOperation } from "./document-leases.ts";
+import {
+  holdForCurrentOperation,
+  refreshKeptDocuments,
+  retainForCurrentOperation,
+} from "./document-leases.ts";
 import { localFilesContaining } from "./files-containing.ts";
 
 import {
@@ -646,7 +650,9 @@ export class LspManager {
   ): Promise<{ client: LspClient; uri: string; languageId: string }> {
     signal?.throwIfAborted();
     const uri = client.toUri(source);
-    retainForCurrentOperation(client, uri);
+    retainForCurrentOperation(client, uri, source);
+    await refreshKeptDocuments(client, (kept) => this.readSourceText(kept, signal), signal);
+    signal?.throwIfAborted();
     const owner = uri.startsWith("ssh://") ? this.requireOwner() : undefined;
 
     if (owner) {

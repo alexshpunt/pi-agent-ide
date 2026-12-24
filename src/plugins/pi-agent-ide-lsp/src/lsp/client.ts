@@ -40,6 +40,7 @@ import { stoppedServerNotice } from "./shared-server-policy.mjs";
 
 import { TransportWriter } from "./transport-writer.ts";
 import { documentUri } from "./document-uri.ts";
+import { KeptDocuments, type KeptDocument } from "./kept-documents.ts";
 import { delayWithSignal, waitWithSignal } from "./abort.ts";
 import { mapLspUris, type LspOwnerTransport, type LspOwnedProcess } from "./owner-transport.ts";
 import { launchCommand, localXdgConfig } from "./clangd-launch.ts";
@@ -63,6 +64,8 @@ const SHARED_SERVER_HOLD = "pi/holdServer";
 const SHARED_SERVER_RELEASE = "pi/releaseServer";
 /** A host answers a hold, or disconnects while it stops, well within this. */
 const SHARED_SERVER_HOLD_TIMEOUT_MS = 5000;
+
+export type { KeptDocument };
 
 /** A confirmed hold on a client's server. */
 export interface ServerHold {
@@ -122,6 +125,11 @@ export class LspClient {
   private readonly _pendingSaves = new Set<string>();
   /** Operations that still use each open document; the last release closes it. */
   private readonly _documentLeases = new Map<string, number>();
+  /** Leases a cut search left for a later operation. */
+  private readonly _kept = new KeptDocuments((uri, text) => {
+    // The language is only used to open a document, and a kept one is open.
+    if (this.ready) this.syncDocument(uri, text, "");
+  });
   private _pendingRequests = 0;
   private _idleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly _idleTimeoutMs: number | undefined;
@@ -869,10 +877,12 @@ export class LspClient {
 
   /**
    * Keep a document open for one operation. The returned release is idempotent; the last
-   * release of a document closes it on the server.
+   * release of a document closes it on the server. An operation that opens a document which a
+   * cut search kept takes it over, so it stays open and its new owner decides when it closes.
    */
   retainDocument(uri: string): () => void {
     this._documentLeases.set(uri, (this._documentLeases.get(uri) ?? 0) + 1);
+    this._kept.release(uri);
     this.touch();
     let released = false;
     return () => {
@@ -887,6 +897,25 @@ export class LspClient {
       if (this.ready && this._documentVersions.has(uri)) this.closeDocument(uri);
       this.touch();
     };
+  }
+
+  /** Hold these document leases after their operation ended; see {@link KeptDocuments.keep}. */
+  keepDocuments(documents: ReadonlyMap<string, KeptDocument>, delayMs: number): void {
+    this._kept.keep(documents, delayMs);
+  }
+
+  /** The kept documents no operation has taken over, with the source each was opened from. */
+  get keptDocuments(): readonly (readonly [uri: string, source: string])[] {
+    return this._kept.list();
+  }
+
+  isKept(uri: string): boolean {
+    return this._kept.has(uri);
+  }
+
+  /** Release one kept document, such as one whose file is gone, or all of them. */
+  releaseKeptDocuments(uri?: string): void {
+    this._kept.release(uri);
   }
 
   async restart(signal?: AbortSignal): Promise<void> {
@@ -1165,6 +1194,7 @@ export class LspClient {
 
   private async _shutdown(): Promise<void> {
     this._disposed = true;
+    this.releaseKeptDocuments();
     this._setServerStatus(undefined);
     clearTimeout(this._idleTimer);
     this._idleTimer = undefined;

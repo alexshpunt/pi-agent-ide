@@ -156,6 +156,8 @@ export interface SymbolSearchResult {
   readonly candidateLimits?: readonly WorkspaceSymbolCandidateLimit[];
   /** What the search had not looked at when its time ran out; present only then. */
   readonly unfinished?: string;
+  /** Its time ran out while a server was still loading; present only then. */
+  readonly whileLoading?: boolean;
 }
 
 /** Search workspace declarations/references, keeping real provider ranges and honest completeness. */
@@ -415,6 +417,7 @@ async function searchSymbolsOnce(
   // What a search out of time has not looked at yet.
   let pending = "some files that write the name, the workspace symbol index and references";
   let unfinished: string | undefined;
+  let loading = false;
   try {
     // An exact name is looked up in the files that write it, whatever the servers' indexes hold.
     // It needs no loaded project, so it comes first and a slow server cannot hide its result.
@@ -436,6 +439,7 @@ async function searchSymbolsOnce(
           });
     coverages.push(scan?.coverage);
     pending = "the workspace symbol index and references (the language server was still loading)";
+    loading = true;
     const clients = new Set(
       (
         await Promise.all(
@@ -463,11 +467,13 @@ async function searchSymbolsOnce(
       const later = new Set(asked.slice(position + 1).map((other) => other.commandName));
       const rest = later.size > 0 ? `the symbol index of ${[...later].join(", ")}, ` : "";
       pending = `${rest}the workspace symbol index and references (the language server was still loading)`;
+      loading = true;
       signal?.throwIfAborted();
       const indexed = await requestWorkspaceSymbols(client, query, Number.MAX_SAFE_INTEGER, signal);
       // Until the loop over them ends, symbols of this index are in neither the result nor its
       // references.
       pending = `${rest}some of the symbols the server found, and references`;
+      loading = false;
       // Count the raw reply. Candidates omitted here could have had declarations or references
       // inside the scope. The exact-name scan cannot recover all of the server's fuzzy matches.
       const candidateLimit = client.workspaceSymbolCandidateLimit;
@@ -684,7 +690,7 @@ async function searchSymbolsOnce(
       skipped.size === 0 &&
       candidateLimits.length === 0 &&
       unfinished === undefined,
-    ...(unfinished !== undefined && { unfinished }),
+    ...(unfinished !== undefined && { unfinished, ...(loading && { whileLoading: true }) }),
     ...(candidateLimits.length > 0 && { candidateLimits }),
     ...(skipped.size > 0 && { skipped: [...skipped.values()] }),
     ...(coverage !== undefined && !coverageComplete(coverage) && { coverage }),
