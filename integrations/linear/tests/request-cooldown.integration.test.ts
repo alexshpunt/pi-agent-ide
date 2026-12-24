@@ -103,7 +103,7 @@ test("real Pi reuses Linear preflight and suppresses HTTP after a server cooldow
     await writeFile(
       path.join(cwd, ".pi/linear.json"),
       JSON.stringify({
-        axiPath: path.join(root, "packages/linear-axi/dist/bin.js"),
+        axiPath: path.join(root, "packages/linear-axi/src/bin.ts"),
       }),
     );
     const envFile = path.join(cwd, "empty.env");

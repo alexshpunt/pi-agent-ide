@@ -28,7 +28,7 @@ test("real Pi applies jq to acquired Linear JSON", async () => {
   try {
     await writeFile(
       path.join(fixture.directory, ".pi/linear.json"),
-      JSON.stringify({ axiPath: path.join(root, "packages/linear-axi/dist/bin.js") }),
+      JSON.stringify({ axiPath: path.join(root, "packages/linear-axi/src/bin.ts") }),
     );
     const envFile = path.join(fixture.directory, "empty.env");
     await writeFile(envFile, "");

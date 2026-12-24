@@ -27,7 +27,7 @@ test("real Pi reads scalar fields once and enriches only requested estimates", a
     await writeFile(
       path.join(fixture.directory, ".pi/linear.json"),
       JSON.stringify({
-        axiPath: path.join(root, "packages/linear-axi/dist/bin.js"),
+        axiPath: path.join(root, "packages/linear-axi/src/bin.ts"),
       }),
     );
     const envFile = path.join(fixture.directory, "empty.env");
