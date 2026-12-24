@@ -141,14 +141,7 @@ export async function searchFiles(
         .map((root) => path.resolve(cwd, root))
         .toSorted();
       for (const target of targets) {
-        const stats = await stat(target).catch(() => undefined);
-        const directory = stats?.isDirectory() === true;
-        // No process starts in a missing folder or one closed to this user. Such a root is
-        // listed from the session folder, so ripgrep reports it as unreadable.
-        const reachable = stats !== undefined && (!directory || (await canEnter(target)));
-        const ownBase = directory ? target : path.dirname(target);
-        const base = reachable ? (localBase ?? ownBase) : cwd;
-        const listed = reachable ? path.relative(base, target) || "." : target;
+        const { base, listed, directory } = await localListing(target, cwd, localBase);
         const runArgs = [
           ...arguments_,
           // Ripgrep lists a file root even when an ignore file names it.
@@ -175,6 +168,20 @@ export async function searchFiles(
     complete: !stop.signal.aborted,
     ...(unreadable === undefined ? {} : { unreadable }),
   };
+}
+
+/**
+ * Where ripgrep lists one local root: the directory it runs in and the root as seen from there.
+ * No process starts in a missing folder or one closed to this user, so such a root is listed
+ * from the session folder, where ripgrep reports it as unreadable.
+ */
+async function localListing(target: string, cwd: string, localBase: string | undefined) {
+  const stats = await stat(target).catch(() => undefined);
+  const directory = stats?.isDirectory() === true;
+  if (stats === undefined || (directory && !(await canEnter(target))))
+    return { base: cwd, listed: target, directory: false };
+  const base = localBase ?? (directory ? target : path.dirname(target));
+  return { base, listed: path.relative(base, target) || ".", directory };
 }
 
 function canEnter(directory: string): Promise<boolean> {
