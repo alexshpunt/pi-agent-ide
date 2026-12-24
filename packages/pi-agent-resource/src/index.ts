@@ -15,6 +15,7 @@ export {
   runWithinToolDeadline,
   snapshotOnToolDeadline,
   toolDeadlineFailure,
+  toolTimeLeftMs,
   trackToolCleanup,
   type DeadlineEffect,
   ToolDeadlineError,

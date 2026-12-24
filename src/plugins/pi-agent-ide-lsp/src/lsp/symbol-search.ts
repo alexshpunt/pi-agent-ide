@@ -27,7 +27,11 @@ import {
   mergeCoverage,
   type ClangCoverage,
 } from "./clang-coverage.ts";
-import { requestWorkspaceSymbols, requestDocumentSymbols } from "./symbols.ts";
+import {
+  requestWorkspaceSymbols,
+  requestDocumentSymbols,
+  type LspWorkspaceSymbol,
+} from "./symbols.ts";
 import { exactIdentifier, scanDeclarations } from "./declaration-scan.ts";
 import {
   declarationsForWorkspaceSymbol,
@@ -43,6 +47,11 @@ export interface SymbolSearchScope {
   readonly paths?: readonly string[];
   readonly include?: string;
   readonly exclude?: string;
+  /**
+   * Aborts when the time for this search is spent; the search then returns what it has found and
+   * says what it has not looked at.
+   */
+  readonly budget?: AbortSignal;
   readonly resultScope?: ResolvedResultTargets;
   readonly navigation?: "references";
 }
@@ -145,6 +154,8 @@ export interface SymbolSearchResult {
   readonly missing?: readonly string[];
   readonly skipped?: readonly SkippedSymbol[];
   readonly candidateLimits?: readonly WorkspaceSymbolCandidateLimit[];
+  /** What the search had not looked at when its time ran out; present only then. */
+  readonly unfinished?: string;
 }
 
 /** Search workspace declarations/references, keeping real provider ranges and honest completeness. */
@@ -168,11 +179,15 @@ async function searchSymbolsOnce(
   query: string,
   cwd: string,
   limit: number,
-  signal: AbortSignal | undefined,
+  caller: AbortSignal | undefined,
   scope: SymbolSearchScope,
   manager: LspManager,
 ): Promise<SymbolSearchResult> {
-  signal?.throwIfAborted();
+  caller?.throwIfAborted();
+  const budget = scope.budget;
+  // The server's work stops when the caller cancels and when the time for this search is spent.
+  const signal =
+    budget === undefined ? caller : AbortSignal.any(caller ? [caller, budget] : [budget]);
   const resultScope = scope.resultScope;
   if (resultScope?.targets.length === 0)
     return { hits: [], contents: new Map(), complete: resultScope.complete };
@@ -217,41 +232,7 @@ async function searchSymbolsOnce(
   };
   const roots = resultScope?.targets.map((target) => target.source) ??
     scope.paths ?? [scope.path ?? cwd];
-  const clients = new Set(
-    (
-      await Promise.all(
-        roots.map((root) =>
-          manager.prepareWorkspaceSymbols(
-            cwd,
-            root,
-            (source) => withinScope(source, cwd, scope),
-            signal,
-            readText,
-          ),
-        ),
-      )
-    ).flat(),
-  );
-  if (clients.size === 0)
-    throw new Error(
-      "LSP symbol search is unavailable: no provider supports workspace/symbol in this scope.",
-    );
-  // An exact name is looked up in the files that write it, whatever the servers' indexes hold.
-  const word = exactIdentifier(query);
-  const scan =
-    word === undefined
-      ? undefined
-      : await scanDeclarations({
-          manager,
-          cwd,
-          roots,
-          word,
-          accepts: (source) => withinScope(source, cwd, scope),
-          readText,
-          outlineOf,
-          ...(signal && { signal }),
-        });
-  for (const client of scan?.declarations.keys() ?? []) clients.add(client);
+  const scanned = new Map<LspClient, LspWorkspaceSymbol[]>();
   // The result scope as the text each hit was read from. Another session may have written the file
   // since the scope was resolved, before or while the server answered; the scope follows its
   // region through unchanged lines, and the call fails when the region is gone.
@@ -283,7 +264,7 @@ async function searchSymbolsOnce(
     location: LspLocation,
     client?: { documentContent(uri: string): string | undefined },
   ): Promise<SearchSelectionMatch> => {
-    signal?.throwIfAborted();
+    caller?.throwIfAborted();
     const source = sourceOf(location.uri, cwd);
     const { document } = await snapshotOf(source);
     if (resultScope !== undefined && !scopeIn.has(source))
@@ -367,6 +348,56 @@ async function searchSymbolsOnce(
   // copy of a source. The search leaves them out and names the files it could have listed.
   const missing = new Set<string>();
   const skipped = new Map<string, SkippedSymbol>();
+  const addHit = (hit: SymbolHit) => {
+    const key = JSON.stringify([
+      hit.symbol.id,
+      hit.source,
+      hit.lineNumber,
+      hit.startColumn,
+      hit.endLineNumber,
+      hit.endColumn,
+    ]);
+    if (seen.has(key)) return;
+    seen.add(key);
+    hits.push(hit);
+  };
+  // Declarations the scan read, listed without their references when the time runs out first.
+  const addScanned = async () => {
+    const listedAt = new Set(
+      hits.map((hit) => JSON.stringify([hit.source, hit.lineNumber, hit.startColumn])),
+    );
+    for (const [client, declarations] of scanned) {
+      const typescript = hasTypeScriptProjectQueries(client);
+      for (const { name, kind, location } of declarations) {
+        const declared = await toMatch(location, client).catch((error: unknown) => {
+          if ((error as { code?: unknown } | null)?.code === "SOURCE_CHANGED") return undefined;
+          throw error;
+        });
+        if (declared === undefined || !included({ ...declared })) continue;
+        if (
+          listedAt.has(JSON.stringify([declared.source, declared.lineNumber, declared.startColumn]))
+        )
+          continue;
+        const symbol: SearchSymbol = {
+          id: JSON.stringify([
+            typescript ? "typescript" : client.serverId,
+            declared.source,
+            location.range,
+          ]),
+          name,
+          kind: String(kind),
+          source: declared.source,
+          range: {
+            startLine: declared.lineNumber,
+            startColumn: declared.startColumn,
+            endLine: declared.endLineNumber ?? declared.lineNumber,
+            endColumn: declared.endColumn,
+          },
+        };
+        addHit({ ...declared, role: "definition", symbol });
+      }
+    }
+  };
   const exists = async (source: string): Promise<boolean> => {
     try {
       await snapshotOf(source);
@@ -377,179 +408,231 @@ async function searchSymbolsOnce(
       return false;
     }
   };
-  const coverages: (ClangCoverage | undefined)[] = [scan?.coverage];
+  const coverages: (ClangCoverage | undefined)[] = [];
   const candidateLimits: WorkspaceSymbolCandidateLimit[] = [];
   // Declarations already listed, by file and the name position of their first entry.
   const listed = new Map<LspClient, Set<string>>();
-  for (const client of clients) {
-    const typescript = hasTypeScriptProjectQueries(client);
-    signal?.throwIfAborted();
-    const indexed = await requestWorkspaceSymbols(client, query, Number.MAX_SAFE_INTEGER, signal);
-    // Count the raw reply. Candidates omitted here could have had declarations or references
-    // inside the scope. The exact-name scan cannot recover all of the server's fuzzy matches.
-    const candidateLimit = client.workspaceSymbolCandidateLimit;
-    if (candidateLimit !== undefined && indexed.length >= candidateLimit)
-      candidateLimits.push({ server: client.commandName, limit: candidateLimit });
-    const definitions = [...indexed, ...(scan?.declarations.get(client) ?? [])];
-    for (const definition of definitions) {
-      signal?.throwIfAborted();
-      const source = sourceOf(definition.location.uri, cwd);
-      if (!withinScope(source, cwd, {})) continue;
-      if (!(await exists(source))) continue;
-      const workspaceMatch = await toMatch(definition.location, client).catch((error: unknown) => {
-        if ((error as { code?: unknown } | null)?.code === "SOURCE_CHANGED") return undefined;
-        throw error;
-      });
-      // The Vue-backed TypeScript project can see references that the plain TS server cannot.
-      const extension = path.extname(decodeURIComponent(new URL(definition.location.uri).pathname));
-      const opened = typescript
-        ? await manager.openClientFile(
-            client,
-            source,
-            manager.languageId(extension),
-            signal,
+  // What a search out of time has not looked at yet.
+  let pending = "some files that write the name, the workspace symbol index and references";
+  let unfinished: string | undefined;
+  try {
+    // An exact name is looked up in the files that write it, whatever the servers' indexes hold.
+    // It needs no loaded project, so it comes first and a slow server cannot hide its result.
+    const word = exactIdentifier(query);
+    const scan =
+      word === undefined
+        ? undefined
+        : await scanDeclarations({
+            manager,
+            cwd,
+            roots,
+            word,
+            accepts: (source) => withinScope(source, cwd, scope),
             readText,
-          )
-        : await manager.openFile(source, cwd, "symbols", signal, readText);
-      if (opened === null)
-        throw new Error("LSP references are unavailable for a discovered declaration.");
-      // The server's symbol index can lag behind edits, so its range may belong to an older text.
-      // The file's current symbols then name every declaration with that name, each overload
-      // apart; a prototype and its definition are one declaration.
-      const outline = await outlineOf(opened.client, opened.uri);
-      const declarations = declarationsForWorkspaceSymbol(
-        outline,
-        definition.name,
-        definition.location.range,
-        workspaceMatch?.matchedText,
-      );
-      if (declarations.length === 0) {
-        // Without an anchor we cannot ask for its references or rule out a hit inside the scope.
-        skipped.set(JSON.stringify([source, definition.name]), { name: definition.name, source });
-        continue;
-      }
-      for (const entries of declarations) {
-        signal?.throwIfAborted();
-        // A declaration's references and renames are the same from each of its entries; its
-        // definition is the one listed.
-        const entry =
-          entries === undefined
-            ? undefined
-            : preferredDeclaration(
-                entries,
-                opened.client.documentContent(opened.uri) ??
-                  (await manager.readSourceText(sourceOf(opened.uri, cwd), signal)),
-              );
-        const location =
-          entry === undefined
-            ? definition.location
-            : { uri: opened.uri, range: entry.selectionRange };
-        const identity = JSON.stringify([
-          opened.uri,
-          (entries?.[0]?.selectionRange ?? definition.location.range).start,
-        ]);
-        const seenDeclarations = listed.get(opened.client) ?? new Set<string>();
-        listed.set(opened.client, seenDeclarations);
-        if (seenDeclarations.has(identity)) continue;
-        seenDeclarations.add(identity);
-        const declared = await toMatch(location, opened.client);
-        const symbol: SearchSymbol = {
-          id: JSON.stringify([
-            typescript ? "typescript" : client.serverId,
-            declared.source,
-            location.range,
-          ]),
-          name: entry?.name ?? definition.name,
-          kind: String(entry?.kind ?? definition.kind),
-          ...(entry !== undefined && { selector: entry.selector }),
-          source: declared.source,
-          range: {
-            startLine: declared.lineNumber,
-            startColumn: declared.startColumn,
-            endLine: declared.endLineNumber ?? declared.lineNumber,
-            endColumn: declared.endColumn,
-          },
-        };
-        const reach = await reachOf(opened.client, opened.languageId, symbol.name);
-        const servedBefore = opened.client.documentContent(opened.uri);
-        const requestPosition = servedPosition(opened.client, opened.uri, declared);
-        const references = await requestReferences(
-          opened.client,
-          opened.uri,
-          requestPosition,
-          signal,
-        );
-        // An answer for a text the server replaced while answering fits neither text.
-        if (opened.client.documentContent(opened.uri) !== servedBefore)
-          throw sourceChanged("The server's text changed while it answered a references request.");
-        signal?.throwIfAborted();
-        if (reach !== undefined) requireReferenceReply(symbol.name, references);
-        const candidates: SymbolHit[] = [{ ...declared, role: "definition", symbol }];
-        const reported: { location: LspLocation; reference: SearchSelectionMatch }[] = [];
-        for (const location of references) {
-          if (!withinScope(sourceOf(location.uri, cwd), cwd, {})) continue;
-          if (!(await exists(sourceOf(location.uri, cwd)))) continue;
-          const reference = await toMatch(location, opened.client);
-          if (
-            reference.source === declared.source &&
-            reference.lineNumber === declared.lineNumber &&
-            reference.startColumn === declared.startColumn &&
-            reference.endLineNumber === declared.endLineNumber &&
-            reference.endColumn === declared.endColumn
-          )
-            continue;
-          reported.push({ location, reference });
-        }
-        const named = await withoutCorrectedNames(
-          reported,
-          ({ location, reference }) => ({
-            uri: location.uri,
-            start: location.range.start,
-            text: reference.matchedText,
-          }),
-          [symbol.name, declared.matchedText],
-          errorsOf,
-        );
-        for (const { reference } of named)
-          candidates.push({ ...reference, role: "reference", symbol });
-        if (!candidates.some(included)) continue;
-        // Only symbols that contribute hits decide what the result can be missing.
-        if (reach !== undefined)
-          coverages.push(
-            await clangCoverage(
-              reach,
-              [opened.uri, ...reported.map(({ location }) => location.uri)],
-              errorsOf,
-              (uri) => sourceOf(uri, cwd),
+            outlineOf,
+            onDeclarations: (client, declarations) =>
+              scanned.set(client, [...(scanned.get(client) ?? []), ...declarations]),
+            ...(signal && { signal }),
+          });
+    coverages.push(scan?.coverage);
+    pending = "the workspace symbol index and references: the language server was still loading";
+    const clients = new Set(
+      (
+        await Promise.all(
+          roots.map((root) =>
+            manager.prepareWorkspaceSymbols(
+              cwd,
+              root,
+              (source) => withinScope(source, cwd, scope),
+              signal,
+              readText,
             ),
-          );
-        for (const hit of candidates) {
-          if (scope.navigation !== "references" && !included(hit)) continue;
-          // Navigation can leave the seed region, never the workspace source-access boundary.
-          if (scope.navigation === "references" && !withinScope(hit.source, cwd, {})) continue;
-          const key = JSON.stringify([
-            symbol.id,
-            hit.source,
-            hit.lineNumber,
-            hit.startColumn,
-            hit.endLineNumber,
-            hit.endColumn,
+          ),
+        )
+      ).flat(),
+    );
+    if (clients.size === 0)
+      throw new Error(
+        "LSP symbol search is unavailable: no provider supports workspace/symbol in this scope.",
+      );
+    for (const client of scan?.declarations.keys() ?? []) clients.add(client);
+    for (const client of clients) {
+      const typescript = hasTypeScriptProjectQueries(client);
+      signal?.throwIfAborted();
+      pending = "the workspace symbol index and references: the language server was still loading";
+      const indexed = await requestWorkspaceSymbols(client, query, Number.MAX_SAFE_INTEGER, signal);
+      pending = "some references";
+      // Count the raw reply. Candidates omitted here could have had declarations or references
+      // inside the scope. The exact-name scan cannot recover all of the server's fuzzy matches.
+      const candidateLimit = client.workspaceSymbolCandidateLimit;
+      if (candidateLimit !== undefined && indexed.length >= candidateLimit)
+        candidateLimits.push({ server: client.commandName, limit: candidateLimit });
+      const definitions = [...indexed, ...(scan?.declarations.get(client) ?? [])];
+      for (const definition of definitions) {
+        signal?.throwIfAborted();
+        const source = sourceOf(definition.location.uri, cwd);
+        if (!withinScope(source, cwd, {})) continue;
+        if (!(await exists(source))) continue;
+        const workspaceMatch = await toMatch(definition.location, client).catch(
+          (error: unknown) => {
+            if ((error as { code?: unknown } | null)?.code === "SOURCE_CHANGED") return undefined;
+            throw error;
+          },
+        );
+        // The Vue-backed TypeScript project can see references that the plain TS server cannot.
+        const extension = path.extname(
+          decodeURIComponent(new URL(definition.location.uri).pathname),
+        );
+        const opened = typescript
+          ? await manager.openClientFile(
+              client,
+              source,
+              manager.languageId(extension),
+              signal,
+              readText,
+            )
+          : await manager.openFile(source, cwd, "symbols", signal, readText);
+        if (opened === null)
+          throw new Error("LSP references are unavailable for a discovered declaration.");
+        // The server's symbol index can lag behind edits, so its range may belong to an older text.
+        // The file's current symbols then name every declaration with that name, each overload
+        // apart; a prototype and its definition are one declaration.
+        const outline = await outlineOf(opened.client, opened.uri);
+        const declarations = declarationsForWorkspaceSymbol(
+          outline,
+          definition.name,
+          definition.location.range,
+          workspaceMatch?.matchedText,
+        );
+        if (declarations.length === 0) {
+          // Without an anchor we cannot ask for its references or rule out a hit inside the scope.
+          skipped.set(JSON.stringify([source, definition.name]), { name: definition.name, source });
+          continue;
+        }
+        for (const entries of declarations) {
+          signal?.throwIfAborted();
+          // A declaration's references and renames are the same from each of its entries; its
+          // definition is the one listed.
+          const entry =
+            entries === undefined
+              ? undefined
+              : preferredDeclaration(
+                  entries,
+                  opened.client.documentContent(opened.uri) ??
+                    (await manager.readSourceText(sourceOf(opened.uri, cwd), signal)),
+                );
+          const location =
+            entry === undefined
+              ? definition.location
+              : { uri: opened.uri, range: entry.selectionRange };
+          const identity = JSON.stringify([
+            opened.uri,
+            (entries?.[0]?.selectionRange ?? definition.location.range).start,
           ]);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          hits.push(hit);
+          const seenDeclarations = listed.get(opened.client) ?? new Set<string>();
+          listed.set(opened.client, seenDeclarations);
+          if (seenDeclarations.has(identity)) continue;
+          seenDeclarations.add(identity);
+          const declared = await toMatch(location, opened.client);
+          const symbol: SearchSymbol = {
+            id: JSON.stringify([
+              typescript ? "typescript" : client.serverId,
+              declared.source,
+              location.range,
+            ]),
+            name: entry?.name ?? definition.name,
+            kind: String(entry?.kind ?? definition.kind),
+            ...(entry !== undefined && { selector: entry.selector }),
+            source: declared.source,
+            range: {
+              startLine: declared.lineNumber,
+              startColumn: declared.startColumn,
+              endLine: declared.endLineNumber ?? declared.lineNumber,
+              endColumn: declared.endColumn,
+            },
+          };
+          const definitionHit: SymbolHit = { ...declared, role: "definition", symbol };
+          // Listed before its references, which wait for the server to load the whole project.
+          if (included(definitionHit)) addHit(definitionHit);
+          const reach = await reachOf(opened.client, opened.languageId, symbol.name);
+          const servedBefore = opened.client.documentContent(opened.uri);
+          const requestPosition = servedPosition(opened.client, opened.uri, declared);
+          const references = await requestReferences(
+            opened.client,
+            opened.uri,
+            requestPosition,
+            signal,
+          );
+          // An answer for a text the server replaced while answering fits neither text.
+          if (opened.client.documentContent(opened.uri) !== servedBefore)
+            throw sourceChanged(
+              "The server's text changed while it answered a references request.",
+            );
+          signal?.throwIfAborted();
+          if (reach !== undefined) requireReferenceReply(symbol.name, references);
+          const candidates: SymbolHit[] = [definitionHit];
+          const reported: { location: LspLocation; reference: SearchSelectionMatch }[] = [];
+          for (const location of references) {
+            if (!withinScope(sourceOf(location.uri, cwd), cwd, {})) continue;
+            if (!(await exists(sourceOf(location.uri, cwd)))) continue;
+            const reference = await toMatch(location, opened.client);
+            if (
+              reference.source === declared.source &&
+              reference.lineNumber === declared.lineNumber &&
+              reference.startColumn === declared.startColumn &&
+              reference.endLineNumber === declared.endLineNumber &&
+              reference.endColumn === declared.endColumn
+            )
+              continue;
+            reported.push({ location, reference });
+          }
+          const named = await withoutCorrectedNames(
+            reported,
+            ({ location, reference }) => ({
+              uri: location.uri,
+              start: location.range.start,
+              text: reference.matchedText,
+            }),
+            [symbol.name, declared.matchedText],
+            errorsOf,
+          );
+          for (const { reference } of named)
+            candidates.push({ ...reference, role: "reference", symbol });
+          if (!candidates.some(included)) continue;
+          // Only symbols that contribute hits decide what the result can be missing.
+          if (reach !== undefined)
+            coverages.push(
+              await clangCoverage(
+                reach,
+                [opened.uri, ...reported.map(({ location }) => location.uri)],
+                errorsOf,
+                (uri) => sourceOf(uri, cwd),
+              ),
+            );
+          for (const hit of candidates) {
+            if (scope.navigation !== "references" && !included(hit)) continue;
+            // Navigation can leave the seed region, never the workspace source-access boundary.
+            if (scope.navigation === "references" && !withinScope(hit.source, cwd, {})) continue;
+            addHit(hit);
+          }
         }
       }
     }
+  } catch (error) {
+    // Only the spent time ends a search with what it has: a cancelled call and a failed server stay
+    // errors.
+    if (!budget?.aborted || caller?.aborted) throw error;
+    await addScanned();
+    unfinished = pending;
   }
-  signal?.throwIfAborted();
+  caller?.throwIfAborted();
   // Files edited during the search keep the hits whose lines are unchanged, at their new lines.
   const moved = new Map<string, LinePositionMap>();
   // The text each source's hits end up on: the last text read of it.
   const mappedOnto = new Map<string, string>();
   for (const source of new Set(hits.map((hit) => hit.source))) {
     const snapshot = requiredValue(contents.get(source));
-    const current = await manager.readSourceSnapshot(source, signal).catch((error: unknown) => {
+    const current = await manager.readSourceSnapshot(source, caller).catch((error: unknown) => {
       if (!isMissingSource(error)) throw error;
       return undefined;
     });
@@ -593,7 +676,9 @@ async function searchSymbolsOnce(
       kept.length <= limit &&
       coverageComplete(coverage) &&
       skipped.size === 0 &&
-      candidateLimits.length === 0,
+      candidateLimits.length === 0 &&
+      unfinished === undefined,
+    ...(unfinished !== undefined && { unfinished }),
     ...(candidateLimits.length > 0 && { candidateLimits }),
     ...(skipped.size > 0 && { skipped: [...skipped.values()] }),
     ...(coverage !== undefined && !coverageComplete(coverage) && { coverage }),

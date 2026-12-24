@@ -21,6 +21,7 @@ test("missing symbol servers do not claim that a scoped search found no declarat
   const manager = LspManager.init(
     LspServerRegistry.fromConfig({ version: 1, servers: {} }, "ssh://fixture/workspace"),
   );
+  vi.spyOn(manager, "filesContainingInScope").mockResolvedValue([]);
   vi.spyOn(manager, "prepareWorkspaceSymbols").mockResolvedValue([]);
   await expect(
     searchSymbols("label", "ssh://fixture/workspace", 50, undefined, {}, manager),

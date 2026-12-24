@@ -24,11 +24,11 @@ test("loads unopened project files only through the server's advertised command"
     success: true,
     body: { fileNames: projectFiles },
   });
-  expect(await loadQueryProject(provider, uri)).toEqual([]);
+  expect(await loadQueryProject(provider, uri)).toEqual({ files: [], configured: false });
   expect(request).not.toHaveBeenCalled();
   supported.mockReturnValue(true);
   const signal = new AbortController().signal;
-  expect(await loadQueryProject(provider, uri, signal)).toEqual(projectFiles);
+  expect((await loadQueryProject(provider, uri, signal)).files).toEqual(projectFiles);
   expect(request).toHaveBeenCalledWith(
     "workspace/executeCommand",
     {

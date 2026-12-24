@@ -57,6 +57,18 @@ export interface LspManagerOptions {
 
 /** How long a Cargo workspace root found for a directory is reused. */
 const WORKSPACE_ROOT_CACHE_MS = 30_000;
+/** Files that make a folder a TypeScript project of its own. */
+const PROJECT_FILES = new Set(["tsconfig.json", "jsconfig.json"]);
+/**
+ * Most project requests for one config folder, each from another folder of files, until one names
+ * the configured project: its first files can be config scripts the project leaves out.
+ */
+const PROJECT_READS = 4;
+interface ProjectReads {
+  configured: boolean;
+  /** Folders whose file was already asked about. */
+  readonly asked: Set<string>;
+}
 
 function executableName(command: readonly string[]): string {
   return configuredExecutableName([...command]).replace(/\.exe$/iu, "");
@@ -432,6 +444,7 @@ export class LspManager {
     const projectFiles = new Map<LspClient, Set<string>>();
     const typeScriptByExtension = new Map<string, LspClient>();
     const clients = new Set<LspClient>();
+    const projectReads = new Map<LspClient, Map<string, ProjectReads>>();
     const ignored = new Set([".git", ".cache", "node_modules", "dist", "build"]);
     const extensionOf = (source: string) =>
       (remote
@@ -439,7 +452,9 @@ export class LspManager {
         : path.extname(source)
       ).toLowerCase();
 
-    const seed = async (source: string, extension: string) => {
+    // `config` is the nearest folder under the scope with a TypeScript project file, and
+    // `directory` the file's own folder.
+    const seed = async (source: string, extension: string, directory = "", config = "") => {
       if (!acceptsFile(source)) return;
       const known = typeScriptByExtension.get(extension);
       if (known && projectFiles.get(known)?.has(known.serverDocumentPath(source))) return;
@@ -449,10 +464,22 @@ export class LspManager {
       if (client.hasWorkspaceSymbolCapability) {
         clients.add(client);
         if (hasTypeScriptProjectQueries(client)) {
-          const covered = projectFiles.get(client) ?? new Set<string>();
           typeScriptByExtension.set(extension, client);
+          // Opening a file is enough for the server to load its project, while each project
+          // request can take a second on a cold server. Ask only to learn which files of the
+          // folder's project need no opening, a few times at most.
+          const folders = projectReads.get(client) ?? new Map<string, ProjectReads>();
+          projectReads.set(client, folders);
+          const reads = folders.get(config) ?? { configured: false, asked: new Set<string>() };
+          folders.set(config, reads);
+          if (reads.configured || reads.asked.size >= PROJECT_READS || reads.asked.has(directory))
+            return;
+          reads.asked.add(directory);
+          const project = await loadQueryProject(client, uri, signal);
+          reads.configured = project.configured;
+          const covered = projectFiles.get(client) ?? new Set<string>();
           projectFiles.set(client, covered);
-          for (const file of await loadQueryProject(client, uri, signal)) covered.add(file);
+          for (const file of project.files) covered.add(file);
           return;
         }
       }
@@ -465,11 +492,14 @@ export class LspManager {
         kind: entry.isDirectory() ? "directory" : entry.isFile() ? "file" : "other",
       }));
     };
-    const visit = async (directory: string): Promise<void> => {
+    const visit = async (directory: string, inherited = ""): Promise<void> => {
       if (remaining.size === 0) return;
       const entries = owner
         ? await owner.entries(directory, signal)
         : await localEntries(directory);
+      const config = entries.some((entry) => entry.kind === "file" && PROJECT_FILES.has(entry.name))
+        ? directory
+        : inherited;
       for (const entry of entries) {
         signal?.throwIfAborted();
         if (remaining.size === 0) return;
@@ -477,10 +507,10 @@ export class LspManager {
           ? documentUri(entry.name, `${directory}/`)
           : path.join(directory, entry.name);
         if (entry.kind === "directory") {
-          if (!ignored.has(entry.name)) await visit(source);
+          if (!ignored.has(entry.name)) await visit(source, config);
         } else if (entry.kind === "file") {
           const extension = extensionOf(source);
-          if (remaining.has(extension)) await seed(source, extension);
+          if (remaining.has(extension)) await seed(source, extension, directory, config);
         }
       }
     };

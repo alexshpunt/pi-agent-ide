@@ -35,13 +35,17 @@ export async function loadQueryProject(
   client: LspClient,
   uri: string,
   signal?: AbortSignal,
-): Promise<readonly string[]> {
+): Promise<{ readonly files: readonly string[]; readonly configured: boolean }> {
   signal?.throwIfAborted();
-  if (!hasTypeScriptProjectQueries(client)) return [];
-  const project = await requestTsserver<{ fileNames?: string[] }>(
+  if (!hasTypeScriptProjectQueries(client)) return { files: [], configured: false };
+  const project = await requestTsserver<{ fileNames?: string[]; configFileName?: string }>(
     client,
     ["projectInfo", { file: client.serverDocumentPath(uri), needFileNameList: true }],
     signal,
   );
-  return project?.fileNames ?? [];
+  return {
+    files: project?.fileNames ?? [],
+    // tsserver names a project that no config file declares /dev/null/inferredProject1*.
+    configured: project?.configFileName?.startsWith("/dev/null/") === false,
+  };
 }
