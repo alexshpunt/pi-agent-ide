@@ -90,9 +90,7 @@ const LIST_FILTERS: Record<string, (value: string) => Row | undefined> = {
   creator: (value) => ({ creator: userFilter(value) }),
   project: (value) => ({ project: projectFilter(value) }),
   cycle: (value) => ({ cycle: cycleFilter(value) }),
-  release: (value) => ({
-    releases: { some: isUuid(value) ? { id: { eq: value } } : { slugId: { eq: value } } },
-  }),
+  release: (value) => ({ releases: { some: { id: { eq: value } } } }),
   priority: (value) => (/^[0-4]$/u.test(value) ? { priority: { eq: Number(value) } } : undefined),
   createdAt: (value) => ({ createdAt: { gt: value } }),
   updatedAt: (value) => ({ updatedAt: { gt: value } }),
@@ -130,6 +128,14 @@ const listIssues: ReadHandler = async (api, input) => {
   if (fields === null) return undefined;
   const term = text(query);
   if (query !== undefined && !term) return undefined;
+  const release = text(filters.release);
+  // Linear filters releases by id only; a slug is looked up first.
+  if (release && !isUuid(release)) {
+    const data = await api.read("query LinearRelease($id: String!) { release(id: $id) { id } }", {
+      id: release,
+    });
+    filters.release = row(data.release).id;
+  }
   const and: Row[] = [];
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined) continue;
