@@ -49,7 +49,7 @@ async function search(
     matches: { source: string }[];
     notices?: string[];
   };
-  const text = resolver.format?.(result.payload, {})?.content[0];
+  const text = (await resolver.format(result.payload, { cwd })).content[0];
   return {
     data,
     text: text?.type === "text" ? text.text : "",
