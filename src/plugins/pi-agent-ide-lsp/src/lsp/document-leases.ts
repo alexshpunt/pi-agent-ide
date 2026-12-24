@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { KeptDocument, LspClient, ServerHold } from "./client.ts";
+import { canKeep } from "./kept-documents.ts";
 import { hasTypeScriptProjectQueries } from "./project.ts";
 
 /**
@@ -71,12 +72,16 @@ export function keepDocumentsForRepeat(): boolean {
   const scope = operation.getStore();
   if (scope === undefined) return false;
   scope.keepDocuments = true;
-  return [...scope.documents.keys()].some(keeps);
+  return [...scope.documents].some(
+    ([client, documents]) =>
+      keeps(client) && [...documents.values()].some(({ source }) => canKeep(source)),
+  );
 }
 
 /**
  * Before an operation asks a server that kept documents, publish what changed in their files since
- * they were opened; a file that cannot be read any more closes.
+ * they were opened; a file that cannot be read any more closes. Their watchers publish changes as
+ * they happen; this catches what a watcher has not delivered yet.
  */
 export function refreshKeptDocuments(
   client: LspClient,

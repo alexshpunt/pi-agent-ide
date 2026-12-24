@@ -164,6 +164,18 @@ test("the next search publishes what changed in kept documents it does not open 
   ]);
 });
 
+test("documents of a remote workspace are not kept: their files cannot be watched", async () => {
+  const lsp = await fixture();
+  const release = vi.fn();
+  const uri = "file:///remote/a.ts";
+
+  lsp.client.keepDocuments(new Map([[uri, { source: "ssh://box/remote/a.ts", release }]]), 1000);
+
+  expect(release).toHaveBeenCalledOnce();
+  expect(lsp.client.keptDocuments).toEqual([]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 test("completed and cancelled searches close their documents at once", async () => {
   const lsp = await fixture();
   const once = ["didOpen a.ts", "didOpen b.ts", "didClose a.ts", "didClose b.ts"];
