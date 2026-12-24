@@ -175,7 +175,8 @@ describe.skipIf(process.platform !== "linux")("one worker for every Pi on the ma
     });
     // The second Pi names a connection that does not exist in its own profile.
     expect(states).toEqual(["legacy", "signed-out", "legacy"]);
-    expect(await workers()).toHaveLength(1);
+    // A worker that lost the race to listen may still be exiting when the clients are answered.
+    await expect.poll(workers).toHaveLength(1);
   });
 
   test("a cancelled, a timed-out, an over-limit and a killed Pi leave the others' commands intact", async () => {

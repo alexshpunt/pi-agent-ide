@@ -204,13 +204,14 @@ class Connection {
  * another version. Stats only: every command of every Pi computes it.
  */
 async function codeVersion(script: string): Promise<string> {
-  const files = [script];
+  let files = [script];
   if (path.extname(script) === ".ts") {
     const source = path.dirname(script);
     const entries = await readdir(source, { recursive: true, withFileTypes: true });
+    files = entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.join(entry.parentPath, entry.name));
     files.push(path.join(path.dirname(source), "package.json"));
-    for (const entry of entries)
-      if (entry.isFile()) files.push(path.join(entry.parentPath, entry.name));
   }
   const versions = await Promise.all(
     files.sort().map(async (file) => {
