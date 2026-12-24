@@ -4,7 +4,7 @@ import { searchDataSchema } from "pi-agent-search/api/search";
 import { Value } from "typebox/value";
 import { expect, onTestFinished, test } from "vitest";
 
-import { searchFuzzy } from "#src/fuzzy-search.ts";
+import { searchFuzzy, searchFuzzyAlternative } from "#src/fuzzy-search.ts";
 import { createFileResolver } from "#src/resolvers.ts";
 import { searchText } from "#src/search-backend.ts";
 import { createSearchRecipe, runSearchRecipe } from "#src/search-recipe.ts";
@@ -89,8 +89,12 @@ test("possible names are found in listed paths written with a leading @", async 
   const cwd = await workspace();
 
   const result = await searchFuzzy({ query: "cosnt", paths: ["@open", "@absent"] }, cwd);
+  const replayed = await searchFuzzyAlternative({ query: "const", paths: ["open", "absent"] }, cwd);
 
   expect(result?.candidates.map((candidate) => candidate.identifier)).toContain("const");
+  // A possible name of a list with a missing path does not hold every match.
+  expect(result?.candidates.every((candidate) => !candidate.complete)).toBe(true);
+  expect(replayed.complete).toBe(false);
 });
 
 test("a closed folder and a file without read permission are named", async (context) => {
@@ -109,4 +113,19 @@ test("a closed folder and a file without read permission are named", async (cont
   expect(result.unreadable?.count).toBe(2);
   // Listing a file's name needs no permission to read it.
   expect((await searchNames(cwd, { path: "locked.ts" })).files).toEqual(["locked.ts"]);
+});
+
+test("a folder closed below a searched path is named and leaves the result complete", async (context) => {
+  const cwd = await workspace();
+  const folder = path.join(cwd, "closed");
+  await mkdir(folder);
+  if (!(await close(folder, () => readdir(folder)))) context.skip();
+
+  const found = await runSearchRecipe(createSearchRecipe({ query: "kept", path: "." }), cwd);
+  const names = await searchNames(cwd, { path: "." });
+
+  expect(found.complete).toBe(true);
+  expect(found.notices.join("\n")).toContain("closed");
+  expect(names.complete).toBe(true);
+  expect(names.notices?.join("\n")).toContain("closed");
 });

@@ -237,7 +237,7 @@ test("keeps the matches of a search that ripgrep could not finish reading and su
     ["input.txt", 8],
     ["input.txt", 9],
   ]);
-  expect(result.complete).toBe(false);
+  expect(result.complete).toBe(true);
   expect(result.notices).toEqual([
     `Search notice: could not read 2 paths, so matches in them are missing. First: ${path.join("node_modules", "pkg-a")}: The system cannot find the path specified. (os error 3)`,
   ]);
@@ -269,7 +269,7 @@ test("file search keeps the files it listed when ripgrep could not read some pat
   expect(resolver.toScriptData?.(result.payload, {})).toEqual({
     kind: "files",
     files: ["input.txt"],
-    complete: false,
+    complete: true,
     notices: [notice],
   });
   const output = await resolver.format(result.payload, { cwd });

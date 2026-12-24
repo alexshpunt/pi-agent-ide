@@ -28,6 +28,7 @@ import {
   mergeUnreadablePaths,
   pathReport,
   readableRoots,
+  readEveryRequestedPath,
   unreadableNotice,
   type PathReport,
   type UnreadablePaths,
@@ -311,7 +312,7 @@ export function createAstSearchResolver(
           complete:
             (scope?.complete ?? true) &&
             candidates.length <= (request.limit ?? 100) &&
-            unreadable === undefined,
+            readEveryRequestedPath(unreadable),
         });
         // The text the matches were found in, so registering their anchors and a later refresh
         // need no second read that another writer could change in between. It is used once and

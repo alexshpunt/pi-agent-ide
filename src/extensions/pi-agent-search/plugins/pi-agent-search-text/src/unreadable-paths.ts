@@ -1,10 +1,15 @@
-import { access, constants, stat } from "node:fs/promises";
+import { access, constants, open, opendir, stat } from "node:fs/promises";
 import { getSystemErrorMap } from "node:util";
 
 import { mergeUnreadablePaths, type PathReport, type UnreadablePaths } from "#src/ripgrep.ts";
 import { describePathReport } from "#src/search-result.ts";
 
-export { mergeUnreadablePaths, type PathReport, type UnreadablePaths } from "#src/ripgrep.ts";
+export {
+  mergeUnreadablePaths,
+  readEveryRequestedPath,
+  type PathReport,
+  type UnreadablePaths,
+} from "#src/ripgrep.ts";
 export { unreadableNotice } from "#src/search-result.ts";
 
 /** A path that could not be read, with the reason of the failed file system call. */
@@ -39,8 +44,7 @@ export async function readableRoots(
     }
     const target = resolve(root);
     try {
-      if ((await stat(target)).isDirectory()) await access(target, constants.R_OK | constants.X_OK);
-      else if (needs === "content") await access(target, constants.R_OK);
+      await openAsSearched(target, needs);
       readable.push(root);
     } catch (error) {
       const report = pathReport(target, error);
@@ -56,4 +60,15 @@ export async function readableRoots(
     throw new Error(`Could not read ${reports.join("; ")}. Nothing was searched.`);
   }
   return { roots: readable, ...(unreadable === undefined ? {} : { unreadable }) };
+}
+
+/** Open a requested path, because `access` passes one that a Windows ACL closes. */
+async function openAsSearched(target: string, needs: "content" | "name"): Promise<void> {
+  if ((await stat(target)).isDirectory()) {
+    await access(target, constants.X_OK);
+    await (await opendir(target)).close();
+  } else if (needs === "content") {
+    // Non-blocking, so a pipe with no writer cannot stall the search.
+    await (await open(target, constants.O_RDONLY | constants.O_NONBLOCK)).close();
+  }
 }

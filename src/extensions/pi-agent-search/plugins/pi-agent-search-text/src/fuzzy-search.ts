@@ -14,7 +14,7 @@ import {
   searchText,
   type TextSearchRequest,
 } from "#src/search-backend.ts";
-import { resolveRipgrepExecutable, RipgrepStderr } from "#src/ripgrep.ts";
+import { readEveryRequestedPath, resolveRipgrepExecutable, RipgrepStderr } from "#src/ripgrep.ts";
 
 /** Scan fresh names, then capture only bounded exact alternatives in the same scope. */
 export async function searchFuzzy(
@@ -37,18 +37,18 @@ export async function searchFuzzy(
     const sources = new Set<string>();
     for (const name of rankFuzzyIdentifiers(request.query, vocabulary.names)) {
       signal.throwIfAborted();
-      const result = await searchFuzzyAlternative(
+      const { captureLimited, ...found } = await searchFuzzyAlternative(
         { ...request, query: name.identifier },
         cwd,
         signal,
         environment,
       );
-      if (result.matches.length === 0) {
-        if (!result.complete)
+      if (found.matches.length === 0) {
+        if (captureLimited)
           return skipped("candidate verification reached its byte budget before capturing a match");
         continue;
       }
-      for (const match of result.matches) {
+      for (const match of found.matches) {
         if (sources.has(match.source)) continue;
         sources.add(match.source);
         snapshotBytes +=
@@ -58,7 +58,7 @@ export async function searchFuzzy(
         if (snapshotBytes > fuzzyLimits.vocabularyBytes)
           return skipped("candidate source snapshots exceeded the byte budget");
       }
-      candidates.push({ ...name, ...result });
+      candidates.push({ ...name, ...found });
     }
     return candidates.length === 0 ? undefined : { status: "ready", candidates };
   } catch (error) {
@@ -87,7 +87,11 @@ export async function searchFuzzyAlternative(
     environment,
   );
   // The search of the query itself reports the paths this scope could not read.
-  return { matches: result.matches.filter(isWholeIdentifierMatch), complete: result.complete };
+  return {
+    matches: result.matches.filter(isWholeIdentifierMatch),
+    complete: result.complete && readEveryRequestedPath(result.unreadable),
+    captureLimited: !result.complete,
+  };
 }
 
 /**

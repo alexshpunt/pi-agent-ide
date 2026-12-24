@@ -77,6 +77,15 @@ export interface UnreadablePaths {
   readonly requested?: readonly PathReport[];
 }
 
+/**
+ * Whether every path the caller asked for was read; a result without one of them is incomplete.
+ * A path met while searching is only named, so a broken link deep in a tree does not take the
+ * `all` anchor from every search of it.
+ */
+export function readEveryRequestedPath(unreadable: UnreadablePaths | undefined): boolean {
+  return unreadable?.requested === undefined;
+}
+
 const maximumStderrLength = 64 * 1024;
 // Ripgrep reports a path it cannot open or walk as `rg: <path>: <error> (os error <n>)` and goes
 // on. Errors that stop it, such as a regex or glob that does not parse, have no OS error code.

@@ -1247,8 +1247,8 @@ function missingCompleteAnchor(
     rejection: {
       code: "missing",
       reason: refreshed
-        ? "the file changed and the repeated search found more matches than its limit, so the all anchor no longer selects every match; search again with a higher limit or a narrower path"
-        : "search did not register an all anchor because its result was limited; search again with a higher limit or a narrower path, or pass its numbered anchors",
+        ? "the file changed and the repeated search is incomplete, so the all anchor no longer selects every match; search again with a higher limit, a narrower path or without the paths it could not read"
+        : "search did not register an all anchor because its result is incomplete; search again with a higher limit, a narrower path or without the paths it could not read, or pass its numbered anchors",
     },
   };
 }

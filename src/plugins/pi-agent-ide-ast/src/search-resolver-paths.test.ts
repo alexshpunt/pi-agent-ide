@@ -110,12 +110,14 @@ test("an AST search names the folders and files it cannot read below its path", 
   // ast-grep skips a file it cannot read without a word, and reports a folder on stderr.
   const skippedFile = await search(cwd, { path: "open" });
   expect(skippedFile.files).toEqual(["open/kept.ts"]);
-  expect(skippedFile.data.complete).toBe(false);
+  // A path met while walking is named, and every requested path was still searched.
+  expect(skippedFile.data.complete).toBe(true);
   expect(skippedFile.data.notices?.join("\n")).toContain("locked.ts");
+  expect(skippedFile.text).toContain(":all:match");
   expect(Value.Check(searchDataSchema, skippedFile.data)).toBe(true);
 
   await chmod(file, 0o644);
   const closedFolder = await search(cwd, { path: "." });
-  expect(closedFolder.data.complete).toBe(false);
+  expect(closedFolder.data.complete).toBe(true);
   expect(closedFolder.data.notices?.join("\n")).toContain("closed");
 });
