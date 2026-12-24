@@ -1,4 +1,4 @@
-import { matchList, matchListSchema, record } from "./search-matches.ts";
+import { matchList, matchListSchema, record, searchNotices } from "./search-matches.ts";
 import { scriptMatchSchema } from "./match.ts";
 import type { ScriptValue, ScriptValueInput } from "./types.ts";
 
@@ -45,10 +45,7 @@ function projectSearch(input: ScriptValueInput, partial = false) {
   const data = record(input.outcome) && record(input.outcome.data) ? input.outcome.data : {};
   const fallback =
     data.fallback === "regex" || data.fallback === "words" ? data.fallback : undefined;
-  const notices =
-    Array.isArray(data.notices) && data.notices.every((notice) => typeof notice === "string")
-      ? data.notices
-      : [];
+  const notices = searchNotices(data);
   const selection = {
     ...(list.id !== undefined && { id: list.id }),
     complete: list.complete,

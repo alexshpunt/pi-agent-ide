@@ -74,6 +74,15 @@ export function matchList(
   };
 }
 
+/** The notices of a result record, such as the paths a search could not read. */
+export function searchNotices(data: unknown): string[] {
+  return record(data) &&
+    Array.isArray(data.notices) &&
+    data.notices.every((notice) => typeof notice === "string")
+    ? data.notices
+    : [];
+}
+
 /** The matches of a resolver's list in its order, or undefined when a record lacks a field. */
 export function matchEntries(
   items: readonly unknown[],
