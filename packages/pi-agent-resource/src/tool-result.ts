@@ -3,6 +3,7 @@ import { ResourceError } from "./resource-error.ts";
 import {
   resourceErrorMetadataOf,
   resourceErrorMetadataSchema,
+  withProviderReason,
   type ResourceErrorMetadata,
 } from "./resource-error-metadata.ts";
 import { Value } from "typebox/value";
@@ -109,7 +110,7 @@ export function resultError(
     const metadata = resourceErrorMetadataOf(error);
     return {
       code: error.code,
-      message: `${error.code}: ${error.source}`,
+      message: withProviderReason(`${error.code}: ${error.source}`, error),
       source: source ?? error.source,
       ...(metadata ? { metadata } : {}),
     };

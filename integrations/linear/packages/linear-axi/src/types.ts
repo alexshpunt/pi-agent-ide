@@ -50,12 +50,17 @@ export interface McpTool {
   annotations?: Record<string, unknown>;
 }
 
+/** A symbol, so that no server reply can carry it: everything parsed from JSON lacks it. */
+export const OWN_REFUSAL = Symbol("linear.ownRefusal");
+
 export interface McpResult {
   structuredContent?: unknown;
   content?: Array<{ type: string; text?: string }>;
   isError?: boolean;
   /** Set by our GraphQL client on a refused write when it knows that nothing was changed. */
   nothingApplied?: true;
+  /** Why our GraphQL client refused that write, in our own words. */
+  [OWN_REFUSAL]?: string;
 }
 
 export interface Runtime {

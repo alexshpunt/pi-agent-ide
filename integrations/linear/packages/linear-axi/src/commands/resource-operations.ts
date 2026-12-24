@@ -22,6 +22,7 @@ import { WORKFLOW_OPERATIONS, type WorkflowOperation } from "#axi/native-workflo
 import {
   isRecord,
   isUnknownArray,
+  OWN_REFUSAL,
   type InputRecord,
   type McpTool,
   type Runtime,
@@ -35,6 +36,7 @@ function isNativeOperation(operation: string): operation is WorkflowOperation {
 }
 
 const MAX_INPUT_BYTES = 2 * 1024 * 1024;
+const MAX_REFUSAL_CHARS = 500;
 interface AvailableOperation extends McpTool {
   inputSchema: Record<string, unknown>;
   annotations?: Record<string, unknown>;
@@ -47,6 +49,8 @@ export interface OperationReceipt {
   effect: OperationEffect;
   data: string;
   error?: string;
+  /** Why our own client refused the write, in our words; never Linear's text. */
+  refusal?: string;
   rateLimit?: string;
   /** Generated create UUID or existing target UUID, retained after an uncertain save. */
   targetId?: string;
@@ -166,6 +170,9 @@ export async function resourceOperationCommand(args: string[], runtime: Runtime)
       if (result.nothingApplied && failure.reason === "BACKEND_REJECTED")
         failure = new ResourceOperationFailure("OPERATION", "VALIDATION_FAILED");
       receipt.error = failure.message;
+      // It quotes the input, so bound it.
+      const own = result[OWN_REFUSAL];
+      if (own) receipt.refusal = own.slice(0, MAX_REFUSAL_CHARS);
       if (failure.rateLimit) receipt.rateLimit = JSON.stringify(failure.rateLimit);
     } else {
       receipt.effect = "applied";

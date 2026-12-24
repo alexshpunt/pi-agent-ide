@@ -73,6 +73,18 @@ test("Linear installs its recovery renderer for all six mutation tools", () => {
   ]);
 });
 
+test("the panel shows the extension's own sentence in place of the general cause", () => {
+  const registration = renderer();
+  const value = failure("not-applied", "LINEAR_OPERATION_VALIDATION_FAILED");
+  const error = value.details.results[0].data.errors[0];
+  error.reason = `Unable to write ${source}: LINEAR_OPERATION_VALIDATION_FAILED: ${source}. Sentence-42.`;
+  Object.assign(error, { metadata: { providerReason: "Sentence-42" } });
+  expect(required(registration.matches)(value, "result")).toBe(true);
+  const shown = displayed(registration, value, false);
+  expect(shown).toContain("Sentence-42");
+  expect(shown).not.toContain("rejected the request");
+});
+
 test.each([false, true])(
   "a Linear unknown-effect failure is actionable when expanded=%s",
   (expanded) => {
