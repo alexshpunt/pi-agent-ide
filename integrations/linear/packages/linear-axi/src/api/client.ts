@@ -10,9 +10,10 @@ import {
   type McpTool,
 } from "#axi/types.ts";
 import { PatchRejected } from "./patch.ts";
-import { declinedReply, READS, type ReadHandler } from "./reads.ts";
+import { declinedReply, type ReadHandler } from "./reads.ts";
+import { LAST_RESORT, LAST_RESORT_READS, READS, UNPROVEN, WRITES } from "./registry.ts";
 import { Declined, MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
-import { LAST_RESORT_WRITES, Refused, WRITES, type WriteHandler } from "./writes.ts";
+import { Refused, type WriteHandler } from "./writes.ts";
 
 const reply = (value: unknown): McpResult => ({
   content: [{ type: "text", text: JSON.stringify(value) }],
@@ -57,10 +58,15 @@ export class LinearApiClient implements McpClientLike {
 
   async callTool(name: string, input: InputRecord): Promise<McpResult> {
     const { mcp } = this.options;
-    const read = READS[name];
-    const write = WRITES[name];
-    const lastResort = LAST_RESORT_WRITES[name];
-    if (!read && !write && !lastResort) return mcp.callTool(name, input);
+    let read = READS[name];
+    let write = WRITES[name];
+    let lastResort = LAST_RESORT[name];
+    let lastResortRead = LAST_RESORT_READS[name];
+    if (!read && !write && !lastResort && !lastResortRead) return mcp.callTool(name, input);
+    if (UNPROVEN[name]?.(input)) {
+      [write, lastResort] = [undefined, write ?? lastResort];
+      [read, lastResortRead] = [undefined, read ?? lastResortRead];
+    }
     if (!(await this.options.usesApi())) {
       try {
         return await mcp.callTool(name, input);
@@ -81,21 +87,32 @@ export class LinearApiClient implements McpClientLike {
     try {
       return await mcp.callTool(name, input);
     } catch (error) {
-      if (!dropped(error) || !lastResort) throw error;
+      if (!dropped(error)) throw error;
+      if (lastResortRead) return this.read(lastResortRead, name, input, error);
+      if (!lastResort) throw error;
       return this.write(lastResort, name, input, error);
     }
   }
 
-  private async read(handler: ReadHandler, name: string, input: InputRecord): Promise<McpResult> {
+  private async read(
+    handler: ReadHandler,
+    name: string,
+    input: InputRecord,
+    unsupported?: ResourceOperationFailure,
+  ): Promise<McpResult> {
     let failure: unknown;
     try {
       const value = await handler(this.options.api, input);
       if (value !== undefined) return reply(value);
     } catch (error) {
       if (error instanceof MissingEntity) return refusal(JSON.stringify(declinedReply(error)));
+      if (unsupported && error instanceof Declined)
+        return refusal(JSON.stringify(declinedReply(error)));
       if (FINAL.has(resourceOperationFailure("OPERATION", error).reason)) throw error;
       failure = error;
     }
+    // The old operation is already known to be gone.
+    if (unsupported) throw failure instanceof Error ? failure : unsupported;
     try {
       return await this.options.mcp.callTool(name, input);
     } catch (error) {

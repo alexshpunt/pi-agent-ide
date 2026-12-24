@@ -232,8 +232,8 @@ export async function createMcpRequestCountFixture(
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify({ data }));
       };
-      // Native connections serve the workspace proof and comments from GraphQL. The proof counts
-      // as `workspace`, whichever transport serves it.
+      // Native connections serve the workspace proof, project reads and comments from GraphQL. Each
+      // counts as `workspace` or `project`, whichever transport serves it.
       if (query.startsWith("query LinearWorkspace")) {
         counts.workspace++;
         await delay(25);
@@ -241,6 +241,25 @@ export async function createMcpRequestCountFixture(
           organization: { id: "fixture-organization", name: "Fixture", urlKey: workspace },
         });
         return;
+      }
+      if (query.startsWith("query LinearProject(")) {
+        counts.project++;
+        if (limitedOperation !== "get_project") {
+          counts.nativeRequests++;
+          const target: unknown = body.variables.filter.id?.eq;
+          projectInputs.push({ query: target });
+          const empty = { nodes: [], pageInfo: { hasNextPage: false } };
+          const node = {
+            ...project,
+            identifier: "P-RCF-1",
+            teams: empty,
+            labels: empty,
+            initiatives: empty,
+          };
+          answer({ projects: { nodes: target === projectId ? [node] : [] } });
+          return;
+        }
+        limitedOperation = undefined;
       }
       if (query.startsWith("query LinearCommented")) {
         counts.nativeRequests++;
@@ -421,6 +440,7 @@ export async function createMcpRequestCountFixture(
       ),
   });
   const input = join(directory, "project-input.json");
+  const commentInput = join(directory, "comment-input.json");
   try {
     if (options.legacyOAuth) {
       env.LINEAR_AXI_AUTH_FILE = join(directory, "synthetic-legacy-oauth.json");
@@ -445,6 +465,12 @@ export async function createMcpRequestCountFixture(
       env.LINEAR_AXI_CONNECTION_ID = connection.connectionId;
     }
     await writeFile(input, JSON.stringify({ query: projectId }), { mode: 0o600 });
+    // Written once: concurrent writers would truncate the file under a running CLI.
+    await writeFile(
+      commentInput,
+      JSON.stringify({ [commentTarget]: projectId, body: "Synthetic fixture comment" }),
+      { mode: 0o600 },
+    );
   } catch (error) {
     await close();
     throw error;
@@ -488,12 +514,6 @@ export async function createMcpRequestCountFixture(
       return result.invocation as Record<string, unknown>;
     },
     async writeComment() {
-      const filename = join(directory, "comment-input.json");
-      await writeFile(
-        filename,
-        JSON.stringify({ [commentTarget]: projectId, body: "Synthetic fixture comment" }),
-        { mode: 0o600 },
-      );
       const result = await command([
         "resources",
         "invoke",
@@ -501,7 +521,7 @@ export async function createMcpRequestCountFixture(
         "--workspace",
         workspace,
         "--input-file",
-        filename,
+        commentInput,
       ]);
       return result.invocation as Record<string, unknown>;
     },

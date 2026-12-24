@@ -76,14 +76,26 @@ Choose **Log in** to add a named connection, then **Select account** to choose a
 
 ### What each login keeps working
 
-Linear's MCP server no longer lists the older operations that this extension was built on. Most of them still answer, and Linear can remove them at any time. For issues, comments, workflow states, issue labels, issue relations, users and the workspace, a connection that Linear's public GraphQL API accepts uses that API instead. Inputs it does not serve yet, such as issue templates, releases, custom views, completion-date filters and comments outside issues, still use the MCP operations.
+Linear's MCP server no longer lists the older operations that this extension was built on. Most of them still answer, and Linear can remove them at any time. A connection that Linear's public GraphQL API accepts uses that API instead.
 
-| Login                                     | Issues, comments, states, labels, relations                                                                                                                                                                       | Other resources (projects, documents, attachments, teams, cycles and so on)                               |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Personal API key, own app or App identity | Public GraphQL API. A partial description edit (`patch`) also needs the MCP operation `UpdateIssue`; a full description replacement does not.                                                                     | MCP operations, as before. When Linear removes one, that resource fails with an error and writes nothing. |
-| OAuth → MCP                               | MCP operations. When Linear removes one, it fails and the error says to add an API key or an own OAuth app. Once the workspace operation is removed, resources stop loading and a new sign-in of this kind fails. | MCP operations, as before. When Linear removes one, that resource fails with an error and writes nothing. |
+| Login                                     | When Linear removes an older operation                                                                                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Personal API key, own app or App identity | The public GraphQL API serves it, except for the gaps listed below. A gap fails with an error and writes nothing.                                                             |
+| OAuth → MCP                               | It fails, and the error says to add an API key or an own OAuth app. Once the workspace operation is removed, resources stop loading and a new sign-in of this kind fails too. |
 
 Use an API key or your own OAuth app to keep working when the older operations are removed. A setup configured only through environment variables, without a saved `/linear` connection, keeps using the MCP operations like OAuth → MCP.
+
+With an API key, own app or App identity:
+
+- **Served by the API now:** issues and their comments, relations, workflow states, issue labels, users, the workspace, projects, milestones, documents, attachments, teams, triage responsibility and templates. A partial description edit of an issue (`patch`) also needs the MCP operation `UpdateIssue`; a full replacement does not.
+- **Older operation first, the API once it is removed** (there was no object to compare replies with, or the write could not be tried without changing real data): reads of releases, release notes and pipelines, cycles, custom views and their issues, customers and customer requests, notifications, agent skills, project labels, status updates, document lists with a query and comments outside issues; writes of projects, milestones, documents, releases, release notes, status updates, customer requests, project and issue labels, notifications, attachments including upload preparation, comments outside issues, comment deletion, sharing, and issue saves that use a template or releases.
+- **Gaps, only served by the older operations:** diffs and pull requests, documentation search, image extraction, `create_attachment` (preparing an upload and creating the attachment from it keeps working), attachment content in `get_attachment`, partial edits (`patch`) of documents and release notes, the `customView` filter of projects, the lead team of a project, customer requests by initiative, and a customer request on a project.
+
+A notification read through the API takes its title and URL from its issue, project or initiative, and has no subtitle or priority flag.
+
+The API checks the scopes of an app token. Customers and customer requests need `customer:read` or `customer:write`, and initiatives and their updates need `initiative:read` or `initiative:write`. Without them, these fail with a permission error once the older operations are removed.
+
+The extension watches the MCP tool list it still depends on. When an operation or input disappears, it sends one notice through the GitHub integration's broker to the Linear project bound to the repository where it noticed; other repositories do not repeat it. `/linear` shows a change it could not report.
 
 For an already installed App, choose **Connect installed App**. AXI verifies the existing local App token and saves a named connection without opening a browser, exchanging tokens or changing grants. It retains the token's expiry; unreported scopes remain unknown. The local cache is unchanged, and the connection is selected only in this chat. Your default stays unchanged. If no usable cached token exists, import an existing App access token with `/linear token` through the private prompt. Do not revoke or reinstall the App to connect it.
 

@@ -6,6 +6,7 @@ import { loadDotEnv, resolveMcpUrl } from "./config.ts";
 import { renderToon } from "./format.ts";
 import { LinearApiClient } from "./api/client.ts";
 import { LinearApiTransport } from "./api/transport.ts";
+import { listWatch } from "./api/watch.ts";
 import { defaultAuthStorePath, LinearMcpClient } from "./mcp.ts";
 import { NamedConnections } from "./named-connections.ts";
 import { LinearPreflightCache } from "./preflight-cache.ts";
@@ -302,6 +303,7 @@ export async function makeRuntime(context: MainContext): Promise<Runtime> {
   };
   const graphql = new LinearGraphqlClient(native);
   const storage = new LinearStorageClient(native);
+  const api = new LinearApiTransport(native);
   return {
     cwd: context.cwd,
     env,
@@ -321,8 +323,13 @@ export async function makeRuntime(context: MainContext): Promise<Runtime> {
           connection,
           preflightCache,
           fetchImpl: observedFetch,
+          // Only Linear's own server is watched; another URL is a proxy or a test double.
+          watch:
+            new URL(url).hostname === "mcp.linear.app"
+              ? listWatch({ api, cwd: context.cwd, env })
+              : undefined,
         }),
-        api: new LinearApiTransport(native),
+        api,
         usesApi: () => connection.usesNativeApi(),
       }),
     searchClient: graphql,

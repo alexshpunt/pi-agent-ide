@@ -263,16 +263,232 @@ void test("a connection without API access stays on the old operations and says 
   assert.equal(api.oldCalls.length, 1);
 });
 
-void test("a project identifier goes to the old operation, which understands it", async () => {
-  const api = connect(() => assert.fail("no API request"), { mcp: () => ({ content: [] }) });
+void test("unassigned issues and a team with its sub-teams are filtered by Linear", async () => {
+  const api = connect(() => ({ issues: { nodes: [], pageInfo: { hasNextPage: false } } }));
+
+  await api.call("list_issues", { team: "EX", includeSubTeams: true, assignee: null });
+
+  const team = { or: [{ name: { eqIgnoreCase: "EX" } }, { key: { eqIgnoreCase: "EX" } }] };
+  assert.deepEqual(api.requests[0]?.variables.filter, {
+    and: [{ team: { or: [team, { ancestors: { some: team } }] } }, { assignee: { null: true } }],
+  });
+});
+
+void test("a comment on a project uses the API once the old operation is gone", async () => {
+  const api = connect((request) =>
+    request.name === "LinearParentNamed"
+      ? { projects: { nodes: [{ id: "project-1" }] } }
+      : {
+          commentCreate: {
+            success: true,
+            comment: { id: "comment-1", body: "Hello", createdAt: "2026-01-01T00:00:00.000Z" },
+          },
+        },
+  );
+
+  const result = await api.call("save_comment", { projectId: "Tooling", body: "Hello" });
+
+  assert.equal(api.oldCalls.length, 1);
+  const input = api.requests.at(-1)?.variables.input as Record<string, unknown>;
+  assert.equal(input.projectId, "project-1");
+  assert.equal(result.json().id, "comment-1");
+});
+
+void test("a new issue from a template keeps the template's labels beside the given ones", async () => {
+  const api = connect((request) => {
+    if (request.name === "LinearReferences")
+      return { r0: { nodes: [{ id: "team-1" }] }, r1: { nodes: [{ id: "label-given" }] } };
+    if (request.name === "LinearTemplates")
+      return {
+        templates: [
+          {
+            id: "template-1",
+            name: "Bug report",
+            type: "issue",
+            team: null,
+            templateData: JSON.stringify({ labelIds: ["label-template"] }),
+          },
+        ],
+      };
+    return { issueCreate: { success: true, issue: storedIssue } };
+  });
+
+  await api.call("save_issue", {
+    team: "EX",
+    template: "bug report",
+    labels: ["Bug"],
+    description: "",
+  });
+
+  const input = api.requests.at(-1)?.variables.input as Record<string, unknown>;
+  assert.equal(input.templateId, "template-1");
+  assert.deepEqual(input.labelIds, ["label-template", "label-given"]);
+  assert.equal("description" in input, false);
+  assert.equal("title" in input, false);
+});
+
+void test("a project identifier filters the list in the same request", async () => {
+  const api = connect(() => ({ issues: { nodes: [], pageInfo: { hasNextPage: false } } }));
 
   await api.call("list_issues", { project: "P-ENG-123" });
-  await api.call("save_issue", { id: "ABC-1", project: "P-ENG-123" });
 
-  assert.deepEqual(
-    api.oldCalls.map((old) => old.name),
-    ["list_issues", "save_issue"],
+  assert.equal(api.requests.length, 1);
+  assert.deepEqual(api.requests[0]?.variables.filter, {
+    and: [{ project: { id: { eq: "P-ENG-123" } } }],
+  });
+});
+
+const storedDocument = {
+  id: "33333333-3333-4333-8333-333333333333",
+  title: "Plan",
+  content: "x".repeat(600),
+  icon: null,
+  color: null,
+  url: "https://linear.app/example/document/plan-abc123",
+  slugId: "abc123",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-02T00:00:00.000Z",
+  archivedAt: null,
+  creator: { id: "user-1", name: "Alex" },
+  updatedBy: null,
+  project: null,
+  initiative: null,
+  team: null,
+  issue: { identifier: "ABC-1", title: "Example" },
+  cycle: null,
+  personalUser: null,
+  isWorkspaceLevel: false,
+  parentDocument: null,
+  sharedWith: [],
+};
+
+void test("a document is read whole with its sub-documents, and cut short in a list", async () => {
+  const api = connect((request) =>
+    request.name === "LinearDocument"
+      ? {
+          document: storedDocument,
+          documents: {
+            nodes: [{ id: "child-1", title: "Part" }],
+            pageInfo: { hasNextPage: false },
+          },
+        }
+      : { documents: { nodes: [storedDocument], pageInfo: { hasNextPage: false } } },
   );
+
+  const one = (await api.call("get_document", { id: "plan-abc123" })).json();
+  const many = (await api.call("list_documents", { fields: ["content", "issue"] })).json();
+
+  assert.equal(api.requests.length, 2);
+  assert.deepEqual(api.requests[0]?.variables.children, {
+    parentDocument: { slugId: { eq: "abc123" } },
+  });
+  assert.equal(one.content, storedDocument.content);
+  assert.equal(one.private, false);
+  assert.deepEqual(one.issue, { id: "ABC-1", title: "Example" });
+  assert.deepEqual(one.subDocuments, [{ id: "child-1", title: "Part" }]);
+  const [listed] = many.documents as Array<Record<string, string>>;
+  assert.ok(listed);
+  assert.deepEqual(Object.keys(listed), ["content", "issue", "id"]);
+  assert.equal(listed.content.length, 500);
+});
+
+void test("teams, members and templates are answered in the old shapes", async () => {
+  const team = {
+    id: "team-1",
+    key: "EX",
+    name: "Example",
+    displayName: "Example",
+    icon: null,
+    description: null,
+    visibility: "public",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    parent: null,
+  };
+  const api = connect((request) => {
+    if (request.name === "LinearTeam") return { teams: { nodes: [team] } };
+    if (request.name === "LinearMembers")
+      return {
+        teams: {
+          nodes: [
+            {
+              members: {
+                nodes: [{ id: "user-1", name: "Alex", admin: true, guest: false, active: true }],
+                pageInfo: { hasNextPage: false },
+              },
+            },
+          ],
+        },
+      };
+    return {
+      templates: [
+        {
+          id: "template-1",
+          name: "Bug report",
+          type: "issue",
+          description: null,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          team: { id: "team-1", key: "EX", name: "Example" },
+          templateData: JSON.stringify({ title: "Broken", priority: 2, descriptionData: {} }),
+          content: "Steps",
+        },
+      ],
+    };
+  });
+
+  const found = (await api.call("get_team", { query: "EX" })).json();
+  const members = (await api.call("list_users", { team: "EX" })).json();
+  const template = (await api.call("get_template", { id: "bug report" })).json();
+
+  assert.equal(found.parentId, null);
+  const [member] = members.users as Array<Record<string, unknown>>;
+  assert.ok(member);
+  assert.equal(member.isAdmin, true);
+  assert.equal("teams" in member, false);
+  assert.equal(template.scope, "EX");
+  assert.deepEqual(template.content, {
+    title: "Broken",
+    description: "Steps",
+    priority: { value: 2, name: "High" },
+  });
+});
+
+void test("once the old operation is gone, an upload is prepared with the headers it needs", async () => {
+  const api = connect((request) =>
+    request.name === "LinearIssueId"
+      ? { issue: { id: "issue-1" } }
+      : {
+          fileUpload: {
+            success: true,
+            uploadFile: {
+              assetUrl: "https://uploads.linear.app/a",
+              uploadUrl: "https://storage.example/a",
+              headers: [{ key: "x-goog-content-length-range", value: "5,5" }],
+            },
+          },
+        },
+  );
+
+  const reply = (
+    await api.call("prepare_attachment_upload", {
+      issue: "ABC-1",
+      filename: "a.txt",
+      contentType: "text/plain",
+      size: 5,
+    })
+  ).json();
+
+  assert.equal(api.oldCalls.length, 1);
+  assert.equal(reply.issueId, "issue-1");
+  assert.deepEqual(reply.uploadRequest, {
+    method: "PUT",
+    url: "https://storage.example/a",
+    headers: {
+      "content-type": "text/plain",
+      "cache-control": "public, max-age=31536000",
+      "x-goog-content-length-range": "5,5",
+    },
+  });
 });
 
 void test("a label named for an update must match exactly once", async () => {
@@ -359,6 +575,70 @@ for (const scenario of settleCases) {
     assert.equal(api.oldCalls.length, 0);
   });
 }
+
+for (const [shared, input] of [
+  ["project", { project: "Rollout" }],
+  ["user", { assignee: "Sam" }],
+  ["workspace label", { labels: ["Bug"] }],
+] as const) {
+  void test(`a save naming a ${shared} that several share writes nothing`, async () => {
+    const matches = {
+      r0: { nodes: [{ id: "team-1" }] },
+      r1: { nodes: [{ id: "a" }, { id: "b" }] },
+    };
+    const api = connect((request) =>
+      request.name === "LinearReferences" ? matches : assert.fail(request.query),
+    );
+
+    const reply = await api.call("save_issue", { title: "Example", team: "EX", ...input });
+
+    assert.equal(reply.isError, true);
+    assert.match(reply.text, /Pass the ID/u);
+    assert.equal(api.requests.length, 1);
+    assert.equal(api.oldCalls.length, 0);
+  });
+}
+
+void test("a team key and the team's own label win over namesakes", async () => {
+  const api = connect((request) => {
+    if (request.name === "LinearReferences")
+      return {
+        r0: {
+          nodes: [
+            { id: "team-named-ex", key: "OTHER" },
+            { id: "team-1", key: "EX" },
+          ],
+        },
+        r1: {
+          nodes: [
+            { id: "state-other", name: "Done", position: 0, team: { id: "team-named-ex" } },
+            { id: "state-own", name: "Done", position: 1, team: { id: "team-1" } },
+          ],
+        },
+        r2: {
+          nodes: [
+            { id: "label-workspace", team: null },
+            { id: "label-other", team: { id: "team-named-ex" } },
+            { id: "label-own", team: { id: "team-1" } },
+          ],
+        },
+      };
+    return { issueCreate: { success: true, issue: storedIssue } };
+  });
+
+  const reply = await api.call("save_issue", {
+    title: "Example",
+    team: "ex",
+    state: "Done",
+    labels: ["Bug"],
+  });
+
+  assert.equal(reply.isError, false);
+  const input = api.requests.at(-1)?.variables.input as Record<string, unknown>;
+  assert.equal(input.teamId, "team-1");
+  assert.equal(input.stateId, "state-own");
+  assert.deepEqual(input.labelIds, ["label-own"]);
+});
 
 void test("a create with a failed second step reports the issue and what is missing", async () => {
   const api = connect((request) => {

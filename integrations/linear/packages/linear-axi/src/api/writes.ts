@@ -1,6 +1,6 @@
 // Old write operations served by GraphQL. A handler returns undefined for input it cannot express.
 import { randomUUID } from "node:crypto";
-import { asArrayOfUnknown, type InputRecord } from "#axi/types.ts";
+import { asArrayOfUnknown, asRecord, type InputRecord } from "#axi/types.ts";
 import { ResourceOperationFailure, resourceOperationFailure } from "#axi/lib/resource-failure.ts";
 import {
   accepts,
@@ -8,10 +8,12 @@ import {
   issueFilter,
   LABEL_FIELDS,
   labelReply,
-  projectFilter,
+  entityFilter,
   teamFilter,
   userFilter,
 } from "./reads.ts";
+import { COMMENT_PARENTS, commentParent } from "./parents.ts";
+import { addReleaseReferences, templateInput } from "./templates.ts";
 import { applyPatch, hasMention, storedMentions, unsigned, v4aDiff } from "./patch.ts";
 import {
   COMMENT_FIELDS,
@@ -46,18 +48,35 @@ export interface WriteContext {
 
 export type WriteHandler = (context: WriteContext, input: InputRecord) => Promise<unknown>;
 
-const given = (value: unknown): string | undefined =>
+export const given = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
-const list = (value: unknown): string[] =>
+export const list = (value: unknown): string[] =>
   (asArrayOfUnknown(value) ?? []).map((item) => String(item));
+
+/** A write goes to one object: several matches are refused, not guessed. */
+export function sole(found: Row[], what: string): Row | undefined {
+  if (found.length > 1) throw new Refused(`Error: Several ${what} match. Pass the ID`);
+  return found.at(0);
+}
+
+/** The matches with the clearer claim to the name, such as a team of that key, when there are any. */
+export function preferred(found: Row[], wins: (item: Row) => boolean): Row[] {
+  const winners = found.filter(wins);
+  return winners.length ? winners : found;
+}
+
+export const keyIs =
+  (value: string) =>
+  (team: unknown): boolean =>
+    String(asRecord(team)?.key).toLowerCase() === value.toLowerCase();
 
 /**
  * Create with an id chosen here. When the outcome is unknown, a read of that id settles it;
  * the create is never sent again.
  */
-async function create(
+export async function create(
   api: LinearApi,
-  entity: "issue" | "comment" | "issueRelation" | "issueLabel",
+  entity: string,
   selection: string,
   input: Row,
 ): Promise<Row> {
@@ -97,13 +116,13 @@ async function create(
   }
 }
 
-function succeeded(payload: unknown): Row {
+export function succeeded(payload: unknown): Row {
   const result = row(payload);
   if (result.success !== true) throw new Error("LINEAR_INVALID_RESPONSE");
   return result;
 }
 
-async function mutate(
+export async function mutate(
   api: LinearApi,
   name: string,
   variables: Record<string, [type: string, value: unknown]>,
@@ -120,7 +139,7 @@ async function mutate(
 }
 
 /** Lookups by name, gathered into one query; each must match before anything is written. */
-class References {
+export class References {
   private readonly lookups: Array<{
     root: string;
     type: string;
@@ -136,7 +155,7 @@ class References {
     filter: Row | undefined,
     missing: string,
     use: (found: Row) => void,
-    pick: (found: Row[]) => Row | undefined = (found) => found[0],
+    pick: (found: Row[]) => Row | undefined = (found) => sole(found, root),
     fields = "id",
   ): void {
     if (!filter) throw new Refused(missing);
@@ -200,6 +219,10 @@ const SAVE_ISSUE_KEYS = [
   "removeBlocks",
   "removeBlockedBy",
   "removeRelatedTo",
+  "template",
+  "setReleases",
+  "addReleases",
+  "removeReleases",
 ];
 
 const PLAIN_INPUT = ["title", "priority", "estimate", "dueDate", "slaBreachesAt", "slaType"];
@@ -262,10 +285,12 @@ const EXCLUSIVE_INPUTS = [
   ["patch", "description"],
   ["labels", "addLabels"],
   ["labels", "removeLabels"],
+  ["setReleases", "addReleases"],
+  ["setReleases", "removeReleases"],
 ] as const;
 
 /** Inputs that change something only an existing issue has. */
-const UPDATE_ONLY_INPUTS = ["patch", "removeLabels"] as const;
+const UPDATE_ONLY_INPUTS = ["patch", "removeLabels", "removeReleases"] as const;
 
 /** Refuses, before any request, what the old operation refused. */
 function checkSaveInput(input: InputRecord): void {
@@ -273,11 +298,15 @@ function checkSaveInput(input: InputRecord): void {
     if (input[first] !== undefined && input[second] !== undefined)
       throw new Refused(`Error: \`${first}\` cannot be combined with \`${second}\`.`);
 
-  if (given(input.id)) return;
+  if (given(input.id)) {
+    if (input.template !== undefined)
+      throw new Refused("Error: `template` is only valid when creating an issue.");
+    return;
+  }
   for (const key of UPDATE_ONLY_INPUTS)
     if (input[key] !== undefined)
       throw new Refused(`Error: \`${key}\` is only valid when updating an issue.`);
-  if (!given(input.team) || !given(input.title))
+  if (!given(input.team) || !(given(input.title) ?? given(input.template)))
     throw new Refused('Error: "title" and "team" are required to create an issue.');
 }
 
@@ -287,6 +316,7 @@ function addFieldReferences(
   input: InputRecord,
   fields: Row,
   team: Row,
+  ofTeam: (found: Row[]) => Row[],
   current: Current | undefined,
 ): void {
   const teamName = given(input.team);
@@ -299,6 +329,8 @@ function addFieldReferences(
       (found) => {
         fields.teamId = found.id;
       },
+      (found) => sole(preferred(found, keyIs(teamName)), `teams named "${teamName}"`),
+      "id key",
     );
   const state = given(input.state);
   if (state)
@@ -315,9 +347,9 @@ function addFieldReferences(
       (found) => (fields.stateId = found.id),
       // A name wins over a type; a type means its first state.
       (found) =>
-        found.find((item) => String(item.name).toLowerCase() === state.toLowerCase()) ??
-        found.toSorted((a, b) => Number(a.position) - Number(b.position))[0],
-      "id name position",
+        ofTeam(found).find((item) => String(item.name).toLowerCase() === state.toLowerCase()) ??
+        ofTeam(found).toSorted((a, b) => Number(a.position) - Number(b.position))[0],
+      "id name position team { id }",
     );
   for (const [key, field] of [
     ["assignee", "assigneeId"],
@@ -332,6 +364,7 @@ function addFieldReferences(
         userFilter(user),
         `Error: Could not find user "${user}" for ${key}`,
         (found) => (fields[field] = found.id),
+        (found) => sole(found, `users for ${key} "${user}"`),
       );
   }
   const project = given(input.project);
@@ -340,14 +373,15 @@ function addFieldReferences(
     references.add(
       "projects",
       "ProjectFilter",
-      projectFilter(project),
+      entityFilter(project),
       `Error: Could not find project "${project}"`,
       (found) => (fields.projectId = found.id),
+      (found) => sole(found, `projects named "${project}"`),
     );
   const milestone = given(input.milestone);
   if (milestone) {
     const owner = project
-      ? projectFilter(project)
+      ? entityFilter(project)
       : current?.projectId
         ? { id: { eq: current.projectId } }
         : undefined;
@@ -360,6 +394,7 @@ function addFieldReferences(
       },
       `Error: Could not find milestone "${milestone}"`,
       (found) => (fields.projectMilestoneId = found.id),
+      (found) => sole(found, `milestones named "${milestone}"`),
     );
   }
   const cycle = given(input.cycle);
@@ -378,6 +413,8 @@ function addFieldReferences(
       },
       `Error: Could not find cycle "${cycle}"`,
       (found) => (fields.cycleId = found.id),
+      (found) => sole(ofTeam(found), `cycles named "${cycle}"`),
+      "id team { id }",
     );
   const parent = given(input.parentId);
   if (input.parentId === null) fields.parentId = null;
@@ -396,6 +433,7 @@ function addLabelReferences(
   input: InputRecord,
   fields: Row,
   team: Row,
+  ofTeam: (found: Row[]) => Row[],
   creating: boolean,
 ): void {
   for (const [key, field] of [
@@ -415,9 +453,14 @@ function addLabelReferences(
           : { name: { eqIgnoreCase: label }, or: [{ team }, { team: { null: true } }] },
         `Error: Could not find label "${label}" for ${key}. Each may not exist, or your current permissions may not allow access to it. No labels are changed while any entry is unresolved`,
         (found) => ids.push(String(found.id)),
+        // The team's own label wins over a workspace label of the same name.
+        (found) => sole(preferred(ofTeam(found), ownedByTeam), `labels named "${label}"`),
+        "id team { id }",
       );
   }
 }
+
+const ownedByTeam = (label: Row): boolean => asRecord(label.team) !== undefined;
 
 interface RelationTarget {
   /** The input that named the other issue, such as `blockedBy`. */
@@ -457,9 +500,16 @@ async function resolveInput(
 
   const teamName = given(input.team);
   const team = teamName ? teamFilter(teamName) : { id: { eq: current?.teamId } };
+  // `teamFilter` also matches a team that is merely named like the key; its objects are dropped
+  // once the team is chosen, which the first lookup does.
+  const ofTeam = (found: Row[]): Row[] =>
+    found.filter((item) => {
+      const owner = asRecord(item.team);
+      return !owner || owner.id === (fields.teamId ?? current?.teamId);
+    });
   const references = new References();
-  addFieldReferences(references, input, fields, team, current);
-  addLabelReferences(references, input, fields, team, !current);
+  addFieldReferences(references, input, fields, team, ofTeam, current);
+  addLabelReferences(references, input, fields, team, ofTeam, !current);
   const relations = addRelationReferences(references, input);
   await references.resolve(api);
 
@@ -541,13 +591,14 @@ async function runSteps(
 }
 
 const saveIssue: WriteHandler = async (context, input) => {
-  const project = given(input.project);
-  if (!accepts(input, SAVE_ISSUE_KEYS) || (project && !projectFilter(project))) return undefined;
-  checkSaveInput(input);
   const { api } = context;
+  if (!accepts(input, SAVE_ISSUE_KEYS)) return undefined;
+  checkSaveInput(input);
   const id = given(input.id);
   const current = id ? await currentIssue(api, id, input) : undefined;
   const { fields, relations } = await resolveInput(api, input, current);
+  await addReleaseReferences(api, input, fields, !current);
+  if (!current && given(input.template)) await templateInput(api, input, fields);
 
   // The description edit goes first: when it no longer matches, nothing else is written either.
   const patched =
@@ -650,7 +701,8 @@ function relationChanges(
 
 const saveComment: WriteHandler = async ({ api }, input) => {
   const { id, issueId, parentId, body } = input;
-  if (!accepts(input, ["id", "issueId", "parentId", "body"]) || !given(body)) return undefined;
+  const known = ["id", "issueId", "parentId", "body", ...COMMENT_PARENTS, "statusUpdateType"];
+  if (!accepts(input, known) || !given(body)) return undefined;
   const text = unsigned(String(body));
   if (given(id)) {
     const result = await mutate(
@@ -662,20 +714,32 @@ const saveComment: WriteHandler = async ({ api }, input) => {
     return commentReply(row(result.comment));
   }
   const target = given(issueId);
-  if (!target) return undefined;
-  let issue: Row;
-  try {
-    const data = await api.read("query LinearCommented($id: String!) { issue(id: $id) { id } }", {
-      id: target,
-    });
-    issue = row(data.issue);
-  } catch (error) {
-    if (!(error instanceof MissingEntity)) throw error;
-    throw new Refused(`Error: Could not find issue "${target}"`);
+  let on: Row;
+  if (target) {
+    if (COMMENT_PARENTS.some((key) => input[key] !== undefined)) return undefined;
+    try {
+      const data = await api.read("query LinearCommented($id: String!) { issue(id: $id) { id } }", {
+        id: target,
+      });
+      on = { issueId: row(data.issue).id };
+    } catch (error) {
+      if (!(error instanceof MissingEntity)) throw error;
+      throw new Refused(`Error: Could not find issue "${target}"`);
+    }
+  } else {
+    let parent: Awaited<ReturnType<typeof commentParent>>;
+    try {
+      parent = await commentParent(api, input);
+    } catch (error) {
+      if (!(error instanceof MissingEntity)) throw error;
+      throw new Refused(`Error: ${error.message}`);
+    }
+    if (!parent) return undefined;
+    on = parent.create;
   }
   return commentReply(
     await create(api, "comment", COMMENT_FIELDS, {
-      issueId: issue.id,
+      ...on,
       body: text,
       ...(given(parentId) ? { parentId } : {}),
     }),
@@ -689,13 +753,22 @@ async function labelInput(api: LinearApi, input: InputRecord): Promise<Row> {
   const parent = given(input.parent);
   if (input.parent === null) fields.parentId = null;
   if (parent) {
+    const teamId = given(input.teamId);
     const references = new References();
     references.add(
       "issueLabels",
       "IssueLabelFilter",
-      isUuid(parent) ? { id: { eq: parent } } : { name: { eqIgnoreCase: parent } },
+      isUuid(parent)
+        ? { id: { eq: parent } }
+        : {
+            name: { eqIgnoreCase: parent },
+            ...(teamId ? { or: [{ team: { id: { eq: teamId } } }, { team: { null: true } }] } : {}),
+          },
       `Error: Could not find label "${parent}"`,
       (found) => (fields.parentId = found.id),
+      // Within a named team, its own group wins over a workspace group of the same name.
+      (found) => sole(teamId ? preferred(found, ownedByTeam) : found, `labels named "${parent}"`),
+      "id team { id }",
     );
     await references.resolve(api);
   }
@@ -744,7 +817,7 @@ const saveLabel: WriteHandler = async (context, input) => {
 };
 
 /** Old operations whose whole input is one object id. */
-function byId(mutation: string): WriteHandler {
+export function byId(mutation: string): WriteHandler {
   return async ({ api }, input) => {
     const id = given(input.id);
     if (!accepts(input, ["id"]) || !id) return undefined;
@@ -784,6 +857,16 @@ function sharing(mutation: "issueShare" | "issueUnshare"): WriteHandler {
 export const WRITES: Readonly<Record<string, WriteHandler | undefined>> = {
   save_issue: saveIssue,
   save_comment: saveComment,
+};
+
+/** Calls whose effect could not be proven without changing real objects. */
+export const UNPROVEN_WRITES: Record<string, (input: InputRecord) => boolean> = {
+  save_issue: (input) =>
+    ["template", "setReleases", "addReleases", "removeReleases"].some(
+      (key) => input[key] !== undefined,
+    ),
+  // Comments elsewhere than on an issue; an existing comment is edited the same way anywhere.
+  save_comment: (input) => input.id === undefined && input.issueId === undefined,
 };
 
 /** Writes that cannot be tried out safely: used only when the old operation is gone. */
