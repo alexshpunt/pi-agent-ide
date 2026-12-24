@@ -8,8 +8,8 @@ import {
 import { rejectRateLimit, type RateLimitObserver } from "#axi/rate-limit.ts";
 import { asArrayOfUnknown, asRecord } from "#axi/types.ts";
 
-/** Linear reported that a referenced object does not exist, so nothing was read or written. */
-export class MissingEntity extends Error {
+/** Linear refused the request and said why, so nothing was read or written. */
+export class Declined extends Error {
   readonly presentable: string;
 
   constructor(presentable: string) {
@@ -17,6 +17,9 @@ export class MissingEntity extends Error {
     this.presentable = presentable;
   }
 }
+
+/** The refusal was that a referenced object does not exist. */
+export class MissingEntity extends Declined {}
 
 export interface TransportOptions {
   endpoint?: string;
@@ -81,7 +84,7 @@ export class LinearApiTransport {
       return await this.send(query, variables, true);
     } catch (rejection) {
       if (!(rejection instanceof Rejection)) throw rejection;
-      if (rejection.error instanceof MissingEntity) throw rejection.error;
+      if (rejection.error instanceof Declined) throw rejection.error;
       const effect = rejection.executed ? "unknown" : "not-applied";
       throw new WriteFailed({
         error: resourceOperationFailure("OPERATION", rejection.error, effect),
@@ -158,9 +161,14 @@ export class LinearApiTransport {
     if (response.status === 429) throw reject(new Error("LINEAR_RATE_LIMITED"));
     const first = asRecord(errors[0]);
     if (first) {
-      const presentable = asRecord(first.extensions)?.userPresentableMessage;
-      if (String(first.message).startsWith("Entity not found") && typeof presentable === "string")
-        throw reject(new MissingEntity(presentable));
+      const extensions = asRecord(first.extensions);
+      const presentable = extensions?.userPresentableMessage;
+      if (typeof presentable === "string") {
+        if (String(first.message).startsWith("Entity not found"))
+          throw reject(new MissingEntity(presentable));
+        // Invalid input is checked before anything runs; no data confirms that nothing did.
+        if (!data && extensions?.code === "INVALID_INPUT") throw reject(new Declined(presentable));
+      }
       throw reject(new Error("LINEAR_GRAPHQL_FAILED"));
     }
     if (!response.ok) throw reject(new Error("LINEAR_GRAPHQL_FAILED"));

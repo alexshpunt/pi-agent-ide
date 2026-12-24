@@ -10,8 +10,8 @@ import {
   type McpTool,
 } from "#axi/types.ts";
 import { PatchRejected } from "./patch.ts";
-import { missingReply, READS, type ReadHandler } from "./reads.ts";
-import { MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
+import { declinedReply, READS, type ReadHandler } from "./reads.ts";
+import { Declined, MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
 import { LAST_RESORT_WRITES, Refused, WRITES, type WriteHandler } from "./writes.ts";
 
 const reply = (value: unknown): McpResult => ({
@@ -92,7 +92,7 @@ export class LinearApiClient implements McpClientLike {
       const value = await handler(this.options.api, input);
       if (value !== undefined) return reply(value);
     } catch (error) {
-      if (error instanceof MissingEntity) return refusal(JSON.stringify(missingReply(error)));
+      if (error instanceof MissingEntity) return refusal(JSON.stringify(declinedReply(error)));
       if (FINAL.has(resourceOperationFailure("OPERATION", error).reason)) throw error;
       failure = error;
     }
@@ -128,7 +128,7 @@ export class LinearApiClient implements McpClientLike {
       if (value !== undefined) return reply(value);
     } catch (error) {
       if (error instanceof Refused || error instanceof PatchRejected) return refusal(error.message);
-      if (error instanceof MissingEntity) return refusal(JSON.stringify(missingReply(error)));
+      if (error instanceof Declined) return refusal(JSON.stringify(declinedReply(error)));
       if (error instanceof WriteFailed) throw error.failure.error;
       throw sent.write ? error : resourceOperationFailure("OPERATION", error, "not-applied");
     }

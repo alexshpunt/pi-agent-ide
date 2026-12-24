@@ -27,7 +27,7 @@ import {
   type Relation,
   type Row,
 } from "./shapes.ts";
-import { MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
+import { Declined, MissingEntity, WriteFailed, type LinearApi } from "./transport.ts";
 
 /** An answer the old operations gave as an error text; nothing was written. */
 export class Refused extends Error {}
@@ -264,24 +264,32 @@ const EXCLUSIVE_INPUTS = [
   ["labels", "removeLabels"],
 ] as const;
 
-const saveIssue: WriteHandler = async ({ api, patchDescription, storedDescription }, input) => {
-  if (!accepts(input, SAVE_ISSUE_KEYS)) return undefined;
+/** Inputs that change something only an existing issue has. */
+const UPDATE_ONLY_INPUTS = ["patch", "removeLabels"] as const;
+
+/** Refuses, before any request, what the old operation refused. */
+function checkSaveInput(input: InputRecord): void {
   for (const [first, second] of EXCLUSIVE_INPUTS)
     if (input[first] !== undefined && input[second] !== undefined)
       throw new Refused(`Error: \`${first}\` cannot be combined with \`${second}\`.`);
-  const id = given(input.id);
-  const current = id ? await currentIssue(api, id, input) : undefined;
-  const teamName = given(input.team);
-  if (!current && (!teamName || !given(input.title)))
+
+  if (given(input.id)) return;
+  for (const key of UPDATE_ONLY_INPUTS)
+    if (input[key] !== undefined)
+      throw new Refused(`Error: \`${key}\` is only valid when updating an issue.`);
+  if (!given(input.team) || !given(input.title))
     throw new Refused('Error: "title" and "team" are required to create an issue.');
+}
 
-  const fields: Row = {};
-  for (const key of PLAIN_INPUT) if (input[key] !== undefined) fields[key] = input[key];
-  if (typeof input.description === "string") fields.description = unsigned(input.description);
-  const relations: Array<{ key: string; name: string; id: string; identifier: string }> = [];
-
-  const references = new References();
-  const team = teamName ? teamFilter(teamName) : { id: { eq: current?.teamId } };
+/** Looks up the references stored as fields of the issue itself. */
+function addFieldReferences(
+  references: References,
+  input: InputRecord,
+  fields: Row,
+  team: Row,
+  current: Current | undefined,
+): void {
+  const teamName = given(input.team);
   if (teamName)
     references.add(
       "teams",
@@ -381,9 +389,18 @@ const saveIssue: WriteHandler = async ({ api, patchDescription, storedDescriptio
       `Error: Could not find issue "${parent}" for parentId`,
       (found) => (fields.parentId = found.id),
     );
+}
+
+function addLabelReferences(
+  references: References,
+  input: InputRecord,
+  fields: Row,
+  team: Row,
+  creating: boolean,
+): void {
   for (const [key, field] of [
     ["labels", "labelIds"],
-    ["addLabels", current ? "addedLabelIds" : "labelIds"],
+    ["addLabels", creating ? "labelIds" : "addedLabelIds"],
     ["removeLabels", "removedLabelIds"],
   ] as const) {
     if (input[key] === undefined) continue;
@@ -400,6 +417,18 @@ const saveIssue: WriteHandler = async ({ api, patchDescription, storedDescriptio
         (found) => ids.push(String(found.id)),
       );
   }
+}
+
+interface RelationTarget {
+  /** The input that named the other issue, such as `blockedBy`. */
+  key: string;
+  name: string;
+  id: string;
+}
+
+/** The returned list is filled when the references resolve. */
+function addRelationReferences(references: References, input: InputRecord): RelationTarget[] {
+  const targets: RelationTarget[] = [];
   for (const key of RELATION_INPUTS) {
     const names = key === "duplicateOf" ? [given(input[key])] : list(input[key]);
     for (const name of names) {
@@ -409,71 +438,66 @@ const saveIssue: WriteHandler = async ({ api, patchDescription, storedDescriptio
         "IssueFilter",
         issueFilter(name),
         `Error: Could not find issue "${name}" for ${key}`,
-        (found) =>
-          relations.push({ key, name, id: String(found.id), identifier: String(found.identifier) }),
-        undefined,
-        "id identifier",
+        (found) => targets.push({ key, name, id: String(found.id) }),
       );
     }
   }
+  return targets;
+}
+
+/** Turns the input into GraphQL fields and relation targets, looking every name up at once. */
+async function resolveInput(
+  api: LinearApi,
+  input: InputRecord,
+  current: Current | undefined,
+): Promise<{ fields: Row; relations: RelationTarget[] }> {
+  const fields: Row = {};
+  for (const key of PLAIN_INPUT) if (input[key] !== undefined) fields[key] = input[key];
+  if (typeof input.description === "string") fields.description = unsigned(input.description);
+
+  const teamName = given(input.team);
+  const team = teamName ? teamFilter(teamName) : { id: { eq: current?.teamId } };
+  const references = new References();
+  addFieldReferences(references, input, fields, team, current);
+  addLabelReferences(references, input, fields, team, !current);
+  const relations = addRelationReferences(references, input);
   await references.resolve(api);
+
   const movesTeam = current && fields.teamId !== undefined && fields.teamId !== current.teamId;
   if (movesTeam && (input.addLabels !== undefined || input.removeLabels !== undefined))
     throw new Refused(
       "Error: `addLabels` and `removeLabels` cannot be combined with a team change.",
     );
+  return { fields, relations };
+}
 
-  // The description edit goes first: when it no longer matches, nothing else is written either.
-  let patched = false;
-  if (input.patch !== undefined && current) {
-    // The diff must match what `UpdateIssue` holds, where a mention is a tag and not a link.
-    const held = hasMention(current.description) ? await storedDescription(current.id) : undefined;
-    const base = held === undefined ? current.description : unsigned(held);
-    const next = applyPatch(
-      base,
-      held === undefined ? input.patch : storedMentions(input.patch, held),
-    );
-    if (next !== base) {
-      if (base === "") fields.description = next;
-      else {
-        await patchDescription(current.id, v4aDiff(base, next));
-        patched = true;
-      }
-    }
-  } else if (input.patch !== undefined)
-    throw new Refused("Error: `patch` is only valid when updating an issue.");
-
-  let reply: Row | undefined;
-  let issueId: string;
-  let identifier: string;
-  if (current) {
-    issueId = current.id;
-    identifier = current.identifier;
-  } else {
-    reply = await create(api, "issue", REPLY, fields);
-    issueId = String(reply.id);
-    identifier = String(reply.identifier);
+/**
+ * Applies `patch` to the current description and returns whether that changed Linear. An empty
+ * description takes the result as a field instead, since there is nothing to diff against.
+ */
+async function editDescription(
+  { patchDescription, storedDescription }: WriteContext,
+  current: Current,
+  patch: unknown,
+  fields: Row,
+): Promise<boolean> {
+  // The diff must match what `UpdateIssue` holds, where a mention is a tag and not a link.
+  const held = hasMention(current.description) ? await storedDescription(current.id) : undefined;
+  const base = held === undefined ? current.description : unsigned(held);
+  const next = applyPatch(base, held === undefined ? patch : storedMentions(patch, held));
+  if (next === base) return false;
+  if (base === "") {
+    fields.description = next;
+    return false;
   }
+  await patchDescription(current.id, v4aDiff(base, next));
+  return true;
+}
 
-  const steps: Step[] = [];
-  if (current && Object.keys(fields).length)
-    steps.push({
-      what: `the fields ${Object.keys(fields).join(", ")}`,
-      run: async () => {
-        const result = await mutate(
-          api,
-          "issueUpdate",
-          { id: ["String!", issueId], input: ["IssueUpdateInput!", fields] },
-          `issue { ${REPLY} }`,
-        );
-        reply = row(result.issue);
-      },
-    });
-  const relationSteps = relationChanges(api, issueId, current, input, relations);
-  steps.push(...relationSteps);
-  for (const link of asArrayOfUnknown(input.links) ?? []) {
+function linkSteps(api: LinearApi, issueId: string, links: unknown): Step[] {
+  return (asArrayOfUnknown(links) ?? []).map((link) => {
     const { url, title } = row(link);
-    steps.push({
+    return {
       what: `link ${String(url)}`,
       run: () =>
         mutate(api, "attachmentLinkURL", {
@@ -481,48 +505,100 @@ const saveIssue: WriteHandler = async ({ api, patchDescription, storedDescriptio
           url: ["String!", url],
           title: ["String", title],
         }),
-    });
-  }
+    };
+  });
+}
 
-  let written = patched || !current;
+function failureText(error: unknown): string {
+  if (error instanceof Declined) return error.presentable;
+  if (error instanceof WriteFailed) return error.failure.error.message;
+  return resourceOperationFailure("OPERATION", error).message;
+}
+
+/**
+ * Runs the steps in order. When one fails after something was saved, the failure is returned
+ * with the steps left over, so the caller does not repeat the whole save.
+ */
+async function runSteps(
+  steps: Step[],
+  alreadySaved: boolean,
+): Promise<{ saved: boolean; failure?: string }> {
+  let saved = alreadySaved;
   for (const [at, step] of steps.entries()) {
     try {
       await step.run();
-      written = true;
+      saved = true;
     } catch (error) {
-      if (!written) throw error;
+      if (!saved) throw error;
       const missing = steps.slice(at).map((rest) => rest.what);
-      const cause = (
-        error instanceof WriteFailed
-          ? error.failure.error
-          : resourceOperationFailure("OPERATION", error)
-      ).message;
       return {
-        ...(reply ? detailedIssue(reply) : { id: identifier, uuid: issueId }),
-        incomplete: `Issue ${identifier} was ${current ? "changed" : "created"}, but not everything was saved (${cause}). Not saved or unconfirmed: ${missing.join("; ")}. ${current ? "Read the issue before changing it again." : "Do not create it again; update this issue."}`,
+        saved,
+        failure: `(${failureText(error)}). Not saved or unconfirmed: ${missing.join("; ")}.`,
       };
     }
   }
+  return { saved };
+}
+
+const saveIssue: WriteHandler = async (context, input) => {
+  if (!accepts(input, SAVE_ISSUE_KEYS)) return undefined;
+  checkSaveInput(input);
+  const { api } = context;
+  const id = given(input.id);
+  const current = id ? await currentIssue(api, id, input) : undefined;
+  const { fields, relations } = await resolveInput(api, input, current);
+
+  // The description edit goes first: when it no longer matches, nothing else is written either.
+  const patched =
+    current && input.patch !== undefined
+      ? await editDescription(context, current, input.patch, fields)
+      : false;
+  let reply = current ? undefined : await create(api, "issue", REPLY, fields);
+  const issueId = current?.id ?? String(reply?.id);
+  const identifier = current?.identifier ?? String(reply?.identifier);
+
+  const updatesFields = current !== undefined && Object.keys(fields).length > 0;
+  const update: Step = {
+    what: `the fields ${Object.keys(fields).join(", ")}`,
+    run: async () => {
+      const result = await mutate(
+        api,
+        "issueUpdate",
+        { id: ["String!", issueId], input: ["IssueUpdateInput!", fields] },
+        `issue { ${REPLY} }`,
+      );
+      reply = row(result.issue);
+    },
+  };
+  const further = [
+    ...relationChanges(api, issueId, current, input, relations),
+    ...linkSteps(api, issueId, input.links),
+  ];
+  const { saved, failure } = await runSteps(
+    updatesFields ? [update, ...further] : further,
+    patched || !current,
+  );
+  if (failure)
+    return {
+      ...(reply ? detailedIssue(reply) : { id: identifier, uuid: issueId }),
+      incomplete: `Issue ${identifier} was ${current ? "changed" : "created"}, but not everything was saved ${failure} ${current ? "Read the issue before changing it again." : "Do not create it again; update this issue."}`,
+    };
 
   // Relations, links and the description edit are not in the payload of an earlier mutation.
-  const stale = patched || steps.length > (current && Object.keys(fields).length ? 1 : 0);
-  if (!reply || stale) {
-    try {
-      const data = await api.read(
-        `query LinearSaved($id: String!) { issue(id: $id) { ${REPLY} } }`,
-        { id: issueId },
-      );
-      reply = row(data.issue);
-    } catch (error) {
-      if (!written) throw error;
-      return {
-        id: identifier,
-        uuid: issueId,
-        incomplete: `Issue ${identifier} was saved, but reading it back failed. Do not repeat the save.`,
-      };
-    }
+  if (reply && !patched && !further.length) return detailedIssue(reply);
+  try {
+    const data = await api.read(`query LinearSaved($id: String!) { issue(id: $id) { ${REPLY} } }`, {
+      id: issueId,
+    });
+    return detailedIssue(row(data.issue));
+  } catch (error) {
+    if (!saved) throw error;
+    return {
+      id: identifier,
+      uuid: issueId,
+      incomplete: `Issue ${identifier} was saved, but reading it back failed. Do not repeat the save.`,
+    };
   }
-  return detailedIssue(reply);
 };
 
 function relationChanges(
@@ -530,7 +606,7 @@ function relationChanges(
   issueId: string,
   current: Current | undefined,
   input: InputRecord,
-  relations: Array<{ key: string; name: string; id: string; identifier: string }>,
+  relations: RelationTarget[],
 ): Step[] {
   const existing = current?.relations ?? [];
   const steps: Step[] = [];

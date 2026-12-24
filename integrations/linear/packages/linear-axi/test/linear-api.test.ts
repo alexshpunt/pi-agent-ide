@@ -370,6 +370,32 @@ void test("an unresolved name refuses the save before anything is written", asyn
   assert.ok(api.requests.every((request) => request.query.startsWith("query")));
 });
 
+void test("input Linear refuses is the old error reply, not an unknown outcome", async () => {
+  const api = connect((request) =>
+    request.name === "LinearCurrent"
+      ? { issue: storedIssue }
+      : Response.json({
+          errors: [
+            {
+              message: "Argument Validation Error",
+              extensions: { code: "INVALID_INPUT", userPresentableMessage: "priority too high" },
+            },
+          ],
+          data: null,
+        }),
+  );
+
+  const reply = await api.call("save_issue", { id: "ABC-1", priority: 9 });
+
+  assert.equal(reply.isError, true);
+  assert.deepEqual(reply.json(), {
+    error: "invalid_request",
+    message: "priority too high",
+    status: 400,
+  });
+  assert.equal(api.oldCalls.length, 0);
+});
+
 void test("a patch is sent as a diff of the stored text, and refused as a whole if that changed", async () => {
   const patch = [
     { op: "replace", old_string: "Goal\n\nShip it.", new_string: "Goal\n\nShip now." },

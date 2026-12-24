@@ -21,7 +21,7 @@ import {
   row,
   type Row,
 } from "./shapes.ts";
-import { MissingEntity, type LinearApi } from "./transport.ts";
+import { MissingEntity, type Declined, type LinearApi } from "./transport.ts";
 
 export type ReadHandler = (api: LinearApi, input: InputRecord) => Promise<unknown>;
 
@@ -76,7 +76,12 @@ function cycleFilter(value: string): Row {
 }
 
 const LIST_FILTERS: Record<string, (value: string) => Row | undefined> = {
-  team: (value) => ({ team: teamFilter(value) }),
+  // As in the old operation, a team given by id includes its sub-teams.
+  team: (value) => ({
+    team: isUuid(value)
+      ? { or: [{ id: { eq: value } }, { ancestors: { some: { id: { eq: value } } } }] }
+      : teamFilter(value),
+  }),
   state: (value) => ({
     state: isUuid(value)
       ? { id: { eq: value } }
@@ -350,8 +355,8 @@ export const READS: Readonly<Record<string, ReadHandler | undefined>> = {
   list_issue_labels: listLabels,
 };
 
-/** The old operations' answer for a missing object. */
-export const missingReply = (error: MissingEntity): Row => ({
+/** The old operations' answer for a request Linear refused, such as a missing object. */
+export const declinedReply = (error: Declined): Row => ({
   error: "invalid_request",
   message: error.presentable,
   status: 400,
