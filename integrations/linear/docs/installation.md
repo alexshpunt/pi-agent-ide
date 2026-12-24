@@ -93,6 +93,8 @@ With an API key, own app or App identity:
 
 A notification read through the API takes its title and URL from its issue, project or initiative, and has no subtitle or priority flag.
 
+The API checks the scopes of an app token. Customers and customer requests need `customer:read` or `customer:write`, and initiatives and their updates need `initiative:read` or `initiative:write`. Without them, these fail with a permission error once the older operations are removed.
+
 The extension watches the MCP tool list it still depends on. When an operation or input disappears, it tells the Linear project bound to the repository through the GitHub integration's broker. `/linear` shows a change it could not report.
 
 For an already installed App, choose **Connect installed App**. AXI verifies the existing local App token and saves a named connection without opening a browser, exchanging tokens or changing grants. It retains the token's expiry; unreported scopes remain unknown. The local cache is unchanged, and the connection is selected only in this chat. Your default stays unchanged. If no usable cached token exists, import an existing App access token with `/linear token` through the private prompt. Do not revoke or reinstall the App to connect it.
