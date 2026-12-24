@@ -10,6 +10,7 @@ import {
 } from "#axi/api/reads.ts";
 import type { Kind } from "#axi/api/registry.ts";
 import { nodes, row, type Row } from "#axi/api/shapes.ts";
+import type { LinearApi } from "#axi/api/transport.ts";
 import {
   byId,
   create,
@@ -17,6 +18,7 @@ import {
   mutate,
   References,
   Refused,
+  sole,
   type WriteHandler,
 } from "#axi/api/writes.ts";
 import { all, directory, PAGING, since, typed } from "#axi/api/kinds/workspace.ts";
@@ -167,7 +169,7 @@ const attachmentReply = ({ subtitle, ...attachment }: Row): Row => ({
 });
 
 /** The issue of a write, by the id or identifier given. */
-async function issueId(api: Parameters<ReadHandler>[0], issue: string): Promise<string> {
+async function issueId(api: LinearApi, issue: string): Promise<string> {
   const data = await api.read("query LinearIssueId($id: String!) { issue(id: $id) { id } }", {
     id: issue,
   });
@@ -216,11 +218,7 @@ const saveDocument: WriteHandler = async ({ api }, input) => {
   return documentReply(row(data.document));
 };
 
-async function addParent(
-  api: Parameters<ReadHandler>[0],
-  input: InputRecord,
-  fields: Row,
-): Promise<void> {
+async function addParent(api: LinearApi, input: InputRecord, fields: Row): Promise<void> {
   const issue = given(input.issue);
   if (issue) {
     fields.issueId = await issueId(api, issue);
@@ -240,6 +238,7 @@ async function addParent(
       filter,
       `Error: Could not find ${root.slice(0, -1)} "${value}"`,
       (found) => (fields[field] = found.id),
+      (found) => sole(found, root),
     );
   const project = given(input.project);
   const initiative = given(input.initiative);

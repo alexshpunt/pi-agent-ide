@@ -53,6 +53,12 @@ export const given = (value: unknown): string | undefined =>
 export const list = (value: unknown): string[] =>
   (asArrayOfUnknown(value) ?? []).map((item) => String(item));
 
+/** A write goes to one object: several matches are refused, not guessed. */
+export function sole(found: Row[], what: string): Row | undefined {
+  if (found.length > 1) throw new Refused(`Error: Several ${what} match. Pass the ID`);
+  return found.at(0);
+}
+
 /**
  * Create with an id chosen here. When the outcome is unknown, a read of that id settles it;
  * the create is never sent again.

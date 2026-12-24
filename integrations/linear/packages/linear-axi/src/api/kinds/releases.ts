@@ -12,7 +12,7 @@ import {
 import type { Kind } from "#axi/api/registry.ts";
 import { nodes, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
 import { MissingEntity, type LinearApi } from "#axi/api/transport.ts";
-import { create, list, mutate, Refused, type WriteHandler } from "#axi/api/writes.ts";
+import { create, list, mutate, Refused, sole, type WriteHandler } from "#axi/api/writes.ts";
 import { all, directory, PAGING, since, single, typed } from "#axi/api/kinds/workspace.ts";
 
 const NOTE_SUMMARY = "id title slugId url createdAt updatedAt";
@@ -24,14 +24,19 @@ const releaseFields = (notes: boolean): string =>
   notes ? `${RELEASE_FIELDS} releaseNotes { ${NOTE_SUMMARY} }` : RELEASE_FIELDS;
 
 /** The id of a pipeline given by id, slug or exact name. */
-async function pipelineId(api: LinearApi, value: string): Promise<string> {
+async function pipelineId(
+  api: LinearApi,
+  value: string,
+  pick: (found: Row[]) => Row | undefined = (found) => found.at(0),
+): Promise<string> {
   if (isUuid(value)) return value;
   const data = await api.read(
     "query LinearPipelines { releasePipelines(first: 250) { nodes { id name slugId } } }",
   );
-  const found = nodes(data.releasePipelines).find(
+  const matching = nodes(data.releasePipelines).filter(
     (item) => item.slugId === value || String(item.name).toLowerCase() === value.toLowerCase(),
   );
+  const found = pick(matching);
   if (!found) throw new MissingEntity("Could not find referenced ReleasePipeline.");
   return String(found.id);
 }
@@ -170,6 +175,8 @@ const listPipelines: ReadHandler = async (api, input) => {
   });
 };
 
+const onePipeline = (found: Row[]): Row | undefined => sole(found, "release pipelines");
+
 const DATES = ["startDate", "targetDate", "startedAt", "completedAt"];
 const PLAIN_RELEASE = ["name", "description", "version", "commitSha", "createdAt"];
 
@@ -203,7 +210,7 @@ const saveRelease: WriteHandler = async ({ api }, input) => {
   const data: Row = {};
   for (const key of [...PLAIN_RELEASE, ...DATES])
     if (input[key] !== undefined) data[key] = input[key];
-  const target = pipeline ? await pipelineId(api, pipeline) : undefined;
+  const target = pipeline ? await pipelineId(api, pipeline, onePipeline) : undefined;
   if (target) data.pipelineId = target;
   if (stage) {
     const of =
@@ -257,7 +264,7 @@ const saveNote: WriteHandler = async ({ api }, input) => {
   const data: Row = await rangeInput(api, input);
   if (input.title !== undefined) data.title = input.title;
   if (input.content !== undefined) data.content = input.content;
-  if (pipeline) data.pipelineId = await pipelineId(api, pipeline);
+  if (pipeline) data.pipelineId = await pipelineId(api, pipeline, onePipeline);
   const selection = noteFields(true, true);
   if (!id) return noteReply(await create(api, "releaseNote", selection, data));
   const result = await mutate(

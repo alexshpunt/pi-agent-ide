@@ -70,7 +70,7 @@ export function issueFilter(value: string): Row | undefined {
 }
 
 export const PROJECT_IDENTIFIER = /^P-[A-Za-z0-9]+-\d+$/iu;
-const INITIATIVE_IDENTIFIER = /^I-\d+$/iu;
+export const INITIATIVE_IDENTIFIER = /^I-\d+$/iu;
 
 /** A project or initiative given by id, identifier (`P-ENG-123`, `I-123`), name or slug. */
 export function entityFilter(value: string): Row {

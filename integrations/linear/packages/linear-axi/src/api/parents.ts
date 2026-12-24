@@ -1,6 +1,6 @@
 // Comment parents other than an issue: a project, initiative, document, milestone or status update.
 import type { InputRecord } from "#axi/types.ts";
-import { entityFilter, isUuid, text } from "./reads.ts";
+import { entityFilter, INITIATIVE_IDENTIFIER, isUuid, text } from "./reads.ts";
 import { nodes, row, type Row } from "./shapes.ts";
 import { MissingEntity, type LinearApi } from "./transport.ts";
 
@@ -18,8 +18,6 @@ export interface CommentParent {
   /** Fields of `CommentCreateInput` that put a comment on it. */
   create: Row;
 }
-
-const INITIATIVE_IDENTIFIER = /^I-\d+$/iu;
 
 async function entity(api: LinearApi, root: string, id: string, fields = "id"): Promise<Row> {
   const data = await api.read(

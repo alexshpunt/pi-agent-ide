@@ -17,7 +17,7 @@ import {
 import type { Kind } from "#axi/api/registry.ts";
 import { allNodes, nodes, page, PAGE_INFO, row, type Row } from "#axi/api/shapes.ts";
 import { MissingEntity, type LinearApi } from "#axi/api/transport.ts";
-import { create, given, list, mutate, Refused, type WriteHandler } from "#axi/api/writes.ts";
+import { create, given, list, mutate, Refused, sole, type WriteHandler } from "#axi/api/writes.ts";
 
 const LIMIT = 250;
 
@@ -366,24 +366,30 @@ const listProjects: ReadHandler = async (api, input) => {
 async function milestonesOf(
   api: LinearApi,
   project: string,
+  pick: (found: Row[]) => Row | undefined = (found) => found.at(0),
 ): Promise<{ id: string; milestones: Row[] }> {
   const data = await api.read(
     `query LinearMilestones($filter: ProjectFilter) {
-      projects(filter: $filter, first: 1, includeArchived: true) {
+      projects(filter: $filter, first: 2, includeArchived: true) {
         nodes { id ${listSelection("projectMilestones", LIMIT)} }
       }
     }`,
     { filter: entityFilter(project) },
   );
-  const found = nodes(data.projects).at(0);
+  const found = pick(nodes(data.projects));
   if (!found) throw new MissingEntity("Could not find referenced Project.");
   await readLists(api, found, ["projectMilestones"]);
   return { id: String(found.id), milestones: bySortOrder(nodes(found.projectMilestones)) };
 }
 
-const findMilestone = (milestones: Row[], query: string): Row | undefined =>
-  milestones.find((milestone) => milestone.id === query) ??
-  milestones.find((milestone) => String(milestone.name).toLowerCase() === query.toLowerCase());
+/** The milestone of that id, else every one of that name. */
+function milestonesNamed(milestones: Row[], query: string): Row[] {
+  const byId = milestones.filter((milestone) => milestone.id === query);
+  if (byId.length) return byId;
+  return milestones.filter(
+    (milestone) => String(milestone.name).toLowerCase() === query.toLowerCase(),
+  );
+}
 
 const listMilestones: ReadHandler = async (api, input) => {
   const project = text(input.project);
@@ -397,7 +403,7 @@ const getMilestone: ReadHandler = async (api, input) => {
   const query = text(input.query);
   if (!accepts(input, ["project", "query"]) || !project || !query) return undefined;
   const { milestones } = await milestonesOf(api, project);
-  const found = findMilestone(milestones, query);
+  const found = milestonesNamed(milestones, query).at(0);
   if (!found) throw new MissingEntity("Could not find referenced ProjectMilestone.");
   return milestoneReply(found);
 };
@@ -406,7 +412,9 @@ const saveMilestone: WriteHandler = async ({ api }, input) => {
   const project = given(input.project);
   if (!accepts(input, ["project", "id", "name", "description", "targetDate"]) || !project)
     return undefined;
-  const { id: projectId, milestones } = await milestonesOf(api, project);
+  const { id: projectId, milestones } = await milestonesOf(api, project, (found) =>
+    sole(found, "projects"),
+  );
   const fields = Object.fromEntries(
     Object.entries({
       name: input.name,
@@ -421,7 +429,7 @@ const saveMilestone: WriteHandler = async ({ api }, input) => {
       await create(api, "projectMilestone", MILESTONE_FIELDS, { projectId, ...fields }),
     );
   }
-  const current = findMilestone(milestones, named);
+  const current = sole(milestonesNamed(milestones, named), "milestones");
   if (!current) throw new Refused(`Error: Could not find milestone "${named}"`);
   const result = await mutate(
     api,
@@ -477,10 +485,10 @@ export async function idOf(
   missing: string,
 ): Promise<string> {
   const data = await api.read(
-    `query LinearFind($filter: ${filterType}) { ${root}(filter: $filter, first: 1) { nodes { id } } }`,
+    `query LinearFind($filter: ${filterType}) { ${root}(filter: $filter, first: 2) { nodes { id } } }`,
     { filter },
   );
-  const found = nodes(data[root]).at(0);
+  const found = sole(nodes(data[root]), root);
   if (!found) throw new Refused(`Error: ${missing}`);
   return String(found.id);
 }
@@ -498,14 +506,14 @@ async function idsOf(
   return ids;
 }
 
-const labelId = (api: LinearApi, value: string): Promise<string> =>
+const labelId = (api: LinearApi, value: string, teamId?: string): Promise<string> =>
   isUuid(value)
     ? Promise.resolve(value)
     : idOf(
         api,
         "projectLabels",
         "ProjectLabelFilter",
-        byIdOrName(value),
+        { ...byIdOrName(value), ...(teamId ? { team: { id: { eq: teamId } } } : {}) },
         `Could not find label "${value}"`,
       );
 
@@ -532,7 +540,7 @@ const saveProjectLabel: WriteHandler = async ({ api }, input) => {
     api,
     "projectLabelUpdate",
     {
-      id: ["String!", await labelId(api, named)],
+      id: ["String!", await labelId(api, named, given(input.teamId))],
       input: ["ProjectLabelUpdateInput!", fields],
     },
     `projectLabel { ${PROJECT_LABEL_FIELDS} }`,
@@ -609,12 +617,13 @@ async function statusId(api: LinearApi, state: string): Promise<string> {
 async function templateId(api: LinearApi, template: string): Promise<string> {
   if (isUuid(template)) return template;
   const data = await api.read("query LinearProjectTemplates { templates { id name type } }");
-  const found = (asArrayOfUnknown(data.templates) ?? [])
+  const named = (asArrayOfUnknown(data.templates) ?? [])
     .map(row)
-    .find(
+    .filter(
       (item) =>
         item.type === "project" && String(item.name).toLowerCase() === template.toLowerCase(),
     );
+  const found = sole(named, "project templates");
   if (!found) throw new Refused(`Error: Could not find project template "${template}"`);
   return String(found.id);
 }
@@ -636,13 +645,13 @@ async function currentProject(
   );
   const data = await api.read(
     `query LinearProjectCurrent($filter: ProjectFilter) {
-      projects(filter: $filter, first: 1, includeArchived: true) {
+      projects(filter: $filter, first: 2, includeArchived: true) {
         nodes { id content ${listSelection("teams", 50)}${links ? ` initiativeToProjects(first: 50) { nodes { id initiative { id } } ${PAGE_INFO} }` : ""} }
       }
     }`,
     { filter: entityFilter(value) },
   );
-  const found = nodes(data.projects).at(0);
+  const found = sole(nodes(data.projects), "projects");
   if (!found) throw new Refused(`Error: Could not find project "${value}"`);
   await readLists(api, found, ["teams"]);
   const joined = links

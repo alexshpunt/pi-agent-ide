@@ -260,6 +260,23 @@ void test("save_project reports what was not saved when a later request fails", 
   assert.deepEqual(update?.variables.input, { content: "new" });
 });
 
+void test("a write naming several objects is refused before anything is changed", async () => {
+  const two = connection([storedProject, { ...storedProject, id: "project-2" }]);
+  const api = connect((request) =>
+    request.query.includes("projectStatuses") ? {} : { projects: two },
+  );
+  for (const [name, input] of [
+    ["save_project", { id: "Tooling", name: "x" }],
+    ["save_milestone", { project: "Tooling", name: "x" }],
+    ["save_status_update", { type: "project", project: "Tooling", body: "x" }],
+  ] as const)
+    assert.equal((await api.call(name, input)).isError, true, name);
+  assert.equal(
+    api.requests.some((request) => request.query.startsWith("mutation")),
+    false,
+  );
+});
+
 void test("status updates are read, saved and archived when the old operations are gone", async () => {
   const update = {
     id: "update-1",

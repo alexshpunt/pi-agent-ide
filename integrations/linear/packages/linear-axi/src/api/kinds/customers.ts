@@ -13,7 +13,7 @@ import {
 } from "#axi/api/reads.ts";
 import type { Kind } from "#axi/api/registry.ts";
 import { row, type Row } from "#axi/api/shapes.ts";
-import { mutate, References, Refused, type WriteHandler } from "#axi/api/writes.ts";
+import { mutate, References, Refused, sole, type WriteHandler } from "#axi/api/writes.ts";
 import { all, directory, PAGING, since, typed } from "#axi/api/kinds/workspace.ts";
 
 const CUSTOMER_FIELDS =
@@ -103,6 +103,7 @@ const saveNeed: WriteHandler = async ({ api }, input) => {
       { name: same(customer) },
       `Could not find referenced Customer: ${customer}.`,
       (found) => (data.customerId = found.id),
+      (found) => sole(found, "customers"),
     );
   if (issue)
     references.add(
