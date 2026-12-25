@@ -21,6 +21,7 @@ test("settings override the defaults, and 0 turns a limit off", () => {
   const limits = lspServerLimits({
     rustAnalyzerMaxInstances: "0",
     rustAnalyzerIdleMinutes: "1.5",
+    typescriptMaxInstances: "0",
     lowMemoryGigabytes: "0",
     restartMemoryGigabytes: "16",
   });
@@ -29,18 +30,42 @@ test("settings override the defaults, and 0 turns a limit off", () => {
   const shared = sharedServerLimits(limits, "rust-analyzer");
   expect(shared.maxInstances).toBeUndefined();
   expect(shared.lowAvailableBytes).toBe(0);
+  expect(sharedServerLimits(limits, "typescript-language-server").maxInstances).toBeUndefined();
 });
 
 test("only servers with a configured limit get an instance maximum", () => {
   const limits = defaultLspServerLimits();
   expect(sharedServerLimits(limits, "rust-analyzer").maxInstances).toBe(2);
   expect(sharedServerLimits(limits, "gopls").maxInstances).toBeUndefined();
+  expect(sharedServerLimits(limits, "typescript-language-server").maxInstances).toBe(4);
+});
+
+test("an edit's diagnostics neither wait for a TypeScript slot nor evict a server in use", () => {
+  const limits = defaultLspServerLimits();
+  const request = { idleTimeoutMs: 90_000 };
+  const typescript = "typescript-language-server";
+  expect(sharedServerLimits(limits, typescript, { ...request, diagnostics: true })).toMatchObject({
+    waitMs: 0,
+    evictIdleMs: 90_000,
+    pressureIdleMs: 90_000,
+  });
+  // Another request waits and may take any server that no request is using.
+  const search = sharedServerLimits(limits, typescript, request);
+  expect(search.waitMs).toBeGreaterThan(0);
+  expect(search.evictIdleMs).toBeUndefined();
+  expect(search.pressureIdleMs).toBe(90_000);
+  // Other servers keep waiting and yield to memory pressure as before.
+  const rust = sharedServerLimits(limits, "rust-analyzer", { ...request, diagnostics: true });
+  expect(rust.waitMs).toBeGreaterThan(0);
+  expect(rust.evictIdleMs).toBeUndefined();
+  expect(rust.pressureIdleMs).toBeUndefined();
 });
 
 test.each([
   [{ rustAnalyzerMaxInstances: "1.5" }, /max-instances/u],
   [{ rustAnalyzerMaxInstances: "-1" }, /max-instances/u],
   [{ rustAnalyzerIdleMinutes: "0" }, /rust-analyzer\.idle-timeout/u],
+  [{ typescriptMaxInstances: "many" }, /typescript\.max-instances/u],
   [{ lowMemoryGigabytes: "lots" }, /low-memory-threshold/u],
   [{ restartMemoryGigabytes: "-2" }, /restart-above-memory/u],
 ])("rejects %j", (values, message) => {
@@ -48,6 +73,7 @@ test.each([
     lspServerLimits({
       rustAnalyzerMaxInstances: "",
       rustAnalyzerIdleMinutes: "",
+      typescriptMaxInstances: "",
       lowMemoryGigabytes: "",
       restartMemoryGigabytes: "",
       ...values,

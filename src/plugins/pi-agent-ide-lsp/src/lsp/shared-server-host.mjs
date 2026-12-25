@@ -56,7 +56,9 @@ import {
  * Limits the sessions' settings put on this machine's language servers.
  * @typedef {object} HostLimits
  * @property {number} [maxInstances] Servers of this class that may run at once; 0 or absent is no limit.
- * @property {number} waitMs How long to wait for a free slot.
+ * @property {string} [setting] The setting behind `maxInstances`.
+ * @property {number} waitMs How long to wait for a free slot; 0 answers at once.
+ * @property {number} [evictIdleMs] How long a peer must be unused to be evicted for this attach.
  * @property {number} lowAvailableBytes Idle servers stop below this much available memory; 0 is off.
  * @property {number} restartRssBytes A server above this much memory is restarted; 0 is off.
  * @property {number} [monitorMs] How often memory is checked; tests shorten it.
@@ -181,7 +183,7 @@ let lastRss;
  * @type {Set<net.Socket>}
  */
 const attaching = new Set();
-/** @type {unknown} */
+/** @type {{ class: string; maxInstances: number; roots: string[] } | undefined} */
 let slotWait;
 const directory = path.dirname(logPath);
 const registrationPath = path.join(directory, `${key}.host`);
@@ -283,16 +285,34 @@ async function accept(socket) {
   serverRoot = attach.cwd;
   limits = attach.limits ?? limits;
   let started;
+  // While another attach waits for a slot, one that may not wait gets its answer now.
+  if (slotWait !== undefined && attach.limits?.waitMs === 0) {
+    const error = limitError(attach, slotWait.roots, 0);
+    socket.end(`${JSON.stringify({ error: error.message, code: SHARED_SERVER_LIMIT })}\n`);
+    return;
+  }
   attaching.add(socket);
   if (slotWait !== undefined) socket.write(`${JSON.stringify({ waiting: slotWait })}\n`);
   try {
-    started = await (server ??= startAdmitted(attach));
+    for (;;) {
+      const pending = (server ??= startAdmitted(attach));
+      try {
+        started = await pending;
+        break;
+      } catch (error) {
+        const { code, waitMs } = /** @type {{ code?: unknown; waitMs?: number }} */ (error);
+        if (code !== SHARED_SERVER_LIMIT) throw error;
+        // Nothing started: let the next attach try again.
+        if (server === pending) server = undefined;
+        // The attempt this attach joined did not wait for a slot, and this attach may.
+        if (waitMs !== 0 || !attach.limits?.waitMs) throw error;
+      }
+    }
     running = started;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof Error && "code" in error && error.code === SHARED_SERVER_LIMIT) {
-      // Nothing started: let the next attach try again, and stop when nobody attaches.
-      server = undefined;
+      // Stop when nobody attaches again.
       if (sessions.size === 0) {
         clearTimeout(stopTimer);
         stopTimer = setTimeout(() => void stop(), NO_SESSION_TIMEOUT_MS);
@@ -392,7 +412,7 @@ async function admit(attach) {
         const peers = (await listPeers()).filter(
           (peer) => peer.class === attach.serverClass && peer.admitted,
         );
-        const next = admissionDecision(peers, maxInstances);
+        const next = admissionDecision(peers, maxInstances, attach.limits?.evictIdleMs);
         if (next.action === "start") {
           admitted = true;
           await writeRegistration();
@@ -405,7 +425,8 @@ async function admit(attach) {
         await new Promise((resolve) => setTimeout(resolve, 100));
         continue;
       }
-      if (slotWait === undefined) {
+      // An attach that does not wait must not look like one that does.
+      if (slotWait === undefined && waitMs > 0) {
         slotWait = {
           class: attach.serverClass,
           maxInstances,
@@ -416,11 +437,11 @@ async function admit(attach) {
       }
       if (Date.now() >= deadline) {
         const seconds = Math.round((Date.now() - started) / 1000);
-        throw Object.assign(
-          new Error(
-            `[lsp] ${attach.serverClass}: waited ${seconds} s for a free slot. This machine runs at most ${maxInstances} ${attach.serverClass} instances and all of them are busy${decision.peers.length ? ` (${decision.peers.map((peer) => peer.root).join(", ")})` : ""}. Try again shortly, or raise the maximum in the IDE settings.`,
-          ),
-          { code: SHARED_SERVER_LIMIT },
+        throw limitError(
+          attach,
+          decision.peers.map((peer) => peer.root),
+          waitMs,
+          seconds,
         );
       }
       await new Promise((resolve) => setTimeout(resolve, SLOT_POLL_MS));
@@ -428,6 +449,24 @@ async function admit(attach) {
   } finally {
     slotWait = undefined;
   }
+}
+
+/**
+ * The answer to an attach that got no slot.
+ * @param {AttachRequest} attach
+ * @param {readonly string[]} roots Workspaces of the servers that hold the slots.
+ * @param {number} waitMs How long the attach was allowed to wait.
+ * @param {number} [seconds] How long it waited.
+ */
+function limitError(attach, roots, waitMs, seconds = 0) {
+  const max = attach.limits?.maxInstances ?? 0;
+  const setting = attach.limits?.setting ?? "the maximum in the IDE settings";
+  const holders = roots.length > 0 ? ` (${roots.join(", ")})` : "";
+  const message =
+    waitMs === 0
+      ? `[lsp] ${attach.serverClass} not started: all ${max} slots of ${setting} are in use${holders}.`
+      : `[lsp] ${attach.serverClass}: waited ${seconds} s for a free slot. This machine runs at most ${max} ${attach.serverClass} instances and all of them are busy${holders}. Try again shortly, or raise ${setting}.`;
+  return Object.assign(new Error(message), { code: SHARED_SERVER_LIMIT, waitMs });
 }
 
 /**
@@ -484,6 +523,7 @@ function ownStatus() {
     running: running !== undefined && !stopping,
     busy: isBusy(),
     lastActiveAt,
+    ...(limits.pressureIdleMs !== undefined && { pressureIdleMs: limits.pressureIdleMs }),
     pid: process.pid,
     socketPath,
     ...(lastRss !== undefined && { rssBytes: lastRss }),
@@ -639,8 +679,7 @@ async function monitorServer() {
     if (!belowAvailableMemory(availableBytes, limits.lowAvailableBytes)) return;
     const statuses = [ownStatus(), ...(await listPeers())];
     // eslint-disable-next-line typescript/no-unnecessary-condition -- a stop can happen while awaiting
-    if (stopping || isBusy() || !isPressureVictim(key, statuses, Date.now(), limits.pressureIdleMs))
-      return;
+    if (stopping || isBusy() || !isPressureVictim(key, statuses)) return;
     await stop(0, {
       reason: "memory-pressure",
       class: serverClass,

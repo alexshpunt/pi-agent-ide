@@ -1,3 +1,5 @@
+import { DEFAULT_TYPESCRIPT_MAX_INSTANCES } from "#src/plugins/pi-agent-ide-lsp/src/lsp/server-limits.ts";
+
 /** One user-facing Agent IDE preference rendered in the Settings UI. */
 interface AgentIdePreferenceBase {
   readonly id: string;
@@ -119,10 +121,20 @@ export const AGENT_IDE_PREFERENCES: readonly AgentIdePreference[] = [
   },
   {
     kind: "text",
+    id: "lsp.typescript.max-instances",
+    name: "TypeScript servers per machine",
+    description:
+      "Most TypeScript language servers (TypeScript, JavaScript and Vue) that run at once across all Pi sessions on this machine. A server counts as in use for the language server idle timeout after its last request. Starting another stops the least recently used one that is not in use; if all are, edit diagnostics are skipped and other requests wait briefly. Use a whole number; 0 means no limit.",
+    default: DEFAULT_TYPESCRIPT_MAX_INSTANCES,
+    group: "features",
+    placeholder: DEFAULT_TYPESCRIPT_MAX_INSTANCES,
+  },
+  {
+    kind: "text",
     id: "lsp.low-memory-threshold",
     name: "Language server low-memory threshold",
     description:
-      "Gigabytes of available system memory below which idle language servers stop, least recently used first. Use a number; 0 turns it off.",
+      "Gigabytes of available system memory below which idle language servers stop, least recently used first. A TypeScript server is not idle until it was unused for the language server idle timeout. Use a number; 0 turns it off.",
     default: "3",
     group: "features",
     placeholder: "3",

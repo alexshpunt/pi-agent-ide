@@ -118,8 +118,12 @@ export interface LspSharedServerRequest {
 export interface SharedServerLimits {
   /** Servers of this class that may run at once on the machine; absent or 0 is unlimited. */
   readonly maxInstances?: number;
-  /** How long an attach waits for a free slot when every instance is busy. */
+  /** The setting behind `maxInstances`, named to the agent when no slot is free. */
+  readonly setting?: string;
+  /** How long an attach waits for a free slot; 0 answers at once. */
   readonly waitMs: number;
+  /** How long another server must be unused to be evicted for this attach; absent is any idle one. */
+  readonly evictIdleMs?: number;
   /** Idle servers stop while less memory than this is available; 0 is off. */
   readonly lowAvailableBytes: number;
   /** A server above this resident memory is stopped and restarts on the next request; 0 is off. */

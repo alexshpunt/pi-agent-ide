@@ -264,6 +264,7 @@ export class LspManager {
         client,
         options && resolveInitializationOptions(options, project, vueRoot),
         startupSignal,
+        capability === "diagnostics",
       ),
     );
     this._clientStarts.set(clientKey, startup);
@@ -310,9 +311,18 @@ export class LspManager {
     client: LspClient | undefined,
     initOptions: Record<string, unknown> | undefined,
     signal: AbortSignal,
+    diagnostics: boolean,
   ): Promise<LspClient> {
     const executable = executableName(match.config.command);
     const limits = this._options.limits;
+    const sharedLimits =
+      limits &&
+      sharedServerLimits(limits, executable, {
+        ...(this._options.idleTimeoutMs !== undefined && {
+          idleTimeoutMs: this._options.idleTimeoutMs,
+        }),
+        diagnostics,
+      });
     // A server with its own idle total is released by the session after half of it and stopped by
     // the host after the rest, so it never stays longer than the total.
     const idleTotalMs = limits?.idleTotalMs[executable];
@@ -341,8 +351,10 @@ export class LspManager {
           onIdle: () => this._stopIdleClient(clientKey, startingClient),
         }),
         ...(idle.lingerMs !== undefined && { lingerMs: idle.lingerMs }),
-        ...(limits && { limits: sharedServerLimits(limits, executable) }),
+        ...(sharedLimits && { limits: sharedLimits }),
       });
+    // What asks for the server now decides how its attach treats a full machine.
+    startingClient.limits = sharedLimits;
 
     try {
       if (client) {

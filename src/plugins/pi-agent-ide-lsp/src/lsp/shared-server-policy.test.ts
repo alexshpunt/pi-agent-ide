@@ -76,6 +76,33 @@ test("a server used a moment ago is not stopped for memory pressure", () => {
   expect(isPressureVictim("fresh", statuses, NOW)).toBe(false);
 });
 
+test("a server inside its own in-use time does not yield to memory pressure", () => {
+  const statuses = [
+    peer("typescript", { lastActiveAt: NOW - 60_000, pressureIdleMs: 90_000 }),
+    peer("rust", { lastActiveAt: NOW - 20_000 }),
+  ];
+  expect(statuses.filter((status) => isPressureVictim(status.key, statuses, NOW))).toEqual([
+    statuses[1],
+  ]);
+  expect(isPressureVictim("typescript", statuses, NOW + 40_000)).toBe(true);
+});
+
+test("a host of an older version, whose status says no in-use time, yields after the default", () => {
+  const older = peer("older", { lastActiveAt: NOW - PRESSURE_MIN_IDLE_MS });
+  const newer = peer("newer", { lastActiveAt: NOW - 60_000, pressureIdleMs: 90_000 });
+  expect(isPressureVictim("older", [older, newer], NOW)).toBe(true);
+});
+
+test("an attach that spares recently used servers evicts only one that was unused long enough", () => {
+  const recent = peer("recent", { lastActiveAt: NOW - 30_000 });
+  const stale = peer("stale", { lastActiveAt: NOW - 100_000 });
+  expect(admissionDecision([recent], 1, 90_000, NOW)).toEqual({ action: "wait" });
+  expect(admissionDecision([recent, stale], 2, 90_000, NOW)).toMatchObject({
+    action: "evict",
+    peer: { key: "stale" },
+  });
+});
+
 test.each([
   [9 * 1024 ** 3, 8 * 1024 ** 3, true],
   [8 * 1024 ** 3, 8 * 1024 ** 3, false],
