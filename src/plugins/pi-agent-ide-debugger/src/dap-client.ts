@@ -1,5 +1,5 @@
 import spawn from "cross-spawn";
-import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
+import { logDiagnostic } from "#src/api/diagnostic-log.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
@@ -157,6 +157,9 @@ export class DapClient {
       cwd,
       env: process.env,
       stdio: ["pipe", "pipe", "pipe"],
+      // A session of its own leaves the adapter without Pi's terminal. debugpy would
+      // otherwise make the debuggee the foreground job, and Pi would stop on its next read.
+      detached: process.platform !== "win32",
     });
     const pipedChild = child as ChildProcessWithoutNullStreams;
     return new DapClient(pipedChild.stdout, pipedChild.stdin, pipedChild);

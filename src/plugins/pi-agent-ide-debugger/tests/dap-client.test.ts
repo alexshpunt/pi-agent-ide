@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import net from "node:net";
 
 import { afterEach, expect, test } from "vitest";
@@ -53,6 +54,26 @@ test("a failed owned stream write rejects the DAP request instead of waiting for
     await client.dispose();
   }
 });
+// An adapter that shares Pi's session can give the terminal to its debuggee, which stops Pi.
+test.skipIf(process.platform === "win32")(
+  "a stdio adapter runs outside the process group and terminal of its host",
+  async () => {
+    const adapter = `
+      const body = JSON.stringify({ seq: 1, type: "event", event: "pid", body: process.pid });
+      process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\\r\\n\\r\\n" + body);
+      process.stdin.resume();
+    `;
+    const client = DapClient.start(process.execPath, ["-e", adapter], process.cwd());
+    try {
+      const pid = String((await client.waitForEvent("pid", 5_000)).body);
+      // Node gives a child its own process group only together with its own session.
+      const group = execFileSync("ps", ["-o", "pgid=", "-p", pid], { encoding: "utf8" });
+      expect(group.trim()).toBe(pid);
+    } finally {
+      client.close();
+    }
+  },
+);
 const servers: net.Server[] = [];
 const clients: DapClient[] = [];
 

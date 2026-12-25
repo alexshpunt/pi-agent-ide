@@ -7,15 +7,15 @@ import {
   diagnosticStatus,
   createDiagnosticViewContent,
   resolveCodeViewPath,
-} from "pi-agent-ide/api/code-view";
-import { connectIdePlugin } from "pi-agent-ide/api/connect-plugin";
+} from "#src/api/code-view.ts";
+import { connectIdePlugin } from "#src/api/connect-plugin.ts";
 import {
   IDE_API_VERSION,
   IDE_PROTOCOL,
   type IdePlugin,
   type IdePluginApi,
   type IdeDiagnosticReadContext,
-} from "pi-agent-ide/api/plugin-protocol";
+} from "#src/api/plugin-protocol.ts";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
 import {
   READ_API_VERSION,

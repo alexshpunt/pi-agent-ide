@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Problem } from "pi-problem-report";
 import type { GuardOwner } from "./problem-reports.ts";
 import type { BuiltinExtension, BuiltinExtensionContext } from "./selection.ts";
+import { failedOnStaleManifest } from "./stale-package.ts";
 
 /**
  * Register built-ins in order. A module that throws is reported and switched off: its hooks stop
@@ -44,7 +45,9 @@ export async function registerBuiltinModules<TApi extends ExtensionAPI>(
         context: [`Module: ${module.id}`, ...(missing ? [`Missing dependency: ${missing}`] : [])],
         consequence: missing
           ? `${remaining} The pi-agent-ide installation may be incomplete. Reinstall the package and restart Pi.`
-          : `${remaining} Please report this so it can be fixed:`,
+          : failedOnStaleManifest(error)
+            ? `${remaining} A package was updated while Pi was running. Restart Pi to load this module.`
+            : `${remaining} Please report this so it can be fixed:`,
       });
     }
   }
