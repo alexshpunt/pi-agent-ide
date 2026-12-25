@@ -12,16 +12,13 @@
 - All crates of one Cargo workspace now share one rust-analyzer, started at the workspace root.
 - The built-in TypeScript and Vue language servers use less CPU and memory. They no longer install type definitions on their own, which ran `npm install` for every new server, and they run one `tsserver` instead of two. In a JavaScript project without `@types` packages, a symbol of an external package now resolves to what the project has installed.
 - A `typescript-language-server` entry of your own in `lsp-servers.json` does not get these two options. To get the same result, add `disableAutomaticTypingAcquisition: true` and `tsserver.useSyntaxServer: "never"` to its `initializationOptions`.
-- When Pi runs in a herdr-core terminal, the agent's shell commands now run as Herdr terminals. You can watch them there, type into them and stop them, and the agent is told what you did. The agent gets them back after Pi restarts or reloads.
-- In the same setup, a command on an SSH target also runs through Herdr if the Herdr on that machine supports it. If not, it uses plain SSH, and the result says that the session is not visible in Herdr.
 
 ### Added
 
-- Herdr Settings shows the Agent IDE options under Pi extensions → Agent IDE.
 - Extension authors can observe successful reads with `connectAfterReadHook` from `pi-agent-ide/api/hooks`.
 - Extension authors can write diagnostics to the log with `logDiagnostic` from `pi-agent-ide/api/diagnostic-log`.
 - Resource plugins can say why a failure happened: `metadata.providerReason` on a `ResourceError` is shown with its code.
-- Content converters can handle a file from its path without loading it into memory (`tryConvertFile`), also on an SSH target (`tryConvertRemoteFile`).
+- Content converters can now handle audio and video from the web, and a file from its path without loading it into memory (`tryConvertFile`), also on an SSH target (`tryConvertRemoteFile`). For this, Read now downloads up to 32 MiB of an `audio/*` or `video/*` web response instead of at most 4 KiB, also when no converter takes it; you then see the same preview as before.
 
 ### Changed
 
