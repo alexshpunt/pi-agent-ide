@@ -10,6 +10,13 @@ const workspaceRoots = ["packages", "src", "integrations"].map((directory) =>
 const packageRoots = collectFiles(workspaceRoots, "package.json").map((file) => path.dirname(file));
 const sourceFiles = collectSourceFiles(workspaceRoots);
 const violations: string[] = [];
+const rootName = (
+  JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { name: string }
+).name;
+const selfImport = new RegExp(
+  `(?:from\\s*|import\\s*\\(\\s*)(["'])(${rootName}(?:/[^"']*)?)\\1`,
+  "gu",
+);
 
 for (const file of sourceFiles) {
   let owner: string | undefined;
@@ -18,9 +25,20 @@ for (const file of sourceFiles) {
       owner = directory;
     }
   }
-  if (owner === undefined) continue;
+  const source = readFileSync(file, "utf8");
+  if (owner === undefined) {
+    // The root package imports itself through `#src/`. A self-import by name goes through
+    // package.json `exports`, which a long-running Pi caches, so an update followed by
+    // `/reload` can fail on a newly added subpath.
+    for (const match of source.matchAll(selfImport)) {
+      violations.push(
+        `${path.relative(root, file)} imports ${match[2]} by package name; use #src/ instead`,
+      );
+    }
+    continue;
+  }
 
-  for (const specifier of relativeSpecifiers(readFileSync(file, "utf8"))) {
+  for (const specifier of relativeSpecifiers(source)) {
     const target = path.resolve(path.dirname(file), specifier);
     if (!isWithin(target, owner)) {
       violations.push(

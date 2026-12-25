@@ -15,8 +15,8 @@ import type {
 } from "./workspace-owner.ts";
 import { JavaDebugRuntime } from "./java-runtime.ts";
 import type { VscodeDebugSession, VscodeDebugState } from "./vscode-backend.ts";
-import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
-import { sameFilePath } from "pi-agent-ide/api/path-identity";
+import { logDiagnostic } from "#src/api/diagnostic-log.ts";
+import { sameFilePath } from "#src/api/path-identity.ts";
 import {
   DapClient,
   type DapEvent,

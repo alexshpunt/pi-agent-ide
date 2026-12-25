@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -17,6 +18,18 @@ interface Entry {
 interface Redirect {
   readonly directory: string;
   readonly entry: Entry;
+}
+
+/**
+ * Name of the compiled file of a source entrypoint, derived from its path alone. A Pi process that
+ * was running during an update still has the old `exports` map, so a target it remembers must keep
+ * holding the same module: adding an entrypoint must not rename the others.
+ */
+export function releaseEntryName(repositoryRoot: string, source: string): string {
+  const relative = path.relative(repositoryRoot, source).split(path.sep).join("/");
+  const file = path.basename(source, path.extname(source));
+  const readable = file === "index" ? path.basename(path.dirname(source)) : file;
+  return `${readable}-${createHash("sha256").update(relative).digest("hex").slice(0, 10)}`;
 }
 
 /**
@@ -43,7 +56,7 @@ export async function buildReleaseRuntime(
         name:
           absolute === path.join(repositoryRoot, "src/pi-agent-ide.ts")
             ? "pi-agent-ide"
-            : `entry-${entries.size}`,
+            : releaseEntryName(repositoryRoot, absolute),
       };
       entries.set(absolute, entry);
     }

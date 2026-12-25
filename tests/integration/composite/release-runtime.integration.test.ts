@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 
@@ -173,6 +173,100 @@ describe.skipIf(installation === undefined)("installed release runtime", () => {
       expect(getToolResultText(result, "external")).toContain("external package connected");
     },
   );
+
+  test.each([
+    { change: "nothing", notices: 0, outsideWorks: true },
+    { change: "an added export", notices: 1, outsideWorks: true },
+    { change: "renamed outputs", notices: 1, outsideWorks: false },
+  ])("/reload after an update that changes $change", async ({ change, notices, outsideWorks }) => {
+    const host = await mkdtemp(path.join(directory, "update-"));
+    const installed = path.join(host, "node_modules/pi-agent-ide");
+    await cp(path.resolve(installation ?? "", "node_modules/pi-agent-ide"), installed, {
+      recursive: true,
+      dereference: true,
+    });
+    const manifestPath = path.join(installed, "package.json");
+    const shipped = await readFile(manifestPath, "utf8");
+    const next = JSON.parse(shipped) as { exports: Record<string, { default: string }> };
+    const removed: string[] = [];
+    if (change === "an added export") {
+      await writeFile(path.join(installed, "dist/added.js"), "export const added = true;\n");
+      next.exports = { "./api/added": { default: "./dist/added.js" }, ...next.exports };
+    }
+    if (change === "renamed outputs") {
+      // What releases up to 1.2.0 shipped: outputs numbered by their position in `exports`.
+      const before = JSON.parse(shipped) as typeof next;
+      for (const [index, value] of Object.values(before.exports).entries()) {
+        const numbered = path.join(installed, `dist/entry-${index}.js`);
+        await writeFile(numbered, `export * from "./${path.posix.basename(value.default)}";\n`);
+        removed.push(numbered);
+        value.default = `./dist/entry-${index}.js`;
+      }
+      await writeFile(manifestPath, JSON.stringify(before));
+    }
+
+    const outside = path.join(host, "outside.ts");
+    await writeFile(
+      outside,
+      `import { resolveToolConfigPaths } from "pi-agent-ide/api/tool-config";
+export default function (pi) {
+  pi.registerTool({
+    name: "outside_probe", label: "Outside probe", description: "Use the public API.",
+    parameters: { type: "object", properties: {} },
+    async execute(_id, _args, _signal, _onUpdate, ctx) {
+      resolveToolConfigPaths(ctx.cwd, "linters");
+      return { content: [{ type: "text", text: "outside works" }], details: {} };
+    },
+  });
+}
+`,
+    );
+    const updater = path.join(host, "updater.ts");
+    await writeFile(
+      updater,
+      `import { rmSync, writeFileSync } from "node:fs";
+export default function (pi) {
+  pi.registerCommand("package-update", {
+    description: "Update the package under this process, then reload.",
+    async handler(_args, ctx) {
+      writeFileSync(${JSON.stringify(manifestPath)}, ${JSON.stringify(JSON.stringify(next))});
+      for (const file of ${JSON.stringify(removed)}) rmSync(file);
+      await ctx.reload();
+    },
+  });
+  pi.on("resources_discover", (event) => {
+    if (event.reason === "reload") pi.sendUserMessage("Verify", { deliverAs: "followUp" });
+  });
+}
+`,
+    );
+
+    const result = await new PiIntegrationTest({
+      testName: `installed-update-reload-${change.replaceAll(" ", "-")}`,
+      piCommand: process.env.PI_COMMAND,
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd: host,
+      extensions: [path.join(installed, "dist/pi-agent-ide.js"), outside, updater],
+      isolateUserResources: true,
+      tools: ["outside_probe"],
+      transport: "rpc",
+      conversation: [
+        assistantMessage([toolCall({ id: "outside", name: "outside_probe", arguments: {} })], {
+          stopReason: "toolUse",
+        }),
+        assistantMessage([text("Done")]),
+      ],
+    }).run("/package-update");
+
+    // In RPC mode the terminal output is the JSONL protocol stream.
+    const warnings = result.terminalOutput
+      .split("\n")
+      .filter((line) => line.includes('"extension_ui_request"'))
+      .map((line) => JSON.parse(line) as { method?: string; message?: string })
+      .filter((event) => event.method === "notify" && event.message?.includes("Restart Pi"));
+    expect(warnings).toHaveLength(notices);
+    expect(getToolExecution(result, "outside").isError).toBe(!outsideWorks);
+  });
 
   test("installed runtime preserves the source tool catalog", async () => {
     const catalogs: unknown[] = [];
