@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.2.0 — 2026-12-25
+
+### Changed behavior to check when you update
+
+- A `file_search` glob that contains `/` now counts from `path`. With `path: "src"`, write `*.ts`: `src/*.ts` no longer matches. `include` and `exclude` globs of `ast_search` and `lsp_search` follow the same rule.
+- At most 4 TypeScript language servers (TypeScript, JavaScript and Vue) and 2 rust-analyzer servers now run at once on a machine, counted across all Pi sessions. Change the limits with `lsp.typescript.max-instances` and `lsp.rust-analyzer.max-instances`; `0` means no limit.
+- When a language server limit is reached and all of those servers are busy, `lsp_search` and rename wait up to 10 seconds and then fail, naming the busy projects. An edit that needs one more server is not checked: instead of diagnostics, the agent gets a message that names the setting.
+- Language servers now stop sooner. An idle server is released after 1.5 minutes instead of 10 (`lsp.idle-timeout`), and a server that sessions share can stay for the same time again. rust-analyzer stops after 5 idle minutes (`lsp.rust-analyzer.idle-timeout`).
+- Language servers can now stop to save memory. Idle ones stop when the machine has less than 3 GB of memory available (`lsp.low-memory-threshold`, not on macOS), and a server that uses more than 8 GB stops and starts again with the next request (`lsp.restart-above-memory`). `0` turns either limit off. A TypeScript server does not count as idle until `lsp.idle-timeout` has passed since its last request.
+- All crates of one Cargo workspace now share one rust-analyzer, started at the workspace root.
+- The built-in TypeScript and Vue language servers use less CPU and memory. They no longer install type definitions on their own, which ran `npm install` for every new server, and they run one `tsserver` instead of two. In a JavaScript project without `@types` packages, a symbol of an external package now resolves to what the project has installed.
+- A `typescript-language-server` entry of your own in `lsp-servers.json` does not get these two options. To get the same result, add `disableAutomaticTypingAcquisition: true` and `tsserver.useSyntaxServer: "never"` to its `initializationOptions`.
+
+### Added
+
+- Extension authors can observe successful reads with `connectAfterReadHook` from `pi-agent-ide/api/hooks`.
+- Extension authors can write diagnostics to the log with `logDiagnostic` from `pi-agent-ide/api/diagnostic-log`.
+- Resource plugins can say why a failure happened: `metadata.providerReason` on a `ResourceError` is shown with its code.
+- Content converters can now handle audio and video from the web, and a file from its path without loading it into memory (`tryConvertFile`), also on an SSH target (`tryConvertRemoteFile`). For this, Read now downloads up to 32 MiB of an `audio/*` or `video/*` web response instead of at most 4 KiB, also when no converter takes it; you then see the same preview as before.
+
+### Changed
+
+- A change to `extensions.json` that you make outside `/agent-ide-settings` now reaches a running Pi. Settings that can apply live take effect, and the status line reports the ones that wait for a reload.
+- The agent now gets the list of its running processes again after a reload or a resume, not only after compaction. For terminals it includes the elapsed time, the exit code and the last lines of output.
+- Stopping a background terminal from the process panel now keeps the session, so its output stays readable. The agent is told that you stopped it.
+- Reading and editing files on SSH targets is faster: one helper process on the target now serves many operations.
+- Paged reads of large files are faster.
+- Pi Agent IDE uses less memory: code parsers load on first use, the overview of a very large file is built in a separate process, and finished terminals no longer keep their scrollback.
+- When a module cannot load because a package is missing, the problem report names the package and suggests reinstalling Pi Agent IDE.
+- Doctor installs Delve 1.27.2 for Go debugging. The earlier 1.25.2 does not work with Go 1.26.
+
+### Fixed
+
+- Errors and debug output no longer draw over the interactive TUI, for example when a language server cannot start. While the TUI is on the screen, everything written to the console or stderr by Pi Agent IDE, other extensions or Pi itself, including Node warnings and worker output, goes to `pi-agent-ide/console.log` in the Pi agent folder instead. The log and its one previous copy stay under 1 MiB each, and `/agent-ide-doctor` shows its path. Print, JSON and RPC modes keep their output.
+- `lsp_search` over a TypeScript folder with many files outside every `tsconfig.json` no longer spends its time limit asking the language server about each of them. A query that still runs out of time returns what it found, is marked incomplete and names what it did not search. If a local TypeScript project was still loading then, its files stay open for 90 s, so the same query run again within that time goes on from there.
+- A `file_search` with a `/` in the glob found nothing when `path` lay outside the session folder, and missed files outside it when `path` was a parent. A text pattern could also match the folder names above `path`. Globs with `/` and text patterns now match local paths relative to `path`, and `.git` is skipped outside the session folder too. `include` and `exclude` globs with `/` had the same fault in `ast_search` and `lsp_search`.
+- A missing or unreadable `path` is now named. `ast_search` no longer reports a missing folder as no matches, `search` no longer fails a whole path list because of one entry, and `file_search` no longer ends with `Result adapter returned data outside its public schema`. A search that could read none of the given paths fails. One that could not read some of them returns the rest, names the others and is marked incomplete, so it offers no `all` anchor. `ast_search` now also names a file or folder it cannot read below a searched folder.
+- `lsp_search` with a folder outside the session folder as `path` failed with `No language server project for this source`. It now searches the project that the folder is in, also when `path` is relative. A folder that only holds several projects, with no project file of its own, is still refused.
+- When a resource page was too large for the output limit, its continuation skipped the part that was cut off. Read now saves the page and says how to read that part.
+- A failed debugger request now shows the reason that the debug adapter gave.
+- In RPC mode, which GUI clients use, problem reports now arrive as error notifications. Before, they showed nothing.
+
 ## 1.1.0 — 2026-11-24
 
 ### Added
