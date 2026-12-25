@@ -1,28 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- Resource plugins can say why a failure happened: `metadata.providerReason` on a `ResourceError` is shown with its code.
-
-### Changed
-
-- A TypeScript or JavaScript server is no longer stopped between two edits because the machine is low on memory: it counts as in use for `lsp.idle-timeout` (1.5 minutes) after its last request. On a machine that was low on memory, almost every edit started the server again and waited for it to load the project.
-- At most 4 TypeScript language servers now run at once on a machine, across all Pi sessions; set `lsp.typescript.max-instances` to change it, `0` for no limit. When all of them are in use, an edit in another project is not checked and does not wait: instead of TypeScript diagnostics, the agent gets a message that names the setting. An edit that finds no free rust-analyzer now says so too; before, the agent heard nothing and could take the file for clean.
-- The built-in TypeScript and Vue language servers use less CPU and memory. They no longer install type definitions on their own, which ran `npm install` for every new server, and they run one `tsserver` instead of two. In a JavaScript project without `@types` packages, a symbol of an external package now resolves to what the project has installed. A `typescript-language-server` entry of your own in `lsp-servers.json` keeps its own options.
-
-### Fixed
-
-- Errors and debug output no longer draw over the interactive TUI, for example when a language server cannot start. While the TUI is on the screen, everything written to the console or stderr by Pi Agent IDE, other extensions or Pi itself, including Node warnings and worker output, goes to `pi-agent-ide/console.log` in the Pi agent folder instead. The log and its one previous copy stay under 1 MiB each, and `/agent-ide-doctor` shows its path. Print, JSON and RPC modes keep their output.
-- `lsp_search` and other language-server operations no longer fail with `crashed — call restart()` when another session takes the server's slot halfway through them. A server that several sessions share is now stopped for another session's slot, or because the machine is low on memory, only between operations.
-- `lsp_search` over a TypeScript folder with many files outside every `tsconfig.json` no longer spends its time limit asking the language server about each of them. A query that still runs out of time returns what it found, is marked incomplete and names what it did not search. If a local TypeScript project was still loading then, its files stay open for 90 s, so the same query run again within that time goes on from there.
-- A Linear write that is refused before anything is saved, for example for an unknown state, label or issue, now reports that nothing was applied instead of an unknown effect.
-- A refused Linear write now tells the agent why, for example `Could not find state "Reviewed"`, instead of only a failure code. The reason is the Linear extension's own sentence; Linear's error text is still never shown.
-- `file_search` with a `/` in the glob found nothing when `path` lay outside the session folder, and missed files outside it when `path` was a parent. A text pattern could also match the folder names above `path`. Globs with `/` and text patterns now match local paths relative to `path`, and `.git` is skipped outside the session folder too. `include` and `exclude` globs with `/` had the same fault in `ast_search` and `lsp_search`, which now match them below `path` too. A pattern that repeats the folder of `path`, such as `src/*.ts` with `path: "src"`, no longer matches: write `*.ts`.
-- A missing or unreadable `path` is now named. `ast_search` no longer reports a missing folder as no matches, `search` no longer fails a whole path list because of one entry, and `file_search` no longer ends with `Result adapter returned data outside its public schema`. A search that could read none of the given paths fails. One that could not read some of them returns the rest, names the others and is marked incomplete, so it offers no `all` anchor. `ast_search` now also names a file or folder it cannot read below a searched folder.
-- `lsp_search` with a folder outside the session folder as `path` failed with `No language server project for this source`. It now searches the project that the folder is in, also when `path` is relative. A folder that only holds several projects, with no project file of its own, is still refused.
-
 ## 1.1.0 — 2026-11-24
 
 ### Added
