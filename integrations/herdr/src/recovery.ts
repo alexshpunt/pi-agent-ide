@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 import { hiddenNotice } from "./hidden-notice.ts";
 import { branchState, stringArray } from "./checkpoint-secondary.ts";
 import {
@@ -436,7 +437,7 @@ export function registerRecovery(
     reportedError = true;
     const detail = error instanceof Error ? error.message : String(error);
     if (ctx.hasUI) ctx.ui.notify(`Herdr recovery is unavailable: ${detail}`, "warning");
-    else console.error(`Herdr recovery is unavailable: ${detail}`);
+    else logDiagnostic(`Herdr recovery is unavailable: ${detail}`);
   };
   const schedule = (ctx: ExtensionContext, epoch: number) => {
     timer = setTimeout(() => {

@@ -121,6 +121,10 @@
       "types": "./src/api/settings.ts",
       "default": "./src/api/settings.ts"
     },
+    "./api/diagnostic-log": {
+      "types": "./src/api/diagnostic-log.ts",
+      "default": "./src/api/diagnostic-log.ts"
+    },
     "./api/approval": {
       "types": "./src/api/approval.ts",
       "default": "./src/api/approval.ts"

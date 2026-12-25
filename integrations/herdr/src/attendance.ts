@@ -7,6 +7,7 @@ import {
   WORKING_DOCUMENT_LABEL,
 } from "./core-rpc.ts";
 import type { HerdrService } from "./service.ts";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import { workingDocumentLine } from "./stop-notice.ts";
 import { renderTimeline, type Inspection } from "./timeline.ts";
@@ -107,7 +108,7 @@ const retryableFailure = (error: unknown): boolean =>
 export function registerAttendance(
   pi: ExtensionAPI,
   service: HerdrService,
-  log: (line: string) => void = (line) => console.error(line),
+  log: (line: string) => void = logDiagnostic,
 ): AttendanceController {
   const state: AttendanceState = { withUser: false };
   let context: ExtensionContext | undefined;
@@ -157,6 +158,12 @@ export function registerAttendance(
 
   const persistWorkingDocument = (path: string) => {
     pi.appendEntry(WORKING_DOCUMENT_ENTRY, { path });
+  };
+
+  /** The owner will not get this handoff: the user, who marked the helper done, must know. */
+  const reportLost = (line: string) => {
+    log(line);
+    if (context?.hasUI) context.ui.notify(line, "warning");
   };
 
   const scheduleRetry = () => {
@@ -209,7 +216,7 @@ export function registerAttendance(
           // Delivery outcome is unknown: stop retrying and leave it for inspection.
           pending = pending.filter((entry) => entry.id !== item.id);
           pi.appendEntry(PENDING_HANDOFF_ENTRY, { id: item.id, status: "unknown" });
-          log(
+          reportLost(
             `Herdr: could not confirm delivery of the Mark as done handoff to ${item.to}; not retrying it.`,
           );
         }
@@ -349,13 +356,16 @@ export function registerAttendance(
     try {
       await deliverHandoff(owner, text);
     } catch (error) {
-      log(
-        `Herdr: could not deliver the Mark as done handoff to ${owner}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-      if (retryableFailure(error)) recordPending(owner, text);
-      else recordUnknown(owner, text);
+      const failure = `Herdr: could not deliver the Mark as done handoff to ${owner}: ${
+        error instanceof Error ? error.message : String(error)
+      }`;
+      if (retryableFailure(error)) {
+        log(failure);
+        recordPending(owner, text);
+      } else {
+        reportLost(failure);
+        recordUnknown(owner, text);
+      }
     }
   };
 

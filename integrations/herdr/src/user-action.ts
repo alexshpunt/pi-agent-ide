@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 import { oneLine } from "./timeline.ts";
 import type { HerdrService } from "./service.ts";
 
@@ -51,7 +52,7 @@ export function userActionText(name: string, { action, turn, text, address }: Us
 export function registerUserActions(
   pi: Pick<ExtensionAPI, "events">,
   service: HerdrService,
-  log: (line: string) => void = (line) => console.error(line),
+  log: (line: string) => void = logDiagnostic,
   isAttended?: () => boolean,
 ): void {
   let queue: Promise<void> = Promise.resolve();

@@ -406,6 +406,9 @@ describe("helper attendance", () => {
       owner: "herdr:workstation/t1",
       sendError: new Error("socket closed during send"),
     });
+    const notify = vi.fn();
+    const context = { hasUI: true, ui: { notify }, sessionManager: { getBranch: () => [] } };
+    await h.fire("session_start", {}, context);
     await h.fire("input", { type: "input", source: "rpc", text: "hello" });
     const token = h.labels.find((label) => label[ATTENDANCE_ID_LABEL])?.[ATTENDANCE_ID_LABEL];
     expect(token).toBeTruthy();
@@ -413,6 +416,8 @@ describe("helper attendance", () => {
     await h.controller.request(token);
     const pending = h.entries.find((entry) => entry.customType === "herdr-attendance-handoff");
     expect(pending?.data).toMatchObject({ to: "herdr:workstation/t1", status: "unknown" });
+    // The handoff is lost, so the user hears of it.
+    expect(notify).toHaveBeenCalledWith(expect.any(String), "warning");
     const branch = h.entries.map((entry) => ({
       type: "custom",
       customType: entry.customType,

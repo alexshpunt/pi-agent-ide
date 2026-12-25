@@ -6,6 +6,7 @@ import { readUnchanged, type FileGenerationReader } from "pi-agent-resource";
 import { URI } from "vscode-uri";
 
 import { configuredExecutableName } from "pi-agent-ide/api/tool-config";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 
 import { LspClient } from "./client.ts";
 import { cargoWorkspaceRoot } from "./cargo-workspace.ts";
@@ -298,7 +299,7 @@ export class LspManager {
         if (key.startsWith(`${clientKey}:`)) this._pushFingerprints.delete(key);
     }
     void client.shutdown().catch((error: unknown) => {
-      console.error(`[lsp] ${client.serverId}: idle shutdown failed:`, error);
+      logDiagnostic(`[lsp] ${client.serverId}: idle shutdown failed:`, error);
     });
   }
 

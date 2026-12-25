@@ -1,3 +1,4 @@
+import { logDiagnostic } from "#src/api/diagnostic-log.ts";
 import type {
   ActiveToolchain,
   Compiler,
@@ -131,7 +132,7 @@ async function filterActive<T extends DetectableTool>(
         active.push(tool);
       }
     } catch (error) {
-      console.error(`[pi-agent-ide] detect failed for "${tool.name}":`, error);
+      logDiagnostic(`[pi-agent-ide] detect failed for "${tool.name}":`, error);
     }
   }
 

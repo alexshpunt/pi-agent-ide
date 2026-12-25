@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- Errors and debug output no longer draw over the interactive TUI, for example when a language server cannot start. While the TUI is on the screen, everything written to the console or stderr by Pi Agent IDE, other extensions or Pi itself, including Node warnings and worker output, goes to `pi-agent-ide/console.log` in the Pi agent folder instead. The log and its one previous copy stay under 1 MiB each, and `/agent-ide-doctor` shows its path. Print, JSON and RPC modes keep their output.
 - `lsp_search` and other language-server operations no longer fail with `crashed — call restart()` when another session takes the server's slot halfway through them. A server that several sessions share is now stopped for another session's slot, or because the machine is low on memory, only between operations.
 - `lsp_search` over a TypeScript folder with many files outside every `tsconfig.json` no longer spends its time limit asking the language server about each of them. A query that still runs out of time returns what it found, is marked incomplete and names what it did not search. If a local TypeScript project was still loading then, its files stay open for 90 s, so the same query run again within that time goes on from there.
 - A Linear write that is refused before anything is saved, for example for an unknown state, label or issue, now reports that nothing was applied instead of an unknown effect.

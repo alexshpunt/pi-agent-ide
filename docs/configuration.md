@@ -168,6 +168,14 @@ In RPC mode, which GUI clients use, Pi draws no panels. Each problem is then sen
 
 Turning the panel off does not change error handling: a module that fails to load is still skipped while the other modules load, and a component that fails to draw still shows a one-line notice instead of ending Pi. Pi's crash log is read from `crashes.json` in the agent directory; the crashes already offered are recorded in `problem-report/pi-agent-ide.json` there.
 
+## Console output and the log
+
+Text written to the terminal behind the back of the interactive TUI lands over its screen. While the TUI is on the screen, Pi Agent IDE therefore writes every `console` method, every `process.stderr` write, Node warnings and worker output of the whole Pi process to a log file, also output of other extensions. Before the TUI starts, after it stops, while it is suspended or an external editor runs, and in print, JSON and RPC modes, output reaches the terminal as usual. Child processes that inherit the terminal and native code that writes to it directly are not caught.
+
+The log is `<PI_CODING_AGENT_DIR or ~/.pi/agent>/pi-agent-ide/console.log`; `/agent-ide-doctor` prints its path. Each entry starts with its time and process ID. At 1 MiB the file moves to `console.log.1`, which replaces the older copy. Set `PI_DEBUG_DAP_TRACE=1` to add debug adapter traces to the log.
+
+Extensions that build on Pi Agent IDE report their own diagnostics with `logDiagnostic` from `pi-agent-ide/api/diagnostic-log`: it writes to the log, and also to stderr when no TUI is on the screen.
+
 ## Search timeout
 
 The `search` tool has a 30-second deadline by default. This includes resolving the scope and formatting results. On timeout, the tool cancels the active resolver and reports the target and elapsed limit. If the search has confirmed matches, it can return them as an incomplete result without editable selections.

@@ -8,6 +8,7 @@ import {
   configuredExecutableName,
   createConfiguredProcessEnvironment,
 } from "pi-agent-ide/api/tool-config";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 import {
   createMessageConnection,
   CancellationTokenSource,
@@ -522,7 +523,7 @@ export class LspClient {
       const code = "code" in error ? (error as { code?: unknown }).code : undefined;
 
       if (code !== "ENOENT") {
-        console.error(`[lsp] ${this.serverId}: spawn failed:`, error);
+        logDiagnostic(`[lsp] ${this.serverId}: spawn failed:`, error);
       }
 
       this._crashed = true;
@@ -578,20 +579,20 @@ export class LspClient {
         this._initialized = false;
         void this._closeFileWatchers();
         connection.dispose();
-        console.error(`[lsp] ${this.serverId}: transport write failed:`, error);
+        logDiagnostic(`[lsp] ${this.serverId}: transport write failed:`, error);
       }),
     );
     this._connection = connection;
 
     this._connection.onError((error) => {
-      console.error(`[lsp] ${this.serverId}: connection error:`, error);
+      logDiagnostic(`[lsp] ${this.serverId}: connection error:`, error);
     });
 
     const changed = (change: { uri: string; type: 1 | 2 | 3 }) => {
       this._sendNotification("workspace/didChangeWatchedFiles", { changes: [change] });
     };
     const failed = (error: Error) =>
-      console.error(`[lsp] ${this.serverId}: file watcher failed:`, error);
+      logDiagnostic(`[lsp] ${this.serverId}: file watcher failed:`, error);
     // A shared host watches files for its server itself.
     this._fileWatchers = this._ownerTransport
       ? this._ownerTransport.fileWatchers?.(this.rootUri, changed, failed)
@@ -1039,7 +1040,7 @@ export class LspClient {
       this._initialized = false;
       void this._closeFileWatchers();
       connection.dispose();
-      console.error(`[lsp] ${this.serverId}: notification ${method} failed:`, error);
+      logDiagnostic(`[lsp] ${this.serverId}: notification ${method} failed:`, error);
     });
   }
 
@@ -1269,7 +1270,7 @@ export class LspClient {
         .catch(() => undefined)
         .then(() => watchers.dispose());
       void this._fileWatcherCleanup.catch((error: unknown) => {
-        console.error(`[lsp] ${this.serverId}: file watcher cleanup failed:`, error);
+        logDiagnostic(`[lsp] ${this.serverId}: file watcher cleanup failed:`, error);
       });
     }
     return this._fileWatcherCleanup;

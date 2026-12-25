@@ -15,6 +15,7 @@ import type {
 } from "./workspace-owner.ts";
 import { JavaDebugRuntime } from "./java-runtime.ts";
 import type { VscodeDebugSession, VscodeDebugState } from "./vscode-backend.ts";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 import { sameFilePath } from "pi-agent-ide/api/path-identity";
 import {
   DapClient,
@@ -920,7 +921,7 @@ export class DebugSessionManager {
 
   #handleRAdapterEvent(session: DebugSession, event: DapEvent): void {
     if (process.env.PI_DEBUG_DAP_TRACE === "1") {
-      process.stderr.write(`[vscDebugger:event] ${JSON.stringify(event)}\n`);
+      logDiagnostic(`[vscDebugger:event] ${JSON.stringify(event)}`);
     }
     if (event.event !== "custom") return;
     const body = asRecord(event.body);
@@ -1436,14 +1437,12 @@ function availablePort(): Promise<number> {
 
 function traceAdapterProcess(child: ChildProcess, adapter: string): void {
   if (process.env.PI_DEBUG_DAP_TRACE !== "1") return;
-  process.stderr.write(`[${adapter}] pid=${String(child.pid)}\n`);
+  logDiagnostic(`[${adapter}] pid=${String(child.pid)}`);
   child.once("exit", (code, signal) =>
-    process.stderr.write(`[${adapter}] exit code=${String(code)} signal=${String(signal)}\n`),
+    logDiagnostic(`[${adapter}] exit code=${String(code)} signal=${String(signal)}`),
   );
   for (const stream of [child.stdout, child.stderr]) {
-    stream?.on("data", (chunk: Buffer) =>
-      process.stderr.write(`[${adapter}] ${chunk.toString("utf8")}`),
-    );
+    stream?.on("data", (chunk: Buffer) => logDiagnostic(`[${adapter}] ${chunk.toString("utf8")}`));
   }
 }
 

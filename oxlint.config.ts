@@ -72,6 +72,7 @@ export default defineConfig({
     "ts-slop/no-sort-for-extremum": "error",
     "ts-slop/no-string-concat-in-reduce": "error",
     "repo/no-parent-paths": "error",
+    "repo/no-terminal-output": "error",
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
     "typescript/return-await": ["error", "error-handling-correctness-only"],
@@ -80,6 +81,32 @@ export default defineConfig({
     "eslint/no-useless-assignment": "error",
   },
   overrides: [
+    {
+      // Programs whose terminal output is their interface or protocol, and code that no Pi TUI runs.
+      files: [
+        "scripts/**",
+        "benchmarks/**",
+        "tests/**",
+        "tools/**",
+        "**/scripts/**",
+        "**/benchmarks/**",
+        "**/test/**",
+        "**/tests/**",
+        "**/*.test.ts",
+        // Command-line programs.
+        "integrations/agent-data/bin/**",
+        "integrations/herdr/src/reload-all-cli.ts",
+        "integrations/linear/packages/linear-axi/src/bin.ts",
+        // Standalone services and protocol workers.
+        "integrations/github/src/broker/**",
+        "src/backend/web-browser-worker.mjs",
+        "src/plugins/pi-agent-ide-ast/src/ast/isolated-overflow.ts",
+        "src/plugins/pi-agent-ide-lsp/src/lsp/shared-server-host.mjs",
+        // The guard itself.
+        "src/api/diagnostic-log.ts",
+      ],
+      rules: { "repo/no-terminal-output": "off" },
+    },
     {
       // Plain JavaScript that the Herdr settings host runs outside Pi; it has no TypeScript types to check.
       files: ["src/composite/herdr-settings/adapter.mjs"],

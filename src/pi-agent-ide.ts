@@ -1,3 +1,4 @@
+import { installConsoleGuard } from "#src/api/diagnostic-log.ts";
 import { BUILTIN_EXTENSIONS } from "#src/composite/builtin-extensions.ts";
 import {
   configuredFeatureFlags,
@@ -46,6 +47,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 Registers the configured built-ins as one Pi Agent IDE extension.
 */
 export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Promise<void> {
+  // Before anything else: a later failure of this factory must not draw over the TUI either.
+  installConsoleGuard();
   assertSupportedHost(VERSION);
   const configPaths = resolvePiAgentIdeExtensionsConfigPaths();
   const config = await readPiAgentIdeExtensionsConfig(configPaths);
