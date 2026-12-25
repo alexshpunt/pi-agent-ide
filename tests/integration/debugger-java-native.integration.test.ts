@@ -149,6 +149,50 @@ test.runIf(enabled)(
 );
 
 test.runIf(enabled)(
+  "a Java program that outlives the stop wait stays running until it reaches its breakpoint",
+  async () => {
+    // The program waits for a file, so it passes the debugger's wait on purpose.
+    const { cwd, source } = await fixture(
+      'public class Main {\n  public static void main(String[] args) throws Exception {\n    while (!java.nio.file.Files.exists(java.nio.file.Path.of("go"))) Thread.sleep(100);\n    System.out.println(42);\n  }\n}\n',
+    );
+    const manager = new DebugSessionManager();
+    const session = manager.create({
+      adapter: "java",
+      program: source,
+      sourceFile: source,
+      cwd,
+      args: [],
+      mainClass: "Main",
+    });
+    try {
+      await manager.addBreakpoint(manager.sourceResource(session), 4);
+      await manager.start(session);
+      expect(session.status).toBe("running");
+      const pids = session.javaRuntime?.processIds ?? [];
+      for (const pid of pids) expect(() => process.kill(pid, 0)).not.toThrow();
+
+      await writeFile(path.join(cwd, "go"), "");
+      await expect
+        .poll(
+          async () => {
+            await manager.refresh(session);
+            return session.status;
+          },
+          { timeout: 10_000 },
+        )
+        .toBe("stopped");
+      expect(session.stop?.frame?.line).toBe(4);
+      await manager.dispose();
+      expectGone(pids);
+    } finally {
+      await manager.dispose();
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+  90_000,
+);
+
+test.runIf(enabled)(
   "Java cancellation stops an owned server even before DAP is ready",
   async () => {
     const runtime = new JavaDebugRuntime();
