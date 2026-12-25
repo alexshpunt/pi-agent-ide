@@ -118,6 +118,8 @@ export interface DebugSession {
   readonly ownerKey?: string;
   remote?: { readonly target: string; readonly pid: number; readonly identity?: string };
   status: DebugSessionStatus;
+  /** Set when a read found the adapter gone and ended the session for that reason. */
+  adapterEnded?: boolean;
   /** DebugMCP controller; native DAP fields stay unused for these sessions. */
   vscode?: VscodeDebugSession;
   client?: DapClient;
@@ -634,6 +636,7 @@ export class DebugSessionManager {
       session.targetReady = undefined;
       session.resolveTargetReady = undefined;
       session.status = "configured";
+      session.adapterEnded = undefined;
       this.#notify(session);
       throw error;
     }
@@ -657,10 +660,13 @@ export class DebugSessionManager {
     if (session.status === "terminated") return;
     // Events that arrive after a wait ran out mean what they would have meant during it.
     for (;;) {
+      // A stop cannot be inspected once the adapter is gone; only the end of the program still counts.
       const event = session.client.takeEvent(
-        session.status === "running" ? RUN_EVENTS : ["terminated", "exited"],
+        session.status === "running" && !session.client.closed
+          ? RUN_EVENTS
+          : ["terminated", "exited"],
       );
-      if (event === undefined) return;
+      if (event === undefined) break;
       await this.#handleRunEvent(session, event);
       // The handler changes the status; read it through the snapshot so it is not narrowed.
       if (this.snapshot(session).status === "terminated") {
@@ -668,6 +674,12 @@ export class DebugSessionManager {
         return;
       }
     }
+    if (!session.client.closed) return;
+    session.status = "terminated";
+    session.stop = undefined;
+    session.adapterEnded = true;
+    this.#notify(session);
+    await session.javaRuntime?.close();
   }
   /** Continue or step and wait for the next observable execution state. */
   async command(
@@ -1380,7 +1392,12 @@ export function renderDebugSession(session: DebugSession): string {
   ];
   if (session.status === "running") {
     lines.push(
-      `Not stopped yet: read ${session.source} to check again, or delete it to end the program.`,
+      `The program is still running: read ${session.source} to check for a stop, or delete it to end the program.`,
+    );
+  }
+  if (session.status === "terminated" && session.adapterEnded === true) {
+    lines.push(
+      "The debug adapter ended, so the session cannot continue. The program may still be running.",
     );
   }
   if (session.breakpoints.size > 0) {

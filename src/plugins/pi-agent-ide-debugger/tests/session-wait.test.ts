@@ -176,6 +176,42 @@ test("a read handles a late source load as the wait would", async () => {
   await manager.dispose();
 });
 
+test("a read ends a running session whose adapter was lost", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const adapter = fakeAdapter();
+  const { manager, session } = sessionWith(adapter);
+  await runPastTheWait(adapter, "configurationDone", () => manager.start(session));
+
+  // A stop reported just before the loss cannot be inspected any more.
+  adapter.emit("stopped", { threadId: 1, reason: "breakpoint" });
+  await delivered();
+  adapter.disconnect();
+  await delivered();
+  await manager.refresh(session);
+
+  expect(session).toMatchObject({ status: "terminated", adapterEnded: true });
+  expect(manager.snapshot(session).stop).toBeUndefined();
+  await manager.delete(session.source);
+  expect(manager.get(session.source)).toBeUndefined();
+});
+
+test("a program that ended before the adapter was lost is not blamed on the adapter", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const adapter = fakeAdapter();
+  const { manager, session } = sessionWith(adapter);
+  await runPastTheWait(adapter, "configurationDone", () => manager.start(session));
+
+  adapter.emit("terminated");
+  await delivered();
+  adapter.disconnect();
+  await delivered();
+  await manager.refresh(session);
+
+  expect(session.status).toBe("terminated");
+  expect(session.adapterEnded).not.toBe(true);
+  await manager.dispose();
+});
+
 test("a lost adapter during the wait still fails the start", async () => {
   const adapter = fakeAdapter();
   const { manager, session } = sessionWith(adapter);

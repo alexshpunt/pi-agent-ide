@@ -258,6 +258,11 @@ export class DapClient {
     return response;
   }
 
+  /** Whether the connection to the adapter is gone; no further event can arrive. */
+  get closed(): boolean {
+    return this.#closedError !== undefined;
+  }
+
   /** Check buffered events without taking them away from debugger control flow. */
   hasEvent(events: readonly string[]): boolean {
     return this.#events.some((event) => events.includes(event.event));
