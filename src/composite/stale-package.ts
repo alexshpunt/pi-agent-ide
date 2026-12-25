@@ -1,8 +1,9 @@
 /**
  * Detects a package that changed on disk while this Pi process kept running.
  *
- * Node and Pi's extension loader cache every `package.json` for the life of the process, so after
- * an update and `/reload` an import by package name can still follow the old `exports` map.
+ * Node keeps each `package.json` it has read until the process ends, and Pi's extension loader
+ * keeps the files it has already resolved. After an update and `/reload`, an import by package
+ * name can therefore still follow the old `exports` map.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -69,8 +70,7 @@ export function failedOnStaleManifest(error: unknown): boolean {
 /**
  * A `session_start` handler that says once that Pi needs a restart if, after extensions were
  * loaded again in a running process, this package's public imports no longer lead to the installed
- * files. A started process is skipped: it cannot be stale, and resolving here would cache a
- * manifest that nothing else read.
+ * files. A started process is skipped: it cannot be stale yet.
  */
 export function staleReloadNotice(
   resolve: ResolveSpecifier | undefined = processResolve(),

@@ -4,8 +4,9 @@
 
 ### Fixed
 
-- A `/reload` after you update Pi Agent IDE in a running Pi no longer switches the debugger or diagnostics off in a source checkout, and an update no longer moves the files that other extensions already loaded.
-- When an update in a running Pi still needs a restart, Pi Agent IDE now says so after `/reload` instead of letting extensions that use it disappear without a word. This includes the update to this release, if other extensions were using Pi Agent IDE.
+- After you update Pi Agent IDE while Pi is running, `/reload` now keeps extensions that use it, such as Computer Use, working. Before, they could disappear or fail to load until you restarted Pi.
+- In a source checkout, `/reload` after an update no longer switches the debugger or diagnostics off.
+- When such an update still needs a restart, Pi Agent IDE now says so after `/reload`.
 
 ## 1.2.0 — 2026-12-25
 
