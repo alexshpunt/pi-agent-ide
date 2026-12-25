@@ -13,12 +13,12 @@ const enabled = process.env.PI_DEBUGGER_JVM_LANGUAGE === "java";
 const sourceText =
   'public class Main {\n  public static void main(String[] args) {\n    int subtotal = 12 + 30;\n    int result = subtotal + 1;\n    System.out.println(result);\n  }\n  static { try { java.nio.file.Files.writeString(java.nio.file.Path.of("executed"), "ran"); } catch (java.io.IOException e) { throw new RuntimeException(e); } }\n}\n';
 
-async function fixture(): Promise<{ cwd: string; source: string }> {
+async function fixture(text = sourceText): Promise<{ cwd: string; source: string }> {
   const cwd = await mkdtemp(path.join(tmpdir(), "pi java lifecycle "));
   const source = path.join(cwd, "src/main/java/Main.java");
   await mkdir(path.dirname(source), { recursive: true });
   await mkdir(path.join(cwd, "build/classes/java/main"), { recursive: true });
-  await writeFile(source, sourceText);
+  await writeFile(source, text);
   await execute(
     process.env.PI_JAVAC_PATH ?? "javac",
     ["-g", "-d", "build/classes/java/main", "src/main/java/Main.java"],
