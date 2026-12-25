@@ -14,7 +14,7 @@ const rootName = (
   JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { name: string }
 ).name;
 const selfImport = new RegExp(
-  `(?:from\\s*|import\\s*\\(\\s*)(["'])(${rootName}(?:/[^"']*)?)\\1`,
+  `(?:from\\s*|import\\s*(?:\\(\\s*)?)(["'])(${rootName}(?:/[^"']*)?)\\1`,
   "gu",
 );
 
