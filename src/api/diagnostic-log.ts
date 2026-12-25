@@ -45,6 +45,8 @@ interface GuardState {
   impl: typeof implementation;
   /** The newest wrapper of each console method and of `stderr.write`. */
   wrappers: Map<string, unknown>;
+  /** What each of them was before the first wrap. */
+  originals: Map<string, unknown>;
   probing: boolean;
   reached: boolean;
   onWorker?: (worker: Worker) => void;
@@ -176,7 +178,10 @@ function wrapConsole(state: GuardState, name: ConsoleName, target: "stdout" | "s
   const methods = console as Record<ConsoleName, ConsoleMethod>;
   const current = methods[name];
   if (state.wrappers.get(name) === current) return;
-  if (state.wrappers.has(name) && reaches(state, console, current)) return;
+  // A restored original needs no probe, which would print an empty line through it.
+  const restored = state.originals.get(name) === current;
+  if (state.wrappers.has(name) && !restored && reaches(state, console, current)) return;
+  if (!state.originals.has(name)) state.originals.set(name, current);
   const wrapper: ConsoleMethod = (...values) => {
     if (state.probing) {
       state.reached = true;
@@ -220,6 +225,7 @@ export function installConsoleGuard(): void {
   const initial: GuardState = {
     impl: implementation,
     wrappers: new Map(),
+    originals: new Map(),
     probing: false,
     reached: false,
   };

@@ -1,5 +1,7 @@
 import path from "node:path";
 
+import { diagnosticLogPath } from "#src/api/diagnostic-log.ts";
+
 import { runContributedChecks, runContributedSetupChecks } from "./core.ts";
 import { discoverRecipeCandidates, selectSuggestedRecipes } from "./discovery.ts";
 import { collectProjectFiles, detectProjectLanguages } from "./inventory.ts";
@@ -206,6 +208,9 @@ export function formatDoctorReport(run: DoctorRun): string {
 
     lines.push("");
   }
+
+  // Console and stderr output goes there while the TUI is on the screen.
+  lines.push(`Diagnostic log: ${diagnosticLogPath()}`);
 
   return lines.join("\n").trimEnd();
 }
