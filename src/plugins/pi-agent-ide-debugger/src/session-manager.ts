@@ -598,6 +598,8 @@ export class DebugSessionManager {
       }
       return session;
     } catch (error) {
+      // A program that is already launched outlives its adapter unless the adapter ends it first.
+      await disconnectDebuggee(session);
       await Promise.all(
         (session.clients ?? [client]).map((activeClient) => activeClient.dispose()),
       );
@@ -755,9 +757,7 @@ export class DebugSessionManager {
     // A closed VS Code window must not keep the Pi session alive.
     await session.vscode?.close(signal).catch(() => {});
     if (session.client !== undefined) {
-      await (session.controlClient ?? session.client)
-        .request("disconnect", { terminateDebuggee: true }, { signal, timeoutMs: 500 })
-        .catch(() => {});
+      await disconnectDebuggee(session, signal);
       await Promise.all((session.clients ?? [session.client]).map((client) => client.dispose()));
     }
     await session.javaRuntime?.close();
@@ -1543,6 +1543,13 @@ async function removeAdapterTemporaryDirectory(session: DebugSession): Promise<v
     retryDelay: 100,
   });
   session.adapterTemporaryDirectory = undefined;
+}
+
+/** Ask the adapter to end the program it started; an adapter that does not answer is left to disposal. */
+async function disconnectDebuggee(session: DebugSession, signal?: AbortSignal): Promise<void> {
+  await (session.controlClient ?? session.client)
+    ?.request("disconnect", { terminateDebuggee: true }, { signal, timeoutMs: 500 })
+    .catch(() => {});
 }
 
 async function terminateOwnedAdapterProcess(child: ChildProcess | undefined): Promise<void> {

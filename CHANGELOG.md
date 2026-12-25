@@ -8,6 +8,7 @@
 - After you update Pi Agent IDE while Pi is running, `/reload` now keeps extensions that use it, such as Computer Use, working. Before, they could disappear or fail to load until you restarted Pi.
 - In a source checkout, `/reload` after an update no longer switches the debugger or diagnostics off.
 - When such an update still needs a restart, Pi Agent IDE now says so after `/reload`.
+- When a debug session fails to start, such as with `lldb-dap` on a program that runs without reaching a breakpoint, the program no longer keeps running in the background.
 
 ## 1.2.0 — 2026-12-25
 
