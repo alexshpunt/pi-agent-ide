@@ -138,6 +138,24 @@ describe("console guard", () => {
     expect(result.log).not.toContain("plain-");
   });
 
+  it("does not open stdin for a diagnostic to a stream that is no terminal", () => {
+    const result = run(`
+      Object.defineProperty(process.stderr, "isTTY", { value: false, configurable: true });
+      let opened = 0;
+      const stdin = Object.getOwnPropertyDescriptor(process, "stdin");
+      Object.defineProperty(process, "stdin", {
+        configurable: true,
+        get: () => (opened++, stdin.get.call(process)),
+      });
+      guard.installConsoleGuard();
+      console.error("plain-error");
+      guard.logDiagnostic("own-diagnostic");
+      process.stdout.write(String(opened));
+    `);
+    expect(result.stderr).toBe("plain-error\nown-diagnostic\n");
+    expect(result.stdout).toBe("0");
+  });
+
   it("survives a diagnostic written after the reader of stderr is gone", async () => {
     const script = path.join(temporary(), "closed.mjs");
     const agentDirectory = temporary();

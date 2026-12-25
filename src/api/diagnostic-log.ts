@@ -69,7 +69,9 @@ export function diagnosticLogPath(environment: NodeJS.ProcessEnv = process.env):
 /** Whether text written to `stream` now lands on a running TUI, which reads stdin in raw mode. */
 function onScreen(stream: { isTTY?: boolean }): boolean {
   try {
-    return process.stdin.isRaw && stream.isTTY === true;
+    // The stream first: reading `process.stdin` opens it, which a process without a terminal
+    // must not do for a diagnostic.
+    return stream.isTTY === true && process.stdin.isRaw;
   } catch {
     return false;
   }
