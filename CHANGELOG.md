@@ -5,6 +5,9 @@
 ### Fixed
 
 - Debugging a Python program with the native `debugpy` backend no longer takes the terminal away from Pi. On Linux and WSL, the first key pressed after the program started sent Pi to the background, and after `fg` Enter no longer submitted prompts; when Pi was started directly by the terminal, it exited. macOS is expected to have had the same problem.
+- After you update Pi Agent IDE while Pi is running, `/reload` now keeps extensions that use it, such as Computer Use, working. Before, they could disappear or fail to load until you restarted Pi.
+- In a source checkout, `/reload` after an update no longer switches the debugger or diagnostics off.
+- When such an update still needs a restart, Pi Agent IDE now says so after `/reload`.
 
 ## 1.2.0 — 2026-12-25
 

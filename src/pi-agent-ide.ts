@@ -38,6 +38,7 @@ import { createLiveFeatureFlag, IDE_FEATURE_FLAGS_CHANGED } from "#src/core/live
 import { createIdeProblemReports } from "#src/composite/problem-reports.ts";
 import { saveModuleChoices } from "#src/composite/module-settings-store.ts";
 import { registerBuiltinModules } from "#src/composite/module-registration.ts";
+import { staleReloadNotice } from "#src/composite/stale-package.ts";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import { assertSupportedHost, hostOwnsToolLoadout } from "#src/composite/host-version.ts";
@@ -67,6 +68,7 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   });
   // Every hook registered below reports internal errors instead of ending Pi from a frame.
   const pi = problems.guard(host, { id: "core" });
+  pi.on("session_start", staleReloadNotice());
   const livePreferences: Record<string, string> = { ...config.preferences };
   for (const id of ["ui.codemode", "ui.read", "ui.search", "ui.diffs", "ui.terminal"]) {
     listenPresentationPreference(pi, id, (value) => {

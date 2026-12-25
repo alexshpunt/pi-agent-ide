@@ -1,5 +1,5 @@
 import spawn from "cross-spawn";
-import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
+import { logDiagnostic } from "#src/api/diagnostic-log.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
