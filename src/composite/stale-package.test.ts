@@ -7,12 +7,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
   failedOnStaleManifest,
+  staleReloadNotice,
   staleSubpaths,
-  warnWhenPackageChanged,
   type ResolveSpecifier,
 } from "./stale-package.ts";
-
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 let root = "";
 beforeEach(() => {
@@ -60,22 +58,12 @@ describe("staleSubpaths", () => {
   });
 });
 
-describe("warnWhenPackageChanged", () => {
+describe("staleReloadNotice", () => {
   function session(files: Record<string, string>) {
-    const handlers: ((event: { reason: string }, context: unknown) => void)[] = [];
     const notify = vi.fn();
     const resolve = vi.fn(resolver(files));
-    warnWhenPackageChanged(
-      {
-        on: (_name: string, handler: (event: { reason: string }, context: unknown) => void) =>
-          handlers.push(handler),
-      } as unknown as ExtensionAPI,
-      resolve,
-      root,
-    );
-    const start = (reason: string) => {
-      for (const handler of handlers) handler({ reason }, { ui: { notify } });
-    };
+    const handler = staleReloadNotice(resolve, root);
+    const start = (reason: "startup" | "reload") => handler({ reason }, { ui: { notify } });
     return { start, notify, resolve };
   }
 

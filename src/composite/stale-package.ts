@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { sameFilePath } from "#src/api/path-identity.ts";
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 
 /** Resolves a specifier the way this process resolves it for a module at `parent`. */
 export type ResolveSpecifier = (specifier: string, parent: string) => string;
@@ -18,6 +18,10 @@ export type ResolveSpecifier = (specifier: string, parent: string) => string;
 interface Manifest {
   readonly name?: string;
   readonly exports?: Readonly<Record<string, string | { readonly default?: string }>>;
+}
+
+interface NotifyContext {
+  readonly ui: Pick<ExtensionContext["ui"], "notify">;
 }
 
 const PACKAGE_NAME = "pi-agent-ide";
@@ -63,17 +67,17 @@ export function failedOnStaleManifest(error: unknown): boolean {
 }
 
 /**
- * After extensions are loaded again in a running process, say once that Pi needs a restart if
- * this package's public imports no longer lead to the installed files. A started process is
- * skipped: it cannot be stale, and resolving here would cache a manifest that nothing else read.
+ * A `session_start` handler that says once that Pi needs a restart if, after extensions were
+ * loaded again in a running process, this package's public imports no longer lead to the installed
+ * files. A started process is skipped: it cannot be stale, and resolving here would cache a
+ * manifest that nothing else read.
  */
-export function warnWhenPackageChanged(
-  pi: ExtensionAPI,
+export function staleReloadNotice(
   resolve: ResolveSpecifier | undefined = processResolve(),
   packageRoot: string | undefined = findPackageRoot(fileURLToPath(import.meta.url)),
-): void {
+): (event: Pick<SessionStartEvent, "reason">, context: NotifyContext) => void {
   let checked = false;
-  pi.on("session_start", (event, context) => {
+  return (event, context) => {
     if (checked || event.reason === "startup") return;
     checked = true;
     if (resolve === undefined || packageRoot === undefined) return;
@@ -82,7 +86,7 @@ export function warnWhenPackageChanged(
       "Pi Agent IDE was updated while Pi was running. Restart Pi: until then, extensions that use Pi Agent IDE may be missing.",
       "warning",
     );
-  });
+  };
 }
 
 /** Pi's extension loader supplies `import.meta.resolve` with the same caches as `import`. */
