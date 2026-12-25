@@ -1,7 +1,7 @@
 // Account → Extension keys adapter of Web Search: the Serper key and the Catbox user hash.
 //
-// Herdr Settings (the Pierdr settings host) loads this module through the "herdrCredentials" declaration in package.json
-// and calls it to show, replace and remove the two credentials. Contract: pierdr docs/settings-service/account-extensions.md.
+// Herdr Settings (the settings host) loads this module through the "herdrCredentials" declaration in package.json
+// and calls it to show, replace and remove the two credentials. The settings host owns the contract.
 // The host runs it with Node's type stripping, outside Pi: use erasable TypeScript syntax only, and never import Pi's
 // runtime or this extension's tools.
 //
@@ -127,7 +127,7 @@ async function loaded(
   sentinel: Record<string, string>,
 ): Promise<WebsearchConfig | undefined> {
   // Without a project folder the loader must not look into a stray "<cwd>/.pi": point it at a folder that has none.
-  const cwd = ctx.projectRoot ?? path.join(ctx.home, ".pierdr-no-project");
+  const cwd = ctx.projectRoot ?? path.join(ctx.home, ".no-project");
   const result = await loadWebsearchConfig({ cwd, agentDirectory: ctx.agentDir, env: sentinel });
   return result.ok ? result.config : undefined;
 }

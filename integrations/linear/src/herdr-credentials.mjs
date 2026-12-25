@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/no-unsafe-assignment, typescript/no-unsafe-call, typescript/no-unsafe-member-access, typescript/no-unsafe-argument, typescript/no-unsafe-return -- plain-JavaScript adapter loaded by the host with bare Node: its context object and AXI's JSON replies are untyped by design (the host validates every result against the contract) */
 // Herdr Account adapter for the Linear extension's named connections (contract A1, `herdrCredentials` in package.json).
-// Normative contract: pierdr docs/settings-service/account-extensions.md. The host (pierdr settings-host) loads this file on
-// the machine that owns the Pi and calls it for `account.extensions.*`.
+// The settings host owns the normative contract. It loads this file on the machine that owns the Pi and calls it for
+// `account.extensions.*`.
 //
 // Linear's named connections already have a complete writer: the AXI command line (lock, private files, identity check,
 // default handling). This adapter never opens a connection file. It runs `linear-axi auth ...` the way the extension does

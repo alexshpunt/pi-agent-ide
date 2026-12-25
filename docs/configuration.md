@@ -12,7 +12,7 @@ The UI tab contains separate presentation settings for diffs, Read, Search, and 
 
 **Show tool results from Codemode** in the UI tab controls extra Agent IDE result panels, not Codemode itself. **Off** is the default: successful IDE panels stay hidden and errors remain visible. **On** shows IDE panels using each tool's own Read, Search, terminal or diff presentation setting. Expanding shows the full retained IDE panels in either mode. Codemode's JavaScript, output and other tools are unchanged. The saved value is `preferences["ui.codemode"]`: `off` or `on`. Project overrides Global; Default removes only the selected scope's override. Reload or restart applies the saved choice.
 
-Pierdr's Herdr Settings shows the same options under Pi extensions → Agent IDE, with Global and Project scopes, a reset per row and the module merge described below. It edits the same `extensions.json` files, so a change made there appears in `/agent-ide-settings` and the reverse. While Pi runs, it watches both files: settings that apply live take effect after a change made outside the command, and the status line reports settings that wait for a reload. Options that other extensions register at run time appear only in `/agent-ide-settings`; Herdr Settings keeps them when it saves.
+Changes made outside `/agent-ide-settings`, such as an edit of `extensions.json` in an editor, also reach a running Pi. Pi watches both files: settings that apply live take effect after such a change, and the status line reports settings that wait for a reload.
 
 All user-configurable presentation and behavior preferences belong in Agent IDE settings. New options must carry a human name, explanation and default in their registration. Presentation options belong in the UI tab.
 

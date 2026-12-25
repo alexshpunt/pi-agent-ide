@@ -153,7 +153,7 @@ export async function deployEvent(
           let deployed = result(JSON.parse(response.stdout) as unknown, entry.part);
           if (
             deployed.status === "failed" &&
-            deployed.reason?.startsWith("Pierdr install is locked at ")
+            /^\S+ install is locked at /.test(deployed.reason ?? "")
           ) {
             await delay(60_000, undefined, { signal });
             response = await command(executable, [entry.part], signal);
