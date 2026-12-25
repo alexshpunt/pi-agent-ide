@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Debugging a Python program with the native `debugpy` backend no longer takes the terminal away from Pi. On Linux and WSL, the first key pressed after the program started sent Pi to the background, and after `fg` Enter no longer submitted prompts; when Pi was started directly by the terminal, it exited. macOS is expected to have had the same problem.
+
 ## 1.2.0 — 2026-12-25
 
 ### Changed behavior to check when you update
