@@ -77,8 +77,8 @@ export class DiagnosticStore {
     const absolute = resolveCodeViewPath(filePath, cwd);
     const content = await this.readText(absolute, cwd, signal);
     this.assertActive();
-    this.forgetPassingFailure(absolute, cwd);
     const state = this.ensure(absolute, content, cwd);
+    this.retryPassingFailures(state);
     if (mode === "complete") await this.waitComplete(state, signal);
     else if (mode !== "snapshot")
       await waitAtMost(Promise.all(state.jobs), this.options.readWaitMs ?? 5000);
@@ -140,7 +140,7 @@ export class DiagnosticStore {
       if (!(await this.isCurrent(state))) continue;
       const results = [...state.results.values()].filter(reachesAgent);
       const key = this.key(state.filePath, state.cwd);
-      // Fingerprint only findings: empty provider updates must not resend the same report.
+      // Fingerprint only what is delivered: empty provider updates must not resend the same report.
       const fingerprint = JSON.stringify(results);
       if (this.sent.get(key) === fingerprint) continue;
       this.sent.set(key, fingerprint);
@@ -183,14 +183,27 @@ export class DiagnosticStore {
     this.pump();
   }
 
-  /** Drop a check that failed for a passing reason, so that the next one asks again. */
-  private forgetPassingFailure(filePath: string, cwd: string): void {
-    const key = this.key(filePath, cwd);
-    const state = this.files.get(key);
-    if (!state || ![...state.results.values()].some((result) => result.transient)) return;
-    state.controller.abort();
-    this.dirty.delete(state);
-    this.files.delete(key);
+  /** Ask again the sources whose check failed for a passing reason; other results stay. */
+  private retryPassingFailures(state: FileState): void {
+    for (const source of this.sources)
+      if (state.results.get(source.id)?.transient) this.enqueue(state, source);
+  }
+
+  /** Mark the source pending and queue its check of this snapshot. */
+  private enqueue(state: FileState, source: IdeDiagnosticSource): void {
+    state.results.set(source.id, { source: source.id, status: "pending", diagnostics: [] });
+    const job = new Promise<void>((resolve) => {
+      this.queue.push(async () => {
+        try {
+          await this.check(state, source);
+        } finally {
+          resolve();
+        }
+      });
+    });
+    state.jobs.push(job);
+    // Start providers after the edit completion observer has returned.
+    queueMicrotask(() => this.pump());
   }
 
   private async readText(source: string, cwd: string, signal?: AbortSignal): Promise<string> {
@@ -242,21 +255,7 @@ export class DiagnosticStore {
         reason: "No diagnostic sources registered",
       });
     this.dirty.add(state);
-    for (const source of this.sources) {
-      state.results.set(source.id, { source: source.id, status: "pending", diagnostics: [] });
-      const job = new Promise<void>((resolve) => {
-        this.queue.push(async () => {
-          try {
-            await this.check(state, source);
-          } finally {
-            resolve();
-          }
-        });
-      });
-      state.jobs.push(job);
-    }
-    // Start providers after the edit completion observer has returned.
-    queueMicrotask(() => this.pump());
+    for (const source of this.sources) this.enqueue(state, source);
     return state;
   }
 

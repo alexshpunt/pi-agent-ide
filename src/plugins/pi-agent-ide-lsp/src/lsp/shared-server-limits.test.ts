@@ -68,11 +68,11 @@ async function start(
     rootUri: URI.file(root).toString(),
     command: [process.execPath, SERVER],
     sharedServers: sharing,
-    limits: serverLimits,
     // A finished test must not leave servers running for the default ten minutes.
     lingerMs: 300,
     ...extra,
   });
+  client.limits = serverLimits;
   clients.push(client);
   await client.start();
   if (client.pid !== null) pids.add(client.pid);

@@ -168,8 +168,6 @@ export class LspClient {
     onIdle?: () => void;
     /** How long a shared server outlives its last session; defaults to the idle timeout. */
     lingerMs?: number;
-    /** Limits the shared host enforces for this machine's servers. */
-    limits?: SharedServerLimits;
   }) {
     this.serverId = parameters.serverId;
     this.rootUri = parameters.rootUri;
@@ -189,7 +187,6 @@ export class LspClient {
     this._idleTimeoutMs = parameters.idleTimeoutMs;
     this._onIdle = parameters.onIdle;
     this._lingerMs = parameters.lingerMs;
-    this.limits = parameters.limits;
   }
 
   // ── lifecycle ──────────────────────────────────────────────────────
