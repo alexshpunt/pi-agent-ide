@@ -16,11 +16,12 @@ const PI = path.join(
   path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))),
   "cli.js",
 );
-const EXTENSION = fileURLToPath(new URL("../../src/pi-agent-ide.ts", import.meta.url));
+const EXTENSION = path.resolve("src/pi-agent-ide.ts");
 
 /**
  * Writes one line of each kind when a TUI session starts, after wrapping `console.log` over the
- * guard as another extension would. `/crash` throws outside every handler.
+ * guard as another extension would. `/crash` throws outside every handler. The warning comes from
+ * a worker, because Pi's CLI silences `process.emitWarning` on its main thread.
  */
 const PROBE = `
 import { appendFileSync } from "node:fs";
@@ -37,9 +38,8 @@ export default function probe(pi) {
       console.warn(tag + "-warn");
       console.error(new Error(tag + "-error"));
       process.stderr.write(tag + "-stderr\\n");
-      process.emitWarning(tag + "-emitted");
       const worker = new Worker(
-        "const { workerData } = require('node:worker_threads'); console.log(workerData + '-worker'); console.error(workerData + '-worker-stderr')",
+        "const { workerData } = require('node:worker_threads'); console.log(workerData + '-worker'); console.error(workerData + '-worker-stderr'); process.emitWarning(workerData + '-emitted')",
         { eval: true, workerData: tag },
       );
       worker.on("exit", () => setTimeout(() => appendFileSync(process.env.PROBE_DONE, tag + "\\n"), 200));
