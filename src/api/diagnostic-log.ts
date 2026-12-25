@@ -45,7 +45,7 @@ interface GuardState {
   impl: typeof implementation;
   /** The newest wrapper of each console method and of `stderr.write`. */
   wrappers: Map<string, unknown>;
-  /** What each of them was before the first wrap. */
+  /** What each console method was before the first wrap. */
   originals: Map<string, unknown>;
   probing: boolean;
   reached: boolean;
