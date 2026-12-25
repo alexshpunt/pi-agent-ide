@@ -222,7 +222,7 @@ function wrapStderr(state: GuardState): void {
  */
 export function installConsoleGuard(): void {
   const shared = globalThis as { [STATE]?: GuardState };
-  const state = (shared[STATE] ??= {
+  const state: GuardState = (shared[STATE] ??= {
     impl: implementation,
     wrappers: new Map(),
     originals: new Map(),
