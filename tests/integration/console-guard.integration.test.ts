@@ -30,7 +30,6 @@ import { Worker } from "node:worker_threads";
 export default function probe(pi) {
   const previous = console.log;
   console.log = (...values) => previous(...values);
-  let load = 0;
   pi.on("session_start", (event) => {
     setTimeout(() => {
       const tag = "leak-" + event.reason;
