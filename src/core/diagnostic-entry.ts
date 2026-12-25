@@ -27,7 +27,11 @@ export function diagnosticEntryGroups(
   notifications: readonly DiagnosticNotification[],
 ): DiagnosticEntryBatch[] {
   const groups = new Map<string | undefined, DiagnosticEntryData[]>();
-  for (const notification of notifications) {
+  // A file with only a failed check has nothing to show in the chat.
+  const found = notifications.filter((item) =>
+    item.results.some((result) => result.diagnostics.length > 0),
+  );
+  for (const notification of found) {
     const owner = notification.parentToolCallId;
     const files = groups.get(owner) ?? [];
     files.push(diagnosticEntryData(notification));

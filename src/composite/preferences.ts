@@ -124,7 +124,7 @@ export const AGENT_IDE_PREFERENCES: readonly AgentIdePreference[] = [
     id: "lsp.typescript.max-instances",
     name: "TypeScript servers per machine",
     description:
-      "Most TypeScript language servers (TypeScript, JavaScript and Vue) that run at once across all Pi sessions on this machine. A server counts as in use for the language server idle timeout after its last request. Starting another stops the least recently used one that is not in use; if all are, edit diagnostics are skipped and other requests wait briefly. Use a whole number; 0 means no limit.",
+      "Most TypeScript language servers (TypeScript, JavaScript and Vue) that run at once across all Pi sessions on this machine. A server counts as in use for the language server idle timeout after its last request. Starting another stops the least recently used one that is not in use; if all are, an edit gets a message instead of diagnostics and other requests wait briefly. Use a whole number; 0 means no limit.",
     default: DEFAULT_TYPESCRIPT_MAX_INSTANCES,
     group: "features",
     placeholder: DEFAULT_TYPESCRIPT_MAX_INSTANCES,

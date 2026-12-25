@@ -168,6 +168,25 @@ test.each(["ready", "snapshot", "unversioned", "unavailable"] as const)(
   },
 );
 
+test("a passing failure reaches the agent once, and the next read checks again", async () => {
+  const refused: IdeDiagnosticReport = {
+    status: "unavailable",
+    diagnostics: [],
+    reason: "no free language server",
+    transient: true,
+  };
+  let free = false;
+  const diagnose = async () => (free ? broken : refused);
+  const { store, cwd, file } = await fixture([{ id: "lsp", diagnose }]);
+  expect((await store.read(file, { cwd })).results).toEqual([{ source: "lsp", ...refused }]);
+  expect((await store.takeNotifications(cwd))[0]?.text).toContain(refused.reason);
+  expect((await store.read(file, { cwd })).results).toEqual([{ source: "lsp", ...refused }]);
+  expect(await store.takeNotifications(cwd)).toEqual([]);
+
+  free = true;
+  expect((await store.read(file, { cwd })).results).toEqual([{ source: "lsp", ...broken }]);
+});
+
 test("actual tool names survive storage and replace the registered wrapper ID", async () => {
   const report = { ...broken, source: "eslint_d" };
   const { store, cwd, file } = await fixture([{ id: "lint", diagnose: async () => report }]);
