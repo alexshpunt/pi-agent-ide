@@ -3,8 +3,8 @@ import { mkdir, open, rename, rmdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 
 /**
- * Cross-process write protocol for `extensions.json`. Herdr Settings edits the same files through the Pierdr
- * settings host, which takes `<file>.lock` (a directory) before it replaces the file; /agent-ide-settings takes the
+ * Cross-process write protocol for `extensions.json`. Herdr Settings edits the same files through the settings
+ * host, which takes `<file>.lock` (a directory) before it replaces the file; /agent-ide-settings takes the
  * same lock, so the two cannot interleave. A lock older than STALE_MS is a crashed writer's and is broken under
  * `<file>.lock.break`, so that only one waiting writer breaks it and nobody removes a lock another writer just took.
  */

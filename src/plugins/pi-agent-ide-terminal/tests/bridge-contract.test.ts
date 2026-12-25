@@ -15,9 +15,8 @@ import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shel
 /**
  * Terminal bridge v1 as the plugin implements it, against a real session manager and a real
  * socket. The broker's side of the same contract is held by pi-stereo-view's
- * test/terminal-bridge-hub.test.ts. The contract is written down in pierdr's
- * docs/background-terminals/terminal-bridge-v1.md; a change here that is not additive is a new
- * protocol version.
+ * test/terminal-bridge-hub.test.ts. A change here that is not additive is a new protocol
+ * version.
  */
 
 const REQUIRED_ITEM_FIELDS = [

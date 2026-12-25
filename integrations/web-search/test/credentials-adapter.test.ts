@@ -9,9 +9,9 @@ import { adapter, type AdapterContext } from "#src/credentials-adapter.ts";
 import { serperCredentials } from "#src/serper.ts";
 import type { JsonObject } from "#src/types.ts";
 
-// The adapter is driven by the Pierdr settings host, whose own tests (pierdr settings-host/test/credentials) cover the
-// whole conversation. These tests pin what only this extension can break: the adapter's answer to "which key is in
-// effect" must follow the loader that web_search really uses, and a write must leave the rest of the file alone.
+// The adapter is driven by the settings host, whose own tests cover the whole conversation. These tests pin what only
+// this extension can break: the adapter's answer to "which key is in effect" must follow the loader that web_search
+// really uses, and a write must leave the rest of the file alone.
 
 const directories: string[] = [];
 afterEach(async () => {

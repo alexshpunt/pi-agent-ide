@@ -1,5 +1,4 @@
-// Settings adapter for Herdr Settings (Pierdr settings service contract v1, docs/settings-service in the pierdr
-// repository).
+// Settings adapter for Herdr Settings (settings service contract v1 of the settings host).
 //
 // Only what the web_search tool reads on every call is offered. Today that is one value: `maxResults`, the number
 // of results a search returns when the agent does not ask for a number. The rest of `websearch.json` is not offered:

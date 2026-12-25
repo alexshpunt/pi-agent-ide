@@ -95,9 +95,11 @@ for (const status of ["skipped", "failed"]) {
   it(`reports ${status} with the failing part, commit, task, PR and diagnostics`, async () => {
     const dir = await mkdtemp(join(tmpdir(), "broker-dev-deploy-"));
     try {
-      const { executable } = await stub(dir, status);
+      const { executable, calls } = await stub(dir, status);
       const message = await deployEvent(event, executable, client, new AbortController().signal);
       expect(message?.status).toBe(status);
+      // One listing and one deploy: a reason other than the install lock is not retried.
+      expect((await readFile(calls, "utf8")).trim().split("\n")).toHaveLength(2);
       expect(message?.message).toContain("matched");
       for (const value of [
         "new",
@@ -168,14 +170,14 @@ it("retains every failing part and its output tail when diagnostics are large", 
     await rm(dir, { recursive: true, force: true });
   }
 });
-it("retries a transient Pierdr install lock once before reporting failure", async () => {
+it("retries a transient install lock once before reporting failure", async () => {
   const dir = await mkdtemp(join(tmpdir(), "broker-dev-deploy-"));
   const executable = join(dir, "instance");
   const calls = join(dir, "calls");
   try {
     await writeFile(
       executable,
-      `#!/usr/bin/env node\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nif (args.includes('--list')) { console.log(JSON.stringify([{part:'matched',repository:'acme/repo',checkout:'/fixture',branch:'develop'}])); } else {\n  fs.appendFileSync(${JSON.stringify(calls)}, 'call\\n');\n  const count = fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').length;\n  console.log(JSON.stringify([{part:'matched',status: count === 1 ? 'failed' : 'already-installed', from:'old', sha:'new', ...(count === 1 ? {reason:'Pierdr install is locked at /fixture'} : {})}]));\n  if (count === 1) process.exitCode = 1;\n}\n`,
+      `#!/usr/bin/env node\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nif (args.includes('--list')) { console.log(JSON.stringify([{part:'matched',repository:'acme/repo',checkout:'/fixture',branch:'develop'}])); } else {\n  fs.appendFileSync(${JSON.stringify(calls)}, 'call\\n');\n  const count = fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').length;\n  console.log(JSON.stringify([{part:'matched',status: count === 1 ? 'failed' : 'already-installed', from:'old', sha:'new', ...(count === 1 ? {reason:'Example install is locked at /fixture'} : {})}]));\n  if (count === 1) process.exitCode = 1;\n}\n`,
     );
     await chmod(executable, 0o700);
     expect(

@@ -1,4 +1,4 @@
-// Settings adapter for Herdr Settings (Pierdr settings service contract v1, docs/settings-service in the pierdr repository).
+// Settings adapter for Herdr Settings (settings service contract v1 of the settings host).
 //
 // Agent IDE keeps its options in `<agent dir>/pi-agent-ide/extensions.json` (Global) and
 // `<project>/.pi/pi-agent-ide/extensions.json` (Project), and /agent-ide-settings edits the same files. The two scopes
