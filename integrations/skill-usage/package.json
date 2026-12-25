@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "pi-agent-ide": "workspace:^1.1.0"
+    "pi-agent-ide": "workspace:^1.2.0"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.5.2",
