@@ -351,7 +351,6 @@ export class LspManager {
           onIdle: () => this._stopIdleClient(clientKey, startingClient),
         }),
         ...(idle.lingerMs !== undefined && { lingerMs: idle.lingerMs }),
-        ...(sharedLimits && { limits: sharedLimits }),
       });
     // What asks for the server now decides how its attach treats a full machine.
     startingClient.limits = sharedLimits;

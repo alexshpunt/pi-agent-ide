@@ -9,7 +9,7 @@
 ### Changed
 
 - A TypeScript or JavaScript server is no longer stopped between two edits because the machine is low on memory: it counts as in use for `lsp.idle-timeout` (1.5 minutes) after its last request. On a machine that was low on memory, almost every edit started the server again and waited for it to load the project.
-- At most 4 TypeScript language servers now run at once on a machine, across all Pi sessions; set `lsp.typescript.max-instances` to change it, `0` for no limit. When all of them are in use, an edit in another project is not checked and does not wait: instead of TypeScript diagnostics, the agent gets a message that names the setting.
+- At most 4 TypeScript language servers now run at once on a machine, across all Pi sessions; set `lsp.typescript.max-instances` to change it, `0` for no limit. When all of them are in use, an edit in another project is not checked and does not wait: instead of TypeScript diagnostics, the agent gets a message that names the setting. An edit that finds no free rust-analyzer now says so too; before, the agent heard nothing and could take the file for clean.
 - The built-in TypeScript and Vue language servers use less CPU and memory. They no longer install type definitions on their own, which ran `npm install` for every new server, and they run one `tsserver` instead of two. In a JavaScript project without `@types` packages, a symbol of an external package now resolves to what the project has installed. A `typescript-language-server` entry of your own in `lsp-servers.json` keeps its own options.
 
 ### Fixed
