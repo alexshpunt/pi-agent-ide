@@ -108,3 +108,65 @@ for (const operation of ["delete", "dispose"] as const) {
     expect(manager.list()).toEqual([]);
   });
 }
+
+test("a failed start has the adapter end the launched program before the adapter stops", async () => {
+  const readable = new PassThrough();
+  const writable = new PassThrough();
+  const startup = new AbortController();
+  const requests: { command: string; arguments?: unknown }[] = [];
+  let requestsBeforeStop: string[] = [];
+  const send = (message: {
+    readonly type: "response" | "event";
+    readonly event?: string;
+    readonly command?: string;
+    readonly request_seq?: number;
+    readonly success?: boolean;
+  }): void => {
+    const body = JSON.stringify({ seq: 0, ...message });
+    readable.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+  };
+  // An adapter whose launched program keeps running: it never reports a stop.
+  writable.on("data", (frame: Buffer) => {
+    const text = frame.toString("utf8");
+    const request = JSON.parse(text.slice(text.indexOf("\r\n\r\n") + 4)) as {
+      seq: number;
+      command: string;
+      arguments?: unknown;
+    };
+    requests.push(request);
+    send({ type: "response", request_seq: request.seq, command: request.command, success: true });
+    if (request.command === "launch") send({ type: "event", event: "initialized" });
+    if (request.command === "configurationDone")
+      setImmediate(() => startup.abort(new Error("Start interrupted")));
+  });
+  const client = DapClient.fromTransport({
+    readable,
+    writable,
+    completion: new Promise<void>(() => {}),
+    stop: async () => {
+      requestsBeforeStop = requests.map(({ command }) => command);
+    },
+  });
+  const manager = new DebugSessionManager(() => ({
+    key: "owned",
+    readText: async () => "",
+    serverPath: () => "/owned/loop",
+    resourcePath: () => "ssh://owned/owned/loop.c",
+    prepare: async () => ({ client, adapterID: "lldb-dap", request: "launch", launch: {} }),
+  }));
+  const session = manager.create({
+    adapter: "lldb-dap",
+    cwd: "ssh://owned/owned",
+    program: "ssh://owned/owned/loop",
+    args: [],
+  });
+
+  await expect(manager.start(session, startup.signal)).rejects.toThrow("Start interrupted");
+
+  expect(requestsBeforeStop).toContain("disconnect");
+  expect(requests.find(({ command }) => command === "disconnect")?.arguments).toEqual({
+    terminateDebuggee: true,
+  });
+  expect(session.status).toBe("configured");
+  await manager.dispose();
+});

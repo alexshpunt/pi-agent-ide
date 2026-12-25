@@ -73,8 +73,8 @@ test("failed initialization closes an outstanding launch without an unhandled re
   });
   vi.spyOn(DapClient, "start").mockReturnValue(client);
   const request = client.request.bind(client);
-  vi.spyOn(client, "request").mockImplementation(<T>(command: string, arguments_: unknown) =>
-    command === "initialize" ? Promise.resolve({} as T) : request<T>(command, arguments_),
+  vi.spyOn(client, "request").mockImplementation(<T>(...call: Parameters<typeof request>) =>
+    call[0] === "initialize" ? Promise.resolve({} as T) : request<T>(...call),
   );
   vi.spyOn(client, "waitForAnyEvent").mockRejectedValue(new Error("Initialization failed"));
   await expect(manager.start(session)).rejects.toThrow("Initialization failed");
