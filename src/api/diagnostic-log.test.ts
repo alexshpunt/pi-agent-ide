@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DIAGNOSTIC_LOG_LIMIT, diagnosticLogPath } from "./diagnostic-log.ts";
+import { DIAGNOSTIC_LOG_LIMIT } from "./diagnostic-log.ts";
 
 const MODULE = pathToFileURL(path.join(import.meta.dirname, "diagnostic-log.ts")).href;
 const directories: string[] = [];
@@ -50,7 +50,7 @@ ${body}`,
     env: { ...process.env, PI_CODING_AGENT_DIR: agentDirectory, NODE_OPTIONS: "" },
     timeout: 30_000,
   });
-  const file = diagnosticLogPath({ PI_CODING_AGENT_DIR: agentDirectory });
+  const file = path.join(agentDirectory, "pi-agent-ide", "console.log");
   let log = "";
   try {
     log = readFileSync(file, "utf8");

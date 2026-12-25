@@ -85,6 +85,9 @@ export async function readCommittedRecords(
   return { records, skipped };
 }
 
+/** How much of git's stderr a failure message keeps: the end, where the error is. */
+const STDERR_TAIL = 4096;
+
 /** Read blobs through one `git cat-file --batch` process. */
 function readBlobs(repository: string, blobs: readonly string[]): Promise<string[]> {
   return new Promise((resolve, reject) => {
@@ -96,7 +99,7 @@ function readBlobs(repository: string, blobs: readonly string[]): Promise<string
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
     // An inherited stderr would draw over a running TUI; the failure carries it instead.
     child.stderr.on("data", (chunk: Buffer) => {
-      errors = (errors + chunk.toString("utf8")).slice(-4096);
+      errors = (errors + chunk.toString("utf8")).slice(-STDERR_TAIL);
     });
     child.on("error", reject);
     child.on("close", (code) => {

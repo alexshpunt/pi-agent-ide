@@ -10,8 +10,6 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node-pty";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { diagnosticLogPath } from "#src/api/diagnostic-log.ts";
-
 const PI = path.join(
   path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))),
   "cli.js",
@@ -110,7 +108,7 @@ function startPi() {
   return {
     type: (text: string) => terminal.write(text),
     output: () => output,
-    log: () => readFileSync(diagnosticLogPath({ PI_CODING_AGENT_DIR: agentDirectory }), "utf8"),
+    log: () => readFileSync(path.join(agentDirectory, "pi-agent-ide", "console.log"), "utf8"),
     emitted: (reason: string) =>
       until(() => existsSync(done) && readFileSync(done, "utf8").includes(`leak-${reason}\n`)),
     exit: () => until(() => exited),

@@ -4,11 +4,12 @@
  */
 import { Console } from "node:console";
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
 import { format } from "node:util";
 import type { Worker } from "node:worker_threads";
+
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
 /** The log rotates to `<name>.1` before it grows past this size. */
 export const DIAGNOSTIC_LOG_LIMIT = 1024 * 1024;
@@ -54,9 +55,8 @@ interface GuardState {
 
 const STATE = Symbol.for("pi-agent-ide.console-guard");
 
-export function diagnosticLogPath(environment: NodeJS.ProcessEnv = process.env): string {
-  const agentDirectory = environment.PI_CODING_AGENT_DIR || path.join(homedir(), ".pi", "agent");
-  return path.join(agentDirectory, "pi-agent-ide", "console.log");
+export function diagnosticLogPath(): string {
+  return path.join(getAgentDir(), "pi-agent-ide", "console.log");
 }
 
 /** Whether text written to `stream` now lands on a running TUI, which reads stdin in raw mode. */
@@ -222,14 +222,13 @@ function wrapStderr(state: GuardState): void {
  */
 export function installConsoleGuard(): void {
   const shared = globalThis as { [STATE]?: GuardState };
-  const initial: GuardState = {
+  const state = (shared[STATE] ??= {
     impl: implementation,
     wrappers: new Map(),
     originals: new Map(),
     probing: false,
     reached: false,
-  };
-  const state = (shared[STATE] ??= initial);
+  });
   state.impl = implementation;
   for (const name of STDOUT_METHODS) wrapConsole(state, name, "stdout");
   for (const name of STDERR_METHODS) wrapConsole(state, name, "stderr");
