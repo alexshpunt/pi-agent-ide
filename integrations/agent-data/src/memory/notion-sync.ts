@@ -89,14 +89,19 @@ export async function readCommittedRecords(
 function readBlobs(repository: string, blobs: readonly string[]): Promise<string[]> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["-C", repository, "cat-file", "--batch"], {
-      stdio: ["pipe", "pipe", "inherit"],
+      stdio: ["pipe", "pipe", "pipe"],
     });
     const chunks: Buffer[] = [];
+    let errors = "";
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    // An inherited stderr would draw over a running TUI; the failure carries it instead.
+    child.stderr.on("data", (chunk: Buffer) => {
+      errors = (errors + chunk.toString("utf8")).slice(-4096);
+    });
     child.on("error", reject);
     child.on("close", (code) => {
       if (code !== 0) {
-        reject(new Error(`git cat-file exited with ${code}`));
+        reject(new Error(`git cat-file exited with ${code}: ${errors.trim()}`));
         return;
       }
       const output = Buffer.concat(chunks);

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 
 const exec = promisify(execFile);
 const LABEL = "pi.ask.open";
@@ -57,7 +58,7 @@ export function registerOpenForms(
       try {
         await write(terminal, value);
       } catch (error) {
-        console.error(
+        logDiagnostic(
           "Herdr open forms label update failed:",
           error instanceof Error ? error.message : String(error),
         );

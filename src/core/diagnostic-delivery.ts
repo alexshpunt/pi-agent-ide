@@ -1,8 +1,10 @@
+import { logDiagnostic } from "#src/api/diagnostic-log.ts";
+
 /** Buffer ready notifications at a fixed first-arrival deadline and serialize flushes. */
 export function createDiagnosticDelivery(
   flush: (cwd: string) => Promise<void>,
   delayMs: number,
-  onError: (error: unknown) => void = console.error,
+  onError: (error: unknown) => void = logDiagnostic,
 ): { schedule(cwd: string): void; dispose(): void } {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   let closed = false;

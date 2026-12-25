@@ -1,4 +1,5 @@
 import spawn from "cross-spawn";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
@@ -137,7 +138,7 @@ export class DapClient {
     readable.once("close", () => this.#close(new Error("Debug adapter connection closed")));
     if (ownedProcess !== undefined) {
       ownedProcess.stderr.on("data", (chunk: Buffer) => {
-        if (process.env.PI_DEBUG_DAP_TRACE === "1") process.stderr.write(chunk);
+        if (process.env.PI_DEBUG_DAP_TRACE === "1") logDiagnostic(chunk.toString("utf8"));
       });
       ownedProcess.once("error", (error) => this.#close(error));
       ownedProcess.once("exit", (code, signal) => {

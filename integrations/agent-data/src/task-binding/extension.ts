@@ -3,6 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import * as Type from "typebox";
 import { AgentDataError } from "#agent-data/errors.ts";
 import { normalizeTaskId } from "#agent-data/identifiers.ts";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 import { issueSource } from "#agent-data/task-state/address.ts";
 import { formatBoundContext } from "#agent-data/task-state/bound-context.ts";
 import { failureCode, type TaskState } from "#agent-data/task-state/service.ts";
@@ -22,6 +23,14 @@ function boundText(identifier: string, card: string, note: string): string {
 /** The text that replaces the restored context when none of it could be read. */
 export function failedContextText(identifier: string, code: string): string {
   return `Compaction removed earlier messages. This session is bound to task ${identifier}, but its context could not be restored (${code}). Read ${issueSource(identifier)} yourself before you continue.`;
+}
+
+/** A binding the agent's record could not take: the user must know, and the log keeps it. */
+function reportBindingNotes(context: ExtensionContext, notes: readonly string[]): void {
+  if (!notes.length) return;
+  const text = `Task binding: ${notes.join(" ")}`;
+  if (context.hasUI) context.ui.notify(text, "warning");
+  logDiagnostic(text);
 }
 
 /**
@@ -112,7 +121,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
         context.sessionManager.getSessionId(),
         bound,
       );
-      if (notes.length) console.warn(`Task binding: ${notes.join(" ")}`);
+      reportBindingNotes(context, notes);
     }
   });
   pi.on("session_tree", async (event, context) => {
@@ -124,7 +133,7 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
       context.sessionManager.getSessionId(),
       bound,
     );
-    if (notes.length) console.warn(`Task binding: ${notes.join(" ")}`);
+    reportBindingNotes(context, notes);
   });
   pi.on("session_shutdown", () => {
     stopPublishing?.();

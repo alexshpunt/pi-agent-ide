@@ -7,6 +7,7 @@ import {
   WORKING_DOCUMENT_LABEL,
 } from "./core-rpc.ts";
 import type { HerdrService } from "./service.ts";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import { workingDocumentLine } from "./stop-notice.ts";
 import { renderTimeline, type Inspection } from "./timeline.ts";
@@ -107,7 +108,7 @@ const retryableFailure = (error: unknown): boolean =>
 export function registerAttendance(
   pi: ExtensionAPI,
   service: HerdrService,
-  log: (line: string) => void = (line) => console.error(line),
+  log: (line: string) => void = logDiagnostic,
 ): AttendanceController {
   const state: AttendanceState = { withUser: false };
   let context: ExtensionContext | undefined;
