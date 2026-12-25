@@ -6,6 +6,10 @@
 
 - Resource plugins can say why a failure happened: `metadata.providerReason` on a `ResourceError` is shown with its code.
 
+### Changed
+
+- The built-in TypeScript and Vue language servers use less CPU and memory. They no longer install type definitions on their own, which ran `npm install` for every new server, and they run one `tsserver` instead of two. In a JavaScript project without `@types` packages, a symbol of an external package now resolves to what the project has installed. A `typescript-language-server` entry of your own in `lsp-servers.json` keeps its own options.
+
 ### Fixed
 
 - Errors and debug output no longer draw over the interactive TUI, for example when a language server cannot start. While the TUI is on the screen, everything written to the console or stderr by Pi Agent IDE, other extensions or Pi itself, including Node warnings and worker output, goes to `pi-agent-ide/console.log` in the Pi agent folder instead. The log and its one previous copy stay under 1 MiB each, and `/agent-ide-doctor` shows its path. Print, JSON and RPC modes keep their output.

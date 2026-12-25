@@ -304,6 +304,8 @@ An LSP entry can set `requireRootMarker: true`. It then applies only when one of
 
 JSX and TSX use the LSP language IDs `javascriptreact` and `typescriptreact`, not plain JavaScript and TypeScript.
 
+The built-in TypeScript and Vue servers start with `disableAutomaticTypingAcquisition: true` and `tsserver.useSyntaxServer: "never"`: they do not install type definitions, and one `tsserver` answers every request. Your own entry replaces the built-in one, so keep both options in it unless you want the server's defaults. Install the `@types` packages that a JavaScript project needs in the project.
+
 LSP `initializationOptions` can use `{project}` inside string values, including nested plugin locations. Pi expands it to the absolute project path before starting the server. `settings` values are sent through the LSP configuration protocol.
 
 Vue diagnostics use `typescript-language-server` with the project-local `@vue/typescript-plugin`. Install both, along with TypeScript, and enable the Vue plugin in the native `tsconfig.json`:

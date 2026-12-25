@@ -8,6 +8,8 @@
       "languages": { "vue": { "extensions": [".vue"] } },
       "capabilities": ["diagnostics"],
       "initializationOptions": {
+        "disableAutomaticTypingAcquisition": true,
+        "tsserver": { "useSyntaxServer": "never" },
         "plugins": [
           {
             "name": "@vue/typescript-plugin",
@@ -97,6 +99,10 @@
     },
     "typescript-language-server": {
       "command": ["typescript-language-server", "--stdio"],
+      "initializationOptions": {
+        "disableAutomaticTypingAcquisition": true,
+        "tsserver": { "useSyntaxServer": "never" }
+      },
       "transport": "stdio",
       "rootMarkers": ["tsconfig.json", "jsconfig.json", "package.json"],
       "languages": {
