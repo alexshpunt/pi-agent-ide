@@ -68,11 +68,11 @@ async function start(
     rootUri: URI.file(root).toString(),
     command: [process.execPath, SERVER],
     sharedServers: sharing,
-    limits: serverLimits,
     // A finished test must not leave servers running for the default ten minutes.
     lingerMs: 300,
     ...extra,
   });
+  client.limits = serverLimits;
   clients.push(client);
   await client.start();
   if (client.pid !== null) pids.add(client.pid);
@@ -184,6 +184,67 @@ test("a request fails with a clear message when every server stays busy past its
   await busy;
   expect(alive(a.pid)).toBe(true);
   expect(liveServers()).toBe(1);
+});
+
+test("an attach that may not wait is refused at once, naming the setting and the holder", async () => {
+  const { session, project } = await machine();
+  const usedRoot = await project();
+  const max = { maxInstances: 1, setting: "lsp.fixture.max-instances" };
+  const a = await start(usedRoot, session(), limits(max));
+  await ping(a);
+  const wantedRoot = await project();
+  // A server used a moment ago is spared, although no request is using it.
+  const atOnce = start(wantedRoot, session(), limits({ ...max, waitMs: 0, evictIdleMs: 60_000 }));
+
+  await expect(atOnce).rejects.toBeInstanceOf(SharedServerLimitError);
+  await expect(atOnce).rejects.toThrow(path.basename(usedRoot));
+  await expect(atOnce).rejects.toThrow("lsp.fixture.max-instances");
+  expect(alive(a.pid)).toBe(true);
+  expect(liveServers()).toBe(1);
+
+  // An attach without that condition takes the slot.
+  const b = await start(wantedRoot, session(), limits(max));
+  await until(() => !alive(a.pid));
+  expect(alive(b.pid)).toBe(true);
+});
+
+test("an attach that may not wait is answered while another attach to the same server waits", async () => {
+  const { session, project } = await machine();
+  const a = await start(await project(), session(), limits({ maxInstances: 1 }));
+  const busy = a.sendRequest("lifecycle/slow", { ms: 1500 });
+  const wantedRoot = await project();
+  const waiting = start(wantedRoot, session(), limits({ maxInstances: 1 }));
+  await sleep(300);
+  let freed = false;
+  void busy.then(() => (freed = true));
+
+  await expect(
+    start(wantedRoot, session(), limits({ maxInstances: 1, waitMs: 0 })),
+  ).rejects.toBeInstanceOf(SharedServerLimitError);
+
+  expect(freed).toBe(false);
+  await busy;
+  await waiting;
+});
+
+test("under memory pressure a server inside its in-use time stays", async () => {
+  const { session, project } = await machine();
+  const scarce = { lowAvailableBytes: Number.MAX_SAFE_INTEGER, maxInstances: 0 };
+  const kept = await start(
+    await project(),
+    session(),
+    limits({ ...scarce, pressureIdleMs: 60_000 }),
+  );
+  await ping(kept);
+  const yielding = await start(
+    await project(),
+    session(),
+    limits({ ...scarce, pressureIdleMs: 300 }),
+  );
+  await ping(yielding);
+
+  await until(() => !alive(yielding.pid));
+  expect(alive(kept.pid)).toBe(true);
 });
 
 test("a server above the memory limit is stopped, and the next request starts it again and says so", async () => {

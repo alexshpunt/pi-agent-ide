@@ -23,6 +23,7 @@ import {
   lspServerLimits,
   RUST_ANALYZER_IDLE_TIMEOUT_SETTING,
   RUST_ANALYZER_MAX_INSTANCES_SETTING,
+  TYPESCRIPT_MAX_INSTANCES_SETTING,
   type LspServerLimits,
 } from "./src/lsp/server-limits.ts";
 import { createLspDiagnosticSource } from "./src/diagnostic-source.ts";
@@ -272,17 +273,20 @@ async function readServerLimits(pi: ExtensionAPI, cwd: string): Promise<LspServe
   const [
     rustAnalyzerMaxInstances,
     rustAnalyzerIdleMinutes,
+    typescriptMaxInstances,
     lowMemoryGigabytes,
     restartMemoryGigabytes,
   ] = await Promise.all([
     read(RUST_ANALYZER_MAX_INSTANCES_SETTING),
     read(RUST_ANALYZER_IDLE_TIMEOUT_SETTING),
+    read(TYPESCRIPT_MAX_INSTANCES_SETTING),
     read(LSP_LOW_MEMORY_SETTING),
     read(LSP_RESTART_MEMORY_SETTING),
   ]);
   return lspServerLimits({
     rustAnalyzerMaxInstances,
     rustAnalyzerIdleMinutes,
+    typescriptMaxInstances,
     lowMemoryGigabytes,
     restartMemoryGigabytes,
   });

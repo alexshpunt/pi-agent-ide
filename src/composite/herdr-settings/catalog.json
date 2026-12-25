@@ -206,9 +206,18 @@
       "control": { "type": "string" }
     },
     {
+      "id": "lsp.typescript.max-instances",
+      "name": "TypeScript servers per machine",
+      "description": "Most TypeScript language servers (TypeScript, JavaScript and Vue) that run at once across all Pi sessions on this machine. A server counts as in use for the language server idle timeout after its last request. When all are in use, an edit in one more project gets a message instead of diagnostics, while lsp_search and rename stop a server that no request is using, or wait briefly. Use a whole number; 0 means no limit.",
+      "default": "4",
+      "group": "features",
+      "reload": "reload",
+      "control": { "type": "string" }
+    },
+    {
       "id": "lsp.low-memory-threshold",
       "name": "Language server low-memory threshold",
-      "description": "Gigabytes of available system memory below which idle language servers stop, least recently used first. Use a number; 0 turns it off.",
+      "description": "Gigabytes of available system memory below which idle language servers stop, least recently used first. A TypeScript server is not idle until it was unused for the language server idle timeout. Use a number; 0 turns it off.",
       "default": "3",
       "group": "features",
       "reload": "reload",

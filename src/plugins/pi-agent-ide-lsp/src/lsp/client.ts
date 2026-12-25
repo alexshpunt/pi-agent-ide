@@ -136,7 +136,8 @@ export class LspClient {
   private readonly _idleTimeoutMs: number | undefined;
   private readonly _onIdle: (() => void) | undefined;
   private readonly _lingerMs: number | undefined;
-  private readonly _limits: SharedServerLimits | undefined;
+  /** Limits of the next attach to a shared server; they can differ with what asks for it. */
+  limits: SharedServerLimits | undefined;
   /** Why the shared host stopped the server on its own, until the next start reports it. */
   private _hostStop: Record<string, unknown> | undefined;
 
@@ -167,8 +168,6 @@ export class LspClient {
     onIdle?: () => void;
     /** How long a shared server outlives its last session; defaults to the idle timeout. */
     lingerMs?: number;
-    /** Limits the shared host enforces for this machine's servers. */
-    limits?: SharedServerLimits;
   }) {
     this.serverId = parameters.serverId;
     this.rootUri = parameters.rootUri;
@@ -188,7 +187,6 @@ export class LspClient {
     this._idleTimeoutMs = parameters.idleTimeoutMs;
     this._onIdle = parameters.onIdle;
     this._lingerMs = parameters.lingerMs;
-    this._limits = parameters.limits;
   }
 
   // ── lifecycle ──────────────────────────────────────────────────────
@@ -803,7 +801,7 @@ export class LspClient {
           DEFAULT_SHARED_SERVER_LINGER_MS,
         timeoutMs: this._timeoutMs,
         serverClass: this.commandName.replace(/\.exe$/iu, ""),
-        ...(this._limits && { limits: this._limits }),
+        ...(this.limits && { limits: this.limits }),
         onNotice: postServerNotice,
         ...(signal && { signal }),
       });
