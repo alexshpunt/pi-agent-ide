@@ -154,7 +154,7 @@ importers:
         specifier: ^5.31.1
         version: 5.32.0
       pi-agent-ide:
-        specifier: workspace:^1.1.0
+        specifier: workspace:^1.2.0
         version: link:../..
       pi-agent-linear:
         specifier: workspace:*
@@ -191,7 +191,7 @@ importers:
   integrations/github:
     dependencies:
       pi-agent-ide:
-        specifier: workspace:^1.1.0
+        specifier: workspace:^1.2.0
         version: link:../..
       proper-lockfile:
         specifier: ^4.1.2
@@ -228,7 +228,7 @@ importers:
   integrations/herdr:
     dependencies:
       pi-agent-ide:
-        specifier: workspace:^1.1.0
+        specifier: workspace:^1.2.0
         version: link:../..
     devDependencies:
       '@earendil-works/pi-ai':
@@ -268,7 +268,7 @@ importers:
         specifier: 2.7.0
         version: 2.7.0
       pi-agent-ide:
-        specifier: workspace:^1.1.0
+        specifier: workspace:^1.2.0
         version: link:../..
     devDependencies:
       '@earendil-works/pi-ai':
@@ -342,7 +342,7 @@ importers:
   integrations/skill-usage:
     dependencies:
       pi-agent-ide:
-        specifier: workspace:^1.1.0
+        specifier: workspace:^1.2.0
         version: link:../..
     devDependencies:
       '@earendil-works/pi-coding-agent':
