@@ -1,6 +1,9 @@
 import { PassThrough } from "node:stream";
 import { afterEach, expect, test, vi } from "vitest";
-import { DapClient } from "#src/plugins/pi-agent-ide-debugger/src/dap-client.ts";
+import {
+  DapClient,
+  DapWaitElapsedError,
+} from "#src/plugins/pi-agent-ide-debugger/src/dap-client.ts";
 import {
   DebugSessionManager,
   renderDebugSession,
@@ -178,7 +181,7 @@ test("a lost adapter during the wait still fails the start", async () => {
   const { manager, session } = sessionWith(adapter);
   const configured = adapter.received("configurationDone");
   const starting = manager.start(session);
-  const failed = expect(starting).rejects.toThrow();
+  const failed = expect(starting).rejects.not.toBeInstanceOf(DapWaitElapsedError);
   await configured;
   await delivered();
   adapter.disconnect();
