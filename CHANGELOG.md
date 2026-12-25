@@ -6,6 +6,10 @@
 
 - Resource plugins can say why a failure happened: `metadata.providerReason` on a `ResourceError` is shown with its code.
 
+### Changed
+
+- The built-in TypeScript and Vue language servers use less CPU and memory. They no longer install type definitions on their own, which ran `npm install` for every new server, and they run one `tsserver` instead of two. In a JavaScript project without `@types` packages, a symbol of an external package now resolves to what the project has installed. A `typescript-language-server` entry of your own in `lsp-servers.json` keeps its own options.
+
 ### Fixed
 
 - `lsp_search` and other language-server operations no longer fail with `crashed — call restart()` when another session takes the server's slot halfway through them. A server that several sessions share is now stopped for another session's slot, or because the machine is low on memory, only between operations.
