@@ -12,6 +12,7 @@ node_modules/
 **/evidence/
 **/evidences/
 # Local session-runtime artifacts from agent tooling (never publishable).
+.pi/replicate.json
 .linear-project
 .mesh/
 __pycache__/

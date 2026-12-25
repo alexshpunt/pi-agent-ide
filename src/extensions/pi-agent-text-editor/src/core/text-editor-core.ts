@@ -156,6 +156,20 @@ interface RegisteredResolver {
   readonly order: number;
 }
 
+// Remote owner discovery can include a cold SSH connection, not just a local lock wait.
+function resolutionWaitTimeout(sources: readonly string[], cwd: string): number {
+  const sshSource = sources.some(
+    (source) =>
+      source.startsWith("ssh://") ||
+      (cwd.startsWith("ssh://") &&
+        source.length > 0 &&
+        (!/^[a-z][a-z\d+.-]*:/iu.test(source) || /^[a-z]:[/\\]/iu.test(source)) &&
+        !source.startsWith("RESULT#") &&
+        !source.startsWith("SEARCH#")),
+  );
+  return sshSource ? EDIT_EXECUTION_TIMEOUT_MS : EDIT_WAIT_TIMEOUT_MS;
+}
+
 /** Resolve owners once before scheduling, without reading or modifying their contents. */
 function scopedResolvers(
   sources: readonly string[],
@@ -559,9 +573,10 @@ export function createTextEditorCore(
     action: () => Promise<T>,
     signal?: AbortSignal,
     accesses?: Promise<readonly ResourceAccess[] | undefined>,
+    resolutionTimeoutMs: number = EDIT_WAIT_TIMEOUT_MS,
   ): Promise<T> =>
     scheduler.run(accesses, action, signal, {
-      waitTimeoutMs: EDIT_WAIT_TIMEOUT_MS,
+      waitTimeoutMs: resolutionTimeoutMs,
       waitTimeoutForAccesses: (resolved) =>
         resolved.length > 0 ? EDIT_EXECUTION_TIMEOUT_MS : undefined,
     });
@@ -814,6 +829,7 @@ export function createTextEditorCore(
         },
         context.signal,
         resourceAccesses(source, context.cwd, "write"),
+        resolutionWaitTimeout([source], context.cwd),
       );
     },
     enqueueFileOperation(action, signal, scope) {
@@ -826,6 +842,10 @@ export function createTextEditorCore(
       return scheduler.run(accesses, action, signal, {
         allowNestedWrites: scope?.allowNestedEdits === true,
         ...fileOperationWaitPolicy,
+        waitTimeoutMs:
+          scope === undefined
+            ? EDIT_WAIT_TIMEOUT_MS
+            : resolutionWaitTimeout(scope.sources, scope.cwd),
         waitFor: scope === undefined ? "the file operation reservation" : scope.sources.join(", "),
       });
     },
@@ -1016,6 +1036,7 @@ export function createTextEditorCore(
           ),
         context.signal,
         scoped.accesses,
+        resolutionWaitTimeout([source], context.cwd),
       );
     },
     editTexts<Result>(
@@ -1054,6 +1075,10 @@ export function createTextEditorCore(
           ),
         context.signal,
         scoped.accesses,
+        resolutionWaitTimeout(
+          sources.map((request) => request.source),
+          context.cwd,
+        ),
       );
     },
     previewTexts(sources, context, operation): Promise<TextMutationPreviewOutcome> {
@@ -2809,7 +2834,12 @@ function createPluginContributionController(
     addMutationGuard(registration): void {
       assertAvailable();
 
-      if (registration.id.trim().length === 0 || typeof registration.guard !== "function") {
+      if (
+        registration.id.trim().length === 0 ||
+        typeof registration.guard !== "function" ||
+        (registration.directoryGuard !== undefined &&
+          typeof registration.directoryGuard !== "function")
+      ) {
         throw new TypeError(`Plugin ${pluginId} provided an invalid mutation guard`);
       }
 

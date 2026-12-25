@@ -91,7 +91,11 @@ test("honors caller cancellation and the configured timeout", async () => {
     name: "AbortError",
   });
 
-  const timeoutResolver = createWebResolver(webRunner(), { timeoutMs: 20 });
+  // The browser fallback would retry a timed-out read in a system browser with a new deadline.
+  const timeoutResolver = createWebResolver(webRunner(), {
+    timeoutMs: 20,
+    autoBrowserFallback: false,
+  });
   const timeoutAttempt = await timeoutResolver.tryResolve(`${baseUrl}/slow`, { cwd: "/workspace" });
 
   if (timeoutAttempt.kind !== "resolved" || timeoutAttempt.resource.read === undefined) {

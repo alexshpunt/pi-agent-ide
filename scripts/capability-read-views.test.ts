@@ -94,6 +94,14 @@ for (const mode of ["direct", "codemode"]) {
           structuredContent: { type: "images" },
         },
       },
+      {
+        tool: "search",
+        args: { path: shell, query: "SCROLLBACK-MARKER" },
+        result: {
+          content: [{ type: "text", text: "SCROLLBACK-MARKER" }],
+          structuredContent: "SCROLLBACK-MARKER",
+        },
+      },
     ];
     expect(validateRoute(task, executions(calls, mode), mode).passed).toBe(true);
     for (const change of [

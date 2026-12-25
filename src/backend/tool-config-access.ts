@@ -9,6 +9,7 @@ import { remotePython, targetOs } from "./ssh-transport.ts";
 export function createSshToolConfigAccess(
   registry: SshBackendRegistry,
   signal?: AbortSignal,
+  pooledFormatter = false,
 ): ToolConfigLayerAccess {
   return {
     async paths(projectRoot, name, requestSignal = signal) {
@@ -17,17 +18,27 @@ export function createSshToolConfigAccess(
       if (!owner) throw new SshBackendError("UNSUPPORTED_SOURCE", projectRoot, "not-applied");
       // Query only configuration-directory inputs, never the whole process environment. The
       // target resolves them with its own path rules: Windows has no HOME by default.
-      const result = await owner.backend.execute(
-        remotePython(
-          "import json,os\nagent=os.environ.get('PI_CODING_AGENT_DIR','').strip()\nprint(json.dumps({'home':os.path.expanduser('~'),'agent':os.path.abspath(agent) if agent else ''}))",
-        ),
-        [],
-        owner.location.path,
-        { signal: requestSignal },
-      );
-      if (result.exitCode !== 0)
-        throw new SshBackendError("CONFIG_ENVIRONMENT_FAILED", projectRoot, "not-applied");
-      const value: unknown = JSON.parse(result.stdout.toString("utf8"));
+      let value: unknown;
+      if (pooledFormatter) {
+        value = await owner.backend.formatterProbe(
+          "formatter-config-paths",
+          owner.location.path,
+          {},
+          { signal: requestSignal },
+        );
+      } else {
+        const result = await owner.backend.execute(
+          remotePython(
+            "import json,os\nagent=os.environ.get('PI_CODING_AGENT_DIR','').strip()\nprint(json.dumps({'home':os.path.expanduser('~'),'agent':os.path.abspath(agent) if agent else ''}))",
+          ),
+          [],
+          owner.location.path,
+          { signal: requestSignal },
+        );
+        if (result.exitCode !== 0)
+          throw new SshBackendError("CONFIG_ENVIRONMENT_FAILED", projectRoot, "not-applied");
+        value = JSON.parse(result.stdout.toString("utf8"));
+      }
       if (
         typeof value !== "object" ||
         value === null ||

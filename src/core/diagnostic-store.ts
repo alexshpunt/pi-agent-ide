@@ -12,7 +12,7 @@ import type {
 } from "#src/api/plugin-protocol.ts";
 import type { ToolContext } from "#src/toolchain/types.ts";
 
-/** Nonempty findings shared by hidden model delivery and a separate UI summary. */
+/** Findings, and passing failures to check, for hidden model delivery and a UI summary of findings. */
 export interface DiagnosticNotification {
   readonly filePath: string;
   readonly results: readonly IdeDiagnosticResult[];
@@ -78,6 +78,7 @@ export class DiagnosticStore {
     const content = await this.readText(absolute, cwd, signal);
     this.assertActive();
     const state = this.ensure(absolute, content, cwd);
+    this.retryPassingFailures(state);
     if (mode === "complete") await this.waitComplete(state, signal);
     else if (mode !== "snapshot")
       await waitAtMost(Promise.all(state.jobs), this.options.readWaitMs ?? 5000);
@@ -127,21 +128,19 @@ export class DiagnosticStore {
       for (const cleanup of cleanupWaiters) cleanup();
     });
   }
-  /** Drain current findings for delivery; pending, unavailable and empty reports stay silent. */
+  /**
+   * Drain current findings for delivery. Pending, unavailable and empty reports stay silent, except
+   * a passing failure: without it the agent would take the silence for a clean file.
+   */
   async takeNotifications(cwd: string): Promise<DiagnosticNotification[]> {
     const notifications: DiagnosticNotification[] = [];
     for (const state of [...this.dirty]) {
       if (state.cwd !== (cwd.includes("://") ? cwd : path.resolve(cwd))) continue;
       this.dirty.delete(state);
       if (!(await this.isCurrent(state))) continue;
-      const results = [...state.results.values()].filter(
-        (result) =>
-          result.status !== "pending" &&
-          result.status !== "unavailable" &&
-          result.diagnostics.length > 0,
-      );
+      const results = [...state.results.values()].filter(reachesAgent);
       const key = this.key(state.filePath, state.cwd);
-      // Fingerprint only findings: empty provider updates must not resend the same report.
+      // Fingerprint only what is delivered: empty provider updates must not resend the same report.
       const fingerprint = JSON.stringify(results);
       if (this.sent.get(key) === fingerprint) continue;
       this.sent.set(key, fingerprint);
@@ -149,6 +148,7 @@ export class DiagnosticStore {
       if (results.length === 0) continue;
       const summary = results
         .map((result) => {
+          if (result.transient) return result.reason;
           const counts = ["error", "warning", "info", "hint"].flatMap((severity) => {
             const count = result.diagnostics.filter((item) => item.severity === severity).length;
             return count > 0 ? [`${count} ${severity}`] : [];
@@ -181,6 +181,29 @@ export class DiagnosticStore {
     this.sent.clear();
     // Queued jobs drain as cancelled jobs so their waiters can finish.
     this.pump();
+  }
+
+  /** Ask again the sources whose check failed for a passing reason; other results stay. */
+  private retryPassingFailures(state: FileState): void {
+    for (const source of this.sources)
+      if (state.results.get(source.id)?.transient) this.enqueue(state, source);
+  }
+
+  /** Mark the source pending and queue its check of this snapshot. */
+  private enqueue(state: FileState, source: IdeDiagnosticSource): void {
+    state.results.set(source.id, { source: source.id, status: "pending", diagnostics: [] });
+    const job = new Promise<void>((resolve) => {
+      this.queue.push(async () => {
+        try {
+          await this.check(state, source);
+        } finally {
+          resolve();
+        }
+      });
+    });
+    state.jobs.push(job);
+    // Start providers after the edit completion observer has returned.
+    queueMicrotask(() => this.pump());
   }
 
   private async readText(source: string, cwd: string, signal?: AbortSignal): Promise<string> {
@@ -232,21 +255,7 @@ export class DiagnosticStore {
         reason: "No diagnostic sources registered",
       });
     this.dirty.add(state);
-    for (const source of this.sources) {
-      state.results.set(source.id, { source: source.id, status: "pending", diagnostics: [] });
-      const job = new Promise<void>((resolve) => {
-        this.queue.push(async () => {
-          try {
-            await this.check(state, source);
-          } finally {
-            resolve();
-          }
-        });
-      });
-      state.jobs.push(job);
-    }
-    // Start providers after the edit completion observer has returned.
-    queueMicrotask(() => this.pump());
+    for (const source of this.sources) this.enqueue(state, source);
     return state;
   }
 
@@ -290,10 +299,7 @@ export class DiagnosticStore {
     if (JSON.stringify(state.results.get(source)) === JSON.stringify(result)) return;
     state.results.set(source, result);
     this.dirty.add(state);
-    const findings = [...state.results.values()].some(
-      (item) =>
-        item.status !== "pending" && item.status !== "unavailable" && item.diagnostics.length > 0,
-    );
+    const findings = [...state.results.values()].some(reachesAgent);
     if (!findings) this.sent.delete(this.key(state.filePath, state.cwd));
     for (const listener of this.changeListeners) listener(state.cwd, findings);
   }
@@ -338,6 +344,14 @@ export class DiagnosticStore {
       if (onAbort) signal.removeEventListener("abort", onAbort);
     }
   }
+}
+
+/** Whether a result the agent did not ask for is delivered to it. */
+function reachesAgent(result: IdeDiagnosticResult): boolean {
+  if (result.transient) return true;
+  return (
+    result.status !== "pending" && result.status !== "unavailable" && result.diagnostics.length > 0
+  );
 }
 
 async function waitAtMost(work: Promise<unknown>, milliseconds: number): Promise<void> {

@@ -7,7 +7,7 @@ import {
 } from "pi-agent-search/api/search";
 import { pathToFileURL } from "node:url";
 
-import type { UnreadablePaths } from "#src/ripgrep.ts";
+import type { PathReport, UnreadablePaths } from "#src/ripgrep.ts";
 import type { TextSearchMatch } from "#src/search-session.ts";
 import { planSearchPresentation } from "#src/search-presentation.ts";
 
@@ -312,9 +312,20 @@ export function displaySource(source: string, cwd: string): string {
     : source;
 }
 
-/** Summarize in one line the paths a search could not read, so they never replace its results. */
+export function describePathReport({ path: source, error }: PathReport, cwd: string): string {
+  return `${displaySource(source, cwd)}: ${error}`;
+}
+
+/**
+ * Summarize in one line the paths a search could not read, so they never replace its results.
+ * Every requested path is named; of the paths found while searching, only the first.
+ */
 export function unreadableNotice(unreadable: UnreadablePaths, cwd: string): string {
   const paths = unreadable.count === 1 ? "1 path" : `${unreadable.count} paths`;
-  const { path: source, error } = unreadable.first;
-  return `Search notice: could not read ${paths}, so matches in them are missing. First: ${displaySource(source, cwd)}: ${error}`;
+  const others = (unreadable.requested ?? []).filter((report) => report !== unreadable.first);
+  const also =
+    others.length === 0
+      ? ""
+      : `. Also: ${others.map((report) => describePathReport(report, cwd)).join("; ")}`;
+  return `Search notice: could not read ${paths}, so matches in them are missing. First: ${describePathReport(unreadable.first, cwd)}${also}`;
 }

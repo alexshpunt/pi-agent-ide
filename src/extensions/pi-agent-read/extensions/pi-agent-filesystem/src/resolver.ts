@@ -1,9 +1,9 @@
 import { readdirSync, realpathSync, statSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, open, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { ResourceError } from "pi-agent-resource";
+import { CONTENT_FILE_HEAD_BYTES, ResourceError } from "pi-agent-resource";
 import { textFromAgentContent } from "pi-agent-text";
 
 import { withFileWriteLock } from "./file-write-lock.ts";
@@ -16,7 +16,9 @@ import type {
   ResourceResolverContext,
 } from "pi-agent-resource";
 
-type FilesystemContentHost = Pick<ContentHost, "convert">;
+// A host from an older pi-agent-resource has no `convertFile`.
+type FilesystemContentHost = Pick<ContentHost, "convert"> &
+  Partial<Pick<ContentHost, "convertFile">>;
 type FilesystemCapability = "read" | "write";
 
 export function createFilesystemReadResolver(contentHost: FilesystemContentHost): ResourceResolver {
@@ -80,6 +82,11 @@ function resolveFilesystemSource(
       return readDirectoryContent(filePath, signal, (names) => {
         entries = names;
       });
+    // A writable resource always loads the bytes: a later write compares the file with them.
+    if (capability === "read") {
+      const content = await convertFromPath(filePath, contentHost, signal);
+      if (content !== undefined) return content;
+    }
     return readFilesystemContent(filePath, contentHost, signal, (bytes) => {
       sourceBytes = bytes;
     }).catch((error: unknown) => {
@@ -177,6 +184,40 @@ async function readFilesystemContent(
   throwIfAborted(signal);
   capture(bytes);
   return contentHost.convert({ source: filePath, bytes }, signal === undefined ? {} : { signal });
+}
+
+/**
+ * Content of a file a converter opens by itself; undefined when the file has to be loaded. It
+ * takes no write lock: the lock guards text writes, which no converter claims from a path, and a
+ * probe can outlast the age at which another process breaks the lock.
+ */
+async function convertFromPath(
+  filePath: string,
+  contentHost: FilesystemContentHost,
+  signal: AbortSignal | undefined,
+) {
+  if (contentHost.convertFile === undefined) return undefined;
+  // Only a regular file can be opened twice: the head taken from a pipe would be lost. Errors
+  // such as a missing file are left to the read that follows.
+  const stats = await stat(filePath).catch(() => undefined);
+  if (!stats?.isFile()) return undefined;
+  const head = await readFileHead(filePath, Math.min(stats.size, CONTENT_FILE_HEAD_BYTES));
+  throwIfAborted(signal);
+  return contentHost.convertFile(
+    { source: filePath, path: filePath, size: stats.size, head },
+    signal === undefined ? {} : { signal },
+  );
+}
+
+async function readFileHead(filePath: string, length: number): Promise<Uint8Array> {
+  const head = Buffer.alloc(length);
+  const handle = await open(filePath, "r");
+  try {
+    const { bytesRead } = await handle.read(head, 0, length, 0);
+    return head.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
 }
 
 function isFilesystemSource(source: string): boolean {

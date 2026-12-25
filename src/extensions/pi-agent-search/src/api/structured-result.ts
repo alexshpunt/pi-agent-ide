@@ -113,7 +113,12 @@ export const searchDataSchema = Type.Union([
     { additionalProperties: false },
   ),
   Type.Object(
-    { kind: Type.Literal("files"), complete: Type.Boolean(), files: Type.Array(Type.String()) },
+    {
+      kind: Type.Literal("files"),
+      complete: Type.Boolean(),
+      files: Type.Array(Type.String()),
+      notices: selectionProperties.notices,
+    },
     { additionalProperties: false },
   ),
   Type.Object(

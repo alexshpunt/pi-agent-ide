@@ -37,6 +37,45 @@ describe.each(selectedDirections())("SSH direction %s", (direction) => {
     expect(await backend.stat(fixture.workspace)).toMatchObject({ kind: "directory" });
   });
 
+  test("returns the head of a file with its metadata", async () => {
+    expect(await backend.stat(fixture.canonical("data.bin"), {}, { headBytes: 4 })).toMatchObject({
+      kind: "file",
+      size: sample.length,
+      head: sample.subarray(0, 4),
+    });
+    // Only a file that can be read has one.
+    for (const path of [fixture.workspace, fixture.canonical("missing.txt")])
+      await expect(
+        backend.stat(path, {}, { headBytes: 4 }).then(
+          (info) => "head" in info,
+          () => false,
+        ),
+      ).resolves.toBe(false);
+  });
+
+  test("runs a program on a file without a shell reading its name", async () => {
+    // Windows allows no double quote in a file name.
+    const quoted = targetOs === "windows" ? "'two'" : `'two' "three"`;
+    const name = `-one ${quoted} $HOME %PATH% & ; café.txt`;
+    await fixture.put(name, "named\n");
+    const python = targetOs === "windows" ? ["py", "-3"] : ["python3"];
+    const script = "import sys;sys.stdout.buffer.write(open(sys.argv[1],'rb').read())";
+    const [program = "", ...options] = python;
+    const run = (executable: string) =>
+      backend.runOnFile(
+        executable,
+        fixture.canonical(name),
+        (path) => [...options, "-c", script, path],
+        { maxBytes: 1024 },
+      );
+
+    const result = await run(program);
+
+    expect(result?.exitCode).toBe(0);
+    expect(Buffer.from(result?.stdout ?? []).toString("utf8")).toBe("named\n");
+    expect(await run("pi-ide-no-such-program")).toBeUndefined();
+  });
+
   test("lists directories and resolves paths", async () => {
     const entries = await backend.list(fixture.workspace);
     expect(entries).toEqual(

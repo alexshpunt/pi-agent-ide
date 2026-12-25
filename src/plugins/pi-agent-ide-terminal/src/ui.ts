@@ -87,6 +87,11 @@ export class TerminalUi {
     );
   }
 
+  /** Stop a terminal at the user’s request and retain its ordinary completion notice. */
+  async stopByUser(session: TerminalSession): Promise<void> {
+    await this.manager.stop(session.source, "stopped", true);
+  }
+
   dispose(): void {
     this.#closed = true;
     if (this.#deliveryTimer !== undefined) clearTimeout(this.#deliveryTimer);
@@ -158,7 +163,9 @@ export class TerminalUi {
   #visibleOwner(snapshot: TerminalSessionSnapshot): { readonly parentToolCallId?: string } {
     const origin = snapshot.origin;
     // Retained processes may outlive their session. Never attach them to a reused call ID.
-    return origin !== undefined && origin.sessionId === this.#context?.sessionManager.getSessionId()
+    return origin !== undefined &&
+      origin.parentToolCallId !== "" &&
+      origin.sessionId === this.#context?.sessionManager.getSessionId()
       ? { parentToolCallId: origin.parentToolCallId }
       : {};
   }
@@ -252,8 +259,13 @@ function formatCompletionMessage(sessions: readonly TerminalSessionSnapshot[]): 
       const exit = session.exitCode === undefined ? "" : `, exit ${session.exitCode}`;
       const reason =
         session.completionReason === undefined ? "" : `, reason ${session.completionReason}`;
+      const input = session.stoppedByUser
+        ? ", stopped by the user"
+        : session.userInput
+          ? ", ended after the user's input"
+          : "";
       const excerpt = session.output.trimEnd().slice(-NOTICE_OUTPUT_CHARS);
-      return `- ${session.source}: ${session.status}${exit}${reason}, ${formatElapsed(session.elapsedMs)}\n${excerpt || "(no output)"}`;
+      return `- ${session.source}: ${session.status}${exit}${reason}${input}, ${formatElapsed(session.elapsedMs)}\n${excerpt || "(no output)"}`;
     })
     .join("\n")}`;
 }

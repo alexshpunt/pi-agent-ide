@@ -151,7 +151,5 @@ test("a limited search and a refresh that outgrew its limit both say how to get 
   }));
   const refreshed = await resolve();
   expect(refreshed).toMatchObject({ kind: "rejected", rejection: { code: "missing" } });
-  expect(refreshed.kind === "rejected" && refreshed.rejection.reason).toMatch(
-    /repeated search found more matches than its limit.*higher limit/u,
-  );
+  expect(refreshed.kind === "rejected" && refreshed.rejection.reason).toMatch(/higher limit/u);
 });

@@ -97,6 +97,7 @@ export async function sshProjectExecutableAvailability(
     readonly env?: Readonly<Record<string, string>>;
   }[],
   signal?: AbortSignal,
+  pooledFormatter = false,
 ): Promise<readonly boolean[]> {
   signal?.throwIfAborted();
   const os = targetOs(backend.target);
@@ -109,23 +110,32 @@ export async function sshProjectExecutableAvailability(
       ...(os === "windows" && { pathExt: environment.PATHEXT }),
     };
   });
-  const program =
-    os === "windows"
-      ? bundlePython(discoveryProgram, { ssh_windows_commands: await windowsCommands })
-      : discoveryProgram;
-  const result = await backend.execute(
-    remotePython(program),
-    [JSON.stringify(candidates), JSON.stringify(projectExecutableDirectories(cwd, os))],
-    cwd,
-    { signal },
-  );
-  if (result.exitCode !== 0)
-    throw new SshBackendError("DEPENDENCY_UNAVAILABLE", backend.target.id, "not-applied");
   let values: unknown;
-  try {
-    values = JSON.parse(result.stdout.toString("utf8"));
-  } catch {
-    throw new SshBackendError("INVALID_RESPONSE", backend.target.id, "not-applied");
+  if (pooledFormatter) {
+    values = await backend.formatterProbe(
+      "formatter-executables",
+      cwd,
+      { candidates, prefixes: projectExecutableDirectories(cwd, os) },
+      { signal },
+    );
+  } else {
+    const program =
+      os === "windows"
+        ? bundlePython(discoveryProgram, { ssh_windows_commands: await windowsCommands })
+        : discoveryProgram;
+    const result = await backend.execute(
+      remotePython(program),
+      [JSON.stringify(candidates), JSON.stringify(projectExecutableDirectories(cwd, os))],
+      cwd,
+      { signal },
+    );
+    if (result.exitCode !== 0)
+      throw new SshBackendError("DEPENDENCY_UNAVAILABLE", backend.target.id, "not-applied");
+    try {
+      values = JSON.parse(result.stdout.toString("utf8"));
+    } catch {
+      throw new SshBackendError("INVALID_RESPONSE", backend.target.id, "not-applied");
+    }
   }
   if (
     !Array.isArray(values) ||

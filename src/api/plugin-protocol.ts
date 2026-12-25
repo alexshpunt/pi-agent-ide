@@ -20,6 +20,11 @@ export interface IdeDiagnosticReport {
   readonly status: "ready" | "snapshot" | "unversioned" | "unavailable";
   readonly diagnostics: readonly Diagnostic[];
   readonly reason?: string;
+  /**
+   * An unavailable check for a passing reason, such as no free language server: the agent hears
+   * the reason after its edit, and the next read checks again.
+   */
+  readonly transient?: boolean;
 }
 
 /** Current state of one source, including checks still in progress. */
@@ -28,6 +33,7 @@ export interface IdeDiagnosticResult {
   readonly status: IdeDiagnosticReport["status"] | "pending";
   readonly diagnostics: readonly Diagnostic[];
   readonly reason?: string;
+  readonly transient?: boolean;
 }
 
 /** File text and diagnostics read together, so diagnostic coordinates share a source snapshot. */

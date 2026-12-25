@@ -5,14 +5,23 @@ import path from "node:path";
 import { readUnchanged, type FileGenerationReader } from "pi-agent-resource";
 import { URI } from "vscode-uri";
 
+import { configuredExecutableName } from "pi-agent-ide/api/tool-config";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
+
 import { LspClient } from "./client.ts";
+import { cargoWorkspaceRoot } from "./cargo-workspace.ts";
+import { sharedServerLimits, splitIdleTotal, type LspServerLimits } from "./server-limits.ts";
 import type { LspSharedServers } from "./shared-servers.ts";
 import { SharedStartup, waitWithSignal } from "./abort.ts";
 import { documentUri } from "./document-uri.ts";
 import { sourceChanged } from "./source-changes.ts";
 import type { LspWorkspaceOwner } from "./workspace-owner.ts";
 import { hasTypeScriptProjectQueries, loadQueryProject } from "./project.ts";
-import { retainForCurrentOperation } from "./document-leases.ts";
+import {
+  holdForCurrentOperation,
+  refreshKeptDocuments,
+  retainForCurrentOperation,
+} from "./document-leases.ts";
 import { localFilesContaining } from "./files-containing.ts";
 
 import {
@@ -47,6 +56,27 @@ export interface LspManagerOptions {
   readonly sharedServers?: LspSharedServers;
   /** Reads file metadata for source snapshots; tests supply the timestamps of a coarse clock. */
   readonly fileGeneration?: FileGenerationReader;
+  /** Instance, idle and memory limits for this machine's language servers. */
+  readonly limits?: LspServerLimits;
+}
+
+/** How long a Cargo workspace root found for a directory is reused. */
+const WORKSPACE_ROOT_CACHE_MS = 30_000;
+/** Files that make a folder a TypeScript project of its own. */
+const PROJECT_FILES = new Set(["tsconfig.json", "jsconfig.json"]);
+/**
+ * Most project requests for one config folder, each from another folder of files, until one names
+ * the configured project: its first files can be config scripts the project leaves out.
+ */
+const PROJECT_READS = 4;
+interface ProjectReads {
+  configured: boolean;
+  /** Folders whose file was already asked about. */
+  readonly asked: Set<string>;
+}
+
+function executableName(command: readonly string[]): string {
+  return configuredExecutableName([...command]).replace(/\.exe$/iu, "");
 }
 
 /**
@@ -64,6 +94,7 @@ export class LspManager {
   private readonly _pushUnsubscribers = new Map<string, () => void>();
   private readonly _pushHandlers = new Set<PushHandler>();
   private readonly _pushFingerprints = new Map<string, string>();
+  private readonly _workspaceRoots = new Map<string, { root: string; at: number }>();
   private _disposed = false;
 
   private static _instance: LspManager | null = null;
@@ -144,8 +175,28 @@ export class LspManager {
    * that has the requested capability, spawns it if needed, and returns
    * the ready client. Returns null if no LSP server is configured for
    * this extension or capability.
+   *
+   * Within an operation the returned client's shared server is held until the operation ends, so
+   * another session's request for a slot does not stop it halfway.
    */
   async getOrStart(
+    extension: string,
+    cwd: string,
+    capability: "diagnostics" | "symbols",
+    signal?: AbortSignal,
+  ): Promise<LspClient | null> {
+    // The server can stop between being returned and being held; then it starts again.
+    for (let attempt = 1; ; attempt++) {
+      const client = await this._getOrStartOnce(extension, cwd, capability, signal);
+      if (client === null || (await holdForCurrentOperation(client, signal))) return client;
+      if (attempt === 3)
+        throw new Error(
+          `[lsp] ${client.serverId}: the server was stopped ${String(attempt)} times before this request could use it. This machine's server slots are in demand by other sessions; try again shortly.`,
+        );
+    }
+  }
+
+  private async _getOrStartOnce(
     extension: string,
     cwd: string,
     capability: "diagnostics" | "symbols",
@@ -167,7 +218,7 @@ export class LspManager {
         ? resolved[0]
         : resolved.find((s) => s.config.capabilities.includes(capability));
     if (!match) return null;
-    const rootUri = remote ? cwd : URI.file(cwd).toString();
+    const rootUri = remote ? cwd : URI.file(await this._serverRoot(match, cwd)).toString();
     const options = match.config.initializationOptions;
     const project = remote
       ? decodeURIComponent(new URL(rootUri).pathname)
@@ -196,7 +247,7 @@ export class LspManager {
           pending.promise.catch(() => undefined),
           signal,
         );
-        return this.getOrStart(extension, cwd, capability, signal);
+        return this._getOrStartOnce(extension, cwd, capability, signal);
       }
       return pending.wait(signal);
     }
@@ -213,6 +264,7 @@ export class LspManager {
         client,
         options && resolveInitializationOptions(options, project, vueRoot),
         startupSignal,
+        capability === "diagnostics",
       ),
     );
     this._clientStarts.set(clientKey, startup);
@@ -225,6 +277,19 @@ export class LspManager {
     return started;
   }
 
+  /**
+   * The directory a local server is rooted at. rust-analyzer loads a whole Cargo workspace from
+   * any of its crates, so every crate of one workspace uses the server at the workspace root.
+   */
+  private async _serverRoot(match: ResolvedServer, cwd: string): Promise<string> {
+    if (executableName(match.config.command) !== "rust-analyzer") return cwd;
+    const known = this._workspaceRoots.get(cwd);
+    if (known && Date.now() - known.at < WORKSPACE_ROOT_CACHE_MS) return known.root;
+    const root = await cargoWorkspaceRoot(cwd);
+    this._workspaceRoots.set(cwd, { root, at: Date.now() });
+    return root;
+  }
+
   /** Stop a server with no requests or open operations; the next request starts a new one. */
   private _stopIdleClient(clientKey: string, client: LspClient): void {
     if (this._clients.get(clientKey) === client) {
@@ -235,7 +300,7 @@ export class LspManager {
         if (key.startsWith(`${clientKey}:`)) this._pushFingerprints.delete(key);
     }
     void client.shutdown().catch((error: unknown) => {
-      console.error(`[lsp] ${client.serverId}: idle shutdown failed:`, error);
+      logDiagnostic(`[lsp] ${client.serverId}: idle shutdown failed:`, error);
     });
   }
 
@@ -246,7 +311,25 @@ export class LspManager {
     client: LspClient | undefined,
     initOptions: Record<string, unknown> | undefined,
     signal: AbortSignal,
+    diagnostics: boolean,
   ): Promise<LspClient> {
+    const executable = executableName(match.config.command);
+    const limits = this._options.limits;
+    const sharedLimits =
+      limits &&
+      sharedServerLimits(limits, executable, {
+        ...(this._options.idleTimeoutMs !== undefined && {
+          idleTimeoutMs: this._options.idleTimeoutMs,
+        }),
+        diagnostics,
+      });
+    // A server with its own idle total is released by the session after half of it and stopped by
+    // the host after the rest, so it never stays longer than the total.
+    const idleTotalMs = limits?.idleTotalMs[executable];
+    const idle =
+      idleTotalMs === undefined
+        ? { sessionMs: this._options.idleTimeoutMs, lingerMs: undefined }
+        : splitIdleTotal(idleTotalMs);
     const startingClient =
       client ??
       new LspClient({
@@ -263,11 +346,14 @@ export class LspManager {
         ...(initOptions && { initOptions }),
         ...(match.config.settings && { settings: match.config.settings }),
         ...(match.config.timeoutMs && { timeoutMs: match.config.timeoutMs }),
-        ...(this._options.idleTimeoutMs !== undefined && {
-          idleTimeoutMs: this._options.idleTimeoutMs,
+        ...(idle.sessionMs !== undefined && {
+          idleTimeoutMs: idle.sessionMs,
           onIdle: () => this._stopIdleClient(clientKey, startingClient),
         }),
+        ...(idle.lingerMs !== undefined && { lingerMs: idle.lingerMs }),
       });
+    // What asks for the server now decides how its attach treats a full machine.
+    startingClient.limits = sharedLimits;
 
     try {
       if (client) {
@@ -374,6 +460,7 @@ export class LspManager {
     const projectFiles = new Map<LspClient, Set<string>>();
     const typeScriptByExtension = new Map<string, LspClient>();
     const clients = new Set<LspClient>();
+    const projectReads = new Map<LspClient, Map<string, ProjectReads>>();
     const ignored = new Set([".git", ".cache", "node_modules", "dist", "build"]);
     const extensionOf = (source: string) =>
       (remote
@@ -381,7 +468,9 @@ export class LspManager {
         : path.extname(source)
       ).toLowerCase();
 
-    const seed = async (source: string, extension: string) => {
+    // `config` is the nearest folder under the scope with a TypeScript project file, and
+    // `directory` the file's own folder.
+    const seed = async (source: string, extension: string, directory = "", config = "") => {
       if (!acceptsFile(source)) return;
       const known = typeScriptByExtension.get(extension);
       if (known && projectFiles.get(known)?.has(known.serverDocumentPath(source))) return;
@@ -391,10 +480,22 @@ export class LspManager {
       if (client.hasWorkspaceSymbolCapability) {
         clients.add(client);
         if (hasTypeScriptProjectQueries(client)) {
-          const covered = projectFiles.get(client) ?? new Set<string>();
           typeScriptByExtension.set(extension, client);
+          // Opening a file is enough for the server to load its project, while each project
+          // request can take a second on a cold server. Ask only to learn which files of the
+          // folder's project need no opening, a few times at most.
+          const folders = projectReads.get(client) ?? new Map<string, ProjectReads>();
+          projectReads.set(client, folders);
+          const reads = folders.get(config) ?? { configured: false, asked: new Set<string>() };
+          folders.set(config, reads);
+          if (reads.configured || reads.asked.size >= PROJECT_READS || reads.asked.has(directory))
+            return;
+          reads.asked.add(directory);
+          const project = await loadQueryProject(client, uri, signal);
+          reads.configured = project.configured;
+          const covered = projectFiles.get(client) ?? new Set<string>();
           projectFiles.set(client, covered);
-          for (const file of await loadQueryProject(client, uri, signal)) covered.add(file);
+          for (const file of project.files) covered.add(file);
           return;
         }
       }
@@ -407,11 +508,14 @@ export class LspManager {
         kind: entry.isDirectory() ? "directory" : entry.isFile() ? "file" : "other",
       }));
     };
-    const visit = async (directory: string): Promise<void> => {
+    const visit = async (directory: string, inherited = ""): Promise<void> => {
       if (remaining.size === 0) return;
       const entries = owner
         ? await owner.entries(directory, signal)
         : await localEntries(directory);
+      const config = entries.some((entry) => entry.kind === "file" && PROJECT_FILES.has(entry.name))
+        ? directory
+        : inherited;
       for (const entry of entries) {
         signal?.throwIfAborted();
         if (remaining.size === 0) return;
@@ -419,10 +523,10 @@ export class LspManager {
           ? documentUri(entry.name, `${directory}/`)
           : path.join(directory, entry.name);
         if (entry.kind === "directory") {
-          if (!ignored.has(entry.name)) await visit(source);
+          if (!ignored.has(entry.name)) await visit(source, config);
         } else if (entry.kind === "file") {
           const extension = extensionOf(source);
-          if (remaining.has(extension)) await seed(source, extension);
+          if (remaining.has(extension)) await seed(source, extension, directory, config);
         }
       }
     };
@@ -558,7 +662,9 @@ export class LspManager {
   ): Promise<{ client: LspClient; uri: string; languageId: string }> {
     signal?.throwIfAborted();
     const uri = client.toUri(source);
-    retainForCurrentOperation(client, uri);
+    retainForCurrentOperation(client, uri, source);
+    await refreshKeptDocuments(client, (kept) => this.readSourceText(kept, signal), signal);
+    signal?.throwIfAborted();
     const owner = uri.startsWith("ssh://") ? this.requireOwner() : undefined;
 
     if (owner) {

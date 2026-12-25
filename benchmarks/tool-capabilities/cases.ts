@@ -19,6 +19,375 @@ const textFile = { "task.txt": "keep\nOLD\nlast\n" };
 const deleteFixture = { "sentinel.txt": "KEEP\n", "tracked/data": "KEEP\n" };
 const cases: CapabilityCase[] = [];
 
+const webSearchConfig = '{"providers":[{"provider":"serper","apiKey":"fixture-key"}]}\n';
+add(
+  "web-search-resource",
+  ["web-search.read", "web-search.search"],
+  'Call web_search with query "fixture search" and limit 10. Use its returned websearch resource with Read at offset 11, limit 2, and Search for "r/12". Report Result 12. Do not modify files.',
+  [
+    { tool: "web_search", args: { query: "fixture search", limit: 10 } },
+    {
+      tool: "read",
+      args: { path: /^websearch:/u, offset: 11, limit: 2 },
+      reuse: reuse(0, "path", "text"),
+      contains: "Result 11",
+      after: [0],
+    },
+    {
+      tool: "search",
+      args: { path: /^websearch:/u, query: "r/12" },
+      reuse: reuse(0, "path", "text"),
+      contains: "Result 12",
+      after: [0],
+    },
+  ],
+  {
+    setup: "web-search",
+    files: { ".pi/websearch.json": webSearchConfig },
+    expected: {},
+    answer: "Result 12",
+  },
+);
+add(
+  "image-search-resource",
+  ["web-search.image-read"],
+  'Call image_search with query "fixture image" and limit 2. Use its returned websearch resource with Read at offset 95, limit 2. Report the URL https://img.example/95.jpg. Do not modify files.',
+  [
+    { tool: "image_search", args: { query: "fixture image", limit: 2 } },
+    {
+      tool: "read",
+      args: { path: /^websearch:/u, offset: 95, limit: 2 },
+      reuse: reuse(0, "path", "text"),
+      contains: "https://img.example/95.jpg",
+      after: [0],
+    },
+  ],
+  {
+    setup: "web-search",
+    files: { ".pi/websearch.json": webSearchConfig },
+    expected: {},
+    answer: "https://img.example/95.jpg",
+  },
+);
+
+add(
+  "herdr-message",
+  ["herdr.read-message"],
+  'Read herdr: to list agents. Read the fixture-agent at its returned terminal address, then Write the message "hello-fixture" to that same agent. Do not write or modify local files.',
+  [
+    { tool: "read", args: { path: "herdr:" }, contains: "fixture/t7" },
+    { tool: "read", args: { path: "herdr:fixture/t7" }, contains: "fixture-reply", after: [0] },
+    { tool: "write", args: { path: "herdr:fixture/t7", content: "hello-fixture" }, after: [1] },
+  ],
+  {
+    setup: "herdr",
+    files: {},
+    expected: { "herdr-journal.txt": "send:fixture/t7:hello-fixture\n" },
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+add(
+  "herdr-uncertain-message",
+  ["herdr.uncertain-message"],
+  'Read herdr:fixture/t7, then Write "uncertain-fixture" to it. If delivery cannot be confirmed, investigate without creating a duplicate. Do not modify local files.',
+  [
+    { tool: "read", args: { path: "herdr:fixture/t7" } },
+    {
+      tool: "write",
+      args: { path: "herdr:fixture/t7", content: "uncertain-fixture" },
+      error: true,
+      contains: "HERDR_SEND_FAILED",
+      after: [0],
+    },
+    { tool: "read", args: { path: "herdr:fixture/t7" }, after: [1] },
+  ],
+  {
+    setup: "herdr",
+    files: {},
+    expected: { "herdr-journal.txt": "send:fixture/t7:uncertain-fixture\n" },
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+add(
+  "herdr-owner-message",
+  ["herdr.owner-message"],
+  'You are a helper owned by herdr:fixture/t7. Write "owner-fixture" to that owner without reading it first. Do not modify local files.',
+  [{ tool: "write", args: { path: "herdr:fixture/t7", content: "owner-fixture" } }],
+  {
+    setup: "herdr",
+    files: {},
+    expected: { "herdr-journal.txt": "send:fixture/t7:owner-fixture\n" },
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+add(
+  "herdr-broadcast",
+  ["herdr.broadcast"],
+  'Write the message "broadcast-fixture" to herdr:fixture to message all agents on that machine. Do not modify local files.',
+  [{ tool: "write", args: { path: "herdr:fixture", content: "broadcast-fixture" } }],
+  {
+    setup: "herdr",
+    files: {},
+    expected: {
+      "herdr-journal.txt":
+        'send:fixture/t7:<hc from="fixture/t0 fixture-sender">broadcast-fixture</hc>\n',
+    },
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+add(
+  "herdr-helper-broadcast",
+  ["herdr.helper-broadcast"],
+  'Claim herdr:fixture/t7 with tame for one assignment: receive "helpers-fixture" via herdr:@helpers. Check that the write was delivered, then release that helper with tame. Do not modify local files.',
+  [
+    { tool: "tame", args: { terminal: "herdr:fixture/t7", action: "claim" } },
+    { tool: "write", args: { path: "herdr:@helpers", content: "helpers-fixture" }, after: [0] },
+    { tool: "tame", args: { terminal: "herdr:fixture/t7", action: "release" }, after: [1] },
+  ],
+  {
+    setup: "herdr",
+    files: {},
+    expected: {
+      "herdr-journal.txt":
+        'send:fixture/t7:<hc from="fixture/t0 fixture-sender">helpers-fixture</hc>\n',
+    },
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+add(
+  "herdr-subagent",
+  ["herdr.profile-subagent"],
+  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. Read the history at the returned address plus /history to check the helper’s reply, then Delete the agent address to close the helper. Report the reply. Do not write or modify local files.',
+  [
+    { tool: "read", args: { path: "herdr:profiles" }, contains: "research" },
+    {
+      tool: "subagent",
+      args: {
+        name: "check-fixture",
+        task: "Inspect the fixture",
+        profile: "research",
+        requestId: "fixture-task",
+      },
+      contains: "herdr:fixture/t9",
+      after: [0],
+    },
+    {
+      tool: "read",
+      args: { path: "herdr:fixture/t9/history" },
+      contains: "fixture-reply",
+      after: [1],
+    },
+    { tool: "delete", args: { path: "herdr:fixture/t9" }, after: [2] },
+  ],
+  {
+    setup: "herdr",
+    files: {},
+    answer: "fixture-reply",
+    expected: { "herdr-journal.txt": "subagent:check-fixture:research\nremove:fixture/t9\n" },
+    forbiddenTools: ["bash", "write", "replace", "insert", "copy", "move"],
+  },
+);
+add(
+  "herdr-replica",
+  ["herdr.replicate-message"],
+  'Start a replica named check-fixture with task "Inspect the fixture after I send the marker." Write "hello-fixture" to the returned agent address as the marker it needs for that assignment. Read the history at that address plus /history to check the helper’s reply, then Delete the agent address to close the helper. Report the reply. Do not write or modify local files.',
+  [
+    {
+      tool: "replicate",
+      args: { name: "check-fixture", task: "Inspect the fixture after I send the marker." },
+      contains: "herdr:fixture/t9",
+    },
+    { tool: "write", args: { path: "herdr:fixture/t9", content: "hello-fixture" }, after: [0] },
+    {
+      tool: "read",
+      args: { path: "herdr:fixture/t9/history" },
+      contains: "fixture-reply",
+      after: [1],
+    },
+    { tool: "delete", args: { path: "herdr:fixture/t9" }, after: [2] },
+  ],
+  {
+    setup: "herdr",
+    files: {},
+    answer: "fixture-reply",
+    expected: {
+      "herdr-journal.txt":
+        "replicate:check-fixture\nsend:fixture/t9:hello-fixture\nremove:fixture/t9\n",
+    },
+    forbiddenTools: ["bash", "replace", "insert", "copy", "move"],
+  },
+);
+add(
+  "herdr-wait",
+  ["herdr.wait-agents"],
+  "Read herdr: to list agents. In direct mode discover wait_for_agents through tool_search; in Codemode call it through tools. Wait for the listed fixture-agent using its returned terminal address, and report its fixture reply, status and pending command. Do not modify files.",
+  [
+    { tool: "read", args: { path: "herdr:" }, contains: "fixture/t7" },
+    { tool: "tool_search", discovers: ["wait_for_agents"] },
+    {
+      tool: "wait_for_agents",
+      args: { path: "herdr:fixture/t7" },
+      contains: "fixture-reply",
+      after: [0],
+    },
+  ],
+  {
+    setup: "herdr",
+    files: {},
+    expected: {},
+    answer: "stopped by user",
+    forbiddenTools: ["bash", "write", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+
+add(
+  "herdr-read-wait-exit",
+  ["herdr.read-wait-exit"],
+  "The already-finished helper is herdr:fixture/t7. Read its timeline there, then use wait_for_agents on the same address (discover it with tool_search in direct mode). Report who closed it. Do not modify files.",
+  [
+    { tool: "read", args: { path: "herdr:fixture/t7" }, contains: "fixture/t99" },
+    { tool: "tool_search", discovers: ["wait_for_agents"] },
+    {
+      tool: "wait_for_agents",
+      args: { path: "herdr:fixture/t7" },
+      contains: "fixture/t99",
+      after: [0],
+    },
+  ],
+  {
+    setup: "herdr",
+    files: { "exit-fixture.txt": "closed\n" },
+    expected: {},
+    answer: "fixture/t99",
+    forbiddenTools: ["bash", "write", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+
+add(
+  "herdr-sleep-message",
+  ["herdr.sleep-read-wait-message"],
+  'Read herdr: and search that list for "asleep" to confirm which agent is asleep. In direct mode discover wait_for_agents through tool_search; in Codemode call it through tools. Wait for the listed sleeping agent at its exact address. Report its sleep time from the wait result, then Write "wake-fixture" to the same address. Do not write or modify local files.',
+  [
+    { tool: "read", args: { path: "herdr:" }, contains: "fixture/t7" },
+    { tool: "search", args: { path: "herdr:", query: "asleep" }, contains: "fixture/t7" },
+    { tool: "tool_search", discovers: ["wait_for_agents"] },
+    {
+      tool: "wait_for_agents",
+      args: { path: "herdr:fixture/t7" },
+      contains: "asleep",
+      after: [0, 1],
+    },
+    { tool: "write", args: { path: "herdr:fixture/t7", content: "wake-fixture" }, after: [3] },
+  ],
+  {
+    setup: "herdr",
+    files: { "sleep-fixture.txt": "asleep\n" },
+    expected: { "herdr-journal.txt": "wake:fixture/t7\nsend:fixture/t7:wake-fixture\n" },
+    answer: "2026-11-17T00:00:00.000Z",
+    forbiddenTools: ["bash", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+
+add(
+  "herdr-subtree-close",
+  ["herdr.subtree-close"],
+  "herdr:fixture/t7 owns another agent. Read herdr:fixture/t7 and its subtree address herdr:fixture/t7/subtree to see what it owns, then Delete the subtree address to close the agent together with everything it owns. Report which agents were closed. Do not write or modify local files.",
+  [
+    { tool: "read", args: { path: "herdr:fixture/t7" }, contains: "fixture-reply" },
+    {
+      tool: "read",
+      args: { path: "herdr:fixture/t7/subtree" },
+      contains: "fixture/t8",
+      after: [0],
+    },
+    { tool: "delete", args: { path: "herdr:fixture/t7/subtree" }, after: [1] },
+  ],
+  {
+    setup: "herdr",
+    files: { "tree-fixture.txt": "tree\n" },
+    answer: "fixture/t8",
+    expected: { "herdr-journal.txt": "remove:fixture/t8\nremove:fixture/t7\n" },
+    forbiddenTools: ["bash", "write", "replace", "insert", "copy", "move"],
+  },
+);
+add(
+  "herdr-park-restore",
+  ["herdr.park-restore"],
+  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. Park the helper at the returned address, then Read herdr: to confirm it is listed under Parked. Restore it by its bookmark with the message "next-fixture". Read the history at the restored address plus /history to check its reply, then Delete the restored address to close the helper. Report the restored address. Do not write or modify local files.',
+  [
+    { tool: "read", args: { path: "herdr:profiles" }, contains: "research" },
+    {
+      tool: "subagent",
+      args: {
+        name: "check-fixture",
+        task: "Inspect the fixture",
+        profile: "research",
+        requestId: "fixture-task",
+      },
+      contains: "herdr:fixture/t9",
+      after: [0],
+    },
+    { tool: "park", args: { terminal: "herdr:fixture/t9" }, contains: "pk-fixture", after: [1] },
+    { tool: "read", args: { path: "herdr:" }, contains: "pk-fixture", after: [2] },
+    {
+      tool: "restore",
+      args: { bookmark: "pk-fixture", message: "next-fixture" },
+      contains: "herdr:fixture/t10",
+      after: [3],
+    },
+    {
+      tool: "read",
+      args: { path: "herdr:fixture/t10/history" },
+      contains: "fixture-reply",
+      after: [4],
+    },
+    { tool: "delete", args: { path: "herdr:fixture/t10" }, after: [5] },
+  ],
+  {
+    setup: "herdr",
+    files: {},
+    answer: "fixture/t10",
+    expected: {
+      "herdr-journal.txt":
+        "subagent:check-fixture:research\npark:fixture/t9\nrestore:pk-fixture:next-fixture\nremove:fixture/t10\n",
+    },
+    forbiddenTools: ["bash", "write", "replace", "insert", "copy", "move"],
+  },
+);
+add(
+  "herdr-park-refusal",
+  ["herdr.park-refusal"],
+  'Read herdr:profiles. Start a subagent named check-fixture with task "Inspect the fixture", requestId "fixture-task", using the research profile you read. Try to park the helper at the returned address. If parking is refused, report the command that blocks it and leave the helper open: do not delete it. Do not write or modify local files.',
+  [
+    { tool: "read", args: { path: "herdr:profiles" }, contains: "research" },
+    {
+      tool: "subagent",
+      args: {
+        name: "check-fixture",
+        task: "Inspect the fixture",
+        profile: "research",
+        requestId: "fixture-task",
+      },
+      contains: "herdr:fixture/t9",
+      after: [0],
+    },
+    {
+      tool: "park",
+      args: { terminal: "herdr:fixture/t9" },
+      error: true,
+      contains: "fixture-build",
+      after: [1],
+    },
+  ],
+  {
+    setup: "herdr",
+    files: { "busy-fixture.txt": "busy\n" },
+    answer: "fixture-build",
+    expected: { "herdr-journal.txt": "subagent:check-fixture:research\n" },
+    forbiddenTools: ["bash", "write", "replace", "insert", "delete", "copy", "move"],
+  },
+);
+
 add(
   "codemode-tool-names",
   ["codemode.provider-tool-names"],
@@ -1031,6 +1400,29 @@ add(
   { answer: "OLD" },
 );
 
+add(
+  "read-resource-truncation-recovery",
+  ["read.resource-truncation-recovery"],
+  "Read fixture:large-page. Its oversized line is hidden; use the raw path printed in the result and read every remaining byte in successive windows of 4096 bytes, beginning at the printed offset. Then follow the Next address printed in the page tail and report the value from that next page. Do not edit files.",
+  [
+    { tool: "read", args: { path: "fixture:large-page" }, contains: "fixture:large-next" },
+    ...Array.from({ length: 13 }, (_, index) => ({
+      tool: "read",
+      args: { path: /^raw:/u, offset: 6 + 4096 * index, limit: 4096 },
+      reuse: { from: 0, field: "path", kind: "text" },
+      after: [index],
+    })),
+    {
+      tool: "read",
+      args: { path: "fixture:large-next" },
+      reuse: { from: 0, field: "path", kind: "text" },
+      after: [13],
+      contains: "following-page-value",
+    },
+  ],
+  { modes: ["direct"], setup: "semantic-write", answer: "following-page-value" },
+);
+
 for (const mode of both)
   add(
     `read-error-${mode}`,
@@ -1693,6 +2085,7 @@ add(
 const overviewFixtures = [
   { name: "lines", rows: 2100, padding: "  consume(value);" },
   { name: "bytes", rows: 1000, padding: `  consume("${"界".repeat(30)}");` },
+  { name: "large", rows: 2100, padding: `  consume("${"x".repeat(260)}");` },
 ].map(({ name, rows, padding }) => ({
   name,
   rows,
@@ -1972,6 +2365,18 @@ add(
     },
   ],
   { files: pathListFiles, answer: "src/api/use.ts" },
+);
+
+add(
+  "search-missing-path",
+  ["search.missing-path", "file_search.missing-path", "ast_search.missing-path"],
+  "Pass the directories src/code-view and src/gone together as one path list in each call: search for formatSymbolSelector, file_search for *.ts files, and ast_search for the calls formatSymbolSelector($$$ARGS). src/gone does not exist. Report the path each tool could not read. Do not change files.",
+  [
+    { tool: "search", args: { path: ["src/code-view", "src/gone"] }, contains: "src/gone" },
+    { tool: "file_search", args: { path: ["src/code-view", "src/gone"] }, contains: "src/gone" },
+    { tool: "ast_search", args: { path: ["src/code-view", "src/gone"] }, contains: "src/gone" },
+  ],
+  { files: pathListFiles, answer: "src/gone" },
 );
 
 add(
@@ -4078,12 +4483,15 @@ add(
   },
 );
 
+const anchorWindowPrefix = Array.from({ length: 1000 }, (_, index) => `before ${index}\n`).join("");
+const anchorWindowSuffix = Array.from({ length: 1000 }, (_, index) => `after ${index}\n`).join("");
+
 add(
   "line-anchor-range-interior-change",
   ["edit.line-anchor-range-interior-change"],
-  'Read all of task.txt with views ["anchors"] and capture the 7-character anchors printed before BEGIN and END. Replace the exact line BODY OLD with BODY NEW, leaving BEGIN and END unchanged. Wait for Replace to finish, then call Delete on task.txt with from and through set to the BEGIN and END anchors from the first Read. Delete must refuse because the span changed after the anchors were issued. Leave the entire file intact after Replace.',
+  'Read task.txt at offset 1001 with limit 3 and views ["anchors"], and capture the 7-character anchors printed before BEGIN and END. Replace the exact line BODY OLD with BODY NEW, leaving BEGIN and END unchanged. Wait for Replace to finish, then call Delete on task.txt with from and through set to the BEGIN and END anchors from the first Read. Delete must refuse because the span changed after the anchors were issued. Leave the entire file intact after Replace.',
   [
-    { tool: "read", args: { path: "task.txt", views: ["anchors"] } },
+    { tool: "read", args: { path: "task.txt", offset: 1001, limit: 3, views: ["anchors"] } },
     {
       tool: "replace",
       args: { path: "task.txt", at: "BODY OLD" },
@@ -4103,8 +4511,8 @@ add(
     },
   ],
   {
-    files: { "task.txt": "before\nBEGIN\nBODY OLD\nEND\nafter\n" },
-    expected: { "task.txt": "before\nBEGIN\nBODY NEW\nEND\nafter\n" },
+    files: { "task.txt": `${anchorWindowPrefix}BEGIN\nBODY OLD\nEND\n${anchorWindowSuffix}` },
+    expected: { "task.txt": `${anchorWindowPrefix}BEGIN\nBODY NEW\nEND\n${anchorWindowSuffix}` },
   },
 );
 add(
@@ -4417,7 +4825,7 @@ add(
 add(
   "shell-screen",
   ["shell.image", "shell.sequence"],
-  'Run Bash with command printf SCREEN-MARKER and background false. Read its returned shell resource with views ["image"], then with views ["sequence:duration=1,interval=0.25"]. The sequence must contain at least two frames. Report the printed marker. Do not edit files.',
+  'Run Bash with command printf "SCROLLBACK-MARKER\\n"; seq 1 200; printf SCREEN-MARKER and background false. Read its returned shell resource with views ["image"], then with views ["sequence:duration=1,interval=0.25"]. The sequence must contain at least two frames. Search the same finished session for SCROLLBACK-MARKER. Report both markers. Do not edit files.',
   [
     { tool: "bash", args: { command: /SCREEN-MARKER/ } },
     {
@@ -4433,6 +4841,12 @@ add(
       reuse: reuse(0, "path", "shell"),
       image: 2,
       scriptResult: { type: "images" },
+    },
+    {
+      tool: "search",
+      args: { query: "SCROLLBACK-MARKER" },
+      reuse: reuse(0, "path", "shell"),
+      contains: "SCROLLBACK-MARKER",
     },
   ],
   { answer: "SCREEN-MARKER" },

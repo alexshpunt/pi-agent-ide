@@ -5,7 +5,11 @@ import {
   parseCodeViewReference,
   resolveCodeViewPath,
 } from "pi-agent-ide/api/code-view";
-import type { ResolvedResultTargets } from "pi-agent-resource";
+import {
+  NAVIGATION_TIMEOUT_MS,
+  toolTimeLeftMs,
+  type ResolvedResultTargets,
+} from "pi-agent-resource";
 import {
   currentScope,
   renderSearchMatches,
@@ -25,6 +29,7 @@ import {
 } from "./lsp/code-views.ts";
 import { coverageNotes, mergeCoverage, type ClangCoverage } from "./lsp/clang-coverage.ts";
 import { missingSourcesNotes } from "./lsp/missing-sources.ts";
+import { takeServerNotices } from "./lsp/server-notices.ts";
 import type { LspManager } from "./lsp/manager.ts";
 import {
   searchSymbols,
@@ -32,7 +37,11 @@ import {
   type SymbolHit,
   type WorkspaceSymbolCandidateLimit,
 } from "./lsp/symbol-search.ts";
-import { withLspDocuments } from "./lsp/document-leases.ts";
+import {
+  KEPT_DOCUMENTS_MS,
+  keepDocumentsForRepeat,
+  withLspDocuments,
+} from "./lsp/document-leases.ts";
 import { retryWhileSourceChanges, sourceChanged } from "./lsp/source-changes.ts";
 import { lspRangeMatch } from "./lsp/range-match.ts";
 import { assertLspLines } from "./lsp/line-breaks.ts";
@@ -51,9 +60,20 @@ export interface LspSearchOptions {
   readonly calls?: string;
 }
 
+/**
+ * Time kept before a call's deadline to answer with what a search found: to cancel the server
+ * request, register the matches and format them.
+ */
+const ANSWER_MARGIN_MS = 3_000;
+
 type ManagerFor = (cwd: string, source?: string, signal?: AbortSignal) => Promise<LspManager>;
 
-type Payload =
+type Payload = PayloadBody & {
+  /** What the agent should know about the servers behind this result, such as a restart. */
+  readonly notices?: readonly string[];
+};
+
+type PayloadBody =
   | {
       readonly mode: "symbols";
       readonly sessionId: string;
@@ -65,6 +85,10 @@ type Payload =
       readonly missing?: readonly string[];
       readonly skipped?: readonly SkippedSymbol[];
       readonly candidateLimits?: readonly WorkspaceSymbolCandidateLimit[];
+      /** What the search had not looked at when its time ran out. */
+      readonly unfinished?: string;
+      /** The documents of this unfinished search stay open, so repeating it goes on. */
+      readonly resumable?: boolean;
       readonly references: boolean;
       readonly data: unknown;
     }
@@ -128,12 +152,16 @@ export function createLspSearchResolver(
         options?.calls !== undefined ||
         options?.declaration !== undefined ||
         options?.references === true;
-      const withDocuments = <T>(run: (context: typeof callerContext) => Promise<T>): Promise<T> =>
-        navigate
-          ? withNavigationDeadline(callerContext.signal, (signal) =>
-              withLspDocuments(() => run({ ...callerContext, signal })),
-            )
-          : withLspDocuments(() => run(callerContext));
+      const withDocuments = async <T>(
+        run: (context: typeof callerContext) => Promise<T>,
+      ): Promise<T> =>
+        withServerNotices(
+          await (navigate
+            ? withNavigationDeadline(callerContext.signal, (signal) =>
+                withLspDocuments(() => run({ ...callerContext, signal })),
+              )
+            : withLspDocuments(() => run(callerContext))),
+        );
       // Documents opened for this request close when it finishes.
       return withDocuments(async (context) => {
         // Anchors register only while the file still has the text the server answered for; another
@@ -330,12 +358,15 @@ export function createLspSearchResolver(
           return groups;
         };
         const initialGroups = await groupScope(initialScope, context.signal);
+        // A server's workspace can be another folder than the session's, such as a project
+        // outside it, so every path reaches it resolved against the session folder.
+        const fromSession = (source: string) => resolveCodeViewPath(source, context.cwd);
         const limit = request.limit ?? 100;
         // A refresh, such as for an all-anchor after other edits, finds the scope in the current
         // text first, like text and AST search; the scope as first resolved is stale by then. A
         // write while the server answers needs no new request: the backend follows the scope's
         // region to the text it reads its hits from.
-        const collect = async (signal?: AbortSignal, refresh = false) => {
+        const collect = async (signal?: AbortSignal, refresh = false, budget?: AbortSignal) => {
           const scope = refresh ? await currentScope(context, signal) : initialScope;
           const groups = refresh ? await groupScope(scope, signal) : initialGroups;
           const hits: SymbolHit[] = [];
@@ -349,6 +380,8 @@ export function createLspSearchResolver(
           const missing = new Set<string>();
           const skipped = new Map<string, SkippedSymbol>();
           const candidateLimits = new Map<string, WorkspaceSymbolCandidateLimit>();
+          const unfinished: string[] = [];
+          let whileLoading = false;
           for (const [manager, { targets, paths }] of groups) {
             const found = await backend.searchSymbols(
               query,
@@ -356,11 +389,12 @@ export function createLspSearchResolver(
               limit,
               signal,
               {
-                ...(request.path === undefined ? {} : { path: request.path }),
-                ...(request.paths === undefined ? {} : { paths }),
+                ...(request.path === undefined ? {} : { path: fromSession(request.path) }),
+                ...(request.paths === undefined ? {} : { paths: paths.map(fromSession) }),
                 ...(request.include === undefined ? {} : { include: request.include }),
                 ...(request.exclude === undefined ? {} : { exclude: request.exclude }),
                 ...(references ? { navigation: "references" as const } : {}),
+                ...(budget === undefined ? {} : { budget }),
                 ...(scope === undefined
                   ? {}
                   : { resultScope: { targets, complete: scope.complete } }),
@@ -380,6 +414,13 @@ export function createLspSearchResolver(
             for (const source of found.missing ?? []) missing.add(source);
             for (const candidate of found.skipped ?? [])
               skipped.set(JSON.stringify([candidate.source, candidate.name]), candidate);
+            whileLoading ||= found.whileLoading === true;
+            if (found.unfinished !== undefined)
+              unfinished.push(
+                groups.size > 1
+                  ? `in ${manager.workspaceRoot}: ${found.unfinished}`
+                  : found.unfinished,
+              );
           }
           for (const source of conflicting) contents.delete(source);
           // The search session keeps these hits and its refresh closure for as long as its anchors
@@ -392,6 +433,7 @@ export function createLspSearchResolver(
               complete: complete && hits.length <= limit,
               ...(coverage && { coverage }),
               ...(candidateLimits.size > 0 && { candidateLimits: [...candidateLimits.values()] }),
+              ...(unfinished.length > 0 && { unfinished: unfinished.join("; "), whileLoading }),
               ...(missing.size > 0 && { missing: [...missing].sort() }),
               ...(skipped.size > 0 && {
                 skipped: [...skipped.values()].sort(
@@ -403,9 +445,24 @@ export function createLspSearchResolver(
           };
         };
         let attempts = 0;
+        // Ends before the call's deadline, so a slow server costs the rest of the search and not
+        // what it already found.
+        const timeLeft = Math.min(
+          toolTimeLeftMs() ?? Infinity,
+          navigate ? NAVIGATION_TIMEOUT_MS : Infinity,
+        );
+        const budget = new AbortController();
+        const budgetTimer =
+          timeLeft === Infinity
+            ? undefined
+            : setTimeout(() => budget.abort(), Math.max(0, timeLeft - ANSWER_MARGIN_MS));
         const { found, session } = await retryWhileSourceChanges(async () => {
           // A later attempt finds the scope in the current text, like a refresh.
-          const { contents, ...found } = await collect(context.signal, attempts++ > 0);
+          const { contents, ...found } = await collect(
+            context.signal,
+            attempts++ > 0,
+            budgetTimer === undefined ? undefined : budget.signal,
+          );
           const session = await register({
             request,
             matches: found.hits,
@@ -420,7 +477,14 @@ export function createLspSearchResolver(
               }),
           });
           return { found, session };
-        }, context.signal);
+        }, context.signal).finally(() => clearTimeout(budgetTimer));
+        // A search cut by its own time budget keeps its documents for a repeat; one that the
+        // user cancelled closes them like any other.
+        const kept =
+          found.unfinished !== undefined &&
+          context.signal?.aborted !== true &&
+          keepDocumentsForRepeat();
+        const resumable = kept && found.whileLoading === true;
         const data = selectionData(session.matches, found.complete, session.id, session);
         return {
           kind: "resolved",
@@ -433,9 +497,16 @@ export function createLspSearchResolver(
             ...(found.missing && { missing: found.missing }),
             ...(found.candidateLimits && { candidateLimits: found.candidateLimits }),
             ...(found.skipped && { skipped: found.skipped }),
+            ...(found.unfinished !== undefined && {
+              unfinished: found.unfinished,
+              ...(resumable && { resumable }),
+            }),
             references,
             data: {
               ...data,
+              ...(found.unfinished !== undefined && {
+                notices: unfinishedNotes(found.unfinished, resumable),
+              }),
               ...(found.candidateLimits && { candidateLimits: found.candidateLimits }),
               ...(found.skipped && { skipped: found.skipped }),
               matches: data.matches.map((match, index) => ({
@@ -480,6 +551,7 @@ export function createLspSearchResolver(
         data.cwd,
         [
           ...(data.references ? ["LSP reference navigation · may leave input scope"] : []),
+          ...unfinishedNotes(data.unfinished),
           ...coverageNotes(data.coverage, (source) => displaySource(source, data.cwd)),
           ...candidateLimitNotes(data.candidateLimits),
           ...missingSourcesNotes(data.missing ?? [], (source) => displaySource(source, data.cwd)),
@@ -494,8 +566,8 @@ export function createLspSearchResolver(
       // The rendered graph needs only its text; the selections stay out of the saved session.
       if (result.mode === "calls")
         return {
-          content: [{ type: "text", text: result.text }],
-          details: { mode: "calls", text: result.text },
+          content: [{ type: "text", text: [result.text, ...(result.notices ?? [])].join("\n") }],
+          details: { mode: "calls", text: result.text, notices: result.notices },
         };
       if (result.mode === "declaration") {
         const { match } = result;
@@ -514,6 +586,7 @@ export function createLspSearchResolver(
                       `capture name: ${result.nameTarget} · replace this capture to rename through LSP; replacing the declaration edits only its text.`,
                     ]
                   : []),
+                ...(result.notices ?? []),
               ].join("\n"),
             },
           ],
@@ -523,9 +596,15 @@ export function createLspSearchResolver(
       const heading = result.references
         ? "LSP reference navigation (may leave input scope)"
         : "LSP symbols inside scope";
+      const nothing =
+        result.unfinished !== undefined
+          ? "No symbols found in what was searched."
+          : result.skipped
+            ? "No resolvable symbols found."
+            : "No symbols found.";
       const lines =
         result.hits.length === 0
-          ? [result.skipped ? "No resolvable symbols found." : "No symbols found."]
+          ? [nothing]
           : result.hits.slice(0, 100).map(
               (hit, index) =>
                 `SEARCH#${result.sessionId}:${index + 1}:match ${display(hit.source)}:${hit.lineNumber}:${hit.startColumn + 1} ${hit.role} ${hit.symbol.name} · ${
@@ -538,16 +617,39 @@ export function createLspSearchResolver(
       if (result.complete && result.hits.length)
         lines.unshift(`SEARCH#${result.sessionId}:all:match selects all exact symbol matches.`);
       if (result.hits.length > 100) lines.push("Preview shortened; full source targets retained.");
+      lines.push(...unfinishedNotes(result.unfinished, result.resumable));
       lines.push(...coverageNotes(result.coverage, display));
       lines.push(...candidateLimitNotes(result.candidateLimits));
       lines.push(...missingSourcesNotes(result.missing ?? [], display));
       lines.push(...skippedSymbolNotes(result.skipped, display));
+      lines.push(...(result.notices ?? []));
       return {
         content: [{ type: "text", text: [heading, ...lines].join("\n") }],
         details: { ...result, cwd: context.cwd },
       };
     },
   };
+}
+
+/**
+ * Servers that restarted or made this request wait say so next to its result: the notices queued
+ * while the request ran go into a resolved payload.
+ */
+function withServerNotices<T>(outcome: T): T {
+  const notices = takeServerNotices();
+  if (notices.length === 0 || typeof outcome !== "object" || outcome === null) return outcome;
+  const attempt = outcome as { kind?: unknown; payload?: unknown };
+  if (attempt.kind !== "resolved" || typeof attempt.payload !== "object") return outcome;
+  return { ...outcome, payload: { ...attempt.payload, notices } };
+}
+
+function unfinishedNotes(unfinished: string | undefined, resumable = false): string[] {
+  if (unfinished === undefined) return [];
+  // Only a server that keeps the search's documents open goes on loading between the calls.
+  const next = resumable
+    ? `The language server goes on loading for ${KEPT_DOCUMENTS_MS / 1000} s: run the same search again within that time to continue from here, or narrow path to one folder, or search the text.`
+    : "Narrow path to one folder, or search the text.";
+  return [`Search ran out of time. Not searched: ${unfinished}. ${next}`];
 }
 
 function candidateLimitNotes(limits: readonly WorkspaceSymbolCandidateLimit[] = []): string[] {

@@ -1,5 +1,3 @@
-import { extractReadableHtml } from "./extract-readable-html.ts";
-
 import type { ContentConverter } from "pi-agent-resource";
 
 const htmlMediaTypes = new Set(["application/xhtml+xml", "text/html"]);
@@ -31,6 +29,7 @@ export function createHtmlContentConverter(): ContentConverter {
         };
       }
 
+      const { extractReadableHtml } = await import("./extract-readable-html.ts");
       const extracted = await extractReadableHtml(html, input.source);
       const finalCancellation = cancellationError(context.signal);
 

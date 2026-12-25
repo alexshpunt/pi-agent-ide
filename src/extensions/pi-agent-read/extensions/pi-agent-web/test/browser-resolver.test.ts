@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import type { AgentContent, ContentHost } from "pi-agent-resource";
+import { UnsupportedContentError, type AgentContent, type ContentHost } from "pi-agent-resource";
 import { createWebResolver } from "#src/resolver.ts";
 
 const source = "https://example.test/page";
@@ -20,6 +20,9 @@ async function read(f: ReturnType<typeof fixture>, signal?: AbortSignal, timeout
   if (attempt.kind !== "resolved" || !attempt.resource.read) throw new Error("Not resolved");
   return attempt.resource.read({ signal });
 }
+
+const textOf = (content: AgentContent): string =>
+  content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
 
 test.each([403, 503])("retries HTTP %s in the browser once", async (status) => {
   const f = fixture(vi.fn(async () => new Response("blocked", { status })));
@@ -71,6 +74,39 @@ test("preserves empty plain text and non-HTML conversion errors", async () => {
   f.host.convert.mockRejectedValueOnce(new Error("invalid UTF-8"));
   await expect(read(f)).rejects.toThrow("invalid UTF-8");
   expect(f.browser.load).not.toHaveBeenCalled();
+});
+
+test("hands audio and video to the converters and previews what none of them takes", async () => {
+  const video = () =>
+    new Response("media bytes", { headers: { "content-type": "video/mp4; codecs=avc1" } });
+  const f = fixture(vi.fn(async () => video()));
+
+  await expect(read(f)).resolves.toEqual(rendered);
+  expect(f.host.convert).toHaveBeenCalledWith(
+    expect.objectContaining({ bytes: new TextEncoder().encode("media bytes") }),
+    expect.anything(),
+  );
+
+  f.host.convert.mockRejectedValueOnce(
+    new UnsupportedContentError(source, { provider: "web", capability: "read" }),
+  );
+  expect(textOf(await read(f))).toContain("video/mp4");
+  expect(f.browser.load).not.toHaveBeenCalled();
+});
+
+test("previews audio or video too large to convert without downloading it", async () => {
+  const oversized = 33 * 1024 * 1024;
+  const f = fixture(
+    vi.fn(
+      async () =>
+        new Response("media bytes", {
+          headers: { "content-type": "audio/mpeg", "content-length": `${oversized}` },
+        }),
+    ),
+  );
+
+  expect(textOf(await read(f))).toContain(`${oversized}`);
+  expect(f.host.convert).not.toHaveBeenCalled();
 });
 
 test("returns bounded metadata and preview without downloading an unsupported attachment", async () => {

@@ -9,6 +9,7 @@ import { parseArguments } from "./options.ts";
 import { capabilityCases } from "./cases.ts";
 import { capabilityPrompt } from "./prompts.ts";
 import { capabilityMatrix } from "./matrix.ts";
+import { checkHerdrContracts } from "./herdr-contract.ts";
 import {
   connectorCatalog,
   connectorEnvironment,
@@ -25,7 +26,14 @@ import {
   type CapabilityCase,
   type RunEvent,
 } from "./validation.ts";
-import { piRuntime, toolInventory, type Inventory } from "./inventory.ts";
+import {
+  herdrInventory,
+  piRuntime,
+  toolInventory,
+  unityInventory,
+  webSearchInventory,
+  type Inventory,
+} from "./inventory.ts";
 import {
   assertTuiInvocation,
   assertTuiHistoryInvocation,
@@ -119,6 +127,75 @@ async function coverage(command: string): Promise<Inventory> {
       "Live tool schemas changed. Review matrix/cases and explicitly record the reviewed contracts.",
     );
   if (problems.length) throw Error(problems.join("\n"));
+  const herdrTools = await checkHerdrContracts((headless) =>
+    herdrInventory(repository, command, headless),
+  );
+  console.log(
+    `Herdr inventory: ${herdrTools} tools, visible and headless sessions. No model calls.`,
+  );
+  const webSearch = await webSearchInventory(repository, command);
+  const webFields: Record<string, string[]> = {
+    web_search: ["query", "limit", "background"],
+    image_search: ["query", "image", "limit"],
+    wait_for_web_searches: [],
+  };
+  if (webSearch.tools.length !== Object.keys(webFields).length)
+    throw Error("Web search inventory is incomplete");
+  for (const tool of webSearch.tools) {
+    const schema = tool.parameters as { properties?: Record<string, unknown>; required?: string[] };
+    const fields = webFields[tool.name];
+    const properties = schema.properties;
+    if (!fields || !properties || fields.some((field) => !(field in properties)))
+      throw Error(`Web search schema missing fields: ${tool.name}`);
+    if (tool.name === "web_search" && !schema.required?.includes("query"))
+      throw Error("Web search query is not required");
+  }
+  console.log(`Web search inventory: ${webSearch.tools.length} tools. No model calls.`);
+  const unity = await unityInventory(repository, command);
+  const byName = new Map(unity.tools.map((tool) => [tool.name, tool]));
+  const requiredFields: Record<string, string[]> = {
+    unity_read: ["path"],
+    unity_search: ["query"],
+    unity_call: ["project", "name", "arguments"],
+    unity_install_cli: [],
+  };
+  for (const [name, fields] of Object.entries(requiredFields)) {
+    const tool = byName.get(name);
+    if (!tool) throw Error(`Unity inventory missing ${name}`);
+    const schema = tool.parameters as { properties?: Record<string, unknown> };
+    const properties = schema.properties;
+    if (!properties || fields.some((field) => !(field in properties))) {
+      throw Error(`Unity schema missing fields: ${name}`);
+    }
+  }
+  const fixture = byName.get("unity_fixture_inspect");
+  if (!fixture) throw Error("Unity inventory missing unity_fixture_inspect");
+  const dynamic = fixture.parameters as {
+    properties?: {
+      arguments?: {
+        properties?: Record<string, { type?: string }>;
+        required?: string[];
+        additionalProperties?: boolean;
+      };
+    };
+    required?: string[];
+  };
+  const args = dynamic.properties?.arguments;
+  const properties = args?.properties;
+  if (
+    !dynamic.required?.includes("project") ||
+    !dynamic.required.includes("arguments") ||
+    !args?.required?.includes("path") ||
+    properties?.path?.type !== "string" ||
+    properties.recursive?.type !== "boolean" ||
+    properties.limit?.type !== "integer" ||
+    args.additionalProperties !== false
+  ) {
+    throw Error("Unity dynamic fixture schema changed");
+  }
+  console.log(
+    `Unity inventory: ${unity.tools.length} tools including the discovered fixture. No model calls.`,
+  );
   console.log(
     `Coverage: ${live.tools.length} live IDE tools, ${capabilityMatrix.length} capabilities, ${capabilityCases.length} cases. No model calls.`,
   );
@@ -326,7 +403,11 @@ async function attempt(
         ["semantic-code-search", "semantic-script-files"].includes(task.id) ||
           task.setup === "semantic-vera"
           ? ["semantic_search"]
-          : [],
+          : task.setup === "herdr"
+            ? ["park", "replicate", "restore", "subagent"]
+            : task.setup === "web-search"
+              ? ["web_search", "image_search", "wait_for_web_searches"]
+              : [],
       ),
     );
     const taskPrompt = capabilityPrompt(task, mode);
@@ -335,7 +416,11 @@ async function attempt(
     const piArgs = [
       "--approve",
       "--offline",
-      ...(inspectHistory ? ["--session", TUI_HISTORY_SESSION] : ["--no-session"]),
+      ...(inspectHistory
+        ? ["--session", TUI_HISTORY_SESSION]
+        : task.setup === "herdr"
+          ? ["--session", "/state/herdr-capability.jsonl"]
+          : ["--no-session"]),
       ...(terminal ? [] : ["--mode", "json"]),
       "--no-extensions",
       "--no-skills",
@@ -367,6 +452,20 @@ async function attempt(
       piArgs.push("-e", "/source/benchmarks/tool-capabilities/semantic-write-fixture.ts");
     if (task.setup === "parallel-provider-writes")
       piArgs.push("-e", "/source/tests/integration/fixtures/slow-provider-writes.ts");
+    if (task.setup === "herdr")
+      piArgs.push(
+        "-e",
+        "/source/integrations/herdr/src/index.ts",
+        "-e",
+        "/source/benchmarks/tool-capabilities/herdr-fixture.ts",
+      );
+    if (task.setup === "web-search")
+      piArgs.push(
+        "-e",
+        "/source/integrations/web-search/test/fixtures/serper-transport.ts",
+        "-e",
+        "/source/integrations/web-search/index.ts",
+      );
     if (task.setup === "write-effects")
       piArgs.push("-e", "/source/tests/integration/support/write-saved-mismatch-resource.ts");
     if (task.setup === "write-hook")

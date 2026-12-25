@@ -14,6 +14,7 @@ import {
 } from "#src/ripgrep.ts";
 
 import { type SearchCondition, satisfiesSearchCondition } from "#src/search-query.ts";
+import { readableRoots } from "#src/unreadable-paths.ts";
 import type { TextSearchMatch } from "#src/search-session.ts";
 import { SearchCaptureGuard, SearchCaptureLimitError } from "pi-agent-search/api/search";
 
@@ -152,9 +153,10 @@ export async function searchText(
 
   assertSupportedPattern(request);
 
-  if (request.paths !== undefined)
-    return searchEachPath(
-      request.paths,
+  if (request.paths !== undefined) {
+    const { roots, unreadable } = await readableTextRoots(request.paths, cwd, environment);
+    const result = await searchEachPath(
+      roots,
       budget,
       (root, rootBudget, observeRoot) =>
         searchText(
@@ -167,6 +169,11 @@ export async function searchText(
         ),
       observe,
     );
+    const merged = mergeUnreadablePaths(unreadable, result.unreadable);
+    return { ...result, ...(merged === undefined ? {} : { unreadable: merged }) };
+  }
+  // One path that cannot be read fails the search.
+  if (request.path !== undefined) await readableTextRoots([request.path], cwd, environment);
 
   if (request.condition !== undefined)
     return searchBoolean(
@@ -175,6 +182,16 @@ export async function searchText(
       signal,
     );
   return searchPattern(request, cwd, signal, undefined, budget, environment, observe);
+}
+
+/** The requested paths a text search can read. Only local ones are checked: an owner reads its own. */
+export async function readableTextRoots(
+  roots: readonly string[],
+  cwd: string,
+  environment?: SearchEnvironment,
+) {
+  if (environment !== undefined || cwd.includes("://")) return { roots, unreadable: undefined };
+  return readableRoots(roots, (root) => path.resolve(cwd, stripFilePrefix(root)), cwd, "content");
 }
 
 /**

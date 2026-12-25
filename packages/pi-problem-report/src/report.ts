@@ -21,6 +21,8 @@ export interface Problem {
   /** What happened, in a few words, for the user. */
   readonly summary: string;
   readonly error?: unknown;
+  /** Short explanation for the panel when the error message contains diagnostic details. */
+  readonly displayError?: string;
   /** What the user can expect now; shown under the error in the panel. */
   readonly consequence?: string;
   /** Extra report lines, such as the module or tool involved. */

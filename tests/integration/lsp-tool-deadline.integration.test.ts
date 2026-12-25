@@ -4,7 +4,6 @@ import { expect, test } from "vitest";
 import {
   assistantMessage,
   getToolExecution,
-  getToolExecutionDetails,
   getToolResultText,
   PiIntegrationTest,
   testArtifactsDir,
@@ -29,7 +28,7 @@ interface RequestEvent {
   readonly pending: readonly number[];
 }
 
-test("a stalled workspace-symbol request reaches its deadline, cancels and lets Codemode continue", async () => {
+test("a stalled workspace-symbol request answers incomplete before the deadline and is cancelled", async () => {
   await withTempWorkspace(async (cwd) => {
     await enableNativeCodemode(cwd);
     await writeFile(path.join(cwd, source), 'const label = "café";\n');
@@ -73,7 +72,8 @@ test("a stalled workspace-symbol request reaches its deadline, cancels and lets 
 const start = Date.now();
 const stalled = await tools.lsp_search({ query: ${JSON.stringify(slowQuery)}, path: ${JSON.stringify(source)} });
 const elapsed = Date.now() - start;
-if (stalled !== null) throw Error("The stalled request did not return a failed-call value");
+if (stalled === null || stalled.complete !== false || stalled.matches.length !== 0 || stalled.notices.length !== 1)
+  throw Error("The stalled request did not return an incomplete result: " + JSON.stringify(stalled));
 const next = await tools.lsp_search({ query: "label", path: ${JSON.stringify(source)} });
 text("retry=" + next.matches.map((match) => match.text).join(",") + "; elapsed_ms=" + elapsed);`,
               },
@@ -87,16 +87,10 @@ text("retry=" + next.matches.map((match) => match.text).join(",") + "; elapsed_m
     const scriptResult = getToolResultText(run, "deadline");
     expect(getToolExecution(run, "deadline").isError, scriptResult).toBe(false);
     const elapsed = Number(/retry=label; elapsed_ms=(\d+)/u.exec(scriptResult)?.[1]);
-    expect(elapsed).toBeGreaterThanOrEqual(deadlineMs - 1_000);
-    expect(elapsed).toBeLessThan(deadlineMs + 5_000);
-    const timedOut = getToolExecution(run, "deadline/1");
-    expect(timedOut.isError).toBe(true);
-    expect(getToolExecutionDetails(timedOut)).toMatchObject({
-      code: "TOOL_TIMEOUT",
-      tool: "lsp_search",
-      target: source,
-      timeoutMs: deadlineMs,
-    });
+    // The search ends a few seconds before the call's deadline, so what it found is not lost.
+    expect(elapsed).toBeGreaterThanOrEqual(deadlineMs - 5_000);
+    expect(elapsed).toBeLessThan(deadlineMs);
+    expect(getToolExecution(run, "deadline/1").isError).toBe(false);
 
     const events = (await readFile(path.join(cwd, requestLog), "utf8"))
       .trim()

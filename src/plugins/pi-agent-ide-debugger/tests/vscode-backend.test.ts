@@ -33,6 +33,7 @@ async function fakeDebugMcp(workspace: string, activeSession?: FakeSession, remo
   const state = {
     breakpoints: [] as { file: string; line: number }[],
     session: activeSession,
+    delayStatus: undefined as undefined | (() => Promise<void>),
   };
   const tools: Record<string, (args: Record<string, unknown>) => string> = {
     remove_breakpoint: ({ fileFullPath, line }) => {
@@ -103,6 +104,9 @@ async function fakeDebugMcp(workspace: string, activeSession?: FakeSession, remo
     let body = "";
     request.on("data", (chunk: Buffer) => (body += chunk.toString()));
     request.on("end", () => {
+      void respond();
+    });
+    async function respond(): Promise<void> {
       const message = JSON.parse(body) as {
         id?: number;
         method: string;
@@ -123,11 +127,16 @@ async function fakeDebugMcp(workspace: string, activeSession?: FakeSession, remo
                 },
               ],
             };
+      if (message.params?.name === "get_debug_status" && state.delayStatus !== undefined) {
+        const delay = state.delayStatus;
+        state.delayStatus = undefined;
+        await delay();
+      }
       response.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": "s1" });
       response.end(
         `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, result })}\n\n`,
       );
-    });
+    }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanup.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
@@ -197,6 +206,65 @@ test("debugs through VS Code and leaves the user's breakpoint in place", async (
 
   expect(state.breakpoints).toEqual([{ file: program, line: 1 }]);
   expect(state.session).toBeUndefined();
+});
+
+test("a VS Code session stops holding after the debuggee ends independently", async () => {
+  const { workspace } = await vscodeWorkspace();
+  const { program, state } = await fakeDebugMcp(workspace);
+  const vscode = await VscodeDebugSession.open({ cwd: workspace, program, sourceFile: program });
+  const manager = new DebugSessionManager();
+  const session = manager.create({ adapter: "vscode", program, args: [], cwd: workspace }, vscode);
+  await manager.addBreakpoint(`${session.source}/source`, 1);
+  await manager.start(session);
+  expect(manager.pendingSessions()).toContain(session);
+  state.session = undefined;
+  await expect
+    .poll(() => {
+      manager.pendingSessions();
+      return session.status;
+    })
+    .toBe("terminated");
+  expect(manager.pendingSessions()).toEqual([]);
+  await manager.delete(session.source);
+});
+
+test("an obsolete VS Code status response cannot terminate a stepped session", async () => {
+  const { workspace } = await vscodeWorkspace();
+  const { program, state } = await fakeDebugMcp(workspace);
+  const vscode = await VscodeDebugSession.open({ cwd: workspace, program, sourceFile: program });
+  const manager = new DebugSessionManager();
+  const session = manager.create({ adapter: "vscode", program, args: [], cwd: workspace }, vscode);
+  await manager.addBreakpoint(`${session.source}/source`, 1);
+  await manager.start(session);
+  const active = state.session;
+  let release!: () => void;
+  let received!: () => void;
+  const receivedStatus = new Promise<void>((resolve) => {
+    received = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  state.session = undefined;
+  state.delayStatus = async () => {
+    received();
+    await gate;
+  };
+  manager.pendingSessions();
+  await receivedStatus;
+  state.session = active;
+  await manager.command(session, "next");
+  state.delayStatus = async () => {};
+  release();
+  await expect
+    .poll(() => {
+      manager.pendingSessions();
+      return state.delayStatus;
+    })
+    .toBeUndefined();
+  expect(session.status).toBe("stopped");
+  expect(manager.pendingSessions()).toContain(session);
+  await manager.delete(session.source);
 });
 
 test("infers frame files that a remote VS Code window does not report", async () => {

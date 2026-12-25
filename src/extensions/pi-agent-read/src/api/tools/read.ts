@@ -345,7 +345,35 @@ export interface ReadResourceGuardRegistration {
   ) => ReadResourceGuardOutcome | Promise<ReadResourceGuardOutcome>;
 }
 
+/** One Resource that a successful Read tool call returned. */
+export interface ReadCompletionEvent {
+  /** The Read tool call. A call issued by another tool has an ID such as `<parent id>/<n>`. */
+  readonly toolCallId: string;
+  readonly cwd: string;
+  /** Another tool, such as a Codemode script, issued the call. */
+  readonly nested: boolean;
+  /** The `path` of the request as the caller wrote it: a relative path, a handle or an address. */
+  readonly requestedSource: string;
+  /** The Resource that was read, such as the absolute path of a file. */
+  readonly resourceSource: string;
+  readonly resolvedBy: string;
+  readonly request: ReadRequest;
+  /** The text lines the result shows; absent for bytes, images and other content. */
+  readonly text?: {
+    readonly startLine: number;
+    readonly endLine: number;
+    readonly totalLines: number;
+    /** The result shows every line of the Resource, without truncation. */
+    readonly complete: boolean;
+  };
+}
+
+/** Observes successful Read tool calls. A listener cannot change the result; its errors are ignored. */
+export type ReadCompletionListener = (event: ReadCompletionEvent) => void | Promise<void>;
+
 export interface ReadToolPluginApi {
+  /** Observes each Resource that a successful Read tool call returns, not internal reads by other tools. */
+  onDidRead(listener: ReadCompletionListener): void;
   /** Registers a format-aware reducer shared by read and composed output. */
   addOutputReducer(reducer: ReadOutputReducer): void;
   /** Attempts a compact presentation from the recorded snapshot without rereading its source. */

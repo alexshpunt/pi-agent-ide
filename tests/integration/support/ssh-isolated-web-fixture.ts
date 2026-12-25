@@ -11,6 +11,9 @@ export async function startIsolatedSshWebFixture() {
     "",
     {
       no_proxy: "*",
+      // The isolated browser does not need the host buses, which can disconnect it during startup.
+      DBUS_SYSTEM_BUS_ADDRESS: "unix:path={workspace}/no-system-bus",
+      DBUS_SESSION_BUS_ADDRESS: "unix:path={workspace}/no-session-bus",
       XDG_CONFIG_HOME: "{workspace}/.config",
       XDG_CACHE_HOME: "{workspace}/.cache",
       XDG_DATA_HOME: "{workspace}/.local/share",

@@ -29,6 +29,29 @@ export default async function semanticWriteFixture(pi: ExtensionAPI): Promise<vo
     apiVersion: READ_API_VERSION,
     id: "capability-read-provider",
     setup(api) {
+      api.addHandler({
+        stage: "pre-read",
+        handler(context) {
+          const source = context.request.path;
+          if (source !== "fixture:large-page" && source !== "fixture:large-next")
+            return { kind: "continue", context };
+          return {
+            kind: "return",
+            result: {
+              content: [
+                {
+                  type: "text",
+                  text:
+                    source === "fixture:large-page"
+                      ? `Header\n${"x".repeat(52_000)}\nNext: fixture:large-next`
+                      : "following-page-value",
+                },
+              ],
+              details: { source, resolvedBy: "fixture" },
+            },
+          };
+        },
+      });
       api.addResolver({
         priority: -200,
         resolver: {

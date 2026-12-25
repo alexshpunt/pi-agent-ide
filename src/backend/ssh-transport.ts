@@ -41,6 +41,7 @@ const workerFiles = [
   "ssh_channel_posix.py",
   "ssh_channel_windows.py",
   "ssh_windows_commands.py",
+  "ssh_formatter_discovery.py",
   "process-metadata-windows.py",
   "ssh-worker.py",
   "ssh_worker_common.py",
@@ -108,7 +109,9 @@ export function sshWorkerBundle(os: SshTargetOs, kind: keyof typeof workers): Pr
     const files =
       os === "windows" && kind === "file" ? workerSource(`${windowsFiles}.py`) : undefined;
     const windowsChannel = os === "windows" && kind === "channel";
-    const commands = windowsChannel ? workerSource("ssh_windows_commands.py") : undefined;
+    const commands = os === "windows" ? workerSource("ssh_windows_commands.py") : undefined;
+    const formatterDiscovery =
+      kind === "file" ? workerSource("ssh_formatter_discovery.py") : undefined;
     const process = windowsChannel ? workerSource("process-metadata-windows.py") : undefined;
     bundle = Promise.all([
       workerSource(worker.entry),
@@ -118,7 +121,8 @@ export function sshWorkerBundle(os: SshTargetOs, kind: keyof typeof workers): Pr
       files,
       commands,
       process,
-    ]).then(([entry, common, paths, native, windows, commands, process]) =>
+      formatterDiscovery,
+    ]).then(([entry, common, paths, native, windows, commands, process, formatterDiscovery]) =>
       bundlePython(entry, {
         [worker.common]: common,
         ssh_paths: paths,
@@ -126,6 +130,9 @@ export function sshWorkerBundle(os: SshTargetOs, kind: keyof typeof workers): Pr
         ...(windows === undefined ? {} : { [windowsFiles]: windows }),
         ...(commands === undefined ? {} : { ssh_windows_commands: commands }),
         ...(process === undefined ? {} : { pi_windows_process: process }),
+        ...(formatterDiscovery === undefined
+          ? {}
+          : { ssh_formatter_discovery: formatterDiscovery }),
       }),
     );
     bundles.set(key, bundle);

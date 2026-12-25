@@ -10,4 +10,5 @@
 - Don't poll. When only waiting is left, end your turn: Pi wakes you when the session finishes, or with one notice after two minutes of silence. Then decide whether to keep waiting, send input or delete the session.
 - Send input only while `status` is `running`: `write` for exact text, `insert` for keys such as `Enter` or `Ctrl+C`. `delete` ends the session.
 - Use the `image` view when screen layout matters and `sequence` when changes over time matter.
+- Finished sessions retain the final screen, but discard the virtual screen's scrollback. Read or search the retained output for earlier text.
 - A failed command can still have done something. Check before retrying.

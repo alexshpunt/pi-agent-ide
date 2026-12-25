@@ -15,6 +15,7 @@ import type {
 } from "./workspace-owner.ts";
 import { JavaDebugRuntime } from "./java-runtime.ts";
 import type { VscodeDebugSession, VscodeDebugState } from "./vscode-backend.ts";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 import { sameFilePath } from "pi-agent-ide/api/path-identity";
 import {
   DapClient,
@@ -111,6 +112,8 @@ export interface DebugSession {
   readonly source: string;
   readonly options: DebugSessionOptions;
   readonly breakpoints: Map<string, DebugBreakpoint>;
+  /** Creation time in milliseconds since the epoch. */
+  readonly startedAt: number;
   readonly ownerKey?: string;
   remote?: { readonly target: string; readonly pid: number; readonly identity?: string };
   status: DebugSessionStatus;
@@ -136,6 +139,8 @@ export interface DebugSessionSnapshot {
   readonly id: string;
   readonly source: string;
   readonly options: DebugSessionOptions;
+  /** Creation time in milliseconds since the epoch. */
+  readonly startedAt: number;
   readonly status: DebugSessionStatus;
   readonly breakpoints: readonly DebugBreakpoint[];
   readonly stop?: DebugStop;
@@ -177,6 +182,8 @@ export class DebugSessionManager {
   readonly #sessions = new Map<string, DebugSession>();
   readonly #changeListeners = new Set<DebugSessionChangeListener>();
   #ownerResolver: DebugWorkspaceOwnerResolver | undefined;
+  readonly #operations = new WeakMap<DebugSession, { active: number; revision: number }>();
+  readonly #vscodeProbes = new WeakSet<DebugSession>();
 
   /** Resolve only explicit workspace owners; omitted means controller-local sessions only. */
   constructor(ownerResolver?: DebugWorkspaceOwnerResolver) {
@@ -218,6 +225,7 @@ export class DebugSessionManager {
       ...(owner === undefined ? {} : { ownerKey: owner.key }),
       ...(vscode === undefined ? {} : { vscode }),
       breakpoints: new Map(),
+      startedAt: Date.now(),
       status: "configured",
       stopGeneration: 0,
     };
@@ -237,12 +245,67 @@ export class DebugSessionManager {
     return [...this.#sessions.values()];
   }
 
+  /** Report open sessions without consuming control events needed by the debugger. */
+  pendingSessions(): readonly DebugSession[] {
+    return this.list().filter((session) => {
+      if (session.status === "terminated") return false;
+      if (session.client?.hasEvent(["terminated", "exited"])) return false;
+      if (session.vscode !== undefined && session.status !== "configured") {
+        this.#probeVscodeTermination(session, session.vscode);
+      }
+      return true;
+    });
+  }
+
+  #probeVscodeTermination(session: DebugSession, vscode: VscodeDebugSession): void {
+    const operation = this.#operations.get(session);
+    if (operation?.active || this.#vscodeProbes.has(session)) return;
+    const revision = operation?.revision ?? 0;
+    this.#vscodeProbes.add(session);
+    // Status failures keep the hold: losing the connection is not proof that the debuggee exited.
+    void vscode
+      .status(0)
+      .then(
+        (state) => {
+          const current = this.#operations.get(session);
+          if (
+            state.status !== "no-session" ||
+            current?.active ||
+            (current?.revision ?? 0) !== revision ||
+            this.get(session.source) !== session
+          )
+            return;
+          session.status = "terminated";
+          session.stop = undefined;
+          this.#notify(session);
+        },
+        () => {},
+      )
+      .finally(() => this.#vscodeProbes.delete(session));
+  }
+
+  async #control<T>(session: DebugSession, action: () => Promise<T>): Promise<T> {
+    let operation = this.#operations.get(session);
+    if (operation === undefined) {
+      operation = { active: 0, revision: 0 };
+      this.#operations.set(session, operation);
+    }
+    operation.active++;
+    operation.revision++;
+    try {
+      return await action();
+    } finally {
+      operation.active--;
+    }
+  }
+
   /** Return immutable presentation data without exposing the adapter client. */
   snapshot(session: DebugSession): DebugSessionSnapshot {
     return {
       id: session.id,
       source: session.source,
       options: session.options,
+      startedAt: session.startedAt,
       status: session.status,
       ...(session.remote === undefined ? {} : { remote: session.remote }),
       breakpoints: [...session.breakpoints.values()].map((breakpoint) => ({ ...breakpoint })),
@@ -327,7 +390,10 @@ export class DebugSessionManager {
 
   /** Launch the debuggee, configure breakpoints, and wait for a stop or termination. */
   async start(session: DebugSession, signal?: AbortSignal): Promise<DebugSession> {
-    if (session.vscode !== undefined) return this.#startVscode(session, session.vscode, signal);
+    if (session.vscode !== undefined) {
+      const vscode = session.vscode;
+      return this.#control(session, () => this.#startVscode(session, vscode, signal));
+    }
     if (session.options.adapter === "java" && this.#owner(session) === undefined)
       return this.#startJava(session, signal);
     return this.#start(session, signal, 2);
@@ -584,6 +650,14 @@ export class DebugSessionManager {
   }
   /** Continue or step and wait for the next observable execution state. */
   async command(
+    session: DebugSession,
+    command: "continue" | "next" | "stepIn" | "stepOut",
+    signal?: AbortSignal,
+  ): Promise<DebugSession> {
+    return this.#control(session, () => this.#command(session, command, signal));
+  }
+
+  async #command(
     session: DebugSession,
     command: "continue" | "next" | "stepIn" | "stepOut",
     signal?: AbortSignal,
@@ -847,7 +921,7 @@ export class DebugSessionManager {
 
   #handleRAdapterEvent(session: DebugSession, event: DapEvent): void {
     if (process.env.PI_DEBUG_DAP_TRACE === "1") {
-      process.stderr.write(`[vscDebugger:event] ${JSON.stringify(event)}\n`);
+      logDiagnostic(`[vscDebugger:event] ${JSON.stringify(event)}`);
     }
     if (event.event !== "custom") return;
     const body = asRecord(event.body);
@@ -1363,14 +1437,12 @@ function availablePort(): Promise<number> {
 
 function traceAdapterProcess(child: ChildProcess, adapter: string): void {
   if (process.env.PI_DEBUG_DAP_TRACE !== "1") return;
-  process.stderr.write(`[${adapter}] pid=${String(child.pid)}\n`);
+  logDiagnostic(`[${adapter}] pid=${String(child.pid)}`);
   child.once("exit", (code, signal) =>
-    process.stderr.write(`[${adapter}] exit code=${String(code)} signal=${String(signal)}\n`),
+    logDiagnostic(`[${adapter}] exit code=${String(code)} signal=${String(signal)}`),
   );
   for (const stream of [child.stdout, child.stderr]) {
-    stream?.on("data", (chunk: Buffer) =>
-      process.stderr.write(`[${adapter}] ${chunk.toString("utf8")}`),
-    );
+    stream?.on("data", (chunk: Buffer) => logDiagnostic(`[${adapter}] ${chunk.toString("utf8")}`));
   }
 }
 

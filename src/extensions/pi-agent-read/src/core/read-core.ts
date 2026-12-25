@@ -12,6 +12,7 @@ import {
   isTextTargetResolverRegistration,
   type FragmentResolverRegistration,
   type PromptDescriptionSource,
+  type ReadCompletionListener,
   type ReadParameterDescriptions,
   type ReadHandlerRegistration,
   type ReadOutputReducer,
@@ -182,6 +183,7 @@ function createPluginContributionController(
   const setupReadHandlers: ReadHandlerRegistration[] = [];
   const setupViews: ReadViewRegistration[] = [];
   const setupFragmentResolvers: FragmentResolverRegistration[] = [];
+  const setupReadListeners: ReadCompletionListener[] = [];
   let state: "active" | "closed" | "setup" = "setup";
   const assertAvailable = (): void => {
     if (state === "closed") {
@@ -189,6 +191,14 @@ function createPluginContributionController(
     }
   };
   const api: ReadPluginApi = {
+    onDidRead(listener) {
+      assertAvailable();
+      if (typeof listener !== "function") {
+        throw new TypeError(`Plugin ${pluginId} provided an invalid Read completion listener`);
+      }
+      if (state === "setup") setupReadListeners.push(listener);
+      else read.registerContributions(pluginId, { readListeners: [listener] });
+    },
     addOutputReducer(reducer) {
       assertAvailable();
       if (typeof reducer !== "function") throw new TypeError("Expected an output reducer");
@@ -335,6 +345,7 @@ function createPluginContributionController(
         handlers: setupReadHandlers,
         views: setupViews,
         fragments: setupFragmentResolvers,
+        readListeners: setupReadListeners,
       });
       parameterDescriptions.push(...setupParameterDescriptions);
       outputReducers.push(...setupOutputReducers);

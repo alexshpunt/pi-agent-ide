@@ -1,8 +1,9 @@
-import type {
-  AgentContent,
-  ContentHost,
-  ResourceResolutionAttempt,
-  ResourceResolver,
+import {
+  UnsupportedContentError,
+  type AgentContent,
+  type ContentHost,
+  type ResourceResolutionAttempt,
+  type ResourceResolver,
 } from "pi-agent-resource";
 
 import { type BrowserHtmlLoader, createSystemBrowserHtmlLoader } from "./browser-loader.ts";
@@ -10,6 +11,8 @@ import { type BrowserHtmlLoader, createSystemBrowserHtmlLoader } from "./browser
 type WebContentHost = Pick<ContentHost, "convert">;
 
 const BINARY_PREVIEW_BYTES = 4096;
+/** Largest audio or video body that is downloaded whole to convert it. */
+const MEDIA_CONVERSION_BYTES = 32 * 1024 * 1024;
 
 /** HTTP timeout, transport, and internal browser fallback settings. */
 export interface WebResolverOptions {
@@ -129,13 +132,8 @@ async function readWebContent(
 
     const mediaType = response.headers.get("content-type") ?? undefined;
     if (isUnsupportedBinaryMediaType(mediaType) && !hasSupportedDocumentExtension(url)) {
-      const preview = await readBoundedBody(response, BINARY_PREVIEW_BYTES, operation.signal);
-      return [
-        {
-          type: "text",
-          text: formatUnsupportedBinaryResponse(url, response, mediaType, preview),
-        },
-      ];
+      browserEligible = false;
+      return await readBinaryContent(url, response, mediaType, contentHost, operation.signal);
     }
 
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -172,6 +170,44 @@ async function readWebContent(
   } finally {
     operation.dispose();
   }
+}
+
+/**
+ * A response that is not a document: audio and video go to the content converters, which may
+ * describe them. Everything else, and media no converter takes, gets a preview of the bytes.
+ */
+async function readBinaryContent(
+  url: URL,
+  response: Response,
+  mediaType: string | undefined,
+  contentHost: WebContentHost,
+  signal: AbortSignal,
+): Promise<AgentContent> {
+  const convertible =
+    /^(?:audio|video)\//iu.test(mediaType ?? "") &&
+    Number(response.headers.get("content-length") ?? 0) <= MEDIA_CONVERSION_BYTES;
+  const body = await readBoundedBody(
+    response,
+    convertible ? MEDIA_CONVERSION_BYTES + 1 : BINARY_PREVIEW_BYTES,
+    signal,
+  );
+
+  if (convertible && body.length <= MEDIA_CONVERSION_BYTES) {
+    const source = response.url.length === 0 ? url.href : response.url;
+    try {
+      return await contentHost.convert(
+        { source, bytes: body, ...(mediaType !== undefined && { mediaType }) },
+        { signal },
+      );
+    } catch (error) {
+      if (!(error instanceof UnsupportedContentError)) throw error;
+    }
+  }
+
+  const preview = body.subarray(0, BINARY_PREVIEW_BYTES);
+  return [
+    { type: "text", text: formatUnsupportedBinaryResponse(url, response, mediaType, preview) },
+  ];
 }
 
 async function readBrowserContent(

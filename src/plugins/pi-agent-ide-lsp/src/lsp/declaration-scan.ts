@@ -46,6 +46,11 @@ export async function scanDeclarations(input: {
   readonly readText: (source: string) => Promise<string>;
   readonly outlineOf: (client: LspClient, uri: string) => Promise<readonly LspCodeSymbol[]>;
   readonly signal?: AbortSignal;
+  /** Told the declarations of each file as soon as it is read, for a scan that is cut short. */
+  readonly onDeclarations?: (
+    client: LspClient,
+    declarations: readonly LspWorkspaceSymbol[],
+  ) => void;
 }): Promise<DeclarationScan> {
   const { manager, cwd, word, signal } = input;
   const listings = await Promise.all(
@@ -97,6 +102,7 @@ export async function scanDeclarations(input: {
       }
     };
     visit(outline);
+    input.onDeclarations?.(opened.client, found);
     return [opened.client, found] as const;
   };
   await Promise.all(

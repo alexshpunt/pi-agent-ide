@@ -5,6 +5,7 @@ import {
   assistantMessage,
   getToolExecution,
   getToolResultText,
+  getToolResultMessage,
   PiIntegrationTest,
   testArtifactsDir,
   text,
@@ -68,8 +69,13 @@ test("real Pi reload retains completed local and SSH terminals and their running
       tools: ["bash", "read", "search", "delete"],
       timeoutMs: 60_000,
       conversation: [
-        call("local", "bash", { command: "printf 'LOCAL-RETAINED-COMPLETE\\n'" }),
-        call("remote", "bash", { command: "printf 'REMOTE-RETAINED-COMPLETE\\n'", cwd: remoteCwd }),
+        call("local", "bash", {
+          command: "printf 'LOCAL-HISTORY\\n'; seq 1 200; printf 'LOCAL-RETAINED-COMPLETE\\n'",
+        }),
+        call("remote", "bash", {
+          command: "printf 'REMOTE-HISTORY\\n'; seq 1 200; printf 'REMOTE-RETAINED-COMPLETE\\n'",
+          cwd: remoteCwd,
+        }),
         call("live", "bash", {
           command:
             "printf 'REMOTE-LIVE-START\\n'; while [ ! -e release ]; do sleep 0.02; done; printf 'REMOTE-LIVE-COMPLETE\\n'",
@@ -79,6 +85,10 @@ test("real Pi reload retains completed local and SSH terminals and their running
         assistantMessage([text("The three terminal sessions are ready for reload.")]),
         call("read-local", "read", { path: "lifecycle:local" }),
         call("read-remote", "read", { path: "lifecycle:remote" }),
+        call("screen-local", "read", { path: "lifecycle:local", views: ["image"] }),
+        call("screen-remote", "read", { path: "lifecycle:remote", views: ["image"] }),
+        call("history-local", "search", { path: "lifecycle:local", query: "LOCAL-HISTORY" }),
+        call("history-remote", "search", { path: "lifecycle:remote", query: "REMOTE-HISTORY" }),
         call("read-live", "read", { path: "lifecycle:live" }),
         call("search-retained", "search", {
           query: "REMOTE-RETAINED-COMPLETE",
@@ -101,6 +111,10 @@ test("real Pi reload retains completed local and SSH terminals and their running
       "live",
       "read-local",
       "read-remote",
+      "screen-local",
+      "screen-remote",
+      "history-local",
+      "history-remote",
       "read-live",
       "search-retained",
       "finished-live",
@@ -112,6 +126,15 @@ test("real Pi reload retains completed local and SSH terminals and their running
     expect(getToolResultText(run, "read-local")).toContain("LOCAL-RETAINED-COMPLETE");
     expect(getToolResultText(run, "read-remote")).toContain("REMOTE-RETAINED-COMPLETE");
     expect(getToolResultText(run, "read-remote")).toContain(remoteCwd);
+    expect(getToolResultText(run, "history-local")).toContain("LOCAL-HISTORY");
+    expect(getToolResultText(run, "history-remote")).toContain("REMOTE-HISTORY");
+    for (const id of ["screen-local", "screen-remote"]) {
+      expect(
+        getToolResultMessage(run, id).content.some(
+          (block) => block.type === "image" && block.mimeType === "image/png",
+        ),
+      ).toBe(true);
+    }
     expect(getToolResultText(run, "read-live")).toContain("status: running");
     expect(getToolResultText(run, "read-live")).toContain("REMOTE-LIVE-START");
     expect(getToolResultText(run, "search-retained")).toContain("REMOTE-RETAINED-COMPLETE");

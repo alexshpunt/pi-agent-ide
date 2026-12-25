@@ -15,6 +15,7 @@ export {
   runWithinToolDeadline,
   snapshotOnToolDeadline,
   toolDeadlineFailure,
+  toolTimeLeftMs,
   trackToolCleanup,
   type DeadlineEffect,
   ToolDeadlineError,
@@ -49,6 +50,7 @@ export {
   resourceErrorMetadata,
   resourceErrorMetadataOf,
   resourceErrorMetadataSchema,
+  withProviderReason,
   type ResourceErrorMetadata,
   type ResourceRateLimit,
 } from "./resource-error-metadata.ts";
@@ -67,9 +69,14 @@ export type {
   ContentConverter,
   ContentConverterRegistration,
   ContentDescription,
+  ContentFile,
   ContentInput,
+  ContentProgramResult,
+  ContentRemoteFile,
   ContentTarget,
 } from "./content-conversion/content-converter.ts";
+
+export { CONTENT_FILE_HEAD_BYTES } from "./content-conversion/content-converter.ts";
 
 export { renderContentDescription } from "./content-conversion/content-description.ts";
 

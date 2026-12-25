@@ -12,6 +12,8 @@ The UI tab contains separate presentation settings for diffs, Read, Search, and 
 
 **Show tool results from Codemode** in the UI tab controls extra Agent IDE result panels, not Codemode itself. **Off** is the default: successful IDE panels stay hidden and errors remain visible. **On** shows IDE panels using each tool's own Read, Search, terminal or diff presentation setting. Expanding shows the full retained IDE panels in either mode. Codemode's JavaScript, output and other tools are unchanged. The saved value is `preferences["ui.codemode"]`: `off` or `on`. Project overrides Global; Default removes only the selected scope's override. Reload or restart applies the saved choice.
 
+Changes made outside `/agent-ide-settings`, such as an edit of `extensions.json` in an editor, also reach a running Pi. Pi watches both files: settings that apply live take effect after such a change, and the status line reports settings that wait for a reload.
+
 All user-configurable presentation and behavior preferences belong in Agent IDE settings. New options must carry a human name, explanation and default in their registration. Presentation options belong in the UI tab.
 
 Built-in boolean options that need a Pi CLI flag use `createFeatureFlags().register` with an ID, human name, description and default. External extensions use the [public settings API](extensions.md#settings) for boolean, choice and text settings; no separate menu entry or storage implementation is needed.
@@ -162,7 +164,17 @@ Both default to `false`. A project boolean overrides the global boolean, includi
 
 The UI tab's **Problem reports** option (`pi-agent-ide-problem-reports`, on by default) controls the panel that offers a prefilled GitHub issue after an internal Pi Agent IDE error. The panel appears when a module fails to load, when an IDE tool, hook or background task fails with a programming error (`TypeError`, `ReferenceError`, `RangeError` and similar, not an expected failure such as a missing file), when an IDE component fails to draw, and at the next start after Pi crashed with a stack inside the Pi Agent IDE package. Nothing is sent: **Open issue** opens the GitHub form with the report filled in, **Copy report** copies it. `/agent-ide-problem open|copy|close|off` performs the same actions in every mode; the panel buttons take clicks only in fullscreen mode. **Don't show again** and `off` save `false` for this option in the global config. The change applies without a reload.
 
+In RPC mode, which GUI clients use, Pi draws no panels. Each problem is then sent once as an error notification that names it, gives the reason and the consequence, and links the issues page. `/agent-ide-problem` acts on the latest one.
+
 Turning the panel off does not change error handling: a module that fails to load is still skipped while the other modules load, and a component that fails to draw still shows a one-line notice instead of ending Pi. Pi's crash log is read from `crashes.json` in the agent directory; the crashes already offered are recorded in `problem-report/pi-agent-ide.json` there.
+
+## Console output and the log
+
+Text written to the terminal behind the back of the interactive TUI lands over its screen. While the TUI is on the screen, Pi Agent IDE therefore writes every `console` method, every `process.stderr` write, Node warnings and worker output of the whole Pi process to a log file, also output of other extensions. Before the TUI starts, after it stops, while it is suspended or an external editor runs, and in print, JSON and RPC modes, output reaches the terminal as usual. Child processes that inherit the terminal and native code that writes to it directly are not caught.
+
+The log is `<PI_CODING_AGENT_DIR or ~/.pi/agent>/pi-agent-ide/console.log`; `/agent-ide-doctor` prints its path. Each entry starts with its time and process ID. At 1 MiB the file moves to `console.log.1`, which replaces the older copy. Set `PI_DEBUG_DAP_TRACE=1` to add debug adapter traces to the log.
+
+Extensions that build on Pi Agent IDE report their own diagnostics with `logDiagnostic` from `pi-agent-ide/api/diagnostic-log`: it writes to the log, and also to stderr when no TUI is on the screen.
 
 ## Search timeout
 
@@ -260,6 +272,31 @@ These options can start Cargo compilation during workspace loading, not just aft
 
 Use the global tool configuration directory for a machine-wide opt-in instead. Restart Pi or use `/reload` after changing either file. Remove the overrides to restore the safe defaults. See [rust-analyzer configuration](https://rust-analyzer.github.io/book/configuration.html) for its individual check options.
 
+Memory: on a large workspace (herdr-app, about 5.4 GiB per server) no further rust-analyzer option gave a large saving with identical answers, so the built-in entry adds none. `lru.capacity` and `numThreads` did not change memory. `cachePriming.enable: false` saves about 0.5 GiB per server with the same answers, but the first `lsp_search` result comes about 10 seconds later; add it to a custom entry only when memory matters more than that delay. `cargo.noDeps: true` cuts a server to under 1 GiB but makes rust-analyzer report false type errors and lose cross-crate references, so do not use it for diagnostics. The language server memory limits below bound the total instead.
+
+### Language server memory limits
+
+Language servers can hold gigabytes each, and the Pi sessions of one machine share them. The shared server host enforces these limits for all sessions of the machine and user, with these IDE settings:
+
+| Setting                           | Default | Meaning                                                                                                                                                                     |
+| --------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lsp.rust-analyzer.max-instances` | `2`     | Most rust-analyzer servers running at once on the machine, across all Pi sessions. `0` means no limit.                                                                      |
+| `lsp.typescript.max-instances`    | `4`     | Most TypeScript servers (TypeScript, JavaScript and Vue) running at once on the machine, across all Pi sessions. `0` means no limit.                                        |
+| `lsp.idle-timeout`                | `1.5`   | Minutes before a session releases an idle server. The shared host can linger for the same time after the last session releases it, so the default total is about 3 minutes. |
+| `lsp.rust-analyzer.idle-timeout`  | `5`     | Total idle minutes before rust-analyzer stops, replacing `lsp.idle-timeout` for that server.                                                                                |
+| `lsp.low-memory-threshold`        | `3`     | Gigabytes of available system memory below which idle language servers stop, least recently used first. `0` turns it off.                                                   |
+| `lsp.restart-above-memory`        | `8`     | Gigabytes of resident memory, including child processes, above which a language server is stopped and started again by the next request. `0` turns it off.                  |
+
+A TypeScript server counts as in use for `lsp.idle-timeout` after its last request. While in use it does not stop for low memory: it starts quickly, so agents that pause between two edits would otherwise make it load its project again and again. When every slot holds a server in use, an edit in one more project is not checked and does not wait: instead of diagnostics, the agent gets a message that names the setting and the projects that hold the slots. `lsp_search` and rename instead stop the least recently used server that no request is using, or wait like rust-analyzer does. Raise the limit if edits often report it; each TypeScript server of a large project can hold over 1 GB.
+
+Each server project is a separate rust-analyzer. When a third project needs one, the host stops the least recently used server that no request is using; the stopped project starts again with its next request. If every server is busy, the request waits up to 10 seconds for one to free up and tells the agent that it waited; after that it fails with a message that names the busy projects. A server that the host stopped because it exceeded the memory limit, or that was stopped to stay within the limits, is reported in the result of the request that starts it again.
+
+All crates of one Cargo workspace use one rust-analyzer, rooted at the workspace root: a crate that the root's `[workspace]` lists as a member does not start a server of its own. Worktrees of one repository are separate projects with separate servers, because their files differ.
+
+The memory figure counts the server process and everything it started. On Windows only the server process itself is counted. Without a way to read available memory, such as on macOS, the low-memory threshold does nothing. Changing a setting takes effect for servers that start afterwards; run `/reload` in running sessions to apply it to new connections.
+
+On WSL, shared hosts also check the Windows available-memory sample at `/var/lib/pi-windows-memory/windows-memory.json`. Infrastructure supplies this path; set `PI_WINDOWS_MEMORY_FILE` before starting Pi to use another file. The JSON contains integer `timestamp_ms` (Unix milliseconds) and `available_bytes`. A missing, malformed, future-dated, or more than 15 seconds old sample is unknown, and the Linux check continues on its own. If either known reading falls below the threshold, idle servers yield memory.
+
 ### Files without a language extension
 
 Formatter and linter `fileNames` entries match exact basenames, such as `Dockerfile` or `CMakeLists.txt`. A file can match either `extensions` or `fileNames`; existing `include` and `exclude` rules still apply. LSP entries put `fileNames` beside `extensions` inside each language. Basenames are case-insensitive on Windows.
@@ -269,6 +306,8 @@ Formatter and linter `fileNames` entries match exact basenames, such as `Dockerf
 An LSP entry can set `requireRootMarker: true`. It then applies only when one of its `rootMarkers` exists in the file's directory or an ancestor inside the project. Markers are relative paths, not globs. The Angular built-in uses `angular.json`, so installing Angular's server does not make it claim ordinary TypeScript or HTML projects. A single-file server can leave this option unset.
 
 JSX and TSX use the LSP language IDs `javascriptreact` and `typescriptreact`, not plain JavaScript and TypeScript.
+
+The built-in TypeScript and Vue servers start with `disableAutomaticTypingAcquisition: true` and `tsserver.useSyntaxServer: "never"`: they do not install type definitions, and one `tsserver` answers every request. Your own entry replaces the built-in one, so keep both options in it unless you want the server's defaults. Install the `@types` packages that a JavaScript project needs in the project.
 
 LSP `initializationOptions` can use `{project}` inside string values, including nested plugin locations. Pi expands it to the absolute project path before starting the server. `settings` values are sent through the LSP configuration protocol.
 

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { ResultTargetStore } from "pi-agent-resource";
+import { ResultTargetStore, runWithToolDeadline } from "pi-agent-resource";
 import type { SearchRequest, SearchSelectionRegistration } from "pi-agent-search/api/search";
 import { SearchSessionStore } from "pi-agent-search-text/search-session";
 import { LspClient } from "./lsp/client.ts";
@@ -278,7 +278,39 @@ test("follows references only when requested", async () => {
   });
 
   const scopes: unknown[] = backend.searchSymbols.mock.calls.map((call) => call[4]);
-  expect(scopes).toEqual([{ path: "src" }, { path: "src", navigation: "references" }]);
+  const src = path.resolve(cwd, "src");
+  // Following references has its own time limit, so that search is told when to stop.
+  expect(scopes).toEqual([
+    { path: src },
+    { path: src, navigation: "references", budget: expect.any(AbortSignal) as AbortSignal },
+  ]);
+});
+
+test("a path names the same folder to a server whose workspace is elsewhere", async () => {
+  backend.searchSymbols.mockResolvedValue({ hits: [], contents: new Map(), complete: true });
+
+  const other = path.resolve("/other");
+  const fromSession = path.relative(cwd, other);
+
+  await resolver.tryResolve(request({ query: "label" }, { path: path.join(fromSession, "src") }), {
+    cwd,
+  });
+  await resolver.tryResolve(
+    request({ query: "label" }, { paths: [fromSession, "ssh://box/project"] }),
+    { cwd },
+  );
+
+  const remote = path.posix.relative("/session", "/other/src");
+  await resolver.tryResolve(request({ query: "label" }, { path: remote }), {
+    cwd: "ssh://box/session",
+  });
+
+  const scopes: unknown[] = backend.searchSymbols.mock.calls.map((call) => call[4]);
+  expect(scopes).toEqual([
+    { path: path.join(other, "src") },
+    { paths: [other, "ssh://box/project"] },
+    { path: "ssh://box/other/src" },
+  ]);
 });
 
 test("a result-scoped symbol search survives a write to its file while the server answers", async () => {
@@ -461,6 +493,145 @@ test("a declaration anchor registers from the text the declaration was found in 
   const refreshed = await selected?.refresh();
   expect(refreshed?.contents?.get(source)).toBe(await readFile(source, "utf8"));
   expect(refreshed?.matches.map((match) => match.lineNumber)).toEqual([4]);
+});
+
+/**
+ * Searches one file whose server never answers `stuck`, until the call's time runs out. `names`
+ * are declared one per line; `others` are servers asked after the one that hangs.
+ */
+async function searchSlowServer({
+  stuck,
+  references = false,
+  query = "label",
+  names = ["label"],
+  others = [],
+}: {
+  stuck: string;
+  references?: boolean;
+  query?: string;
+  names?: readonly string[];
+  others?: readonly string[];
+}) {
+  await mkdir(".tmp/lsp-search-resolver", { recursive: true });
+  const workspace = await mkdtemp(path.resolve(".tmp/lsp-search-resolver/slow-"));
+  onTestFinished(async () => {
+    vi.useRealTimers();
+    await LspManager.resetForTest();
+    await rm(workspace, { recursive: true, force: true });
+  });
+  const source = path.join(workspace, "app.ts");
+  await writeFile(source, names.map((name) => `const ${name} = 1;\n`).join(""));
+  const uri = pathToFileURL(source).href;
+  const symbols = names.map((name, line) => {
+    const range = {
+      start: { line, character: 6 },
+      end: { line, character: 6 + name.length },
+    };
+    return { name, kind: 13, range, selectionRange: range, location: { uri, range } };
+  });
+  let reached: (() => void) | undefined;
+  const waiting = new Promise<void>((resolve) => (reached = resolve));
+  const hang = (signal?: AbortSignal) =>
+    new Promise<never>((_resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
+      reached?.();
+    });
+  const server = (name: string) =>
+    new LspClient({
+      serverId: name,
+      rootUri: pathToFileURL(workspace).href,
+      command: [name],
+    });
+  const client = server("fixture");
+  vi.spyOn(client, "hasWorkspaceSymbolCapability", "get").mockReturnValue(true);
+  vi.spyOn(client, "sendRequest").mockImplementation(async (method, _params, signal) => {
+    if (method === stuck) return hang(signal);
+    if (method === "workspace/symbol") return symbols;
+    if (method === "textDocument/documentSymbol") return symbols;
+    throw Error(`Unexpected request ${method}`);
+  });
+  const lsp = LspManager.init(LspServerRegistry.fromConfig({ version: 1, servers: {} }, workspace));
+  vi.spyOn(lsp, "prepareWorkspaceSymbols").mockImplementation(
+    async (_cwd, _scope, _accepts, signal) =>
+      stuck === "projects" ? hang(signal) : [client, ...others.map(server)],
+  );
+  vi.spyOn(lsp, "filesContainingInScope").mockResolvedValue([source]);
+  vi.spyOn(lsp, "openFile").mockResolvedValue({ client, uri, languageId: "typescript" });
+  const targets = new ResultTargetStore();
+  const sessions = new SearchSessionStore(undefined, targets, (file) => readFile(file, "utf8"));
+  const searching = createLspSearchResolver(
+    async () => lsp,
+    async (selection, context) =>
+      sessions.register(
+        selection.request.query,
+        selection.matches,
+        selection.complete,
+        context.cwd,
+        context.signal,
+        selection.request,
+        selection.refresh,
+        undefined,
+        context.environment,
+        selection.contents,
+      ),
+  );
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const call = runWithToolDeadline(
+    "lsp_search",
+    query,
+    20_000,
+    undefined,
+    undefined,
+    async (signal) => {
+      const context = { cwd: workspace, signal };
+      const result = await searching.tryResolve(request({ query, references }), context);
+      if (result.kind !== "resolved") throw Error("search failed");
+      const data = searching.toScriptData?.(result.payload, {});
+      const formatted = await searching.format(result.payload, context);
+      return { ...formatted, details: { data } };
+    },
+  );
+  await waiting;
+  // 3 s before the call's deadline: 20 s for a lookup, 15 s when it follows references.
+  await vi.advanceTimersByTimeAsync(references ? 12_000 : 17_000);
+
+  const answered = await call;
+  const { data } = answered.details as {
+    data: { complete: boolean; notices: string[]; matches: { range: { startLine: number } }[] };
+  };
+  expect(answered.isError).toBeFalsy();
+  expect(data.complete).toBe(false);
+  expect(data.notices).toHaveLength(1);
+  const text = JSON.stringify(answered.content);
+  expect(text).toContain(data.notices[0]);
+  expect(text).not.toContain(":all:match");
+  return { lines: data.matches.map((match) => match.range.startLine), notice: data.notices[0] };
+}
+
+test.each([
+  { stuck: "textDocument/references", references: false },
+  { stuck: "textDocument/references", references: true },
+  { stuck: "projects", references: false },
+])(
+  "returns what it found before the call's deadline when $stuck does not answer (references=$references)",
+  async (slow) => {
+    const { lines } = await searchSlowServer(slow);
+    expect(lines).toEqual([1]);
+  },
+);
+
+test("names the symbols it did not list when the time runs out among the server's hits", async () => {
+  const { lines, notice } = await searchSlowServer({
+    stuck: "textDocument/references",
+    query: "lab",
+    names: ["label", "labels"],
+    others: ["other-server"],
+  });
+  expect(lines).toEqual([1]);
+  // Not only references are missing, and the server that was not reached is named.
+  expect(notice).toMatch(/\bsymbols\b/u);
+  expect(notice).toContain("other-server");
 });
 
 test("symbol anchors register from the text the hits were mapped onto while another session writes the file", async () => {

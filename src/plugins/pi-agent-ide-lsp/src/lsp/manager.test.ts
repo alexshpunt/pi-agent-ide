@@ -124,6 +124,71 @@ test.each([false, true])(
   },
 );
 
+test("a TypeScript scope is loaded without a project request per file", async () => {
+  const root = path.resolve(".agents/tmp/lsp-project-requests");
+  await mkdir(root, { recursive: true });
+  const cwd = await mkdtemp(path.join(root, "case-"));
+  directories.push(cwd);
+  // `app` has a project of its own that covers its files; `scripts` belongs to none.
+  const folders = ["app/a", "app/b", "scripts/a", "scripts/b", "scripts/c", "scripts/d", "tools"];
+  for (const folder of folders) {
+    await mkdir(path.join(cwd, folder), { recursive: true });
+    for (const name of ["one.ts", "two.ts"])
+      await writeFile(path.join(cwd, folder, name), "export const value = 1;\n");
+  }
+  await writeFile(path.join(cwd, "app", "tsconfig.json"), "{}\n");
+  vi.spyOn(LspClient.prototype, "start").mockResolvedValue();
+  vi.spyOn(LspClient.prototype, "shutdown").mockResolvedValue();
+  vi.spyOn(LspClient.prototype, "hasWorkspaceSymbolCapability", "get").mockReturnValue(true);
+  vi.spyOn(LspClient.prototype, "supportsCommand").mockReturnValue(true);
+  const opened = new Set<string>();
+  vi.spyOn(LspClient.prototype, "openDocument").mockImplementation((uri) => void opened.add(uri));
+  const asked: string[] = [];
+  vi.spyOn(LspClient.prototype, "sendRequest").mockImplementation((_method, params) => {
+    const [, { file }] = (params as { arguments: [string, { file: string }] }).arguments;
+    asked.push(path.relative(cwd, file));
+    const configured = file.startsWith(path.join(cwd, "app"));
+    return Promise.resolve({
+      success: true,
+      body: {
+        configFileName: configured
+          ? path.join(cwd, "app", "tsconfig.json")
+          : "/dev/null/inferredProject1*",
+        fileNames: configured
+          ? ["a/one.ts", "a/two.ts", "b/one.ts", "b/two.ts"].map((name) =>
+              path.join(cwd, "app", name),
+            )
+          : [file],
+      },
+    } as never);
+  });
+  const registry = LspServerRegistry.fromConfig(
+    {
+      version: 1,
+      servers: {
+        typescript: {
+          command: ["typescript-language-server"],
+          rootMarkers: [],
+          languages: { typescript: { extensions: [".ts"] } },
+          capabilities: ["diagnostics"],
+        },
+      },
+    },
+    cwd,
+  );
+  await LspManager.init(registry).prepareWorkspaceSymbols(cwd);
+  // The covering project is read once and its files stay closed; folders outside every project are
+  // asked about a bounded number of times and their files are opened all the same.
+  expect(asked).toEqual([
+    "app/a/one.ts",
+    "scripts/a/one.ts",
+    "scripts/b/one.ts",
+    "scripts/c/one.ts",
+    "scripts/d/one.ts",
+  ]);
+  expect(opened.size).toBe(1 + 5 * 2);
+});
+
 test.each([
   { supported: "true", unsupported: "false" },
   { supported: "{}", unsupported: "null" },

@@ -377,6 +377,350 @@ describe("process list after compaction", () => {
   });
 });
 
+describe("recovery notice", () => {
+  test("includes a process's current recovery detail and contributions from other providers", () => {
+    const registry = new AgentIdeProcessRegistry();
+    registry.add({
+      id: "terminal",
+      list: () => [
+        {
+          ...process("shell:watch", "terminal"),
+          recoveryDetail: "elapsed 123s\nlatest-output-427",
+        },
+      ],
+      onDidChange: () => () => undefined,
+    });
+    const notice = registry.compactionNotice("current", ["herdr:host/t123 · researcher · working"]);
+    expect(notice).toContain("shell:watch");
+    expect(notice).toContain("elapsed 123s");
+    expect(notice).toContain("latest-output-427");
+    expect(notice).toContain("herdr:host/t123");
+  });
+
+  test("retains both the end of a long output and an owned agent when processes are numerous", () => {
+    const registry = new AgentIdeProcessRegistry();
+    registry.add({
+      id: "terminal",
+      list: () =>
+        Array.from({ length: 20 }, (_, i) => ({
+          ...process(`shell:watch${i}`, "terminal"),
+          recoveryDetail: `${"x".repeat(2000)}output-tail-843`,
+        })),
+      onDidChange: () => () => undefined,
+    });
+    const notice = registry.compactionNotice("current", ["herdr:host/t123"]);
+    expect(notice).toContain("output-tail-843");
+    expect(notice).toContain("herdr:host/t123");
+    expect(notice?.length).toBeLessThanOrEqual(6000);
+  });
+
+  test("bounds the whole notice even when providers contribute many long entries", () => {
+    const registry = new AgentIdeProcessRegistry();
+    const notice = registry.compactionNotice(
+      "current",
+      Array.from({ length: 200 }, (_, i) => `herdr:host/t${i} ${"x".repeat(2000)}`),
+    );
+    expect(notice).toBeDefined();
+    expect(notice?.length).toBeLessThanOrEqual(6000);
+    expect(notice).toContain("herdr:host/t0");
+    expect(notice).toContain("herdr:");
+  });
+});
+
+describe("recovery lifecycle", () => {
+  test("reports an unavailable external snapshot instead of silently dropping it", async () => {
+    vi.useFakeTimers();
+    try {
+      const hooks = new Map<string, (event: unknown, context: unknown) => unknown>();
+      const sent = vi.fn();
+      const pi = {
+        on(name: string, handler: (event: unknown, context: unknown) => unknown) {
+          hooks.set(name, handler);
+        },
+        events: {
+          on: () => () => undefined,
+          emit(name: string, request: { provide(provider: unknown): void }) {
+            if (name !== "agent-ide:recovery-providers") return;
+            request.provide({ id: "herdr", list: () => new Promise(() => {}) });
+          },
+        },
+        sendMessage: sent,
+      };
+      agentIdeProcessRegistry(pi as never);
+      const pending = hooks.get("session_compact")?.(
+        {},
+        { sessionManager: { getSessionId: () => "current" } },
+      );
+      await vi.advanceTimersByTimeAsync(12000);
+      await pending;
+      expect(sent).toHaveBeenCalledTimes(1);
+      const message = sent.mock.calls[0]?.[0] as { content: string } | undefined;
+      expect(message?.content).toContain("herdr:");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  test("combines live process and external snapshots after compact and reload", async () => {
+    const hooks = new Map<string, (event: unknown, context: unknown) => unknown>();
+    const sent = vi.fn();
+    const pi = {
+      on(name: string, handler: (event: unknown, context: unknown) => unknown) {
+        hooks.set(name, handler);
+      },
+      events: {
+        on: () => () => undefined,
+        emit(name: string, request: { provide(provider: unknown): void }) {
+          if (name !== "agent-ide:recovery-providers") return;
+          request.provide({ id: "fixture", list: async () => ["herdr:host/t987"] });
+        },
+      },
+      sendMessage: sent,
+    };
+    const registry = agentIdeProcessRegistry(pi as never);
+    registry.add({
+      id: "terminal",
+      list: () => [process("shell:live-fixture", "terminal")],
+      onDidChange: () => () => {},
+    });
+    const context = { sessionManager: { getSessionId: () => "current" } };
+    await hooks.get("session_compact")?.({}, context);
+    expect(sent).toHaveBeenCalledTimes(1);
+    const compact = sent.mock.calls[0]?.[0] as { content: string };
+    expect(compact.content).toContain("shell:live-fixture");
+    expect(compact.content).toContain("herdr:host/t987");
+    hooks.get("session_start")?.({ reason: "reload" }, context);
+    const result = (await hooks.get("before_agent_start")?.({}, context)) as {
+      message: { content: string };
+    };
+    expect(result.message.content).toContain("shell:live-fixture");
+    expect(result.message.content).toContain("herdr:host/t987");
+    expect(await hooks.get("before_agent_start")?.({}, context)).toBeUndefined();
+  });
+});
+
+describe("agent-ide:processes event", () => {
+  function host() {
+    const published: unknown[] = [];
+    const listeners = new Map<string, ((payload: unknown) => void)[]>();
+    const pi = {
+      on: () => undefined,
+      events: {
+        on: (name: string, listener: (payload: unknown) => void) => {
+          listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+          return () => undefined;
+        },
+        emit: (name: string, payload: unknown) => {
+          if (name === "agent-ide:processes") published.push(payload);
+          for (const listener of listeners.get(name) ?? []) listener(payload);
+        },
+      },
+    };
+    return { pi, published };
+  }
+  type Item = Omit<ReturnType<typeof process>, "status"> & {
+    cwd?: string;
+    startedAt?: number;
+    status: "running" | "stopping";
+  };
+  function changing(initial: Item[]) {
+    let items = initial;
+    const listeners = new Set<() => void>();
+    return {
+      provider: {
+        id: "terminal",
+        list: () => items,
+        onDidChange: (listener: () => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+      set(next: Item[]) {
+        items = next;
+        for (const listener of listeners) listener();
+      },
+    };
+  }
+
+  test("publishes the list when a session starts, changes and ends, with no UI loaded", () => {
+    const { pi, published } = host();
+    const source = changing([]);
+    agentIdeProcessRegistry(pi as never).add(source.provider);
+    published.length = 0;
+
+    source.set([
+      {
+        ...process("shell:watch", "terminal"),
+        cwd: "/work",
+        startedAt: 1700000000000,
+        description: "make watch",
+      },
+    ]);
+    source.set([
+      { ...process("shell:watch", "terminal"), description: "make watch", status: "stopping" },
+    ]);
+    source.set([]);
+
+    expect(published).toEqual([
+      {
+        version: 1,
+        processes: [
+          {
+            address: "shell:watch",
+            kind: "terminal",
+            title: "terminal",
+            description: "make watch",
+            status: "running",
+            cwd: "/work",
+            startedAt: 1700000000000,
+          },
+        ],
+      },
+      {
+        version: 1,
+        processes: [
+          {
+            address: "shell:watch",
+            kind: "terminal",
+            title: "terminal",
+            description: "make watch",
+            status: "stopping",
+          },
+        ],
+      },
+      { version: 1, processes: [] },
+    ]);
+  });
+
+  test("skips changes that leave the published data the same", () => {
+    const { pi, published } = host();
+    const source = changing([process("shell:one", "terminal")]);
+    agentIdeProcessRegistry(pi as never).add(source.provider);
+    published.length = 0;
+
+    source.set([process("shell:one", "terminal")]);
+
+    expect(published).toEqual([]);
+  });
+
+  test("replays current snapshots on valid requests without disturbing change deduplication", () => {
+    const { pi, published } = host();
+    const registry = agentIdeProcessRegistry(pi as never);
+    pi.events.emit("agent-ide:processes:request", { version: 1 });
+    expect(published).toEqual([{ version: 1, processes: [] }]);
+
+    const source = changing([process("shell:one", "terminal")]);
+    registry.add(source.provider);
+    const snapshot = published.at(-1);
+    published.length = 0;
+    pi.events.emit("agent-ide:processes:request", { version: 1 });
+    pi.events.emit("agent-ide:processes:request", { version: 1 });
+    source.set([process("shell:one", "terminal")]);
+    for (const invalid of [null, {}, { version: 2 }, "request"]) {
+      pi.events.emit("agent-ide:processes:request", invalid);
+    }
+    expect(published).toEqual([snapshot, snapshot]);
+    source.set([]);
+    expect(published.at(-1)).toEqual({ version: 1, processes: [] });
+  });
+
+  test("keeps the payload bounded", () => {
+    const { pi, published } = host();
+    const source = changing([]);
+    agentIdeProcessRegistry(pi as never).add(source.provider);
+    published.length = 0;
+
+    source.set(
+      Array.from({ length: 80 }, (_, index) => ({
+        ...process(`shell:p${index}`, "terminal"),
+        description: "x".repeat(5000),
+      })),
+    );
+
+    const payload = published[0] as { processes: { address: string; description: string }[] };
+    expect(payload.processes).toHaveLength(50);
+    expect(payload.processes[0]?.address).toBe("shell:p0");
+    expect(payload.processes[0]?.description.length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe("agent-ide:kill event", () => {
+  function bus() {
+    const listeners = new Map<string, ((payload: unknown) => void)[]>();
+    const results: unknown[] = [];
+    const events = {
+      on: (name: string, listener: (payload: unknown) => void) => {
+        listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+        return () => undefined;
+      },
+      emit: (name: string, payload: unknown) => {
+        if (name === "agent-ide:kill-result") results.push(payload);
+        for (const listener of listeners.get(name) ?? []) listener(payload);
+      },
+    };
+    const pi = { on: () => undefined, events };
+    return { pi, events, results };
+  }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  test("ends the named process and answers with a result", async () => {
+    const { pi, events, results } = bus();
+    const stop = vi.fn(async () => undefined);
+    agentIdeProcessRegistry(pi as never).add({
+      id: "terminal",
+      list: () => [{ ...process("shell:watch", "terminal"), stop }],
+      onDidChange: () => () => undefined,
+    });
+
+    events.emit("agent-ide:kill", { version: 1, address: "shell:watch" });
+    await settled();
+
+    expect(stop).toHaveBeenCalledOnce();
+    expect(results).toEqual([{ version: 1, address: "shell:watch", outcome: "stopped" }]);
+  });
+
+  test("answers an unknown or already ended address without throwing", async () => {
+    const { pi, events, results } = bus();
+    agentIdeProcessRegistry(pi as never).add({
+      id: "terminal",
+      list: () => [],
+      onDidChange: () => () => undefined,
+    });
+
+    expect(() =>
+      events.emit("agent-ide:kill", { version: 1, address: "shell:gone" }),
+    ).not.toThrow();
+    await settled();
+
+    expect(results).toEqual([{ version: 1, address: "shell:gone", outcome: "unknown" }]);
+  });
+
+  test("answers a failing stop with the failure, and ignores a malformed request", async () => {
+    const { pi, events, results } = bus();
+    agentIdeProcessRegistry(pi as never).add({
+      id: "debugger",
+      list: () => [
+        {
+          ...process("debug:one", "debugger"),
+          stop: async () => {
+            throw new Error("adapter refused");
+          },
+        },
+      ],
+      onDidChange: () => () => undefined,
+    });
+
+    events.emit("agent-ide:kill", { version: 1, address: "debug:one" });
+    events.emit("agent-ide:kill", { version: 2, address: "debug:one" });
+    events.emit("agent-ide:kill", { address: 7 });
+    events.emit("agent-ide:kill", null);
+    await settled();
+
+    expect(results).toEqual([
+      { version: 1, address: "debug:one", outcome: "failed", message: "adapter refused" },
+    ]);
+  });
+});
+
 describe("Agent IDE process registry across built-in modules", () => {
   test("a process added by one module reaches the display of another", async () => {
     const host: Pick<ExtensionAPI, "on" | "events"> = {

@@ -1,6 +1,9 @@
+import { CONTENT_FILE_HEAD_BYTES } from "pi-agent-resource";
+
 import type {
   AgentContent,
   ContentHost,
+  ContentRemoteFile,
   ResourceByteRead,
   ResourceOperationContext,
   ResourceResolver,
@@ -13,7 +16,8 @@ import { SshBackendError } from "./ssh.ts";
 /** Bridge configured SSH targets to existing content hosts and read/editor resolver registries. */
 export function createSshResourceResolver(
   registry: SshBackendRegistry,
-  contentHost: Pick<ContentHost, "convert">,
+  // A host from an older pi-agent-resource has no `convertRemoteFile`.
+  contentHost: Pick<ContentHost, "convert"> & Partial<Pick<ContentHost, "convertRemoteFile">>,
   capability: "read" | "write",
 ): ResourceResolver {
   return {
@@ -24,8 +28,18 @@ export function createSshResourceResolver(
         if (!resolved) return { kind: "not-handled" };
         const { backend, location } = resolved;
         let directory = false;
+        let size = 0;
+        let head: Buffer | undefined;
+        // A writable resource always loads the bytes: a later write compares the file with them.
+        const headBytes =
+          capability === "read" && contentHost.convertRemoteFile
+            ? CONTENT_FILE_HEAD_BYTES
+            : undefined;
         try {
-          directory = (await backend.stat(location.path, context)).kind === "directory";
+          const info = await backend.stat(location.path, context, { headBytes });
+          directory = info.kind === "directory";
+          size = info.size;
+          head = "head" in info ? info.head : undefined;
         } catch (error) {
           if (!(error instanceof SshBackendError) || error.code !== "ENOENT") throw error;
         }
@@ -42,6 +56,13 @@ export function createSshResourceResolver(
             throw error;
           }
         };
+        const remoteFile = (head: Uint8Array): ContentRemoteFile => ({
+          source: location.source,
+          machine: `SSH target ${backend.target.id}`,
+          size,
+          head,
+          run: (program, args, options) => backend.runOnFile(program, location.path, args, options),
+        });
         const read = async (operationContext: ResourceOperationContext): Promise<AgentContent> => {
           sourceBytes = undefined;
           names = undefined;
@@ -60,6 +81,13 @@ export function createSshResourceResolver(
                 text: [`📁 ${location.source}/`, ...(rows.length ? ["", ...rows] : [])].join("\n"),
               },
             ];
+          }
+          if (head !== undefined) {
+            const content = await contentHost.convertRemoteFile?.(
+              remoteFile(head),
+              operationContext,
+            );
+            if (content !== undefined) return content;
           }
           sourceBytes = await snapshot(operationContext);
           return contentHost.convert(

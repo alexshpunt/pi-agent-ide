@@ -278,3 +278,32 @@ test("waiting for a debugger stop can be aborted", async () => {
 
   await expect(waiting).rejects.toThrow(/aborted/u);
 });
+
+test.each([
+  ["repeats the summary", "Failed to launch: {reason}"],
+  ["differs from the summary", "{reason}"],
+])("a failed request reports the adapter's detail when it %s", async (_case, format) => {
+  const { client, adapter } = await connectedAdapter();
+  const request = client.request("launch", {});
+  const rejected = request.then(
+    () => "resolved",
+    (error: unknown) => String(error),
+  );
+  const { seq } = await readMessage(adapter);
+
+  adapter.write(
+    frame({
+      seq: 1,
+      type: "response",
+      request_seq: seq,
+      success: false,
+      command: "launch",
+      message: "Failed to launch",
+      body: { error: { id: 3000, format, variables: { reason: "Delve is too old" } } },
+    }),
+  );
+
+  const failure = await rejected;
+  expect(failure).toContain("Delve is too old");
+  expect(failure.split("Failed to launch")).toHaveLength(2);
+});

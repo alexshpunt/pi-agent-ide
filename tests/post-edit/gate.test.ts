@@ -16,6 +16,26 @@ function transaction(resourceSource = "/workspace/example.ts"): TextPostEditTran
 }
 afterEach(resetRegistry);
 
+test("passes the edit cancellation signal to the formatter", async () => {
+  const format = vi.fn(async () => ({ ok: true, edits: 0 }));
+  registerTools([
+    {
+      kind: "formatter",
+      name: "fixture",
+      priority: 1,
+      extensions: ["*"],
+      detect: async () => true,
+      format,
+    },
+  ]);
+  const controller = new AbortController();
+  await runIdePostEditGate({ ...transaction(), signal: controller.signal });
+  expect(format).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ signal: controller.signal }),
+  );
+});
+
 test.each([
   { ok: true, edits: 0, status: "unchanged" },
   { ok: false, edits: 0, status: "failed" },

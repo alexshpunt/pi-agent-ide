@@ -485,9 +485,14 @@ export function createIdeTextResults(
           ],
         };
       };
-      const budget = ideToolTimeoutMs(definition.name);
-      if (budget === undefined) return run(args[2]);
       const target = labels.get(args[0]) ?? sourceLabel(definition.name, args[1]) ?? args[4].cwd;
+      // Herdr's mailbox can wait 70 seconds for delivery confirmation. Leave time for that
+      // response instead of reporting a generic write timeout while the request is still live.
+      const budget =
+        definition.name === "write" && target.startsWith("herdr:")
+          ? 120_000
+          : ideToolTimeoutMs(definition.name);
+      if (budget === undefined) return run(args[2]);
       return (await runWithToolDeadline(
         definition.name,
         target,

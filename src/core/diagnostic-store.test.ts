@@ -168,6 +168,33 @@ test.each(["ready", "snapshot", "unversioned", "unavailable"] as const)(
   },
 );
 
+test("a passing failure reaches the agent once, and the next read checks again", async () => {
+  const refused: IdeDiagnosticReport = {
+    status: "unavailable",
+    diagnostics: [],
+    reason: "no free language server",
+    transient: true,
+  };
+  let free = false;
+  const diagnose = async () => (free ? broken : refused);
+  const clean = vi.fn(async (): Promise<IdeDiagnosticReport> => ({ ...broken, diagnostics: [] }));
+  // The clean source comes first: it publishes before the refusal does.
+  const { store, cwd, file } = await fixture([
+    { id: "lint", diagnose: clean },
+    { id: "lsp", diagnose },
+  ]);
+  const lsp = async () => (await store.read(file, { cwd })).results[1];
+  expect(await lsp()).toEqual({ source: "lsp", ...refused });
+  expect((await store.takeNotifications(cwd))[0]?.text).toContain(refused.reason);
+  expect(await lsp()).toEqual({ source: "lsp", ...refused });
+  expect(await store.takeNotifications(cwd)).toEqual([]);
+
+  free = true;
+  expect(await lsp()).toEqual({ source: "lsp", ...broken });
+  // Only the failed check runs again.
+  expect(clean).toHaveBeenCalledOnce();
+});
+
 test("actual tool names survive storage and replace the registered wrapper ID", async () => {
   const report = { ...broken, source: "eslint_d" };
   const { store, cwd, file } = await fixture([{ id: "lint", diagnose: async () => report }]);

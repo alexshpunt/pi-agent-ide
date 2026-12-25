@@ -27,7 +27,7 @@ import {
   type ProblemSource,
 } from "pi-problem-report";
 
-export const PROBLEM_REPORTS_FLAG = "pi-agent-ide-problem-reports";
+export { PROBLEM_REPORTS_FLAG } from "./agent-ide-flags.ts";
 const PROBLEM_COMMAND = "agent-ide-problem";
 const PACKAGE_NAME = "pi-agent-ide";
 
@@ -88,7 +88,7 @@ export interface IdeProblemReports {
 
 /**
  * Offer a prefilled GitHub issue for internal Pi Agent IDE errors. Nothing is sent: the panel
- * opens the issue form, copies the report or closes.
+ * opens the issue form, copies the report or closes. In RPC mode the error is a message instead.
  */
 export function createIdeProblemReports(
   pi: Pick<ExtensionAPI, "on" | "registerCommand">,
@@ -114,7 +114,7 @@ export function createIdeProblemReports(
 
   pi.on("session_start", (_event, context) => {
     if (!context.hasUI) return;
-    reporter.attach(context.ui);
+    reporter.attach(context.ui, context.mode);
     // Without a UI, the default crash keeps the failure visible; here the panel reports it.
     installRejectionGuard({
       id: IDE_PROBLEM_SOURCE.name,

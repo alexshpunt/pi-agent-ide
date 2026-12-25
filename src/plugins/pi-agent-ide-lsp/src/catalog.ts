@@ -1,6 +1,15 @@
 import type { ToolRecipe } from "pi-agent-doctor/api/catalog";
 
 /**
+ * Start options of the TypeScript servers: no automatic type acquisition, which runs
+ * `npm install` for every new server, and one tsserver instead of a second one for syntax.
+ */
+const TYPESCRIPT_SERVER_OPTIONS = {
+  disableAutomaticTypingAcquisition: true,
+  tsserver: { useSyntaxServer: "never" },
+};
+
+/**
 LSP recipes owned by the LSP plugin.
 */
 export const LSP_RECIPES: readonly ToolRecipe[] = [
@@ -18,6 +27,7 @@ export const LSP_RECIPES: readonly ToolRecipe[] = [
       rootMarkers: ["tsconfig.json", "package.json"],
       languageIds: { vue: [".vue"] },
       initializationOptions: {
+        ...TYPESCRIPT_SERVER_OPTIONS,
         plugins: [
           {
             name: "@vue/typescript-plugin",
@@ -125,6 +135,9 @@ export const LSP_RECIPES: readonly ToolRecipe[] = [
     ["typescript-language-server", "--stdio"],
     "https://github.com/typescript-language-server/typescript-language-server",
     ["typescript-language-server"],
+    undefined,
+    undefined,
+    TYPESCRIPT_SERVER_OPTIONS,
   ),
   recipe(
     "basedpyright",
@@ -404,6 +417,7 @@ function recipe(
   fileNames?: Readonly<Record<string, readonly string[]>>,
 
   settings?: Readonly<Record<string, unknown>>,
+  initializationOptions?: Readonly<Record<string, unknown>>,
 ): ToolRecipe {
   return {
     id,
@@ -420,6 +434,7 @@ function recipe(
       languageIds,
       ...(fileNames && { fileNames }),
       ...(settings && { settings }),
+      ...(initializationOptions && { initializationOptions }),
     },
   };
 }

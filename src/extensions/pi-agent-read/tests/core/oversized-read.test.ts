@@ -6,6 +6,65 @@ import { expect, test } from "vitest";
 import type { ReadToolResult } from "#src/api/tools/read.ts";
 import { limitReadOutput } from "#src/core/tools/read/output-truncation.ts";
 import { createReadTool } from "#src/core/tools/tool-read.ts";
+test("an oversized pre-read resource retains its whole page for bounded byte reads", async () => {
+  const read = createReadTool();
+  const page = `Lines 1–1:\n${"x".repeat(65_536)}\nNext: fixture:next`;
+  read.registerContributions("large-resource", {
+    handlers: [
+      {
+        stage: "pre-read",
+        handler(context) {
+          const source = context.request.path;
+          return source === "fixture:page" || source === "fixture:next"
+            ? {
+                kind: "return",
+                result: {
+                  content: [{ type: "text", text: source === "fixture:page" ? page : "next page" }],
+                  details: { source, resolvedBy: "fixture" },
+                },
+              }
+            : { kind: "continue", context };
+        },
+      },
+    ],
+  });
+  try {
+    const result = await read.execute({ path: "fixture:page" }, { cwd: process.cwd() });
+    const block = result.content[0];
+    if (block?.type !== "text") throw new Error("Missing continuation");
+    const action = /("raw:[^"\n]+") [^\n]*?offset=(\d+)[^\n]*?limit=(\d+)/u.exec(block.text);
+    if (action === null) throw new Error("Missing bounded raw recovery");
+    const source = JSON.parse(action[1] ?? "") as string;
+    expect(block.text).toContain("Next: fixture:next");
+    expect(block.text.indexOf("raw:")).toBeLessThan(block.text.indexOf("Next: fixture:next"));
+    let offset = Number(action[2]);
+    const shown = "Lines 1–1:";
+    expect(block.text.startsWith(shown)).toBe(true);
+    const chunks: number[] = [...Buffer.from(shown)];
+    expect(chunks.length).toBe(offset);
+    const limit = Number(action[3]);
+    for (;;) {
+      const recovered = await read.execute(
+        { path: source, offset, limit },
+        { cwd: process.cwd() },
+        "script",
+      );
+      if (recovered.script?.kind !== "bytes") throw new Error("Missing saved bytes");
+      chunks.push(...recovered.script.bytes);
+      offset += recovered.script.bytes.length;
+      if (offset >= recovered.script.totalBytes) break;
+      if (recovered.script.bytes.length === 0) throw new Error("Byte recovery stalled");
+    }
+    const restored = Buffer.from(chunks).toString();
+    expect(restored).toBe(page);
+    const next = /Next: (\S+)/u.exec(restored)?.[1];
+    if (next === undefined) throw new Error("Missing resource continuation");
+    const nextPage = await read.execute({ path: next }, { cwd: process.cwd() });
+    expect(nextPage.content).toEqual([{ type: "text", text: "next page" }]);
+  } finally {
+    await read.dispose();
+  }
+});
 
 function sourceResult(source: string, resolvedBy: string, content: string): ReadToolResult {
   return {

@@ -163,7 +163,7 @@ test("IDE refusals resolve to null while Pi's own rejections still throw", async
 const found = await tools.search({ path: "a.txt", query: "alpha" });
 const shown = '<system-result note="Internal reference; not part of the file. Do not edit."><uuid>' + found.id.slice("RESULT#".length) + "</uuid></system-result>\\nalpha";
 const pasted = await tools.replace({ path: "a.txt", at: "alpha", text: shown });
-const listed = await tools.search({ path: ["a.txt", "missing-dir"], query: "alpha" });
+const listed = await tools.search({ path: ["missing.txt", "missing-dir"], query: "alpha" });
 text("refused:" + (expired === null) + ":" + (pasted === null) + ":" + (listed === null));`,
       ),
       script(
@@ -187,7 +187,7 @@ text("rejected:" + (rejected !== ""));`,
       },
       { name: "search", status: "ok", args: { path: "a.txt" } },
       { name: "replace", status: "error", args: { path: "a.txt" } },
-      { name: "search", status: "error", args: { path: ["a.txt", "missing-dir"] } },
+      { name: "search", status: "error", args: { path: ["missing.txt", "missing-dir"] } },
     ]);
 
     expect(await readFile(path.join(cwd, "a.txt"), "utf8")).toBe("alpha\n");

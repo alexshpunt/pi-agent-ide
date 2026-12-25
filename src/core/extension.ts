@@ -8,11 +8,7 @@ import {
 import { createIdeCore } from "#src/core/ide-core.ts";
 import { createLiveFeatureFlag } from "#src/core/live-feature-flag.ts";
 import { createDiagnosticDelivery } from "#src/core/diagnostic-delivery.ts";
-import {
-  diagnosticEntryGroups,
-  DIAGNOSTIC_ENTRY_TYPE,
-  registerDiagnosticEntryRenderer,
-} from "#src/core/diagnostic-entry.ts";
+import { registerDiagnosticEntryRenderer, sendDiagnostics } from "#src/core/diagnostic-entry.ts";
 import { runIdePostEditGate } from "#src/post-edit/gate.ts";
 import { resetRegistry } from "#src/toolchain/registry.ts";
 import registerCodeReview from "#src/code-review/extension.ts";
@@ -84,17 +80,7 @@ export default async function registerPiAgentIde(pi: ExtensionAPI): Promise<void
     async (cwd) => {
       const notifications = await core.diagnostics.takeNotifications(cwd);
       if (closed || notifications.length === 0) return;
-      pi.sendMessage(
-        {
-          customType: "ide-diagnostics",
-          display: false,
-          content: `File diagnostics:\n${notifications.map((item) => item.text).join("\n")}`,
-        },
-        { triggerTurn: true, deliverAs: "steer" },
-      );
-      for (const group of diagnosticEntryGroups(notifications)) {
-        pi.appendEntry(DIAGNOSTIC_ENTRY_TYPE, group);
-      }
+      sendDiagnostics(pi, notifications);
     },
     pi.getFlag("pi-agent-ide-no-diagnostic-buffer") === true ? 0 : 5000,
   );

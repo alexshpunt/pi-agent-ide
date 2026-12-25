@@ -44,6 +44,8 @@ export function formatAgentTerminalSnapshot(snapshot: TerminalSessionSnapshot): 
   const metadata = [
     `session: ${snapshot.source}`,
     `status: ${snapshot.status}`,
+    snapshot.userInput ? "the user typed into this session" : undefined,
+    snapshot.stoppedByUser ? "stopped by the user" : undefined,
     `shell: ${snapshot.shell}`,
     `cwd: ${snapshot.cwd}`,
     `elapsedMs: ${snapshot.elapsedMs}`,

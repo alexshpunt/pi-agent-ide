@@ -1,4 +1,8 @@
-import { copyToClipboard, type Theme } from "@earendil-works/pi-coding-agent";
+import {
+  copyToClipboard,
+  type ExtensionContext,
+  type Theme,
+} from "@earendil-works/pi-coding-agent";
 import {
   truncateToWidth,
   visibleWidth,
@@ -63,6 +67,15 @@ function notify(ui: ProblemUi, message: string, type: "info" | "error"): void {
   }
 }
 
+/** What a problem says, in its panel or in the message that replaces the panel. */
+function problemText(problem: Problem, source: ProblemSource) {
+  return {
+    title: `${source.name} ${problem.summary}`,
+    message: problem.displayError ?? errorMessage(problem.error),
+    consequence: problem.consequence ?? DEFAULT_CONSEQUENCE,
+  };
+}
+
 const hyperlink = (url: string, text: string): string =>
   `\u001B]8;;${url}\u001B\\${text}\u001B]8;;\u001B\\`;
 
@@ -87,17 +100,14 @@ export class ProblemPanel implements Component {
 
   render(width: number): string[] {
     const theme = this.theme;
-    const message = errorMessage(this.problem.error);
+    const { title, message, consequence } = problemText(this.problem, this.source);
     const inner = Math.max(1, width - 3);
     const wrap = (text: string): string[] =>
       wrapTextWithAnsi(text, inner).map((line) => `   ${line}`);
     const lines = [
-      truncateToWidth(
-        ` ${theme.fg("warning", "⚠ ")}${theme.bold(`${this.source.name} ${this.problem.summary}`)}`,
-        width,
-      ),
+      truncateToWidth(` ${theme.fg("warning", "⚠ ")}${theme.bold(title)}`, width),
       ...(message ? wrap(theme.fg("muted", message)) : []),
-      ...wrap(theme.fg("dim", this.problem.consequence ?? DEFAULT_CONSEQUENCE)),
+      ...wrap(theme.fg("dim", consequence)),
       truncateToWidth(
         `   ${hyperlink(this.source.issuesUrl, theme.fg("accent", this.source.issuesUrl))}`,
         width,
@@ -138,10 +148,12 @@ export class ProblemPanel implements Component {
 
 /**
  * Shows one problem at a time above the editor. Problems reported before a UI exists wait for
- * `attach`; a problem the user closed does not come back while this reporter lives.
+ * `attach`; a problem the user closed does not come back while this reporter lives. In RPC mode,
+ * where Pi draws no panels, each problem is instead sent once as an error message.
  */
 export class ProblemReporter {
   private ui: ProblemUi | undefined;
+  private asMessages = false;
   private current: Shown | undefined;
   private readonly queue: Shown[] = [];
   private readonly closed = new Set<string>();
@@ -156,18 +168,22 @@ export class ProblemReporter {
     this.widgetKey = options.widgetKey ?? `${source.name}-problem`;
   }
 
-  /** A UI became available, such as at session start; shows the first waiting problem. */
-  attach(ui: ProblemUi): void {
+  /**
+   * A UI became available, such as at session start; shows the waiting problems. Without a
+   * `mode`, the UI is taken to draw panels.
+   */
+  attach(ui: ProblemUi, mode?: ExtensionContext["mode"]): void {
     if (this.ui !== ui) this.clearWidget();
     this.ui = ui;
+    // Pi accepts a panel in RPC mode and drops it without an error.
+    this.asMessages = mode === "rpc";
     this.refresh();
   }
 
   /** The UI is going away; the shown problem waits for the next `attach`. */
   detach(): void {
     this.clearWidget();
-    if (this.current) this.queue.unshift(this.current);
-    this.current = undefined;
+    this.putBack();
     this.ui = undefined;
   }
 
@@ -193,11 +209,15 @@ export class ProblemReporter {
     try {
       if (!this.isEnabled()) {
         this.clearWidget();
-        if (this.current) this.queue.unshift(this.current);
-        this.current = undefined;
+        this.putBack();
         return;
       }
-      if (this.current || !this.ui) return;
+      if (!this.ui) return;
+      if (this.asMessages) {
+        this.sendWaiting(this.ui);
+        return;
+      }
+      if (this.current) return;
       const next = this.queue.shift();
       if (next) this.display(next);
     } catch {
@@ -227,6 +247,30 @@ export class ProblemReporter {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** Keep the shown problem for later; one already sent as a message is not sent again. */
+  private putBack(): void {
+    if (this.current && !this.closed.has(this.current.key)) this.queue.unshift(this.current);
+    this.current = undefined;
+  }
+
+  private sendWaiting(ui: ProblemUi): void {
+    let next = this.queue[0];
+    while (next) {
+      const { title, message, consequence } = problemText(next.problem, this.source);
+      const lines = [title, message, consequence, this.source.issuesUrl];
+      try {
+        ui.notify(lines.filter(Boolean).join("\n"), "error");
+      } catch {
+        return; // Try again with the next UI.
+      }
+      this.queue.shift();
+      this.closed.add(next.key);
+      // The actions, such as from a slash command, apply to the latest message.
+      this.current = next;
+      next = this.queue[0];
     }
   }
 
@@ -344,6 +388,7 @@ export class ProblemReporter {
   }
 
   private clearWidget(): void {
+    if (this.asMessages) return;
     try {
       this.ui?.setWidget(this.widgetKey, undefined);
     } catch {

@@ -1,5 +1,7 @@
 import { requestDiagnostics, type LspDiagnosticResult } from "./lsp/diagnostics.ts";
 import { completedDiagnosticAdapter } from "./lsp/diagnostic-adapters.ts";
+import { takeServerNotices } from "./lsp/server-notices.ts";
+import { SharedServerLimitError } from "./lsp/shared-servers.ts";
 import type { LspManager } from "./lsp/manager.ts";
 import type { IdeDiagnosticReport, IdeDiagnosticSource } from "pi-agent-ide/api/plugin-protocol";
 
@@ -31,7 +33,13 @@ export function createLspDiagnosticSource(
         };
       const manager = await managerFor(project.cwd, project.external, context.signal);
       context.signal.throwIfAborted();
-      const client = await manager.getOrStart(filePath, project.cwd, "diagnostics", context.signal);
+      let client;
+      try {
+        client = await manager.getOrStart(filePath, project.cwd, "diagnostics", context.signal);
+      } catch (error) {
+        if (!(error instanceof SharedServerLimitError)) throw error;
+        return { status: "unavailable", diagnostics: [], reason: error.message, transient: true };
+      }
       context.signal.throwIfAborted();
       if (!client)
         return {
@@ -137,7 +145,12 @@ export function createLspDiagnosticSource(
       try {
         const result = await request();
         version = client.documentVersion(uri);
-        return toReport(result, client.commandName);
+        const report = toReport(result, client.commandName);
+        // A restarted server or a wait for a free slot goes with the completed check.
+        const notices = takeServerNotices();
+        return report.status === "ready" && notices.length > 0
+          ? { ...report, reason: notices.join(" ") }
+          : report;
       } catch (error) {
         refreshState.queued = false;
         unsubscribe();

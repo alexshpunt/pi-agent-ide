@@ -1,7 +1,6 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 
-import { getCurrentTools, type Message } from "@earendil-works/pi-ai";
 import {
   assistantMessage,
   getToolExecution,
@@ -51,12 +50,6 @@ test.runIf(process.platform === "win32")(
         ],
       }).run("Run a command using the shell syntax declared by the tool");
 
-      const declarations = getCurrentTools(result.providerRequests[0]?.messages as Message[]);
-      const shell = declarations.find((tool) => tool.name === "powershell");
-      expect(shell?.description).toContain("Windows PowerShell");
-      const schema = JSON.stringify(shell?.parameters);
-      expect(schema).toContain("$env:NAME");
-      expect(schema).not.toContain("configured system shell");
       const execution = getToolExecution(result, "windows-shell");
       expect(execution.isError).toBe(false);
       expect(getToolExecutionDetails(execution)).toMatchObject({

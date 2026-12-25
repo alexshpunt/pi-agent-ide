@@ -1,3 +1,4 @@
+import { logDiagnostic } from "#src/api/diagnostic-log.ts";
 import { createHash } from "node:crypto";
 import type {
   ClassifierApi,
@@ -190,7 +191,7 @@ export function createCodeReview(
       jobs.set(edit.file, job);
       job.timer = setTimeout(() => {
         job.timer = undefined;
-        queue = queue.then(() => run(job)).catch(console.error);
+        queue = queue.then(() => run(job)).catch(logDiagnostic);
       }, delayMs);
     },
     invalidate,

@@ -93,6 +93,18 @@ test("the panel buttons open the prefilled issue, copy the report and close the 
   expect(panel()).toBeUndefined();
 });
 
+test("a short display message keeps diagnostic details in the copied report", () => {
+  const { problems, ui, text, copy } = fixture();
+  const display = "DISPLAY-FIXTURE";
+  const detail = "DETAIL-FIXTURE";
+  problems.attach(ui);
+  problems.show({ summary: "failure", displayError: display, error: new Error(detail) });
+  expect(text()).toContain(display);
+  expect(text()).not.toContain(detail);
+  expect(problems.act("copy")).toBe(true);
+  expect(copy.mock.calls[0]?.[0]).toContain(detail);
+});
+
 test("Open issue copies the link when the terminal cannot open URLs", async () => {
   const { problems, ui, press, copy, openUrl } = fixture();
   openUrl.mockImplementation(() => {
@@ -176,6 +188,76 @@ test("Don't show again turns reports off through the callback and clears waiting
   expect(panel()).toBeUndefined();
   await vi.waitFor(() => expect(disable).toHaveBeenCalledTimes(1));
   await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.any(String), "info"));
+});
+
+/** The error notices an RPC client received. Pi drops component widgets in RPC mode. */
+const notices = (notify: ReturnType<typeof vi.fn>): string[] =>
+  notify.mock.calls.filter(([, type]) => type === "error").map(([message]) => message as string);
+
+test("in RPC mode every problem is sent once as an error notice instead of a panel", () => {
+  const { problems, ui, notify, panel } = fixture();
+  problems.show(failure("FIRST"));
+  problems.show(failure("SECOND"));
+  problems.attach(ui, "rpc");
+  problems.show(failure("FIRST"));
+  problems.show(failure("THIRD"));
+  problems.detach();
+  problems.attach(ui, "rpc");
+  expect(panel()).toBeUndefined();
+  expect(notices(notify)).toEqual([
+    expect.stringContaining("FIRST"),
+    expect.stringContaining("SECOND"),
+    expect.stringContaining("THIRD"),
+  ]);
+});
+
+test("an RPC notice holds the problem, its reason, the consequence and where to report it", () => {
+  const { problems, ui, notify } = fixture();
+  problems.attach(ui, "rpc");
+  problems.show({
+    summary: "SUMMARY-FIXTURE",
+    displayError: "REASON-FIXTURE",
+    error: new Error("DETAIL-FIXTURE"),
+    consequence: "CONSEQUENCE-FIXTURE",
+  });
+  const [notice] = notices(notify);
+  for (const part of [source.name, "SUMMARY-FIXTURE", "REASON-FIXTURE", "CONSEQUENCE-FIXTURE"])
+    expect(notice).toContain(part);
+  expect(notice).toContain(source.issuesUrl);
+  expect(notice).not.toContain("DETAIL-FIXTURE");
+});
+
+test("with reports disabled RPC mode sends no problem notice", () => {
+  const { problems, ui, notify } = fixture({ enabled: () => false });
+  problems.show(failure("WAITING"));
+  problems.attach(ui, "rpc");
+  problems.show(failure("LATE"));
+  expect(notify).not.toHaveBeenCalled();
+});
+
+test("in RPC mode the actions apply to the latest notice", async () => {
+  const disable = vi.fn();
+  const { problems, ui, copy } = fixture({ disable });
+  problems.attach(ui, "rpc");
+  problems.show(failure("FIRST"));
+  const latest = failure("SECOND");
+  problems.show(latest);
+  expect(problems.act("copy")).toBe(true);
+  expect(copy).toHaveBeenCalledWith(problemReport(source, latest).body);
+  expect(problems.act("disable")).toBe(true);
+  await vi.waitFor(() => expect(disable).toHaveBeenCalledTimes(1));
+});
+
+test("an RPC notice that could not be sent goes to the next UI", () => {
+  const broken = fixture();
+  broken.notify.mockImplementation(() => {
+    throw new Error("ui gone");
+  });
+  broken.problems.attach(broken.ui, "rpc");
+  broken.problems.show(failure("PENDING"));
+  const next = fixture();
+  broken.problems.attach(next.ui, "rpc");
+  expect(notices(next.notify)).toEqual([expect.stringContaining("PENDING")]);
 });
 
 test("a failing UI never makes the reporter throw", () => {

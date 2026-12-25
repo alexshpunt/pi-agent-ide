@@ -22,6 +22,7 @@ export async function inspectSshRecipeEvidence(
   cwd: string,
   recipes: readonly ToolRecipe[],
   signal?: AbortSignal,
+  pooledFormatter = false,
 ): Promise<ReadonlyMap<string, RecipeEvidence>> {
   signal?.throwIfAborted();
   const files = [
@@ -39,22 +40,30 @@ export async function inspectSshRecipeEvidence(
       throw new SshBackendError("UNSUPPORTED_SOURCE", cwd, "not-applied");
   }
   signal?.throwIfAborted();
-  const script = await evidenceWorker;
-  const result = await backend.execute(
-    remotePython(script),
-    [
+  const evidenceRequest = {
+    files,
+    markers: markers.filter((marker) => !marker.includes("*")),
+    listNames: markers.some((marker) => marker.includes("*")),
+  };
+  let snapshot: unknown;
+  if (pooledFormatter) {
+    snapshot = await backend.formatterProbe(
+      "formatter-evidence",
       cwd,
-      JSON.stringify({
-        files,
-        markers: markers.filter((marker) => !marker.includes("*")),
-        listNames: markers.some((marker) => marker.includes("*")),
-      }),
-    ],
-    cwd,
-    { signal },
-  );
-  if (result.exitCode !== 0) throw new SshBackendError("EVIDENCE_FAILED", cwd, "not-applied");
-  const snapshot: unknown = JSON.parse(result.stdout.toString("utf8"));
+      { evidence: evidenceRequest },
+      { signal },
+    );
+  } else {
+    const script = await evidenceWorker;
+    const result = await backend.execute(
+      remotePython(script),
+      [cwd, JSON.stringify(evidenceRequest)],
+      cwd,
+      { signal },
+    );
+    if (result.exitCode !== 0) throw new SshBackendError("EVIDENCE_FAILED", cwd, "not-applied");
+    snapshot = JSON.parse(result.stdout.toString("utf8"));
+  }
   if (Value.Check(Type.Object({ error: Type.Literal("CONTENT_LIMIT") }), snapshot))
     throw new SshBackendError("CONTENT_LIMIT", cwd, "not-applied");
   if (!Value.Check(snapshotSchema, snapshot))

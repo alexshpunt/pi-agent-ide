@@ -49,7 +49,9 @@ export class ToolDeadlineError extends Error {
       effect === "applied"
         ? "The edit was applied. Reread the target before the next edit; do not repeat this one."
         : effect === "unknown"
-          ? "The edit effect is unknown. Check the target before retrying."
+          ? tool === "write" && target.startsWith("herdr:")
+            ? "Message delivery is unknown. Inspect the recipient before resending; do not retry without checking."
+            : "The edit effect is unknown. Check the target before retrying."
           : effect === "not-applied"
             ? "No edit was applied. Reread the target before retrying."
             : tool === "lsp_search"
@@ -69,8 +71,15 @@ interface ActiveDeadline {
   readonly cleanup: Set<Promise<unknown>>;
   effect?: DeadlineEffect;
   readonly configure: (timeoutMs: number) => void;
+  endsAt?: number;
 }
 const active = new AsyncLocalStorage<ActiveDeadline>();
+
+/** Time the running tool call has left, for work that can stop early with what it has. */
+export function toolTimeLeftMs(): number | undefined {
+  const endsAt = active.getStore()?.endsAt;
+  return endsAt === undefined ? undefined : endsAt - performance.now();
+}
 
 /** Supply observed data only; an incomplete search must not create editable selections. */
 export function snapshotOnToolDeadline(snapshot: Snapshot): void {
@@ -157,6 +166,7 @@ export async function runWithinToolDeadline<T, F>(
         finish(error);
         active.run(deadline, () => controller.abort(error));
       };
+      deadline.endsAt = started + ms;
       const remaining = ms - (performance.now() - started);
       if (remaining <= 0) expire();
       else timer = setTimeout(expire, Math.ceil(remaining));

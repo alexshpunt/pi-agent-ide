@@ -19,6 +19,7 @@ function snapshot(overrides: Partial<DebugSessionSnapshot> = {}): DebugSessionSn
       cwd: "/workspace",
       args: [],
     },
+    startedAt: 1700000000000,
     status: "stopped",
     breakpoints: [
       {

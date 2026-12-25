@@ -10,6 +10,7 @@ import {
   RipgrepStderr,
   type UnreadablePaths,
 } from "#src/ripgrep.ts";
+import { readableRoots } from "#src/unreadable-paths.ts";
 
 import { splitGlobList, type SearchRequest } from "pi-agent-search/api/search";
 import type { SearchEnvironment } from "pi-agent-search/api/search";
@@ -28,13 +29,18 @@ export interface FileSearchResult {
   readonly unreadable?: UnreadablePaths;
 }
 
-/** List matching paths, stopping the walk once the requested number has been found. */
+/**
+ * List matching paths, stopping the walk once the requested number has been found. Globs with /
+ * and text patterns see each path below the root that lists it, or below `localBase` when an
+ * internal caller gives one to keep its globs while it narrows a local walk.
+ */
 export async function searchFiles(
   query: string,
   request: SearchRequest,
   cwd: string,
   parent?: AbortSignal,
   environment?: SearchEnvironment,
+  localBase?: string,
 ): Promise<FileSearchResult> {
   const limit = request.limit ?? 100;
   // Ascending path sort orders entries within each directory as ripgrep walks it. It does
@@ -131,19 +137,37 @@ export async function searchFiles(
     } else {
       if (roots.some((root) => root.includes("://")) || cwd.includes("://"))
         throw new Error("No search environment owns this scope.");
-      const sortedRoots = roots.toSorted((a, b) =>
-        comparePaths(path.resolve(cwd, a), path.resolve(cwd, b)),
+      // As above: ripgrep matches globs with / against paths below the directory it runs in.
+      // No process starts in a missing folder or one closed to this user, so those are reported
+      // here.
+      const local = await readableRoots(
+        roots.length === 0 ? ["."] : roots,
+        (root) => path.resolve(cwd, root),
+        cwd,
+        "name",
       );
-      arguments_.push(...(await localParentIgnoreArguments(sortedRoots, cwd, signal)));
-      if (sortedRoots.length > 0) arguments_.push("--", ...sortedRoots);
-      signal.throwIfAborted();
-      const stderr = new RipgrepStderr((printed) => path.resolve(cwd, printed));
-      const code = await runLocalLines(arguments_, cwd, stderr, signal, (line) => {
-        const file = path.relative(cwd, path.resolve(cwd, line));
-        accept(file, file);
-      });
-      recordExit(stderr, code);
-      signal.throwIfAborted();
+      unreadable = local.unreadable;
+      const targets = local.roots.map((root) => path.resolve(cwd, root)).toSorted();
+      for (const target of targets) {
+        const directory = (await stat(target)).isDirectory();
+        const base = localBase ?? (directory ? target : path.dirname(target));
+        const listed = path.relative(base, target) || ".";
+        const runArgs = [
+          ...arguments_,
+          // Ripgrep lists a file root even when an ignore file names it.
+          ...(directory ? await parentIgnoreArguments(target, undefined, signal) : []),
+          "--",
+          listed,
+        ];
+        signal.throwIfAborted();
+        const stderr = new RipgrepStderr((printed) => path.resolve(base, printed));
+        const code = await runLocalLines(runArgs, base, stderr, signal, (line) => {
+          const file = path.resolve(base, line);
+          accept(path.relative(base, file), path.relative(cwd, file));
+        });
+        recordExit(stderr, code);
+        signal.throwIfAborted();
+      }
     }
   } catch (error) {
     parent?.throwIfAborted();
@@ -154,10 +178,6 @@ export async function searchFiles(
     complete: !stop.signal.aborted,
     ...(unreadable === undefined ? {} : { unreadable }),
   };
-}
-
-function comparePaths(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function runLocalLines(
@@ -201,28 +221,6 @@ function runLocalLines(
     });
   });
 }
-/**
- * One run lists every root, so it follows the ignore files above them only when each directory
- * root does. Ripgrep lists a file root even when an ignore file names it.
- */
-async function localParentIgnoreArguments(
-  roots: readonly string[],
-  cwd: string,
-  signal?: AbortSignal,
-): Promise<string[]> {
-  const perRoot = await Promise.all(
-    (roots.length === 0 ? ["."] : roots).map(async (root) => {
-      const target = path.resolve(cwd, root);
-      const directory = await stat(target).then(
-        (stats) => stats.isDirectory(),
-        () => false,
-      );
-      return directory ? parentIgnoreArguments(target, undefined, signal) : [];
-    }),
-  );
-  return perRoot.some((arguments_) => arguments_.length > 0) ? ["--no-ignore-parent"] : [];
-}
-
 function matchFile(file: string, query: string): boolean {
   if (/[*?[\]{}]/u.test(query)) {
     const pattern = query.replace(/^\.\//u, "");

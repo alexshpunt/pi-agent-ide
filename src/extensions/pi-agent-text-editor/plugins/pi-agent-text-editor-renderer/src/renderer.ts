@@ -347,7 +347,7 @@ function createRenderer(
           0,
         );
       }
-      const summary = wholeFileOperationSummary(result.details);
+      const summary = semanticMutationSummary(result.details);
       if (summary !== undefined) {
         const unavailable =
           result.details.metadata?.targetUnavailable === NO_TEXT_TARGET
@@ -978,7 +978,7 @@ function semanticRange(start: string, end: string): string {
     : `${start}–${end}`;
 }
 
-function wholeFileOperationSummary(details: unknown):
+function semanticMutationSummary(details: unknown):
   | {
       text: string;
       diffStatuses: readonly MutationDiffStatus[];
@@ -994,7 +994,6 @@ function wholeFileOperationSummary(details: unknown):
     action === null ||
     typeof action !== "object" ||
     !("kind" in action) ||
-    (action.kind !== "file-operation" && action.kind !== "direct-mutation") ||
     !("ok" in action) ||
     typeof action.ok !== "boolean"
   )
@@ -1006,19 +1005,30 @@ function wholeFileOperationSummary(details: unknown):
       : action.ok
         ? "applied"
         : "not-applied";
-  let cause: string | undefined;
-  if ("postProcessingError" in action) cause = "post-processing failed";
-  else if (!action.ok) {
-    const error = "error" in action ? action.error : undefined;
-    const code =
-      error !== null &&
-      typeof error === "object" &&
-      "code" in error &&
-      typeof error.code === "string"
-        ? error.code
-        : undefined;
-    cause = code === undefined ? GENERIC_FAILURE_CAUSE : wholeFileFailureCause(code);
+  const error = "error" in action ? action.error : undefined;
+  const code =
+    error !== null && typeof error === "object" && "code" in error && typeof error.code === "string"
+      ? error.code
+      : undefined;
+  if (action.kind === "herdr-message" && !action.ok) {
+    if (effect === "not-applied" && code === "HERDR_WAKE_FAILED")
+      return { text: "Message not sent · agent could not wake", diffStatuses: [], color: "error" };
+    if (effect === "unknown" && code === "HERDR_OUTCOME_UNKNOWN")
+      return {
+        text: "Message delivery unknown · check the agent before retrying",
+        diffStatuses: [],
+        color: "warning",
+      };
   }
+  if (action.kind !== "file-operation" && action.kind !== "direct-mutation") return undefined;
+  const cause =
+    "postProcessingError" in action
+      ? "post-processing failed"
+      : action.ok
+        ? undefined
+        : code === undefined
+          ? GENERIC_FAILURE_CAUSE
+          : wholeFileFailureCause(code);
   const label =
     effect === "unknown"
       ? `Effects unknown · ${"operation" in action ? String(action.operation) : "file operation"} failed; read ${"operation" in action && action.operation === "delete" ? "the source" : "source and destination"} before retrying`

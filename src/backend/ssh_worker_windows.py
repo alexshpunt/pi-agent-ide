@@ -18,7 +18,7 @@ import time
 import ssh_windows_files as win
 from ssh_windows_files import (Failure, attributes, error_code, fingerprint, kind_of, native,
                                posix_mode, wire)
-from ssh_worker_common import MAX_BYTES, OperationError, encoded, run
+from ssh_worker_common import MAX_BYTES, OperationError, encoded, head_of, run
 
 effect = "not-applied"
 CHUNK = 1024 * 1024
@@ -642,7 +642,10 @@ def operate(request):
     if operation == "stat":
         info = os.stat(path)
         kind = "directory" if stat.S_ISDIR(info.st_mode) else "file" if stat.S_ISREG(info.st_mode) else "other"
-        return {"kind": kind, "size": info.st_size, "mode": posix_mode(info)}
+        reply = {"kind": kind, "size": info.st_size, "mode": posix_mode(info)}
+        if kind == "file" and "headBytes" in request:
+            reply.update(head_of(stream_source, request["path"], request["headBytes"]))
+        return reply
     if operation == "read":
         data, snapshot = read_snapshot(path)
         return {"bytes": encoded(data), "version": snapshot}

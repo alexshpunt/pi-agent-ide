@@ -1,4 +1,5 @@
 import path from "node:path";
+import { EDIT_EXECUTION_TIMEOUT_MS } from "pi-agent-resource";
 import { realpath } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
@@ -14,7 +15,9 @@ import {
 } from "#src/plugins/pi-agent-ide-formatter/index.ts";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "./config.ts";
-import { SshBackendRegistry } from "./registry.ts";
+import type { SshBackendRegistry } from "./registry.ts";
+import { editorSshRegistry } from "./editor-registry.ts";
+import type { BuiltinExtensionContext } from "#src/composite/selection.ts";
 import { createSshToolConfigAccess } from "./tool-config-access.ts";
 import { createSshConfiguredProcessAccess } from "./configured-process.ts";
 import { sshProjectExecutableAvailability } from "./process-environment.ts";
@@ -27,7 +30,7 @@ import { remotePython, targetOs } from "./ssh-transport.ts";
 
 /** Keep formatter selection, command execution and guarded stdout publication with their owner. */
 export function createOwnedFormatterRuntime(registry: SshBackendRegistry): FormatterRuntime {
-  const layerAccess = createSshToolConfigAccess(registry);
+  const layerAccess = createSshToolConfigAccess(registry, undefined, true);
   const processAccess = createSshConfiguredProcessAccess(registry);
   const registries = new Map<string, Promise<FormatterCommandRegistry>>();
   return {
@@ -44,6 +47,8 @@ export function createOwnedFormatterRuntime(registry: SshBackendRegistry): Forma
           current?.location.path,
           "formatters",
           FORMATTER_RECIPES,
+          undefined,
+          true,
         );
       }
       if (source.includes("://") || cwd.includes("://"))
@@ -70,9 +75,21 @@ export function createOwnedFormatterRuntime(registry: SshBackendRegistry): Forma
             ? {
                 layerAccess,
                 executableAvailability: (configs) =>
-                  sshProjectExecutableAvailability(owner.backend, owner.location.path, configs),
+                  sshProjectExecutableAvailability(
+                    owner.backend,
+                    owner.location.path,
+                    configs,
+                    undefined,
+                    true,
+                  ),
                 recipeEvidence: (recipes) =>
-                  inspectSshRecipeEvidence(owner.backend, owner.location.path, recipes),
+                  inspectSshRecipeEvidence(
+                    owner.backend,
+                    owner.location.path,
+                    recipes,
+                    undefined,
+                    true,
+                  ),
               }
             : {}),
         });
@@ -127,39 +144,49 @@ export function createOwnedFormatterRuntime(registry: SshBackendRegistry): Forma
         },
       };
     },
-    async run(config, projectRoot, source, stdin) {
+    async run(config, projectRoot, source, stdin, signal) {
       const owner = registry.resolve(source);
       if (!owner) {
         if (source.includes("://") || projectRoot.includes("://"))
           throw new SshBackendError("UNSUPPORTED_SOURCE", source, "not-applied");
         return runConfiguredFormatter(config, { projectRoot, filePath: source, stdin });
       }
-      const before = await owner.backend.read(owner.location.path);
-      const result = await runConfiguredProcess(config.run, {
-        projectRoot,
-        filePath: source,
-        processAccess,
-        input: stdin ? before.bytes.toString("utf8") : undefined,
-      });
-      const after = await owner.backend.read(owner.location.path);
-      if (!result.ok) return { ok: false, changed: !after.bytes.equals(before.bytes) };
-      if (config.output === "stdout") {
-        if (after.version !== before.version)
-          throw new SshBackendError("CONFLICT", source, "not-applied");
-        const output = Buffer.from(result.stdout);
-        if (!output.equals(before.bytes))
-          await owner.backend.write(owner.location.path, output, before.version);
-        return { ok: true, changed: !output.equals(before.bytes) };
+      // Bound the hold independently, and release it on cancellation without changing formatter execution.
+      const release = owner.backend.retainFileWorker(EDIT_EXECUTION_TIMEOUT_MS, signal);
+      try {
+        const before = await owner.backend.read(owner.location.path);
+        const result = await runConfiguredProcess(config.run, {
+          projectRoot,
+          filePath: source,
+          processAccess,
+          input: stdin ? before.bytes.toString("utf8") : undefined,
+        });
+        const after = await owner.backend.read(owner.location.path);
+        if (!result.ok) return { ok: false, changed: !after.bytes.equals(before.bytes) };
+        if (config.output === "stdout") {
+          if (after.version !== before.version)
+            throw new SshBackendError("CONFLICT", source, "not-applied");
+          const output = Buffer.from(result.stdout);
+          if (!output.equals(before.bytes))
+            await owner.backend.write(owner.location.path, output, before.version);
+          return { ok: true, changed: !output.equals(before.bytes) };
+        }
+        // Native commands own their writes. Observe them without overwriting a concurrent writer.
+        return { ok: true, changed: !after.bytes.equals(before.bytes) };
+      } finally {
+        release();
       }
-      // Native commands own their writes. Observe them without overwriting a concurrent writer.
-      return { ok: true, changed: !after.bytes.equals(before.bytes) };
     },
   };
 }
 
 /** Register lazy owner-aware ordinary formatter hooks. */
-export default async function registerOwnedFormatter(pi: ExtensionAPI): Promise<void> {
-  const registry = new SshBackendRegistry(
+export default async function registerOwnedFormatter(
+  pi: ExtensionAPI,
+  context?: BuiltinExtensionContext,
+): Promise<void> {
+  const registry = editorSshRegistry(
+    context,
     await readSshTargets(resolveSshConfigPaths(resolvePiAgentIdeExtensionsConfigPaths())),
   );
   await registerFormatterWithOwner(pi, createOwnedFormatterRuntime(registry));

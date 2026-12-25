@@ -8,14 +8,16 @@ import type { SshProcessChannel } from "#src/backend/ssh-channel.ts";
 export async function probeOwnedFilesystemCancellation(
   mode: "cancel" | "deadline",
   operation: "write" | "journal",
+  directFileWorker = false,
 ) {
   const fixture = await startSshFixture({
     python3: path.resolve("tests/integration/fixtures/filesystem-lock-observer.py"),
   });
   const project = `ssh://fixture${fixture.workspace}`;
-  const registry = new SshBackendRegistry([
-    { id: "fixture", host: "fixture", workspace: fixture.workspace, configFile: fixture.config },
-  ]);
+  const registry = new SshBackendRegistry(
+    [{ id: "fixture", host: "fixture", workspace: fixture.workspace, configFile: fixture.config }],
+    { directFileWorker },
+  );
   const owner = registry.resolve(project);
   if (!owner) throw new Error("Missing fixture owner");
   const backend = owner.backend;
@@ -47,7 +49,8 @@ export async function probeOwnedFilesystemCancellation(
       fixture.workspace,
     );
     if (ready.stdout.toString("utf8") !== "ready\n") throw new Error("Owned lock was not acquired");
-    const context = { signal: controller.signal, timeoutMs: 5000 };
+    // Allow time to observe the worker before cancellation; deadline tests use a shorter budget.
+    const context = { signal: controller.signal, timeoutMs: mode === "cancel" ? 15_000 : 2_000 };
     pending = (
       operation === "write"
         ? backend.write(file, Buffer.from("Changed café after write\n"), revision, context)
@@ -68,10 +71,19 @@ export async function probeOwnedFilesystemCancellation(
     if (!before?.identity || !/^[a-f0-9-]+:[0-9]+$/u.test(before.identity))
       throw new Error("No exact native filesystem worker identity");
     if (operation === "journal") {
-      const receipt = await backend.read(`${fixture.workspace}/filesystem-owned-journal`);
-      journal = receipt.bytes.toString("utf8");
-      if (!/^\/tmp\/\.pi-ide-journal-[a-zA-Z0-9_-]+$/u.test(journal))
+      // The pooled file worker is blocked on the lock; inspect the marker on another channel.
+      const receipt = await backend.execute(
+        "/usr/bin/python3",
+        [
+          "-c",
+          "import pathlib; print(pathlib.Path('filesystem-owned-journal').read_text(), end='')",
+        ],
+        fixture.workspace,
+      );
+      const journalPath: string = receipt.stdout.toString("utf8");
+      if (!/^\/tmp\/\.pi-ide-journal-[a-zA-Z0-9_-]+$/u.test(journalPath))
         throw new Error("No exact owned journal directory");
+      journal = journalPath;
     }
     if (mode === "cancel") controller.abort(new Error("Cancel my owned filesystem operation"));
     const error: unknown = await pending;

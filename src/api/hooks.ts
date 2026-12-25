@@ -1,5 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { connectReadPlugin, READ_API_VERSION, READ_PROTOCOL, type ReadRequest } from "./read.ts";
+import {
+  connectReadPlugin,
+  READ_API_VERSION,
+  READ_PROTOCOL,
+  type ReadCompletionEvent,
+  type ReadRequest,
+} from "./read.ts";
 import {
   connectTextEditorPlugin,
   TEXT_EDITOR_API_VERSION,
@@ -8,7 +14,12 @@ import {
   type TextDocument,
 } from "./text-editor.ts";
 
-import type { AfterDeleteEvent, BeforeDeleteEvent } from "pi-agent-text-editor/api/mutation-guard";
+import type {
+  AfterDeleteEvent,
+  BeforeDeleteEvent,
+  TextMutationGuardContext,
+  TextMutationPathPlan,
+} from "pi-agent-text-editor/api/mutation-guard";
 export type { AfterDeleteEvent, BeforeDeleteEvent } from "pi-agent-text-editor/api/mutation-guard";
 
 /** A policy over a whole file, directory, or symlink before removal. */
@@ -96,8 +107,26 @@ export interface BeforeEditEvent {
 }
 
 export interface BeforeEditHook {
+  /** Omit to receive the complete content-aware plan. */
+  readonly pathsOnly?: false;
   readonly id: string;
   run(event: BeforeEditEvent): FileHookDecision | Promise<FileHookDecision>;
+}
+
+/** A mutation plan for policies that only need identities and existence, not file contents. */
+export interface BeforeEditPathEvent extends Omit<BeforeEditEvent, "resources"> {
+  readonly resources: readonly {
+    readonly resourceSource: string;
+    readonly existed: boolean;
+    readonly deleted: boolean;
+  }[];
+}
+
+export interface BeforeEditPathHook {
+  /** Opt into path-only plans so directory transfers need not retain file contents. */
+  readonly pathsOnly: true;
+  readonly id: string;
+  run(event: BeforeEditPathEvent): FileHookDecision | Promise<FileHookDecision>;
 }
 
 /** A final saved Resource after post-processing and rereading. */
@@ -149,11 +178,34 @@ export function connectBeforeReadHook(
   });
 }
 
+/** One Resource that a successful Read tool call returned. */
+export type AfterReadEvent = ReadCompletionEvent;
+
+/** An observer of successful Read tool calls. */
+export interface AfterReadHook {
+  readonly id: string;
+  run(event: AfterReadEvent): void | Promise<void>;
+}
+
+/** Observe each Resource a successful Read tool call returns. Observer failures do not change its result. */
+export function connectAfterReadHook(pi: ExtensionAPI, hook: AfterReadHook): void | Promise<void> {
+  assertHook(hook);
+  return connectReadPlugin(pi, {
+    protocol: READ_PROTOCOL,
+    apiVersion: READ_API_VERSION,
+    id: `hook/after-read/${hook.id}`,
+    setup(api) {
+      api.onDidRead((event) => hook.run(event));
+    },
+  });
+}
+
 /** Register a fail-closed policy over complete mutation plans before writing. */
 export function connectBeforeEditHook(
   pi: ExtensionAPI,
-  hook: BeforeEditHook,
+  hook: BeforeEditHook | BeforeEditPathHook,
 ): void | Promise<void> {
+  if (hook.pathsOnly) return connectBeforeEditPathHook(pi, hook);
   assertHook(hook);
   return connectTextEditorPlugin(pi, {
     protocol: TEXT_EDITOR_PROTOCOL,
@@ -192,6 +244,47 @@ export function connectBeforeEditHook(
               };
         },
       });
+    },
+  });
+}
+
+/** Register a fail-closed policy that needs Resource identities but not their contents. */
+function connectBeforeEditPathHook(
+  pi: ExtensionAPI,
+  hook: BeforeEditPathHook,
+): void | Promise<void> {
+  assertHook(hook);
+  return connectTextEditorPlugin(pi, {
+    protocol: TEXT_EDITOR_PROTOCOL,
+    apiVersion: TEXT_EDITOR_API_VERSION,
+    id: `hook/before-edit/${hook.id}`,
+    preserveToolCallBoundaries: true,
+    setup(api) {
+      async function guard(plan: TextMutationPathPlan, context: TextMutationGuardContext) {
+        const decision = await hook.run({
+          cwd: context.cwd,
+          ...(context.toolCallId === undefined ? {} : { toolCallId: context.toolCallId }),
+          intent: context.intent ?? "edit",
+          resources: plan.resources.map((resource) => ({
+            resourceSource: resource.source,
+            existed: resource.existed,
+            deleted: resource.deleted,
+          })),
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+        });
+        return decision.decision === "allow"
+          ? { kind: "accepted" as const }
+          : {
+              kind: "rejected" as const,
+              rejection: {
+                code: "MUTATION_REJECTED",
+                reason: decision.reason,
+                message: `Edit blocked by hook ${hook.id}: ${decision.reason}`,
+                effect: "not-applied" as const,
+              },
+            };
+      }
+      api.addMutationGuard({ id: hook.id, guard, directoryGuard: guard });
     },
   });
 }

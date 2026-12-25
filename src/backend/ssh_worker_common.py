@@ -55,6 +55,70 @@ def stream(platform, request, output, started):
     return {"sha256": digest.hexdigest()}
 
 
+def read_range(platform, request):
+    """Return a small byte window on the pooled channel with stream revision semantics."""
+    offset = request.get("offset")
+    limit = request.get("limit")
+    if type(offset) is not int or type(limit) is not int or limit < 0:
+        raise OperationError("INVALID_REQUEST")
+    with platform.stream_source(request["path"]) as (size, revision, read, seek, current):
+        start = min(size, max(0, size + offset if offset < 0 else offset))
+        length = min(limit, size - start)
+        if length > 65536:
+            if current() != revision:
+                raise OperationError("CONFLICT")
+            return {"tooLarge": True, "offset": start, "totalBytes": size, "revision": revision}
+        seek(start)
+        chunks = []
+        remaining = length
+        while remaining:
+            chunk = read(remaining)
+            if not chunk:
+                raise OperationError("CONFLICT")
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        if current() != revision:
+            raise OperationError("CONFLICT")
+        return {"bytes": encoded(b"".join(chunks)), "offset": start,
+                "totalBytes": size, "revision": revision}
+
+
+def head_of(stream_source, path, limit):
+    """The first bytes of a regular file, so the controller can tell its type without reading it.
+
+    A file that cannot be opened has no head: the read that follows reports why.
+    """
+    try:
+        with stream_source(path) as (_size, _revision, read, _seek, _current):
+            return {"head": encoded(read(min(limit, 65536)))}
+    except (OSError, OperationError):
+        return {}
+
+
+def run_session(platform):
+    """Serve sequential bounded requests until stdin closes; streaming uses a separate worker."""
+    while True:
+        platform.effect = "not-applied"
+        getattr(platform, "prepare_request", lambda: None)()
+        try:
+            request = sys.stdin.buffer.readline(MAX_BYTES * 2)
+        except OperationError:
+            return
+        if not request or not request.endswith(b"\n"):
+            return
+        run(platform, request, operations=SESSION_OPERATIONS)
+
+
+# Streaming has a binary response and cannot share this newline-framed session.
+SESSION_OPERATIONS = frozenset((
+    "stat", "lstat", "temporary-environment", "object-snapshot", "mkdir-object",
+    "symlink-object", "chmod-object", "move-object", "journal", "journal-release",
+    "read", "read-range", "list", "write", "copy", "restore", "move", "realpath", "git-query",
+    "delete-object", "unlink", "remove", "formatter-config-paths", "formatter-executables",
+    "formatter-evidence",
+))
+
+
 def run(platform, request_bytes=None, operations=None):
     """Perform one request read from stdin; `platform.effect` reports partial effects."""
     output = sys.stdout.buffer
@@ -72,6 +136,22 @@ def run(platform, request_bytes=None, operations=None):
                 raise OperationError("INVALID_REQUEST")
             if operation == "stream":
                 data = stream(platform, request, output, started)
+            elif operation == "read-range":
+                data = read_range(platform, request)
+            elif operation in ("formatter-config-paths", "formatter-executables", "formatter-evidence"):
+                from ssh_formatter_discovery import (  # pyright: ignore[reportImplicitRelativeImport]
+                    check_project, config_paths, executable_availability, recipe_evidence,
+                )
+                project = request["path"]
+                if hasattr(platform, "native"):
+                    project = platform.native(project)
+                check_project(project)
+                if operation == "formatter-config-paths":
+                    data = config_paths(project)
+                elif operation == "formatter-executables":
+                    data = executable_availability(project, request["candidates"], request["prefixes"])
+                else:
+                    data = recipe_evidence(project, request["evidence"], MAX_BYTES)
             else:
                 data = platform.perform(request)
             reply = {"ok": True, "data": data}

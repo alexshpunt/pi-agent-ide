@@ -21,10 +21,35 @@ test("missing symbol servers do not claim that a scoped search found no declarat
   const manager = LspManager.init(
     LspServerRegistry.fromConfig({ version: 1, servers: {} }, "ssh://fixture/workspace"),
   );
+  vi.spyOn(manager, "filesContainingInScope").mockResolvedValue([]);
   vi.spyOn(manager, "prepareWorkspaceSymbols").mockResolvedValue([]);
   await expect(
     searchSymbols("label", "ssh://fixture/workspace", 50, undefined, {}, manager),
   ).rejects.toThrow(/LSP symbol search is unavailable/u);
+});
+test("a search cancelled after its time ran out stays a cancellation", async () => {
+  const manager = LspManager.init(
+    LspServerRegistry.fromConfig({ version: 1, servers: {} }, "ssh://fixture/workspace"),
+  );
+  const budget = new AbortController();
+  const caller = new AbortController();
+  vi.spyOn(manager, "filesContainingInScope").mockResolvedValue([]);
+  vi.spyOn(manager, "prepareWorkspaceSymbols").mockImplementation(async () => {
+    // The time runs out, and the user cancels before the server's work has unwound.
+    budget.abort();
+    caller.abort(new Error("stopped by the user"));
+    throw caller.signal.reason;
+  });
+  await expect(
+    searchSymbols(
+      "label",
+      "ssh://fixture/workspace",
+      50,
+      caller.signal,
+      { budget: budget.signal },
+      manager,
+    ),
+  ).rejects.toThrow("stopped by the user");
 });
 test("graph cancellation reaches every language server request", async () => {
   const connection = client();

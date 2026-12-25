@@ -1,4 +1,7 @@
 import spawn from "cross-spawn";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import net from "node:net";
@@ -63,6 +66,29 @@ const REPLAYABLE_EVENTS = new Set([
   "custom",
 ]);
 const MAX_BUFFERED_EVENTS = 128;
+
+/** The body of a failed DAP response; `format` is the adapter's detail with `{name}` placeholders. */
+const ErrorResponseBody = Type.Object({
+  error: Type.Object({
+    format: Type.String(),
+    variables: Type.Optional(Type.Record(Type.String(), Type.String())),
+  }),
+});
+
+/** Why a request failed: the short `message` of the response and the detail that only its body has. */
+function failureText(response: DapResponse): string {
+  const summary = response.message ?? "failed";
+  if (!Value.Check(ErrorResponseBody, response.body)) return summary;
+
+  const { format, variables } = response.body.error;
+  const detail = format.replace(
+    /\{([^{}]+)\}/gu,
+    (placeholder, name: string) => variables?.[name] ?? placeholder,
+  );
+  // Adapters differ: some repeat the summary inside the detail, others send only the cause.
+  return detail.includes(summary) ? detail : `${summary}: ${detail}`;
+}
+
 /** Backend-owned exact DAP streams. A lost transport must reject completion, not report exit success. */
 export interface DapTransport {
   readonly readable: Readable;
@@ -112,7 +138,7 @@ export class DapClient {
     readable.once("close", () => this.#close(new Error("Debug adapter connection closed")));
     if (ownedProcess !== undefined) {
       ownedProcess.stderr.on("data", (chunk: Buffer) => {
-        if (process.env.PI_DEBUG_DAP_TRACE === "1") process.stderr.write(chunk);
+        if (process.env.PI_DEBUG_DAP_TRACE === "1") logDiagnostic(chunk.toString("utf8"));
       });
       ownedProcess.once("error", (error) => this.#close(error));
       ownedProcess.once("exit", (code, signal) => {
@@ -224,6 +250,11 @@ export class DapClient {
     });
     this.#send(message);
     return response;
+  }
+
+  /** Check buffered events without taking them away from debugger control flow. */
+  hasEvent(events: readonly string[]): boolean {
+    return this.#events.some((event) => events.includes(event.event));
   }
 
   /** Consume an already buffered control event without waiting for a new one. */
@@ -344,7 +375,7 @@ export class DapClient {
       this.#pending.delete(message.request_seq);
       pending.cleanup();
       if (message.success) pending.resolve(message.body);
-      else pending.reject(new Error(`${message.command}: ${message.message ?? "failed"}`));
+      else pending.reject(new Error(`${message.command}: ${failureText(message)}`));
       return;
     }
     if (message.type === "event") {

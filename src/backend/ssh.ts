@@ -5,6 +5,7 @@ import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 
 import { remoteLocation, type SshTargetOs } from "./identity.ts";
+import { sshNativePath } from "./native-path.ts";
 // Static imports: a running Pi keeps the code it loaded. A lazy import after the checkout or
 // package changes could pair a newer module with this one and the workers it already read.
 import { runOwnedSshCommand } from "./owned-command.ts";
@@ -12,6 +13,7 @@ import { startSshProcess, type SshProcessChannel, type SshProcessContext } from 
 import { describeSshConnectionLoss, type SshConnectionLoss } from "./ssh-connection-loss.ts";
 import { readSshFileStream } from "./ssh-file-stream.ts";
 import { WindowsDeleteWorker } from "./ssh-windows-delete.ts";
+import { SshFileWorkerPool } from "./ssh-file-worker.ts";
 import {
   neutralDirectory,
   remotePython,
@@ -74,6 +76,24 @@ const snapshotSchema = Type.Object({
   bytes: Type.String(),
   version: Type.String({ pattern: "^[a-f0-9]{64}$" }),
 });
+const rangeDataSchema = Type.Object({
+  bytes: Type.String({
+    pattern: "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+    maxLength: 87_384,
+  }),
+  offset: Type.Integer({ minimum: 0 }),
+  totalBytes: Type.Integer({ minimum: 0 }),
+  revision: Type.String({ pattern: "^[a-f0-9]{64}$" }),
+});
+const rangeSchema = Type.Union([
+  rangeDataSchema,
+  Type.Object({
+    tooLarge: Type.Literal(true),
+    offset: Type.Integer({ minimum: 0 }),
+    totalBytes: Type.Integer({ minimum: 0 }),
+    revision: Type.String({ pattern: "^[a-f0-9]{64}$" }),
+  }),
+]);
 const journalSchema = Type.Object({
   directory: Type.String(),
   path: Type.String(),
@@ -96,6 +116,7 @@ const statSchema = Type.Object({
   kind: Type.Union([Type.Literal("file"), Type.Literal("directory"), Type.Literal("other")]),
   size: Type.Integer({ minimum: 0 }),
   mode: Type.Integer({ minimum: 0 }),
+  head: Type.Optional(Type.String()),
 });
 const lstatSchema = Type.Object({
   kind: Type.Union([
@@ -144,16 +165,35 @@ const replySchema = Type.Union([
 ]);
 type Reply = Static<typeof replySchema>;
 
+function parseReply(output: string, source: string, mutation: boolean): Reply {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    throw new SshBackendError("INVALID_RESPONSE", source, mutation ? "unknown" : "not-applied");
+  }
+  if (!isReply(parsed))
+    throw new SshBackendError("INVALID_RESPONSE", source, mutation ? "unknown" : "not-applied");
+  return parsed;
+}
+
 /** Short SSH operations with explicit snapshots; long-lived service channels are separate. */
 export class SshBackend {
   readonly target: SshTarget;
   #deleteWorker?: WindowsDeleteWorker;
+  readonly #fileWorkers: SshFileWorkerPool;
 
-  constructor(target: SshTarget) {
+  constructor(target: SshTarget, options: { readonly directFileWorker?: boolean } = {}) {
     validateSshTarget(target);
     // Windows workspaces become `/C:/...` once, so every later path uses one form.
     const workspace = remoteLocation(target.id, target.workspace, targetOs(target)).path;
     this.target = { ...target, workspace };
+    this.#fileWorkers = new SshFileWorkerPool(this.target, options.directFileWorker);
+  }
+
+  /** Retain the target's file worker for a bounded operation; release it when the operation ends. */
+  retainFileWorker(timeoutMs: number, signal?: AbortSignal): () => void {
+    return this.#fileWorkers.retain(timeoutMs, signal);
   }
 
   /** Keep one Windows SSH process open across this delete's policy checks and mutation. */
@@ -177,11 +217,23 @@ export class SshBackend {
     }
   }
 
-  /** Inspect remote type and permissions without downloading content. */
-  async stat(filePath: string, context: BackendOperationContext = {}) {
-    const data = await this.request({ operation: "stat", path: filePath }, false, context);
+  /** Inspect remote type and permissions without downloading content.
+   * With `headBytes`, the same round trip also returns that many leading bytes of a regular file;
+   * a file that cannot be read has no head.
+   */
+  async stat(
+    filePath: string,
+    context: BackendOperationContext = {},
+    options: { readonly headBytes?: number } = {},
+  ) {
+    const data = await this.request(
+      { operation: "stat", path: filePath, headBytes: options.headBytes },
+      false,
+      context,
+    );
     this.checked(statSchema, data, filePath, false);
-    return data;
+    const { head, ...info } = data;
+    return head === undefined ? info : { ...info, head: Buffer.from(head, "base64") };
   }
   /** Inspect the entry itself without following links or reading content.
    * Identity is target-scoped; revision covers metadata, not a guarded content snapshot.
@@ -322,10 +374,11 @@ export class SshBackend {
     return { bytes: Buffer.from(data.bytes, "base64"), version: data.version };
   }
 
-  /** Read an original byte window through one stream; the file must keep its revision meanwhile.
+  /** Read an original byte window; the file must keep its revision meanwhile.
    * A negative offset counts from the end, both clamp to the file, and an omitted limit reads to
    * the end. The revision fingerprints inode and metadata, not a guarded write snapshot.
-   * `context.timeoutMs` (default 30 s) bounds startup and each wait for the target's bytes.
+   * Small bounded windows use the file worker with a total deadline; larger windows stream with
+   * a deadline for startup and each wait for the target's bytes (default 30 s in both cases).
    */
   async readRange(
     filePath: string,
@@ -338,15 +391,79 @@ export class SshBackend {
       (limit !== undefined && !(Number.isSafeInteger(limit) && limit >= 0))
     )
       throw new TypeError("Byte offset and limit must be safe integers; limit must be nonnegative");
+    const deadline = performance.now() + (context.timeoutMs ?? 30_000);
+    let fallbackRevision: string | undefined;
+    let streamContext = context;
+    if (!this.#deleteWorker && limit !== undefined) {
+      const data = await this.request(
+        { operation: "read-range", path: filePath, offset, limit },
+        false,
+        context,
+      );
+      if (
+        typeof data === "object" &&
+        data !== null &&
+        "bytes" in data &&
+        typeof data.bytes === "string" &&
+        data.bytes.length > 87_384
+      )
+        throw new SshBackendError(
+          "INVALID_RESPONSE",
+          remoteLocation(this.target.id, filePath).source,
+          "not-applied",
+        );
+      this.checked(rangeSchema, data, filePath, false);
+      const expectedOffset = Math.min(
+        data.totalBytes,
+        Math.max(0, offset < 0 ? data.totalBytes + offset : offset),
+      );
+      if (data.offset !== expectedOffset)
+        throw new SshBackendError(
+          "INVALID_RESPONSE",
+          remoteLocation(this.target.id, filePath).source,
+          "not-applied",
+        );
+      if (!("tooLarge" in data)) {
+        if (Math.min(limit, data.totalBytes - data.offset) > 65_536)
+          throw new SshBackendError(
+            "INVALID_RESPONSE",
+            remoteLocation(this.target.id, filePath).source,
+            "not-applied",
+          );
+        const bytes = Buffer.from(data.bytes, "base64");
+        if (bytes.length !== Math.min(limit, data.totalBytes - data.offset))
+          throw new SshBackendError(
+            "INVALID_RESPONSE",
+            remoteLocation(this.target.id, filePath).source,
+            "not-applied",
+          );
+        return { bytes, offset: data.offset, totalBytes: data.totalBytes, revision: data.revision };
+      }
+      if (Math.min(limit, data.totalBytes - data.offset) <= 65_536)
+        throw new SshBackendError(
+          "INVALID_RESPONSE",
+          remoteLocation(this.target.id, filePath).source,
+          "not-applied",
+        );
+      fallbackRevision = data.revision;
+      const remaining = deadline - performance.now();
+      if (remaining <= 0)
+        throw new SshBackendError(
+          "TIMEOUT",
+          remoteLocation(this.target.id, filePath).source,
+          "not-applied",
+        );
+      streamContext = { ...context, timeoutMs: remaining };
+    }
     const chunks: Buffer[] = [];
     const window = await readSshFileStream(
       this.target,
       filePath,
-      { offset, limit, idleMs: context.timeoutMs ?? 30_000 },
+      { offset, limit, revision: fallbackRevision, idleMs: context.timeoutMs ?? 30_000 },
       async (bytes) => {
         chunks.push(bytes);
       },
-      context,
+      streamContext,
     );
     return {
       bytes: Buffer.concat(chunks, window.length),
@@ -617,6 +734,46 @@ export class SshBackend {
     );
   }
 
+  /** Run a read-only program on the target, without a shell. `args` gets the file's path in the
+   * form that programs there accept. Resolves undefined when the target has no such program.
+   */
+  async runOnFile(
+    program: string,
+    filePath: string,
+    args: (nativePath: string) => readonly string[],
+    context: BackendOperationContext & { readonly maxBytes: number },
+  ) {
+    try {
+      return await runOwnedSshCommand(
+        { ...this.target, workspace: neutralDirectory(this.target) },
+        program,
+        args(sshNativePath(filePath, targetOs(this.target))),
+        remoteLocation(this.target.id, filePath).source,
+        {
+          signal: context.signal,
+          timeoutMs: context.timeoutMs ?? 30_000,
+          maxBytes: context.maxBytes,
+          closeInput: true,
+          effect: "not-applied",
+        },
+      );
+    } catch (error) {
+      // The neutral directory always exists, so only the program can be missing.
+      if (error instanceof SshBackendError && error.code === "ENOENT") return undefined;
+      throw error;
+    }
+  }
+
+  /** Perform a read-only formatter discovery probe in the target's pooled file worker. */
+  async formatterProbe(
+    operation: "formatter-config-paths" | "formatter-executables" | "formatter-evidence",
+    project: string,
+    input: Readonly<Record<string, unknown>> = {},
+    context: BackendOperationContext = {},
+  ): Promise<unknown> {
+    return this.request({ ...input, operation, path: project }, false, context);
+  }
+
   /** Open remote service stdio with ordered input, bounded buffers and owned-process cleanup. */
   async startProcess(
     command: SshCommand,
@@ -659,15 +816,12 @@ export class SshBackend {
     context.signal?.throwIfAborted();
     const output = this.#deleteWorker
       ? await this.#deleteWorker.request(input, source, mutation, deadline)
-      : await this.requestOnce(input, source, filePath, mutation, context, deadline);
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(output);
-    } catch {
-      throw new SshBackendError("INVALID_RESPONSE", source, mutation ? "unknown" : "not-applied");
-    }
-    if (!isReply(parsed))
-      throw new SshBackendError("INVALID_RESPONSE", source, mutation ? "unknown" : "not-applied");
+      : input.operation === "gitIndex"
+        ? await this.requestOnce(input, source, filePath, mutation, context, deadline)
+        : await this.#fileWorkers.request(input, source, mutation, context, deadline, (reply) => {
+            parseReply(reply, source, mutation);
+          });
+    const parsed = parseReply(output, source, mutation);
     if (!parsed.ok) throw new SshBackendError(parsed.code, source, parsed.effect);
     return parsed.data;
   }

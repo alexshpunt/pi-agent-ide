@@ -14,6 +14,32 @@ import type { Capability } from "./validation.ts";
 // Literal boundary/EOF edits use exactText; their line-anchor deletion remains an issued selector.
 // Batch/line-shift setup Inserts leave selector spelling free; outcomes establish their placement.
 const groups: [string[], string[]][] = [
+  [["read.resource-truncation-recovery"], ["read-resource-truncation-recovery"]],
+  [["web-search.read", "web-search.search"], ["web-search-resource"]],
+  [["web-search.image-read"], ["image-search-resource"]],
+  // Interrupted delivery is covered by recovered-helper.integration.test.ts, not these paid routes.
+  [["herdr.read-message"], ["herdr-message"]],
+  [["herdr.uncertain-message"], ["herdr-uncertain-message"]],
+  [["herdr.owner-message"], ["herdr-owner-message"]],
+  [["herdr.broadcast"], ["herdr-broadcast"]],
+  // Follow one fixture assignment through claim/release or launch/result check/close.
+  // The bridge does not simulate a standing assignment or the timing of idle reminders.
+  // It returns no migrated ownership route; Teleport follows are checked separately.
+  // The launch/close cases require a successful close. provider.integration.test.ts
+  // checks deadline and size refusals in both native and Codemode deletes.
+  [["herdr.helper-broadcast"], ["herdr-helper-broadcast"]],
+  // The fixture requires an explicit askUser boolean; headless inheritance needs a separate check.
+  [["herdr.profile-subagent"], ["herdr-subagent"]],
+  [["herdr.replicate-message"], ["herdr-replica"]],
+  [["herdr.wait-agents"], ["herdr-wait"]],
+  [["herdr.read-wait-exit"], ["herdr-read-wait-exit"]],
+  [["herdr.sleep-read-wait-message"], ["herdr-sleep-message"]],
+  // The refusal of a delete that has live children is checked by provider.integration.test.ts.
+  [["herdr.subtree-close"], ["herdr-subtree-close"]],
+  // Park and restore run against the fixture bridge, which keeps one bookmark and one refusal.
+  // The App's own checks (ownership, descendants, working state) are not simulated.
+  [["herdr.park-restore"], ["herdr-park-restore"]],
+  [["herdr.park-refusal"], ["herdr-park-refusal"]],
   [["codemode.provider-tool-names"], ["codemode-tool-names"]],
   [
     ["discovery.ast-search", "discovery.lsp-search", "discovery.diff", "discovery.undo"],
@@ -134,7 +160,7 @@ const groups: [string[], string[]][] = [
   [["edit.batch-overlap-recovery"], ["codemode-overlap-recovery"]],
   [
     ["read.overview-source", "compose.overview-search", "compose.overview-window"],
-    ["read-overview-search-lines", "read-overview-search-bytes"],
+    ["read-overview-search-lines", "read-overview-search-bytes", "read-overview-search-large"],
   ],
   [["compose.large-read-store-load"], ["read-large-store"]],
   [["codemode.read-exact-text"], ["read-large-json-script"]],
@@ -146,6 +172,10 @@ const groups: [string[], string[]][] = [
   [["compose.search-insert", "edit.insert"], ["search-anchor-insert"]],
   [["search.boolean", "search.regex", "file_search.glob", "search.flags"], ["search-query"]],
   [["search.path-list", "file_search.path-list", "ast_search.path-list"], ["search-path-list"]],
+  [
+    ["search.missing-path", "file_search.missing-path", "ast_search.missing-path"],
+    ["search-missing-path"],
+  ],
   [
     [
       "file_search.script-paths",
@@ -213,6 +243,7 @@ const groups: [string[], string[]][] = [
   [["codemode.silent-write"], ["write-silent"]],
   [["codemode.whole-file-receipts"], ["whole-file-script-receipts"]],
   [["edit.write-hook-feedback", "compose.write-hook-read"], ["write-hook-read"]],
+  // These routes exercise the path-only policy used by the memory integration.
   [
     ["edit.write-hook-denial", "edit.directory-transfer-hook-denial"],
     ["file-hook-denials-direct", "file-hook-denials-codemode"],
@@ -389,6 +420,8 @@ const groups: [string[], string[]][] = [
       // Fresh-session follow-up operations exercise metadata activated by the first Bash call.
       // Schema publication and delayed-card ownership have deterministic integration coverage.
       // The shell Read verifies the final marker; deterministic tests cover exit-drain timing.
+      // External Herdr input and user stops need an independent observer; focused Core and bridge
+      // tests cover their structured completion facts, not the paid shell-roundtrip routes.
       "shell.execute",
       "shell.read",
       "shell.search",

@@ -9,6 +9,8 @@ export function listenPresentationPreference(
   id: string,
   apply: (value: string | undefined) => void,
 ): void {
+  let applied = false;
+  let previous: string | undefined;
   const unsubscribe = pi.events.on(IDE_PRESENTATION_CHANGED, (data: unknown) => {
     if (typeof data !== "object" || data === null || !("preferences" in data)) return;
     const preferences = data.preferences;
@@ -16,7 +18,10 @@ export function listenPresentationPreference(
       return;
     const value = (preferences as Record<string, unknown>)[id];
     if (value !== undefined && typeof value !== "string") return;
+    if (applied && value === previous) return;
     apply(value);
+    applied = true;
+    previous = value;
   });
   pi.on("session_shutdown", unsubscribe);
 }

@@ -31,6 +31,13 @@ function events(mode: string, view = "sequence:duration=2,interval=0.5", count =
       value:
         count === 1 ? png : { type: "images", images: Array.from({ length: count }, () => png) },
     },
+    {
+      id: "search-history",
+      tool: "search",
+      args: { path: "shell:screen-1", query: "SCROLLBACK-MARKER" },
+      content: [{ type: "text", text: "SCROLLBACK-MARKER" }],
+      value: "SCROLLBACK-MARKER",
+    },
   ];
   const starts: RunEvent[] = calls.map((call) => ({
     type: "tool_execution_start",
@@ -46,9 +53,18 @@ function events(mode: string, view = "sequence:duration=2,interval=0.5", count =
     isError: false,
     result: { content: call.content, structuredContent: call.value },
   }));
-  const [launchStart, stillStart, sequenceStart] = starts;
-  const [launchEnd, stillEnd, sequenceEnd] = ends;
-  assert.ok(launchStart && stillStart && sequenceStart && launchEnd && stillEnd && sequenceEnd);
+  const [launchStart, stillStart, sequenceStart, searchStart] = starts;
+  const [launchEnd, stillEnd, sequenceEnd, searchEnd] = ends;
+  assert.ok(
+    launchStart &&
+      stillStart &&
+      sequenceStart &&
+      searchStart &&
+      launchEnd &&
+      stillEnd &&
+      sequenceEnd &&
+      searchEnd,
+  );
   // Both captures belong to one assistant message and may overlap or finish in reverse order.
   const middle: RunEvent[] = [
     launchStart,
@@ -64,6 +80,8 @@ function events(mode: string, view = "sequence:duration=2,interval=0.5", count =
     sequenceStart,
     sequenceEnd,
     stillEnd,
+    searchStart,
+    searchEnd,
   ];
   return mode === "direct"
     ? middle
@@ -85,7 +103,7 @@ for (const mode of ["direct", "codemode"]) {
       const original = structuredClone(retained);
       assert.ok(validateRoute(task, retained, mode).passed);
       assert.deepEqual(retained, original);
-      for (const id of ["launch", "still", "capture-short"])
+      for (const id of ["launch", "still", "capture-short", "search-history"])
         assert.equal(
           validateRoute(
             task,

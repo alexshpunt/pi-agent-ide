@@ -12,10 +12,13 @@ export interface ResolvedSshSource {
 export class SshBackendRegistry {
   readonly #backends = new Map<string, SshBackend>();
 
-  constructor(targets: readonly SshTarget[]) {
+  constructor(
+    targets: readonly SshTarget[],
+    options: { readonly directFileWorker?: boolean } = {},
+  ) {
     for (const target of targets) {
       if (this.#backends.has(target.id)) throw new TypeError(`Duplicate SSH target: ${target.id}`);
-      this.#backends.set(target.id, new SshBackend(target));
+      this.#backends.set(target.id, new SshBackend(target, options));
     }
   }
 

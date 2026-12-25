@@ -8,6 +8,7 @@ import {
   configuredExecutableName,
   createConfiguredProcessEnvironment,
 } from "pi-agent-ide/api/tool-config";
+import { logDiagnostic } from "pi-agent-ide/api/diagnostic-log";
 import {
   createMessageConnection,
   CancellationTokenSource,
@@ -23,18 +24,24 @@ import { LspFileWatchers, type LspFileWatcherSubscriptions } from "./file-watche
 import {
   configurationItems,
   SHARED_DIAGNOSTICS_SUPERSEDED,
+  SHARED_SERVER_STOPPED,
   SHARED_SOURCE_CHANGED,
 } from "./server-request-handlers.mjs";
 import { sourceChanged } from "./source-changes.ts";
 import {
   DEFAULT_SHARED_SERVER_LINGER_MS,
   sharedServerLingerOverride,
+  SharedServerLimitError,
   type LspSharedServer,
   type LspSharedServers,
+  type SharedServerLimits,
 } from "./shared-servers.ts";
+import { postServerNotice } from "./server-notices.ts";
+import { stoppedServerNotice } from "./shared-server-policy.mjs";
 
 import { TransportWriter } from "./transport-writer.ts";
 import { documentUri } from "./document-uri.ts";
+import { KeptDocuments, type KeptDocument } from "./kept-documents.ts";
 import { delayWithSignal, waitWithSignal } from "./abort.ts";
 import { mapLspUris, type LspOwnerTransport, type LspOwnedProcess } from "./owner-transport.ts";
 import { launchCommand, localXdgConfig } from "./clangd-launch.ts";
@@ -50,6 +57,22 @@ export interface LspPulledDiagnosticReport {
   readonly version: number;
   readonly resultId: string;
   readonly diagnostics: readonly LspDiagnostic[];
+}
+
+// The names of the host's hold messages are spelled here, not imported: a Pi reloaded in place
+// keeps the old copy of server-request-handlers.mjs, where a name added since then is undefined.
+const SHARED_SERVER_HOLD = "pi/holdServer";
+const SHARED_SERVER_RELEASE = "pi/releaseServer";
+/** A host answers a hold, or disconnects while it stops, well within this. */
+const SHARED_SERVER_HOLD_TIMEOUT_MS = 5000;
+
+export type { KeptDocument };
+
+/** A confirmed hold on a client's server. */
+export interface ServerHold {
+  /** Whether the hold still covers the client's connection; a restart ends it. */
+  current(): boolean;
+  release(): void;
 }
 
 /**
@@ -103,10 +126,20 @@ export class LspClient {
   private readonly _pendingSaves = new Set<string>();
   /** Operations that still use each open document; the last release closes it. */
   private readonly _documentLeases = new Map<string, number>();
+  /** Leases a cut search left for a later operation. */
+  private readonly _kept = new KeptDocuments((uri, text) => {
+    // The language is only used to open a document, and a kept one is open.
+    if (this.ready) this.syncDocument(uri, text, "");
+  });
   private _pendingRequests = 0;
   private _idleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly _idleTimeoutMs: number | undefined;
   private readonly _onIdle: (() => void) | undefined;
+  private readonly _lingerMs: number | undefined;
+  /** Limits of the next attach to a shared server; they can differ with what asks for it. */
+  limits: SharedServerLimits | undefined;
+  /** Why the shared host stopped the server on its own, until the next start reports it. */
+  private _hostStop: Record<string, unknown> | undefined;
 
   readonly serverId: string;
   readonly rootUri: string;
@@ -133,6 +166,8 @@ export class LspClient {
     /** Without requests or open operations for this long, onIdle runs. Omitted: never idle. */
     idleTimeoutMs?: number;
     onIdle?: () => void;
+    /** How long a shared server outlives its last session; defaults to the idle timeout. */
+    lingerMs?: number;
   }) {
     this.serverId = parameters.serverId;
     this.rootUri = parameters.rootUri;
@@ -151,6 +186,7 @@ export class LspClient {
     this._sharedServers = parameters.sharedServers;
     this._idleTimeoutMs = parameters.idleTimeoutMs;
     this._onIdle = parameters.onIdle;
+    this._lingerMs = parameters.lingerMs;
   }
 
   // ── lifecycle ──────────────────────────────────────────────────────
@@ -358,6 +394,11 @@ export class LspClient {
         { code: "UNSUPPORTED_SOURCE" },
       );
     }
+    // The host stopped the previous server by itself; this request starts a new one.
+    const hostStop = this._hostStop;
+    this._hostStop = undefined;
+    const notice = hostStop && stoppedServerNotice(hostStop);
+    if (notice) postServerNotice(notice);
     await this._closeFileWatchers();
     signal?.throwIfAborted();
     // Shutdown can dispose this client while watcher cleanup is awaited.
@@ -480,7 +521,7 @@ export class LspClient {
       const code = "code" in error ? (error as { code?: unknown }).code : undefined;
 
       if (code !== "ENOENT") {
-        console.error(`[lsp] ${this.serverId}: spawn failed:`, error);
+        logDiagnostic(`[lsp] ${this.serverId}: spawn failed:`, error);
       }
 
       this._crashed = true;
@@ -536,20 +577,20 @@ export class LspClient {
         this._initialized = false;
         void this._closeFileWatchers();
         connection.dispose();
-        console.error(`[lsp] ${this.serverId}: transport write failed:`, error);
+        logDiagnostic(`[lsp] ${this.serverId}: transport write failed:`, error);
       }),
     );
     this._connection = connection;
 
     this._connection.onError((error) => {
-      console.error(`[lsp] ${this.serverId}: connection error:`, error);
+      logDiagnostic(`[lsp] ${this.serverId}: connection error:`, error);
     });
 
     const changed = (change: { uri: string; type: 1 | 2 | 3 }) => {
       this._sendNotification("workspace/didChangeWatchedFiles", { changes: [change] });
     };
     const failed = (error: Error) =>
-      console.error(`[lsp] ${this.serverId}: file watcher failed:`, error);
+      logDiagnostic(`[lsp] ${this.serverId}: file watcher failed:`, error);
     // A shared host watches files for its server itself.
     this._fileWatchers = this._ownerTransport
       ? this._ownerTransport.fileWatchers?.(this.rootUri, changed, failed)
@@ -630,6 +671,10 @@ export class LspClient {
         )
           return;
         this._supersededDiagnostics.add(notice.uri);
+      }
+      if (method === SHARED_SERVER_STOPPED && this.shared) {
+        this._hostStop = (mapped ?? {}) as Record<string, unknown>;
+        return;
       }
       if (method === "textDocument/publishDiagnostics") {
         const publication = mapped as
@@ -751,16 +796,64 @@ export class LspClient {
         initialize,
         lingerMs:
           sharedServerLingerOverride(process.env) ??
+          this._lingerMs ??
           this._idleTimeoutMs ??
           DEFAULT_SHARED_SERVER_LINGER_MS,
         timeoutMs: this._timeoutMs,
+        serverClass: this.commandName.replace(/\.exe$/iu, ""),
+        ...(this.limits && { limits: this.limits }),
+        onNotice: postServerNotice,
         ...(signal && { signal }),
       });
-    } catch {
+    } catch (error) {
       signal?.throwIfAborted();
+      // A full machine is not a broken host: starting an own process would exceed the limit.
+      if (error instanceof SharedServerLimitError) throw error;
       // The shared host is optional: an own process gives the same results.
       return undefined;
     }
+  }
+
+  /**
+   * Keep a shared server from being stopped for another session's slot while an operation uses
+   * it; an own process needs no hold. Undefined: the host stopped the server before it could be
+   * held, and the server must be started again. A host that stays connected but gives no hold
+   * leaves the operation without one.
+   */
+  async hold(signal?: AbortSignal): Promise<ServerHold | undefined> {
+    const server = this._sharedServer;
+    if (server === null) return { current: () => true, release: () => void 0 };
+    const connection = this._connection;
+    const current = () => this._connection === connection;
+    const bounded = () => {
+      const timeout = AbortSignal.timeout(SHARED_SERVER_HOLD_TIMEOUT_MS);
+      return signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
+    };
+    if (connection !== null && this.ready) {
+      const release = () => {
+        if (this._connection !== connection) return;
+        void connection.sendNotification(SHARED_SERVER_RELEASE).catch(() => void 0);
+      };
+      // A closed connection throws at once; the chain makes that a rejection too.
+      const held = Promise.resolve().then(() => connection.sendRequest(SHARED_SERVER_HOLD));
+      try {
+        await waitWithSignal(held, bounded());
+        return { current, release };
+      } catch {
+        // The host may still confirm a hold that nobody waits for any more.
+        void held.then(release, () => void 0);
+        signal?.throwIfAborted();
+      }
+    }
+    // A stopping host disconnects soon. That marks this client for a restart, and the host's
+    // reason arrives before it.
+    try {
+      await waitWithSignal(server.completion, bounded());
+      return undefined;
+    } catch {
+      signal?.throwIfAborted();
+    }
+    return this.ready ? { current, release: () => void 0 } : undefined;
   }
 
   /** Restart the idle period; requests and open operations keep the server busy. */
@@ -783,10 +876,12 @@ export class LspClient {
 
   /**
    * Keep a document open for one operation. The returned release is idempotent; the last
-   * release of a document closes it on the server.
+   * release of a document closes it on the server. An operation that opens a document which a
+   * cut search kept takes it over, so it stays open and its new owner decides when it closes.
    */
   retainDocument(uri: string): () => void {
     this._documentLeases.set(uri, (this._documentLeases.get(uri) ?? 0) + 1);
+    this._kept.release(uri);
     this.touch();
     let released = false;
     return () => {
@@ -801,6 +896,25 @@ export class LspClient {
       if (this.ready && this._documentVersions.has(uri)) this.closeDocument(uri);
       this.touch();
     };
+  }
+
+  /** Hold these document leases after their operation ended; see {@link KeptDocuments.keep}. */
+  keepDocuments(documents: ReadonlyMap<string, KeptDocument>, delayMs: number): void {
+    this._kept.keep(documents, delayMs);
+  }
+
+  /** The kept documents no operation has taken over, with the source each was opened from. */
+  get keptDocuments(): readonly (readonly [uri: string, source: string])[] {
+    return this._kept.list();
+  }
+
+  isKept(uri: string): boolean {
+    return this._kept.has(uri);
+  }
+
+  /** Release one kept document, such as one whose file is gone, or all of them. */
+  releaseKeptDocuments(uri?: string): void {
+    this._kept.release(uri);
   }
 
   async restart(signal?: AbortSignal): Promise<void> {
@@ -924,7 +1038,7 @@ export class LspClient {
       this._initialized = false;
       void this._closeFileWatchers();
       connection.dispose();
-      console.error(`[lsp] ${this.serverId}: notification ${method} failed:`, error);
+      logDiagnostic(`[lsp] ${this.serverId}: notification ${method} failed:`, error);
     });
   }
 
@@ -1079,6 +1193,7 @@ export class LspClient {
 
   private async _shutdown(): Promise<void> {
     this._disposed = true;
+    this.releaseKeptDocuments();
     this._setServerStatus(undefined);
     clearTimeout(this._idleTimer);
     this._idleTimer = undefined;
@@ -1153,7 +1268,7 @@ export class LspClient {
         .catch(() => undefined)
         .then(() => watchers.dispose());
       void this._fileWatcherCleanup.catch((error: unknown) => {
-        console.error(`[lsp] ${this.serverId}: file watcher cleanup failed:`, error);
+        logDiagnostic(`[lsp] ${this.serverId}: file watcher cleanup failed:`, error);
       });
     }
     return this._fileWatcherCleanup;

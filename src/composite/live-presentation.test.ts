@@ -26,11 +26,39 @@ test("presentation listeners receive effective values and stop after shutdown", 
   };
   listenPresentationPreference(pi, "ui.read", apply);
   events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "full" } });
+  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "full" } });
+  events.emit(IDE_PRESENTATION_CHANGED, { preferences: {} });
   events.emit(IDE_PRESENTATION_CHANGED, { preferences: {} });
   expect(apply.mock.calls).toEqual([["full"], [undefined]]);
   const shutdown: unknown = on.mock.calls[0]?.[1];
   if (!isShutdown(shutdown)) throw new Error("Missing shutdown handler");
   shutdown();
   events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "disabled" } });
+  expect(apply).toHaveBeenCalledTimes(2);
+});
+test("a failed preference update can be retried", () => {
+  const events = new EventEmitter();
+  const apply = vi.fn().mockImplementationOnce(() => {
+    throw new Error("fixture");
+  });
+  const pi: Pick<ExtensionAPI, "events" | "on"> = {
+    events: {
+      on(name, handler) {
+        events.on(name, handler);
+        return () => {
+          events.off(name, handler);
+        };
+      },
+      emit(name, data) {
+        events.emit(name, data);
+      },
+    },
+    on: vi.fn(),
+  };
+  listenPresentationPreference(pi, "ui.read", apply);
+  expect(() =>
+    events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "full" } }),
+  ).toThrow("fixture");
+  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "full" } });
   expect(apply).toHaveBeenCalledTimes(2);
 });

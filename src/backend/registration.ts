@@ -30,6 +30,7 @@ import type { SshTarget } from "./ssh.ts";
 export async function registerSshResources(
   pi: ExtensionAPI,
   targets: readonly SshTarget[],
+  editorRegistry = new SshBackendRegistry(targets),
 ): Promise<void> {
   const guide = await loadPackagedAgentGuide({
     id: "ssh",
@@ -64,7 +65,9 @@ export async function registerSshResources(
     id: "ssh",
     setup(api) {
       api.addResolver({
-        resolver: createSshResourceResolver(registry, readHost, "read"),
+        // Write-result verification reads through the normal Read plugin. Share its worker so
+        // that verification reuses the editor connection rather than starting a second SSH.
+        resolver: createSshResourceResolver(editorRegistry, readHost, "read"),
         priority: -50,
         preserveTruncatedOutput: true,
         renderResult: createReadResultRenderer({ kind: "source" }),
@@ -76,9 +79,9 @@ export async function registerSshResources(
     apiVersion: TEXT_EDITOR_API_VERSION,
     id: "ssh",
     setup(api) {
-      api.addFileOperationResolver(createSshFileOperationResolver(registry));
+      api.addFileOperationResolver(createSshFileOperationResolver(editorRegistry));
       api.addResolver({
-        resolver: createSshResourceResolver(registry, writeHost, "write"),
+        resolver: createSshResourceResolver(editorRegistry, writeHost, "write"),
         priority: -50,
       });
     },

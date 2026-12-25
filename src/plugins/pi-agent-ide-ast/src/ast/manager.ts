@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { lineAnchors, TextAnchor } from "pi-agent-text";
-import * as WTS from "web-tree-sitter";
+import type * as WTS from "web-tree-sitter";
 
 import { parseNativeDocument } from "./native-parser.ts";
 import type { SyntaxNode, SyntaxTree } from "./syntax-tree.ts";
@@ -112,6 +112,7 @@ async function ensureParser(extension: string): Promise<WTS.Parser | undefined> 
     return undefined;
   }
 
+  const WTS = await import("web-tree-sitter");
   initPromise ??= WTS.Parser.init();
 
   await initPromise;

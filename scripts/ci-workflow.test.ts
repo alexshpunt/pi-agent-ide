@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
@@ -11,6 +11,7 @@ interface WorkflowStep {
   uses?: string;
   with?: { name?: string; path?: string; "include-hidden-files"?: boolean };
   env?: Record<string, string>;
+  shell?: string;
   run?: string;
   "continue-on-error"?: boolean;
 }
@@ -25,7 +26,7 @@ interface WorkflowJob {
   strategy?: { "fail-fast": boolean; matrix: { shard: number[] } };
 }
 
-test("runs real debuggers outside blocking checks and shared CI statistics", () => {
+test("requires real debugger jobs and keeps them out of shared CI statistics", () => {
   const workflow = parse(
     readFileSync(
       path.join(findRepositoryRoot(import.meta.url), ".github/workflows/ci.yml"),
@@ -39,7 +40,13 @@ test("runs real debuggers outside blocking checks and shared CI statistics", () 
   for (const name of ["debugger-core", "java-debugger-lifecycle", "debugger-matrix"]) {
     const job = workflow.jobs[name];
     expect(job, name).toBeDefined();
-    expect(job?.["continue-on-error"], name).toBe(true);
+    expect(job?.["continue-on-error"], name).not.toBe(true);
+    // CI tooling does not report a failed job whose name says "non-blocking".
+    expect(job?.name, name).not.toContain("non-blocking");
+    expect(
+      job?.steps.some((step) => step["continue-on-error"] === true),
+      name,
+    ).toBe(false);
     expect(
       job?.steps.some((step) => step.run?.includes("debugger")),
       name,
@@ -50,21 +57,66 @@ test("runs real debuggers outside blocking checks and shared CI statistics", () 
     ).toBe(false);
   }
   expect(
-    workflow.jobs["debugger-core"]?.steps.find(
-      (step) => step.name === "Run flaky debugger integration",
-    )?.run,
+    workflow.jobs["debugger-core"]?.steps.find((step) => step.name === "Run debugger integration")
+      ?.run,
   ).toContain("tests/integration/debugger*.integration.test.ts");
-  expect(
-    workflow.jobs["validate-windows-core"]?.steps.find(
-      (step) => step.name === "Run flaky Windows debugger lifecycle",
-    )?.["continue-on-error"],
-  ).toBe(true);
-  expect(
-    workflow.jobs["validate-windows-core"]?.steps.find(
-      (step) => step.name === "Run Windows AST checks",
-    )?.["continue-on-error"],
-  ).not.toBe(true);
 });
+
+test("runs the AST tests on Windows and fails on each failed command of that step", () => {
+  const workflow = parse(
+    readFileSync(
+      path.join(findRepositoryRoot(import.meta.url), ".github/workflows/ci.yml"),
+      "utf8",
+    ),
+  ) as { jobs: Record<string, WorkflowJob> };
+  const contracts = workflow.jobs["validate-windows-core"]?.steps.find(
+    (step) => step.name === "Verify Windows source contracts",
+  );
+  expect(contracts?.["continue-on-error"]).not.toBe(true);
+  // Bash stops at the first failure; PowerShell would hide a failed type check behind later tests.
+  expect(contracts?.shell).toBe("bash");
+  expect(contracts?.run).toContain("src/plugins/pi-agent-ide-ast/tests");
+});
+
+// Files that a condition may name although Git does not track them. Each one is written
+// during the run; a path that nothing writes keeps its step skipped while the job stays green.
+const RUN_OUTPUTS = new Map([
+  [".agents/tmp/test-results/unit.xml", "written by the unit test step"],
+  [".agents/tmp/test-results/integration-*.xml", "written by the integration shards"],
+  [".tmp/prompt-snapshots/*.md", "written by the interface capture step"],
+]);
+
+// The include patterns of each `hashFiles()` call in a step condition.
+function hashedPatterns(condition: string): string[] {
+  const calls = condition.matchAll(/hashFiles\(([^)]*)\)/gu);
+  return [...calls].flatMap(([, list = ""]) =>
+    [...list.matchAll(/'([^'!][^']*)'/gu)].map(([, pattern = ""]) => pattern),
+  );
+}
+
+test("conditions steps only on tracked files and on outputs of the run", () => {
+  const root = findRepositoryRoot(import.meta.url);
+  const isTracked = (pattern: string): boolean =>
+    spawnSync("git", ["ls-files", "--", `:(glob)${pattern}`], { cwd: root, encoding: "utf8" })
+      .stdout !== "";
+  const definitions = globSync(".github/{workflows/*.yml,actions/*/action.yml}", { cwd: root });
+  const conditions = definitions.flatMap((file) => {
+    const definition = parse(readFileSync(path.join(root, file), "utf8")) as {
+      jobs?: Record<string, { steps?: WorkflowStep[] }>;
+      runs?: { steps?: WorkflowStep[] };
+    };
+    const jobs = Object.values(definition.jobs ?? { action: definition.runs ?? {} });
+    const steps = jobs.flatMap((job) => job.steps ?? []);
+    return steps.flatMap((step) =>
+      hashedPatterns(step.if ?? "").map((pattern) => ({ file, step: step.name, pattern })),
+    );
+  });
+  expect(conditions.length).toBeGreaterThan(0);
+  expect(
+    conditions.filter(({ pattern }) => !RUN_OUTPUTS.has(pattern) && !isTracked(pattern)),
+  ).toEqual([]);
+});
+
 test("retains failures while every integration shard runs on its own runner", () => {
   const root = findRepositoryRoot(import.meta.url);
   const workflow = parse(readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8")) as {
@@ -85,12 +137,16 @@ test("retains failures while every integration shard runs on its own runner", ()
   const unit = find("validate", "Run unit tests");
   const upload = find("validate", "Upload unit test report");
   const report = find("validate", "Report unit tests");
-  expect(upload.index).toBe(unit.index + 1);
+  expect(upload.index).toBeGreaterThan(unit.index);
   expect(upload.step.if).toBe(
     "needs.plan.outputs.full == 'true' && (always() && hashFiles('.agents/tmp/test-results/unit.xml') != '')",
   );
   expect(upload.step.with?.path).toBe(".agents/tmp/test-results/unit.xml");
   expect(report.index).toBeGreaterThan(upload.index);
+  const unity = find("validate", "Run Unity node tests");
+  expect(unity.step.run).toBe("pnpm --filter pi-agent-unity test:node");
+  expect(unity.step["continue-on-error"]).not.toBe(true);
+  expect(unity.step.if).toContain("always()");
   const benchmarkUnitStep = job("validate").steps.find(
     (step) => step.run === "pnpm test:benchmarks",
   );
@@ -248,11 +304,21 @@ test("runs each configured-startup and interface check once and records only ful
     "integration",
     "integration-namespaces",
     "integration-report",
+    "debugger-core",
+    "java-debugger-lifecycle",
+    "debugger-matrix",
   ]);
   expect(record?.if).toContain("needs.plan.outputs.full == 'true'");
   expect(record?.if).toContain("needs.validate.result == 'success'");
   expect(record?.if).toContain("needs['validate-windows-core'].result == 'success'");
-  for (const name of ["integration", "integration-namespaces", "integration-report"]) {
+  for (const name of [
+    "integration",
+    "integration-namespaces",
+    "integration-report",
+    "debugger-core",
+    "java-debugger-lifecycle",
+    "debugger-matrix",
+  ]) {
     expect(record?.needs).toContain(name);
     expect(record?.if).toContain(
       name === "integration"

@@ -4,7 +4,9 @@ import type { FileObjectSnapshot, FileTransferEndpoint } from "#src/api/file-tra
 import type { FileOperation, FileOperationInput } from "#src/api/file-operations.ts";
 import type {
   TextMutationGuardContext,
+  TextMutationGuardOutcome,
   TextMutationGuardRegistration,
+  TextMutationPathPlanResource,
   TextMutationPlanResource,
 } from "#src/api/mutation-guard.ts";
 
@@ -85,6 +87,48 @@ export async function guardDirectoryTransfer(
     plan.targetSnapshot.entries.map((entry) => [relativeKey(entry.relativePath), entry] as const),
   );
   const written = new Set<string>();
+  if (
+    guards.every(
+      (
+        registration,
+      ): registration is TextMutationGuardRegistration & {
+        directoryGuard: NonNullable<TextMutationGuardRegistration["directoryGuard"]>;
+      } => registration.directoryGuard !== undefined,
+    )
+  ) {
+    const resources: TextMutationPathPlanResource[] = [];
+    for (const entry of plan.sourceSnapshot.entries) {
+      if (entry.kind !== "file") continue;
+      const previous = targetEntries.get(relativeKey(entry.relativePath));
+      const source = ownerSource(plan.source, plan.sourceSnapshot, entry.relativePath);
+      // Preserve the full-plan path's read errors and cancellation points without retaining bytes.
+      await existing(source);
+      const target = ownerSource(plan.target, plan.targetSnapshot, entry.relativePath);
+      if (previous?.kind === "file")
+        await existing(ownerSource(plan.target, plan.targetSnapshot, previous.relativePath));
+      if (plan.operation === "move") resources.push({ source, existed: true, deleted: true });
+      resources.push({ source: target, existed: previous?.kind === "file", deleted: false });
+      written.add(relativeKey(entry.relativePath));
+    }
+    if (plan.operation === "move" && !plan.caseRename) {
+      for (const entry of plan.targetSnapshot.entries) {
+        if (entry.kind !== "file" || written.has(relativeKey(entry.relativePath))) continue;
+        const source = ownerSource(plan.target, plan.targetSnapshot, entry.relativePath);
+        await existing(source);
+        resources.push({ source, existed: true, deleted: true });
+      }
+    }
+    if (resources.length > 0) {
+      for (const registration of guards) {
+        context.signal?.throwIfAborted();
+        const result = await registration.directoryGuard({ resources }, context);
+        rejectFileGuard(result);
+      }
+      context.signal?.throwIfAborted();
+    }
+    // prepareObjectTransfer rechecks both complete tree snapshots after the hook returns.
+    return;
+  }
   const resources: TextMutationPlanResource[] = [];
   for (const entry of plan.sourceSnapshot.entries) {
     if (entry.kind !== "file") continue;
@@ -143,13 +187,17 @@ async function runFileGuards(
   for (const registration of guards) {
     context.signal?.throwIfAborted();
     const result = await registration.guard({ resources }, context);
-    if (result.kind === "rejected")
-      throw Object.assign(new Error(result.rejection.message), {
-        code: result.rejection.code,
-        effect: "not-applied",
-      });
+    rejectFileGuard(result);
   }
   context.signal?.throwIfAborted();
+}
+
+function rejectFileGuard(result: TextMutationGuardOutcome): void {
+  if (result.kind === "rejected")
+    throw Object.assign(new Error(result.rejection.message), {
+      code: result.rejection.code,
+      effect: "not-applied",
+    });
 }
 
 function planResource(

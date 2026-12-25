@@ -206,6 +206,7 @@ export function registerTerminalTools(
             requestedName === undefined ? undefined : manager.nameProblem(requestedName);
           const options = {
             command: input.command,
+            ...(origin === undefined ? {} : { origin }),
             ...(requestedName === undefined || nameProblem !== undefined
               ? {}
               : { name: requestedName }),
@@ -213,18 +214,41 @@ export function registerTerminalTools(
             ...(input.cols === undefined ? {} : { cols: input.cols }),
             ...(input.rows === undefined ? {} : { rows: input.rows }),
           };
+          const remoteCore = remote
+            ? await (
+                manager as { startRemoteCore?: typeof manager.startRemoteCore }
+              ).startRemoteCore?.({
+                ...options,
+                remote,
+                tool:
+                  toolName === "remote_powershell"
+                    ? "remote_powershell"
+                    : toolName === "powershell"
+                      ? "powershell"
+                      : "bash",
+                ...(signal === undefined ? {} : { signal }),
+              })
+            : undefined;
           const session = remote
-            ? await manager.startRemote({
+            ? (remoteCore?.session ??
+              (await manager.startRemote({
                 ...options,
                 remote,
                 ...(signal === undefined ? {} : { signal }),
-              })
-            : manager.start({
+              })))
+            : ((await (manager as { startCore?: typeof manager.startCore }).startCore?.({
                 ...options,
                 cwd: input.cwd === undefined ? context.cwd : path.resolve(context.cwd, input.cwd),
                 shell: toolProfile,
-              });
-          // Set once at launch, including when the manager was retained from older code.
+                tool: toolName === "powershell" ? "powershell" : "bash",
+                ...(signal === undefined ? {} : { signal }),
+              })) ??
+              manager.start({
+                ...options,
+                cwd: input.cwd === undefined ? context.cwd : path.resolve(context.cwd, input.cwd),
+                shell: toolProfile,
+              }));
+          // A manager retained across reload may ignore the new launch option.
           session.origin ??= origin;
           // A concurrent start can take the name between the check and the launch.
           const nameRejection =
@@ -238,13 +262,14 @@ export function registerTerminalTools(
                     `shell:${requestedName} is already used by another session.`,
                 };
           const terminalResult = (snapshot: TerminalSessionSnapshot) =>
-            shellToolResult(snapshot, nameRejection);
+            shellToolResult(snapshot, nameRejection, remoteCore?.notice);
           if (input.background === true && session.status !== "failed") {
             await captureInitialBackgroundPreview(manager, session, onUpdate);
             if (session.status !== "running") session.completionDelivered = true;
             return terminalResult(manager.snapshot(session));
           }
           if (session.status === "failed") return terminalResult(manager.snapshot(session));
+          onUpdate?.(terminalPreview(manager.snapshot(session), nameRejection));
           const steering = new AbortController();
           foregroundWaits.add(steering);
           let outcome;
@@ -359,14 +384,32 @@ function terminalPreview(snapshot: TerminalSessionSnapshot, rejection?: NameReje
   };
 }
 
-async function shellToolResult(snapshot: TerminalSessionSnapshot, rejection?: NameRejection) {
+async function shellToolResult(
+  snapshot: TerminalSessionSnapshot,
+  rejection?: NameRejection,
+  routingNotice?: string,
+) {
+  const preview = terminalPreview(snapshot, rejection);
+  const notice = [
+    routingNotice,
+    rejection === undefined ? undefined : nameRejectionNotice(rejection, snapshot.source),
+  ]
+    .filter((value): value is string => value !== undefined)
+    .join("\n");
   return {
-    ...terminalPreview(snapshot, rejection),
+    ...preview,
+    content:
+      routingNotice === undefined
+        ? preview.content
+        : [
+            {
+              type: "text" as const,
+              text: `${routingNotice}\n\n${preview.content[0]?.text ?? ""}`,
+            },
+          ],
     structuredContent: {
       ...(await structuredShellResult(snapshot)),
-      ...(rejection === undefined
-        ? {}
-        : { notice: nameRejectionNotice(rejection, snapshot.source) }),
+      ...(notice ? { notice } : {}),
     },
   };
 }

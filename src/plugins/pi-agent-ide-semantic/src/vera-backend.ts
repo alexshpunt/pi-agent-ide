@@ -391,6 +391,9 @@ export async function searchVeraProject(
       { query: "", path: scope, include: options.include, exclude: options.exclude, limit: 50_000 },
       project,
       options.signal,
+      undefined,
+      // Vera's paths and these filters are relative to the project, also below a scope.
+      project,
     );
     if (!files.complete)
       throw new Error("Too many files to apply semantic search filters; narrow the scope");

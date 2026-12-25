@@ -27,6 +27,8 @@ export function debuggerProcessProvider(manager: DebugSessionManager): AgentIdeP
           kind: "debugger",
           title: snapshot.options.adapter,
           description: snapshot.options.program,
+          cwd: snapshot.options.cwd,
+          startedAt: snapshot.startedAt,
           status:
             snapshot.status === "configured"
               ? ("configured" as const)

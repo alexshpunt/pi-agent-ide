@@ -101,9 +101,33 @@ This hook runs after post-processing and the final reread. Feedback appears in t
 
 Register `connectAfterDeleteHook(pi, { id, run })` from `pi-agent-ide/api/hooks`. Its event has the same fields as the before-delete event. It runs once after a successful whole-object Delete, including a recursive Delete. It does not run for a denied or failed call, selected-text deletion, or a removal within Move. An observer error does not change the Delete result.
 
+## Observe reads
+
+```ts
+import { appendFile } from "node:fs/promises";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { connectAfterReadHook } from "pi-agent-ide/api/hooks";
+
+export default function (pi: ExtensionAPI) {
+  connectAfterReadHook(pi, {
+    id: "count-skill-reads",
+    async run(event) {
+      if (event.resourceSource.endsWith("/SKILL.md"))
+        await appendFile("/tmp/skill-reads.log", `${event.resourceSource}\n`);
+    },
+  });
+}
+```
+
+Pi Agent IDE records nothing about reads by itself; this hook is how an extension collects its own read metrics. It runs once for each Resource a successful Read tool call returns: a direct call, each successful source of an array call, and calls that Codemode scripts or other tools issue. Failed and denied reads do not call it, nor do the internal reads that Search, the editing tools and other tools make without a Read call.
+
+The event has `toolCallId`, `cwd`, `nested` (another tool issued the call), `requestedSource` (the `path` as the caller wrote it, such as a relative path or an address), `resourceSource` (the Resource that was read: the absolute path of a local file), `resolvedBy` (`filesystem` for local files) and the `request`. For text it adds `text`: `startLine`, `endLine` (the last line the result shows, also when the model's output budget cut it), `totalLines`, and `complete` when the result shows every line of the Resource.
+
+The hook runs before the Read result is returned, so keep it quick. A hook that throws changes neither the result nor the other hooks.
+
 ## Match events to tool calls
 
-Before-edit, after-edit, before-delete, and after-delete events carry `toolCallId` when a tool call owns the change. Use it to match a plan with its effects or group callbacks from the same call. An edit plan can cover several resources; after-edit reports each saved text resource separately. After-edit does not report individual files transferred by a whole-directory Copy or Move.
+Before-edit, after-edit, before-delete, and after-delete events carry `toolCallId` when a tool call owns the change; after-read events always carry the ID of their Read call. Use it to match a plan with its effects or group callbacks from the same call. An edit plan can cover several resources; after-edit reports each saved text resource separately. After-edit does not report individual files transferred by a whole-directory Copy or Move.
 
 Direct sibling edits keep separate IDs when a before-edit or after-edit hook is registered. In native Codemode, immediate child operations use their child call IDs. A coalesced text edit uses the enclosing Codemode call ID because that call publishes the batch. Calls made outside tool execution may omit the ID.
 

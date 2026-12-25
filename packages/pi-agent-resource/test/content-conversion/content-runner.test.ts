@@ -166,6 +166,32 @@ test("stops for cancellation and reports unsupported content", async () => {
   });
 });
 
+test("converts from a file path by priority and leaves other files to their bytes", async () => {
+  const runner = createContentRunner(target);
+  const file = { source: "value", path: "value", size: 1, head: new Uint8Array([1]) };
+  const fromPath = (id: string, priority: number) => ({
+    target,
+    priority,
+    converter: {
+      ...converter(id, async () => ({ kind: "not-handled" })),
+      tryConvertFile: async () => ({
+        kind: "converted" as const,
+        content: [{ type: "text" as const, text: id }] as const,
+      }),
+    },
+  });
+  runner.register(registration("bytes-only", 0, async () => ({ kind: "not-handled" })));
+
+  await expect(runner.convertFile(file, {})).resolves.toBeUndefined();
+
+  runner.register(fromPath("late", 20));
+  runner.register(fromPath("early", 10));
+  await expect(runner.convertFile(file, {})).resolves.toEqual([{ type: "text", text: "early" }]);
+  await expect(runner.convertFile(file, { signal: AbortSignal.abort() })).rejects.toMatchObject({
+    name: "AbortError",
+  });
+});
+
 function converter(id: string, tryConvert: ContentConverter["tryConvert"]): ContentConverter {
   return { id, description: `${id} content.`, tryConvert };
 }

@@ -35,6 +35,14 @@ Lower priority runs first. Equal priorities keep registration order. One convers
 
 A converter ID is unique within one target. The same converter may be installed in another target.
 
+## Conversion from a file path
+
+A converter may add `tryConvertFile` for a type that needs no bytes in memory, such as media that `ffprobe` reads by itself. A provider of local files asks the host with `convertFile` before it loads a file, and passes the path, the size and the first `CONTENT_FILE_HEAD_BYTES` bytes. `convertFile` asks the converters in the same order and returns `undefined` when none takes the file; the provider then loads it and calls `convert`.
+
+This runs before any byte conversion, so a converter claims from the head only what no other converter takes. A provider that needs the original bytes, such as a writable resource that compares them before a write, does not call `convertFile`.
+
+A file on another machine has no local path. Its provider calls `convertRemoteFile`, which asks `tryConvertRemoteFile` of each converter under the same rules and never `tryConvertFile`. The `ContentRemoteFile` names the machine and has `run(program, args, { signal, maxBytes })`, which starts a program there without a shell; `args` gets the path the file has on that machine. `run` resolves to `undefined` when the machine has no such program. The read resource of an SSH target takes the head from the same request as the file's metadata, so a file no converter takes costs no extra round trip.
+
 ## Description metadata
 
 Every converter has one required, provider-neutral, single-line description. `ContentHost.listDescriptions()` returns fresh `{ id, description }` values for that exact target in conversion order.

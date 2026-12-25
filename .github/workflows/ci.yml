@@ -165,6 +165,13 @@ jobs:
         id: unit-tests
         run: pnpm test:unit:report
 
+      - name: Test the Linear package and AXI
+        if: needs.plan.outputs.full == 'true'
+        run: |
+          pnpm --filter pi-agent-linear run test:node
+          pnpm --filter pi-agent-linear run test:axi
+          pnpm --filter pi-agent-linear run check:package
+
       - name: Upload unit test report
         if: needs.plan.outputs.full == 'true' && (always() && hashFiles('.agents/tmp/test-results/unit.xml') != '')
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
@@ -183,6 +190,10 @@ jobs:
           path: .agents/tmp/test-results/unit.xml
           reporter: java-junit
           fail-on-error: false
+
+      - name: Run Unity node tests
+        if: needs.plan.outputs.full == 'true' && (always() && !cancelled())
+        run: pnpm --filter pi-agent-unity test:node
 
       - name: Run benchmark unit tests
         if: needs.plan.outputs.full == 'true'
@@ -256,6 +267,9 @@ jobs:
           color: ${{ steps.unit-report.outputs.failed == '0' && 'brightgreen' || 'red' }}
           isError: ${{ steps.unit-report.outputs.failed != '0' }}
 
+  # The develop ruleset requires these exact GitHub Actions check names:
+  # Integration shard 1/4, Integration shard 2/4, Integration shard 3/4, Integration shard 4/4.
+  # Coordinate ruleset changes before renaming this job or changing the matrix.
   integration:
     name: Integration shard ${{ matrix.shard }}/4
     needs: plan
@@ -457,8 +471,11 @@ jobs:
         integration,
         integration-namespaces,
         integration-report,
+        debugger-core,
+        java-debugger-lifecycle,
+        debugger-matrix,
       ]
-    if: always() && (github.event_name == 'push' || github.event_name == 'pull_request') && !inputs.nightly && needs.plan.outputs.full == 'true' && needs.validate.result == 'success' && needs['validate-windows-core'].result == 'success' && needs.integration.result == 'success' && needs['integration-namespaces'].result == 'success' && needs['integration-report'].result == 'success'
+    if: always() && (github.event_name == 'push' || github.event_name == 'pull_request') && !inputs.nightly && needs.plan.outputs.full == 'true' && needs.validate.result == 'success' && needs['validate-windows-core'].result == 'success' && needs.integration.result == 'success' && needs['integration-namespaces'].result == 'success' && needs['integration-report'].result == 'success' && needs['debugger-core'].result == 'success' && needs['java-debugger-lifecycle'].result == 'success' && needs['debugger-matrix'].result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -494,10 +511,9 @@ jobs:
   debugger-core:
     needs: plan
     if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.full == 'true'
-    name: Debugger core (flaky, non-blocking)
+    name: Debugger core
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -505,7 +521,7 @@ jobs:
           ref: ${{ inputs.source_ref || github.ref }}
       - name: Setup Linux tests
         uses: ./.github/actions/setup-linux-tests
-      - name: Run flaky debugger integration
+      - name: Run debugger integration
         env:
           PI_DEBUGGER_CORE_EXCLUDE_ADAPTER: kotlin
         run: >-
@@ -514,11 +530,11 @@ jobs:
           tests/integration/debugger*.integration.test.ts
           --reporter=default --reporter=junit
           --outputFile.junit=.tmp/debugger-results/core.xml
-      - name: Retain flaky debugger results and Pi traces
+      - name: Retain debugger results and Pi traces
         if: always()
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: flaky-debugger-core
+          name: debugger-core
           path: |
             .tmp/debugger-results/
             .tmp/test-runs/tests/integration/debugger*.integration.test.ts/
@@ -559,9 +575,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Verify Windows source contracts
+        # The default PowerShell shell reports only the last command's exit code.
+        shell: bash
         run: |
           pnpm typecheck
-          pnpm vitest run src/api/path-identity.test.ts src/doctor/inventory.test.ts src/plugins/pi-agent-ide-debugger/tests
+          pnpm vitest run src/api/path-identity.test.ts src/doctor/inventory.test.ts src/plugins/pi-agent-ide-debugger/tests src/plugins/pi-agent-ide-ast/tests
 
       - name: Verify Windows Pi 0.99.1 source and native tools
         shell: bash
@@ -588,122 +606,10 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
-      - name: Setup Windows native tools
-        if: ${{ hashFiles('validation/language-toolchains/build-windows-checks.mjs') != '' }}
-        shell: pwsh
-        run: |
-          python -m pip install debugpy==1.8.21
-          npm install --global @ast-grep/cli@0.45.3
-          $netcoreArchive = Join-Path $env:RUNNER_TEMP 'netcoredbg.zip'
-          $netcoreRoot = Join-Path $env:RUNNER_TEMP 'netcoredbg'
-          $netcoreUri = 'https://github.com/Samsung/netcoredbg/releases/download/' +
-            '3.2.0-1092/netcoredbg-win64.zip'
-          Invoke-WebRequest $netcoreUri -OutFile $netcoreArchive
-          Expand-Archive $netcoreArchive $netcoreRoot -Force
-          $netcore = Get-ChildItem $netcoreRoot -Recurse -Filter netcoredbg.exe |
-            Select-Object -First 1 -ExpandProperty FullName
-          if (-not $netcore) { throw 'netcoredbg.exe was not found' }
-          $dartArchive = Join-Path $env:RUNNER_TEMP 'dart.zip'
-          $dartRoot = Join-Path $env:RUNNER_TEMP 'dart'
-          $dartUri = 'https://storage.googleapis.com/dart-archive/channels/stable/' +
-            'release/3.13.3/sdk/dartsdk-windows-x64-release.zip'
-          Invoke-WebRequest $dartUri -OutFile $dartArchive
-          Expand-Archive $dartArchive $dartRoot -Force
-          $dart = Get-ChildItem $dartRoot -Recurse -Filter dart.exe |
-            Select-Object -First 1 -ExpandProperty FullName
-          if (-not $dart) { throw 'dart.exe was not found' }
-          $delveArchive = Join-Path $env:RUNNER_TEMP 'delve.zip'
-          $delveRoot = Join-Path $env:RUNNER_TEMP 'delve'
-          $delveUri = 'https://github.com/go-delve/delve/releases/download/' +
-            'v1.27.2/dlv_1.27.2_windows_amd64.zip'
-          Invoke-WebRequest $delveUri -OutFile $delveArchive
-          Expand-Archive $delveArchive $delveRoot -Force
-          $delve = Get-ChildItem $delveRoot -Recurse -Filter dlv.exe |
-            Select-Object -First 1 -ExpandProperty FullName
-          if (-not $delve) { throw 'dlv.exe was not found' }
-          $zigArchive = Join-Path $env:RUNNER_TEMP 'zig.zip'
-          $zigRoot = Join-Path $env:RUNNER_TEMP 'zig'
-          $zigUri = 'https://ziglang.org/download/0.15.2/' +
-            'zig-x86_64-windows-0.15.2.zip'
-          Invoke-WebRequest $zigUri -OutFile $zigArchive
-          Expand-Archive $zigArchive $zigRoot -Force
-          $zig = Get-ChildItem $zigRoot -Recurse -Filter zig.exe |
-            Select-Object -First 1 -ExpandProperty FullName
-          if (-not $zig) { throw 'zig.exe was not found' }
-          $psesArchive = Join-Path $env:RUNNER_TEMP 'pses.zip'
-          $psesRoot = Join-Path $env:RUNNER_TEMP 'pses'
-          $psesUri = 'https://github.com/PowerShell/PowerShellEditorServices/' +
-            'releases/download/v4.7.0/PowerShellEditorServices.zip'
-          Invoke-WebRequest $psesUri -OutFile $psesArchive
-          Expand-Archive $psesArchive $psesRoot -Force
-          choco install lua --yes --no-progress
-          $luaArchive = Join-Path $env:RUNNER_TEMP 'lua-debug.vsix'
-          $luaRoot = Join-Path $env:RUNNER_TEMP 'lua-debug'
-          $luaUri = 'https://open-vsx.org/api/tomblind/local-lua-debugger-vscode/' +
-            '0.3.3/file/tomblind.local-lua-debugger-vscode-0.3.3.vsix'
-          Invoke-WebRequest $luaUri -OutFile $luaArchive
-          Expand-Archive $luaArchive $luaRoot -Force
-          $luaAdapter = Get-ChildItem $luaRoot -Recurse -Filter debugAdapter.js |
-            Select-Object -First 1 -ExpandProperty FullName
-          if (-not $luaAdapter) { throw 'Lua debugAdapter.js was not found' }
-          $archive = Join-Path $env:RUNNER_TEMP 'js-debug-dap.tar.gz'
-          $adapterRoot = Join-Path $env:RUNNER_TEMP 'pi-debug-adapters'
-          $uri = 'https://github.com/microsoft/vscode-js-debug/releases/download/' +
-            'v1.117.0/js-debug-dap-v1.117.0.tar.gz'
-          Invoke-WebRequest $uri -OutFile $archive
-          New-Item -ItemType Directory -Force $adapterRoot | Out-Null
-          tar -xzf $archive -C $adapterRoot
-          $server = Get-ChildItem $adapterRoot -Recurse -Filter dapDebugServer.js |
-            Select-Object -First 1 -ExpandProperty FullName
-          if (-not $server) { throw 'dapDebugServer.js was not found' }
-          "PI_JS_DEBUG_PATH=$server" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          $lldb = (Get-Command lldb-dap.exe -ErrorAction Stop).Source
-          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
-          $clangxx = (Get-Command clang++.exe -ErrorAction Stop).Source
-          "PI_LLDB_DAP_PATH=$lldb" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "PI_CLANG_PATH=$clang" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "PI_CLANGXX_PATH=$clangxx" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          $dotnet = (Get-Command dotnet.exe -ErrorAction Stop).Source
-          "PI_NETCOREDBG_PATH=$netcore" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "PI_DOTNET_PATH=$dotnet" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "PI_DART_PATH=$dart" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "PI_DELVE_PATH=$delve" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "PI_ZIG_PATH=$zig" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "PI_POWERSHELL_EDITOR_SERVICES_PATH=$psesRoot" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          $lua = (Get-Command lua.exe -ErrorAction Stop).Source
-          "PI_LUA_PATH=$lua" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "PI_LUA_DEBUG_PATH=$luaAdapter" | Out-File `
-            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Run Windows AST checks
-        if: ${{ hashFiles('validation/language-toolchains/build-windows-checks.mjs') != '' }}
-        shell: pwsh
-        run: |
-          node validation/language-toolchains/build-windows-checks.mjs
-          pnpm exec node .agents/tmp/windows-checks/windows-ast-check.mjs
-
-      - name: Run flaky Windows debugger lifecycle
-        if: ${{ hashFiles('validation/language-toolchains/build-windows-checks.mjs') != '' }}
-        continue-on-error: true
-        shell: pwsh
-        run: node .agents/tmp/windows-checks/windows-debugger-check.mjs
-
   java-debugger-lifecycle:
     needs: plan
     if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.full == 'true'
-    name: Java debugger (${{ matrix.os }}, flaky, non-blocking)
-    continue-on-error: true
+    name: Java debugger (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -726,10 +632,30 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
 
+      # setup-java asks api.adoptium.net for the download address, so fetch the release asset here.
+      - name: Download pinned JDK
+        id: jdk
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            file="OpenJDK21U-jdk_x64_windows_hotspot_21.0.8_9.zip"
+            sha256="5dbb74a4edda94c2aae97a1e30f448db0ad9023a9466fe31a8c68377d9dfbac4"
+          else
+            file="OpenJDK21U-jdk_x64_linux_hotspot_21.0.8_9.tar.gz"
+            sha256="f2dc5418092c43003db8f9005c4a286e1c0104fea96ccdd49e8ebd037cac9219"
+          fi
+          cd "$RUNNER_TEMP"
+          curl --fail --location --silent --show-error \
+            "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.8%2B9/$file" \
+            --output "$file"
+          echo "$sha256  $file" | sha256sum --check
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
       - name: Setup pinned JDK
         uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
-          distribution: temurin
+          distribution: jdkfile
+          jdkFile: ${{ runner.temp }}/${{ steps.jdk.outputs.file }}
           java-version: "21.0.8+9.0.LTS"
 
       - name: Setup npm and pnpm
@@ -782,9 +708,10 @@ jobs:
   debugger-matrix:
     needs: plan
     if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.full == 'true'
-    name: Debugger (${{ matrix.language }}, flaky, non-blocking)
-    continue-on-error: true
-    runs-on: ubuntu-latest
+    name: Debugger (${{ matrix.language }})
+    # ubuntu-latest is 26.04, which has no Erlang/OTP 25 build and cannot load the
+    # ubuntu24.04 Swift archive (no libxml2.so.2).
+    runs-on: ${{ (matrix.language == 'elixir' || matrix.language == 'swift') && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -880,6 +807,8 @@ jobs:
             curl --fail --location --silent --show-error \
               "$jdk_url" \
               --output /tmp/jdk.tar.gz
+            echo "f2dc5418092c43003db8f9005c4a286e1c0104fea96ccdd49e8ebd037cac9219  /tmp/jdk.tar.gz" \
+              | sha256sum --check
             sudo mkdir --parents /opt/jdk
             sudo tar --extract --gzip \
               --file /tmp/jdk.tar.gz \
