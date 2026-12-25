@@ -461,11 +461,11 @@ async function admit(attach) {
 function limitError(attach, roots, waitMs, seconds = 0) {
   const max = attach.limits?.maxInstances ?? 0;
   const setting = attach.limits?.setting ?? "the maximum in the IDE settings";
-  const holders = roots.length > 0 ? ` (${roots.join(", ")})` : "";
+  const holders = roots.length > 0 ? roots.join(", ") : undefined;
   const message =
     waitMs === 0
-      ? `[lsp] ${attach.serverClass} not started: all ${max} slots of ${setting} are in use${holders}.`
-      : `[lsp] ${attach.serverClass}: waited ${seconds} s for a free slot. This machine runs at most ${max} ${attach.serverClass} instances and all of them are busy${holders}. Try again shortly, or raise ${setting}.`;
+      ? `[lsp] ${attach.serverClass} not started: every slot of ${setting} = ${max} is in use${holders ? ` by ${holders}` : ""}`
+      : `[lsp] ${attach.serverClass}: waited ${seconds} s for a free slot. This machine runs at most ${max} ${attach.serverClass} instances and all of them are busy${holders ? ` (${holders})` : ""}. Try again shortly, or raise ${setting}.`;
   return Object.assign(new Error(message), { code: SHARED_SERVER_LIMIT, waitMs });
 }
 
