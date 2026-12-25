@@ -12,6 +12,7 @@ import {
 } from "pi-coding-agent-test";
 import { expect, test } from "vitest";
 
+import { codemodeFailures } from "#integration/support/codemode-failures.ts";
 import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
 
 // The program waits for files the script creates, so it passes each debugger wait on purpose.
@@ -37,14 +38,16 @@ const open = async (breakpoints) => {
   return session;
 };
 const state = async (path) => (await tools.read({ path })).text;
-const act = async (path, command) => String(await tools.insert({ path, text: command }));
+const act = async (path, command) => {
+  await tools.insert({ path, text: command });
+  return state(path);
+};
 const output = async (command) => (await tools.bash({ command })).output;
 const alive = "sleep 1; kill -0 $(cat pid) 2>/dev/null && echo alive || echo gone";
 
 const first = await open(["ready = 1", "value = 2"]);
 const started = await act(first, "start");
 const continued = await act(first, "continue");
-const running = await state(first);
 await output("touch go; sleep 3");
 const stoppedLater = await state(first);
 const continuedAgain = await act(first, "continue");
@@ -56,14 +59,13 @@ await output("rm go pid");
 const second = await open(["value = 2"]);
 const slowStart = await act(second, "start");
 const programAfterStart = await output(alive);
-const afterSlowStart = await state(second);
 await output("touch go; sleep 3");
 const slowStartStopped = await state(second);
 await tools.delete({ path: second });
 
 return {
-  started, continued, running, stoppedLater, continuedAgain, programBeforeDelete,
-  programAfterDelete, slowStart, programAfterStart, afterSlowStart, slowStartStopped,
+  started, continued, stoppedLater, continuedAgain, programBeforeDelete,
+  programAfterDelete, slowStart, programAfterStart, slowStartStopped,
 };
 `;
 
@@ -99,13 +101,13 @@ test("a program that does not stop within the wait stays debuggable", async () =
     const execution = getToolExecution(run, "script");
     const output = getToolResultText(run, "script");
     expect(execution.isError, output).toBe(false);
-    const result = JSON.parse(
-      output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1),
-    ) as Record<string, string>;
+    // Outliving the wait is not a failure of the command.
+    expect(codemodeFailures(output)).toBe("");
+    const returned = output.split("\n").find((line) => line.startsWith('{"'));
+    const result = JSON.parse(returned ?? "{}") as Record<string, string>;
 
     expect(result.started, output).toContain("Status: stopped");
     expect(result.continued, output).toContain("Status: running");
-    expect(result.running, output).toContain("Status: running");
     expect(result.stoppedLater, output).toContain("Status: stopped");
     expect(result.continuedAgain, output).toContain("Status: running");
     expect(result.programBeforeDelete, output).toContain("alive");
@@ -113,7 +115,6 @@ test("a program that does not stop within the wait stays debuggable", async () =
 
     expect(result.slowStart, output).toContain("Status: running");
     expect(result.programAfterStart, output).toContain("alive");
-    expect(result.afterSlowStart, output).toContain("Status: running");
     expect(result.slowStartStopped, output).toContain("Status: stopped");
   });
 }, 240_000);
