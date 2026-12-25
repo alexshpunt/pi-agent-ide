@@ -174,11 +174,15 @@ describe.skipIf(installation === undefined)("installed release runtime", () => {
     },
   );
 
+  // Pi's loader follows a changed `exports` map on its own, unless Node has read the manifest in
+  // this process too: Node keeps it until Pi restarts.
   test.each([
-    { change: "nothing", notices: 0, outsideWorks: true },
-    { change: "an added export", notices: 1, outsideWorks: true },
-    { change: "renamed outputs", notices: 1, outsideWorks: false },
-  ])("/reload after an update that changes $change", async ({ change, notices, outsideWorks }) => {
+    { change: "nothing", nodeRead: true, notices: 0, outsideWorks: true },
+    { change: "renamed outputs", nodeRead: false, notices: 0, outsideWorks: true },
+    { change: "renamed outputs", nodeRead: true, notices: 1, outsideWorks: false },
+    { change: "an added export", nodeRead: true, notices: 1, outsideWorks: true },
+  ])("/reload after an update that changes $change (read by Node: $nodeRead)", async (scenario) => {
+    const { change, nodeRead, notices, outsideWorks } = scenario;
     const host = await mkdtemp(path.join(directory, "update-"));
     const installed = path.join(host, "node_modules/pi-agent-ide");
     await cp(path.resolve(installation ?? "", "node_modules/pi-agent-ide"), installed, {
@@ -208,8 +212,10 @@ describe.skipIf(installation === undefined)("installed release runtime", () => {
     const outside = path.join(host, "outside.ts");
     await writeFile(
       outside,
-      `import { resolveToolConfigPaths } from "pi-agent-ide/api/tool-config";
+      `import { createRequire } from "node:module";
+import { resolveToolConfigPaths } from "pi-agent-ide/api/tool-config";
 export default function (pi) {
+  if (${nodeRead}) createRequire(import.meta.url).resolve("pi-agent-ide/api/tool-config");
   pi.registerTool({
     name: "outside_probe", label: "Outside probe", description: "Use the public API.",
     parameters: { type: "object", properties: {} },
@@ -242,7 +248,7 @@ export default function (pi) {
     );
 
     const result = await new PiIntegrationTest({
-      testName: `installed-update-reload-${change.replaceAll(" ", "-")}`,
+      testName: `installed-update-reload-${change.replaceAll(" ", "-")}-${nodeRead}`,
       piCommand: process.env.PI_COMMAND,
       artifactsDir: testArtifactsDir(import.meta.filename),
       cwd: host,
