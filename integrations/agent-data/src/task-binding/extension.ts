@@ -25,11 +25,14 @@ export function failedContextText(identifier: string, code: string): string {
   return `Compaction removed earlier messages. This session is bound to task ${identifier}, but its context could not be restored (${code}). Read ${issueSource(identifier)} yourself before you continue.`;
 }
 
-/** A binding the agent's record could not take: the user must know, and the log keeps it. */
+/**
+ * What a binding could not publish: always logged. Outside Herdr there is nothing to publish to,
+ * so only a Herdr session, where it should have worked, shows it to the user.
+ */
 function reportBindingNotes(context: ExtensionContext, notes: readonly string[]): void {
   if (!notes.length) return;
   const text = `Task binding: ${notes.join(" ")}`;
-  if (context.hasUI) context.ui.notify(text, "warning");
+  if (context.hasUI && process.env.HC_TERMINAL_ID?.trim()) context.ui.notify(text, "warning");
   logDiagnostic(text);
 }
 

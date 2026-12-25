@@ -253,7 +253,8 @@ export function logDiagnostic(...values: unknown[]): void {
   try {
     const text = format(...values);
     append(text);
-    if (!onScreen(process.stderr)) process.stderr.write(text.endsWith("\n") ? text : `${text}\n`);
+    // Not `stderr.write`: the console also swallows the error of a closed pipe.
+    if (!onScreen(process.stderr)) console.error(text.endsWith("\n") ? text.slice(0, -1) : text);
   } catch {
     // A diagnostic never fails its caller.
   }

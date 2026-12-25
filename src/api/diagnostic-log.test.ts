@@ -3,7 +3,8 @@
  * the terminal, and Vitest's own console capture stays out of the way. The child fakes a TUI on
  * the screen by setting the two terminal properties the guard reads.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -136,6 +137,32 @@ describe("console guard", () => {
     expect(result.log).toContain("own-hidden");
     expect(result.log).not.toContain("plain-");
   });
+
+  it("survives a diagnostic written after the reader of stderr is gone", async () => {
+    const script = path.join(temporary(), "closed.mjs");
+    const agentDirectory = temporary();
+    writeFileSync(
+      script,
+      `import * as guard from ${JSON.stringify(MODULE)};
+process.stdin.once("data", () => {
+  guard.logDiagnostic("to-a-closed-pipe");
+  setTimeout(() => { process.stdout.write("alive"); process.exit(0); }, 200);
+});
+process.stdout.write("ready");`,
+    );
+    const child = spawn(process.execPath, ["--experimental-strip-types", script], {
+      env: { ...process.env, PI_CODING_AGENT_DIR: agentDirectory, NODE_OPTIONS: "" },
+    });
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    await once(child.stdout, "data");
+    child.stderr.destroy();
+    child.stdin.end("go");
+    const [status] = (await once(child, "exit")) as [number];
+    expect({ status, stdout }).toEqual({ status: 0, stdout: "readyalive" });
+  }, 30_000);
 
   it("stays in the chain across reloads without growing it, also under another wrapper", () => {
     const result = run(`

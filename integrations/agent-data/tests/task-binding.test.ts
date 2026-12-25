@@ -220,6 +220,24 @@ describe("the binding extension", () => {
     expect(await fake.bound()).toEqual({ task: "APP-2" });
   });
 
+  it("warns the user about a binding it could not publish only inside Herdr", async () => {
+    const { state } = await setup();
+    const fake = fakePi();
+    registerTaskBinding(fake.pi, state);
+    const notify = vi.fn();
+    const context = { ...sessionContext([]), hasUI: true, ui: { notify } };
+    await fake.emit("session_tree", {}, context);
+    expect(notify).not.toHaveBeenCalled();
+
+    // An empty PATH: the label update inside Herdr fails.
+    const { folder, dispose } = await temporaryFolder("binding-notify");
+    disposers.push(dispose);
+    vi.stubEnv("PATH", folder);
+    vi.stubEnv("HC_TERMINAL_ID", "t9");
+    await fake.emit("session_tree", {}, context);
+    expect(notify).toHaveBeenCalledWith(expect.any(String), "warning");
+  });
+
   it("clears a stale terminal label when starting an unbound session", async () => {
     const { folder, dispose } = await temporaryFolder("binding-unbound");
     disposers.push(dispose);
