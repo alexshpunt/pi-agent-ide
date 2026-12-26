@@ -21,6 +21,7 @@ import {
   DapClient,
   type DapEvent,
   type DapReverseRequest,
+  DapWaitElapsedError,
 } from "#src/plugins/pi-agent-ide-debugger/src/dap-client.ts";
 
 export type DebugSessionStatus = "configured" | "running" | "stopped" | "terminated";
@@ -117,6 +118,8 @@ export interface DebugSession {
   readonly ownerKey?: string;
   remote?: { readonly target: string; readonly pid: number; readonly identity?: string };
   status: DebugSessionStatus;
+  /** Set when a read found the adapter gone and ended the session for that reason. */
+  adapterEnded?: boolean;
   /** DebugMCP controller; native DAP fields stay unused for these sessions. */
   vscode?: VscodeDebugSession;
   client?: DapClient;
@@ -176,6 +179,19 @@ interface SetBreakpointsBody {
     readonly line?: number;
   }[];
 }
+
+/** How long one command waits for the program to stop before it reports it as running. */
+const STOP_WAIT_MS = 30_000;
+const JAVA_LAUNCH_LIMIT_MS = 30_000;
+/** Events that say what a launched program does. */
+const RUN_EVENTS = [
+  "stopped",
+  "terminated",
+  "exited",
+  "loadedSource",
+  "breakpoint",
+  "custom",
+] as const;
 
 /** Owns debug sessions and keeps DAP references scoped to their current stop. */
 export class DebugSessionManager {
@@ -479,9 +495,15 @@ export class DebugSessionManager {
     if (session.status !== "configured") throw new Error(`Session is already ${session.status}`);
     const runtime = new JavaDebugRuntime();
     session.javaRuntime = runtime;
+    // The limit covers the launch only: the program that runs after it may take its time.
+    const launchLimit = new AbortController();
+    const launchTimer = setTimeout(
+      () => launchLimit.abort(new DOMException("Java launch took too long", "TimeoutError")),
+      JAVA_LAUNCH_LIMIT_MS,
+    );
     const startupSignal = AbortSignal.any([
       ...(signal === undefined ? [] : [signal]),
-      AbortSignal.timeout(30_000),
+      launchLimit.signal,
     ]);
     const abortStartup = (): void => {
       void runtime.close();
@@ -502,6 +524,7 @@ export class DebugSessionManager {
       await this.#configureBreakpoints(session, client, startupSignal);
       // java-debug installs its event listeners before configurationDone resumes the JVM.
       await client.request("configurationDone", undefined, { signal: startupSignal });
+      clearTimeout(launchTimer);
       await this.#waitForStop(session, startupSignal);
       if (this.snapshot(session).status === "terminated") await runtime.close();
       return session;
@@ -515,6 +538,7 @@ export class DebugSessionManager {
       this.#notify(session);
       throw error;
     } finally {
+      clearTimeout(launchTimer);
       startupSignal.removeEventListener("abort", abortStartup);
     }
   }
@@ -612,6 +636,7 @@ export class DebugSessionManager {
       session.targetReady = undefined;
       session.resolveTargetReady = undefined;
       session.status = "configured";
+      session.adapterEnded = undefined;
       this.#notify(session);
       throw error;
     }
@@ -633,22 +658,28 @@ export class DebugSessionManager {
       this.#updateBreakpoint(session, event);
     }
     if (session.status === "terminated") return;
+    // Events that arrive after a wait ran out mean what they would have meant during it.
     for (;;) {
-      const event = session.client.takeEvent([
-        ...(session.status === "running" ? ["stopped"] : []),
-        "terminated",
-        "exited",
-      ]);
-      if (event === undefined) return;
-      if (event.event === "stopped") await this.#captureStop(session, event);
-      else {
-        session.status = "terminated";
-        session.stop = undefined;
-        this.#notify(session);
+      // A stop cannot be inspected once the adapter is gone; only the end of the program still counts.
+      const event = session.client.takeEvent(
+        session.status === "running" && !session.client.closed
+          ? RUN_EVENTS
+          : ["terminated", "exited"],
+      );
+      if (event === undefined) break;
+      await this.#handleRunEvent(session, event);
+      // The handler changes the status; read it through the snapshot so it is not narrowed.
+      if (this.snapshot(session).status === "terminated") {
         await session.javaRuntime?.close();
         return;
       }
     }
+    if (!session.client.closed) return;
+    session.status = "terminated";
+    session.stop = undefined;
+    session.adapterEnded = true;
+    this.#notify(session);
+    await session.javaRuntime?.close();
   }
   /** Continue or step and wait for the next observable execution state. */
   async command(
@@ -1066,17 +1097,29 @@ export class DebugSessionManager {
     }
   }
 
+  /** Wait until the program stops or ends. One that does neither in time stays "running". */
   async #waitForStop(session: DebugSession, signal?: AbortSignal): Promise<void> {
-    const event = await requiredClient(session).waitForAnyEvent(
-      ["stopped", "terminated", "exited", "loadedSource", "breakpoint", "custom"],
-      30_000,
-      signal,
-    );
-    const body = asRecord(event.body);
-    if (event.event === "custom" && session.options.adapter === "r") {
-      await this.#waitForStop(session, signal);
-      return;
+    let settled = false;
+    while (!settled) {
+      let event: DapEvent;
+      try {
+        event = await requiredClient(session).waitForAnyEvent(RUN_EVENTS, STOP_WAIT_MS, signal);
+      } catch (error) {
+        if (error instanceof DapWaitElapsedError) return;
+        throw error;
+      }
+      settled = await this.#handleRunEvent(session, event, signal);
     }
+  }
+
+  /** Apply one event of a running program; true once the program stopped or ended. */
+  async #handleRunEvent(
+    session: DebugSession,
+    event: DapEvent,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    const body = asRecord(event.body);
+    if (event.event === "custom" && session.options.adapter === "r") return false;
     if (event.event === "loadedSource") {
       const source = asRecord(body.source);
       const owner = this.#owner(session);
@@ -1087,8 +1130,7 @@ export class DebugSessionManager {
         typeof source.path === "string" &&
         !path.posix.isAbsolute(source.path)
       ) {
-        await this.#waitForStop(session, signal);
-        return;
+        return false;
       }
       const loadedPath =
         typeof source.path === "string"
@@ -1107,26 +1149,23 @@ export class DebugSessionManager {
           breakpointFile,
           signal,
         );
-      await this.#waitForStop(session, signal);
-      return;
+      return false;
     }
     if (event.event === "breakpoint") {
       this.#updateBreakpoint(session, event);
-      await this.#waitForStop(session, signal);
-      return;
+      return false;
     }
     if (body.reason === "exit") {
       session.status = "terminated";
       session.stop = undefined;
       this.#notify(session);
-      return;
+      return true;
     }
     if (session.options.adapter === "node" && body.reason === "entry") {
       await this.#configureBreakpoints(session, requiredClient(session), signal);
       const threadId = typeof body.threadId === "number" ? body.threadId : 1;
       await requiredClient(session).request("continue", { threadId }, { signal });
-      await this.#waitForStop(session, signal);
-      return;
+      return false;
     }
     if (
       (session.options.adapter === "dart" || session.options.adapter === "kotlin") &&
@@ -1149,22 +1188,20 @@ export class DebugSessionManager {
       }
       const threadId = typeof body.threadId === "number" ? body.threadId : 1;
       await client.request("continue", { threadId }, { signal });
-      await this.#waitForStop(session, signal);
-      return;
+      return false;
     }
     if (event.event !== "stopped") {
       session.status = "terminated";
       session.stop = undefined;
       this.#notify(session);
-      return;
+      return true;
     }
     await this.#captureStop(session, event, session.options.adapter !== "shell");
     if (session.options.adapter === "r" && session.stop?.frame?.source?.path === undefined) {
       session.stopGeneration--;
       session.stop = undefined;
       session.status = "running";
-      await this.#waitForStop(session, signal);
-      return;
+      return false;
     }
     if (
       session.options.adapter === "shell" &&
@@ -1181,10 +1218,10 @@ export class DebugSessionManager {
       session.stop = undefined;
       session.status = "running";
       await requiredClient(session).request("continue", { threadId }, { signal });
-      await this.#waitForStop(session, signal);
-      return;
+      return false;
     }
     if (session.options.adapter === "shell") this.#notify(session);
+    return true;
   }
 
   #updateBreakpoint(session: DebugSession, event: DapEvent): void {
@@ -1353,6 +1390,16 @@ export function renderDebugSession(session: DebugSession): string {
     `Program: ${path.relative(session.options.cwd, session.options.program) || session.options.program}`,
     `Status: ${session.status}`,
   ];
+  if (session.status === "running") {
+    lines.push(
+      `The program is still running: read ${session.source} to check for a stop, or delete it to end the program.`,
+    );
+  }
+  if (session.status === "terminated" && session.adapterEnded === true) {
+    lines.push(
+      "The debug adapter ended, so the session cannot continue. The program may still be running.",
+    );
+  }
   if (session.breakpoints.size > 0) {
     lines.push("", "Breakpoints:");
     for (const breakpoint of session.breakpoints.values()) {

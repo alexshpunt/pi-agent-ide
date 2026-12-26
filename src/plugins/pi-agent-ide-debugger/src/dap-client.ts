@@ -97,6 +97,9 @@ export interface DapTransport {
   /** Stop only the process/channel this transport owns. Repeated client disposal calls it once. */
   stop(): Promise<void>;
 }
+/** A wait for an event ran out. Unlike other failures, the adapter and program may still work. */
+export class DapWaitElapsedError extends Error {}
+
 /** Framed JSON client for one Debug Adapter Protocol transport. */
 export class DapClient {
   readonly #readable: Readable;
@@ -255,6 +258,11 @@ export class DapClient {
     return response;
   }
 
+  /** Whether the connection to the adapter is gone; no further event can arrive. */
+  get closed(): boolean {
+    return this.#closedError !== undefined;
+  }
+
   /** Check buffered events without taking them away from debugger control flow. */
   hasEvent(events: readonly string[]): boolean {
     return this.#events.some((event) => events.includes(event.event));
@@ -300,7 +308,9 @@ export class DapClient {
         },
         timer: setTimeout(() => {
           this.#waiters.delete(waiter);
-          reject(new Error(`Timed out waiting for debug event ${events.join(" or ")}`));
+          reject(
+            new DapWaitElapsedError(`Timed out waiting for debug event ${events.join(" or ")}`),
+          );
         }, timeoutMs),
       };
       this.#waiters.add(waiter);

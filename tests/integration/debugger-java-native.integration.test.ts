@@ -13,12 +13,12 @@ const enabled = process.env.PI_DEBUGGER_JVM_LANGUAGE === "java";
 const sourceText =
   'public class Main {\n  public static void main(String[] args) {\n    int subtotal = 12 + 30;\n    int result = subtotal + 1;\n    System.out.println(result);\n  }\n  static { try { java.nio.file.Files.writeString(java.nio.file.Path.of("executed"), "ran"); } catch (java.io.IOException e) { throw new RuntimeException(e); } }\n}\n';
 
-async function fixture(): Promise<{ cwd: string; source: string }> {
+async function fixture(text = sourceText): Promise<{ cwd: string; source: string }> {
   const cwd = await mkdtemp(path.join(tmpdir(), "pi java lifecycle "));
   const source = path.join(cwd, "src/main/java/Main.java");
   await mkdir(path.dirname(source), { recursive: true });
   await mkdir(path.join(cwd, "build/classes/java/main"), { recursive: true });
-  await writeFile(source, sourceText);
+  await writeFile(source, text);
   await execute(
     process.env.PI_JAVAC_PATH ?? "javac",
     ["-g", "-d", "build/classes/java/main", "src/main/java/Main.java"],
@@ -146,6 +146,50 @@ test.runIf(enabled)(
     }
   },
   30_000,
+);
+
+test.runIf(enabled)(
+  "a Java program that outlives the stop wait stays running until it reaches its breakpoint",
+  async () => {
+    // The program waits for a file, so it passes the debugger's wait on purpose.
+    const { cwd, source } = await fixture(
+      'public class Main {\n  public static void main(String[] args) throws Exception {\n    while (!java.nio.file.Files.exists(java.nio.file.Path.of("go"))) Thread.sleep(100);\n    System.out.println(42);\n  }\n}\n',
+    );
+    const manager = new DebugSessionManager();
+    const session = manager.create({
+      adapter: "java",
+      program: source,
+      sourceFile: source,
+      cwd,
+      args: [],
+      mainClass: "Main",
+    });
+    try {
+      await manager.addBreakpoint(manager.sourceResource(session), 4);
+      await manager.start(session);
+      expect(session.status).toBe("running");
+      const pids = session.javaRuntime?.processIds ?? [];
+      for (const pid of pids) expect(() => process.kill(pid, 0)).not.toThrow();
+
+      await writeFile(path.join(cwd, "go"), "");
+      await expect
+        .poll(
+          async () => {
+            await manager.refresh(session);
+            return session.status;
+          },
+          { timeout: 10_000 },
+        )
+        .toBe("stopped");
+      expect(session.stop?.frame?.line).toBe(4);
+      await manager.dispose();
+      expectGone(pids);
+    } finally {
+      await manager.dispose();
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+  90_000,
 );
 
 test.runIf(enabled)(
