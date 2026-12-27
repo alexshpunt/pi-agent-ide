@@ -1,6 +1,6 @@
 # Read: give the data, not instructions
 
-Status: the principle is the direction of the `modern-axi` experiment. `read(path)` without `offset` and `limit`, and the functions `filter` and `map`, are decided. The rest of the contract and the values are a proposal. Nothing here is implemented.
+Status: the principle is the direction of the `modern-axi` experiment. `read(path)` without `offset` and `limit`, the functions `filter` and `map`, and the value of an image are decided. The rest of the contract and the values are a proposal. Nothing here is implemented.
 
 ## Principle
 
@@ -46,27 +46,26 @@ Use a structure of JavaScript or of the web platform when one exists, so that th
 | Source                        | Value                                                                 |
 | ----------------------------- | --------------------------------------------------------------------- |
 | Text file, also over SSH; URL | string                                                                |
-| Image                         | the shape of `ImageData`: `width`, `height`, `data` with RGBA pixels  |
+| Image                         | an image that `image()` shows                                         |
 | PDF                           | array of pages, each with its text and its image (shape not designed) |
 | Directory                     | array of names                                                        |
 | Any other file                | `Uint8Array`                                                          |
 
 JSON stays a string, as in `edit`. `JSON.parse` is shorter than a rule about when we parse.
 
-Example: look at one part of a screenshot. The rest of the image never reaches the model.
+**Decided** on 2026-12-27: `read` returns a complete image for `image()`. It does not give pixels and does not cut. A command in `bash` makes the part, and the rest of the image never reaches the model:
 
 ```js
-const { width, data } = await read("screen.png");
-const [x, y, w, h] = [1200, 80, 400, 300];
-const part = new Uint8ClampedArray(w * h * 4);
-for (let row = 0; row < h; row++) {
-  const start = ((y + row) * width + x) * 4;
-  part.set(data.subarray(start, start + w * 4), row * w * 4);
-}
-image({ width: w, height: h, data: part });
+await bash("ffmpeg -v error -y -i screen.png -vf crop=400:300:1200:80 part.png");
+image(await read("part.png"));
 ```
 
-A format with both a decoder and an encoder also works in `edit`: the function gets an image and returns an image. PDF has only a decoder.
+The agent selects the command: ffmpeg, Pillow or ImageMagick, whichever the machine has.
+
+We rejected two other ways:
+
+- **Pixels in the shape of `ImageData`.** The cut is a loop of seven lines, and an image of 3840 × 2160 has 33 MB of pixels.
+- **An image with the methods of `sharp` in `map`.** It adds a dependency. Its functions could not use variables of the script, because the sandbox has no `sharp`.
 
 ## What this replaces
 
@@ -119,23 +118,10 @@ In the scripts of 7 days, 173 of 1,834 callbacks on lines use an outer variable.
 
 **Errors.** When `read` failed on a large binary file, about 50 KB of its content came into the context, although the script printed nothing. A failed call must throw a short error.
 
-**Pixels.** In the Codemode sandbox (QuickJS, 256 MB for each script), with generated pixels:
-
-| Image       | RGBA    | Visit every pixel | Cut 400 × 300 |
-| ----------- | ------- | ----------------- | ------------- |
-| 1400 × 750  | 4.2 MB  | 189 ms            | 2 ms          |
-| 3840 × 2160 | 33.2 MB | 1,320 ms          | 1 ms          |
-
-Cutting is cheap. Work on every pixel of a large image is slow, and a command such as ImageMagick is better for it.
-
 ## Open questions
 
-1. **Moving pixels into the sandbox.** Not measured. The sandbox has no `ImageData`, `OffscreenCanvas` or image decoder, so the host must decode and pass the bytes. If 33 MB is too slow, the value needs lazy pixels.
-2. **Showing pixels.** `image()` of Pi accepts encoded images only. Our side must encode the `ImageData` shape.
-3. **Writing the cut by hand.** The loop above is seven lines. Measure whether models write it correctly before adding any helper.
-4. **PDF pages.** Rendering every page in advance is expensive. The image of a page probably has to be asynchronous.
-5. **Large text.** `filter` and `map` do not need the whole file in the sandbox. Decide what happens when a script reads a whole file that does not fit there.
-6. **An image in `map`.** Pixels are not useful elements. `map` could get the image with the methods of the `sharp` library: `map: (img) => img.extract({ left, top, width, height })`. Compare this with a command that cuts the image.
-7. **Windows.** They have state besides their text. A command that saves an image and prints its path can replace them.
+1. **PDF pages.** Rendering every page in advance is expensive. The image of a page probably has to be asynchronous.
+2. **Large text.** `filter` and `map` do not need the whole file in the sandbox. Decide what happens when a script reads a whole file that does not fit there.
+3. **Windows.** They have state besides their text. A command that saves an image and prints its path can replace them.
 
 **Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`.
