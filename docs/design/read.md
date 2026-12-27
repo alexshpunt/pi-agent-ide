@@ -1,6 +1,6 @@
 # Read: give the data, not instructions
 
-Status: the principle is the direction of the `modern-axi` experiment. `read(path)` without `offset` and `limit`, the functions `filter` and `map`, and the value of an image are decided. The rest of the contract and the values are a proposal. Nothing here is implemented.
+Status: the principle is the direction of the `modern-axi` experiment. `read(path)` without `offset` and `limit`, the functions `filter` and `map`, the value of an image, PDF files and errors are decided. The rest of the contract and the values are a proposal. Nothing here is implemented.
 
 ## Principle
 
@@ -24,7 +24,7 @@ const errors = await read("big.log", {
 - `read(source, { filter, map })` goes through the elements of the source and returns an array. `filter` selects elements and `map` makes the result from each selected element. Both are optional.
 - For a text file, the value is the exact text that `edit` gives to its function. `text(change(await read(path)))` therefore previews what `edit(path, change)` writes.
 - Reading shows nothing by itself. Only what the script returns or passes to `text()` or `image()` enters the context of the model.
-- A source that does not exist is an error. `edit` gives an empty text there, because that is how a file is created; for `read`, an empty text would hide a wrong path.
+- A source that does not exist is an error, see [Errors](#errors). `edit` gives an empty text there, because that is how a file is created. For `read`, an empty text would hide a wrong path.
 - The value is complete. If it cannot be, `read` fails and says why. It never shortens the data silently.
 
 **Decided** on 2026-12-27: `read(path)` returns the whole text. It has no `offset` and no `limit`. A part of a file is ordinary JavaScript.
@@ -33,7 +33,7 @@ const errors = await read("big.log", {
 
 **Decided** on 2026-12-27: `filter` and `map` are fields of one object.
 
-- For text, an element is a line without its line break. For a PDF it can be a page, and for a directory a name. The last two are proposals.
+- For text, an element is a line without its line break. For a directory it can be a name. This is a proposal.
 - Both functions get `(element, index)`. The index counts from 0 in the source, also in `map`, so `map` can show the real line number.
 - The functions run next to the data, and only the result comes into the script. Lines 100 to 150 are `filter: (line, i) => i >= 99 && i < 150`.
 - A function that runs next to the data cannot see the variables of the script. `read` then runs it in the sandbox, over the same elements. The result is the same, and only large files are slower. This path is not tested.
@@ -43,29 +43,53 @@ const errors = await read("big.log", {
 
 Use a structure of JavaScript or of the web platform when one exists, so that the model already knows its fields.
 
-| Source                        | Value                                                                 |
-| ----------------------------- | --------------------------------------------------------------------- |
-| Text file, also over SSH; URL | string                                                                |
-| Image                         | an image that `image()` shows                                         |
-| PDF                           | array of pages, each with its text and its image (shape not designed) |
-| Directory                     | array of names                                                        |
-| Any other file                | `Uint8Array`                                                          |
+| Source                        | Value                         |
+| ----------------------------- | ----------------------------- |
+| Text file, also over SSH; URL | string                        |
+| Image                         | an image that `image()` shows |
+| Directory                     | array of names                |
+| Any other file                | `Uint8Array`                  |
 
 JSON stays a string, as in `edit`. `JSON.parse` is shorter than a rule about when we parse.
 
 **Decided** on 2026-12-27: `read` returns a complete image for `image()`. It does not give pixels and does not cut. A command in `bash` makes the part, and the rest of the image never reaches the model:
 
 ```js
-await bash("ffmpeg -v error -y -i screen.png -vf crop=400:300:1200:80 part.png");
+await bash("convert screen.png -crop 400x300+1200+80 part.png");
 image(await read("part.png"));
 ```
 
-The agent selects the command: ffmpeg, Pillow or ImageMagick, whichever the machine has.
+The agent selects the command: ImageMagick, Pillow or ffmpeg, whichever the machine has.
+
+When `read` makes a large image smaller, it must tell the original size and the scale, as Pi does today. The agent needs them to calculate the position of a part.
 
 We rejected two other ways:
 
 - **Pixels in the shape of `ImageData`.** The cut is a loop of seven lines, and an image of 3840 × 2160 has 33 MB of pixels.
 - **An image with the methods of `sharp` in `map`.** It adds a dependency. Its functions could not use variables of the script, because the sandbox has no `sharp`.
+
+## PDF
+
+**Decided** on 2026-12-27: `read` has no support for PDF. The agent uses commands, and it can take one page at a time:
+
+```js
+await bash("pdftotext -f 12 -l 12 -layout spec.pdf -");
+await bash("pdftoppm -f 12 -l 12 -r 100 -png spec.pdf page");
+```
+
+Models do this without instructions, see [Measured](#measured). The machine should have `poppler`. Without it, two of three models installed a Python package into the system once, without a question.
+
+## Errors
+
+**Decided** on 2026-12-27, for all tools: a call that fails throws an ordinary short error at the place of the call.
+
+```js
+const code = await read("src/nope.ts"); // Error: src/nope.ts does not exist
+```
+
+- The script stops, or it catches the error with `try`.
+- A call never returns `null` in place of an error, and the reason does not come after the script.
+- The message has no content of the file.
 
 ## What this replaces
 
@@ -116,12 +140,24 @@ The pass over the file disappears in the time to start the process. With an oute
 
 In the scripts of 7 days, 173 of 1,834 callbacks on lines use an outer variable. This is 9%.
 
+**PDF and images through commands.** Three models got the standard Pi with `bash` and `read`, and no advice about commands. Each case ran once. The files were simple and made for this test.
+
+| Task                                        | What the models used                         | Correct |
+| ------------------------------------------- | -------------------------------------------- | ------- |
+| Find a fact in a PDF of 40 pages            | `pdftotext` and `grep`                       | 3 of 3  |
+| Read a bar chart on one page                | `pdftoppm`, then `read` of the image         | 3 of 3  |
+| Read a scanned invoice                      | `pdftoppm` or `pdfimages`, then `tesseract`  | 3 of 3  |
+| Read small text in a 3840 × 2160 screenshot | Pillow to cut and enlarge, then `read`       | 3 of 3  |
+| Save one panel of the screenshot            | Pillow, with the exact borders               | 3 of 3  |
+| The three PDF tasks without PDF commands    | `pypdf` or `pymupdf` from pip, or own Python | 9 of 9  |
+
+The PDF tasks took 3 to 17 seconds with the commands and 7 to 30 seconds without them.
+
 **Errors.** When `read` failed on a large binary file, about 50 KB of its content came into the context, although the script printed nothing. A failed call must throw a short error.
 
 ## Open questions
 
-1. **PDF pages.** Rendering every page in advance is expensive. The image of a page probably has to be asynchronous.
-2. **Large text.** `filter` and `map` do not need the whole file in the sandbox. Decide what happens when a script reads a whole file that does not fit there.
-3. **Windows.** They have state besides their text. A command that saves an image and prints its path can replace them.
+1. **Large text.** `filter` and `map` do not need the whole file in the sandbox. Decide what happens when a script reads a whole file that does not fit there.
+2. **Windows.** They have state besides their text. A command that saves an image and prints its path can replace them.
 
 **Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`.
