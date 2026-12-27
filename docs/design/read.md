@@ -1,6 +1,6 @@
 # Read: give the data, not instructions
 
-Status: the principle is the direction of the `modern-axi` experiment. `read(path)` without `offset` and `limit`, the functions `filter` and `map`, the value of an image, PDF files and errors are decided. The rest of the contract and the values are a proposal. Nothing here is implemented.
+Status: the contract is decided. Nothing here is implemented.
 
 ## Principle
 
@@ -33,7 +33,7 @@ const errors = await read("big.log", {
 
 **Decided** on 2026-12-27: `filter` and `map` are fields of one object.
 
-- For text, an element is a line without its line break. For a directory it can be a name. This is a proposal.
+- For text, an element is a line without its line break. For a directory it is a name.
 - Both functions get `(element, index)`. The index counts from 0 in the source, also in `map`, so `map` can show the real line number.
 - The functions run next to the data, and only the result comes into the script. Lines 100 to 150 are `filter: (line, i) => i >= 99 && i < 150`.
 - A function that runs next to the data cannot see the variables of the script. `read` then runs it in the sandbox, over the same elements. The result is the same, and only large files are slower. This path is not tested.
@@ -43,12 +43,16 @@ const errors = await read("big.log", {
 
 Use a structure of JavaScript or of the web platform when one exists, so that the model already knows its fields.
 
-| Source                        | Value                         |
-| ----------------------------- | ----------------------------- |
-| Text file, also over SSH; URL | string                        |
-| Image                         | an image that `image()` shows |
-| Directory                     | array of names                |
-| Any other file                | `Uint8Array`                  |
+| Source                                                     | Value                                                 |
+| ---------------------------------------------------------- | ----------------------------------------------------- |
+| Text file, also over SSH                                   | string                                                |
+| Web page                                                   | string with the readable text. `curl` gives the HTML  |
+| Address of another extension, such as `task://` or `docs:` | string                                                |
+| Image                                                      | an image that `image()` shows                         |
+| Directory                                                  | array of names. The name of a directory ends with `/` |
+| Any other file                                             | `Uint8Array`                                          |
+
+**Decided** on 2026-12-27: these types, and no `views`.
 
 JSON stays a string, as in `edit`. `JSON.parse` is shorter than a rule about when we parse.
 
@@ -94,6 +98,7 @@ const code = await read("src/nope.ts"); // Error: src/nope.ts does not exist
 ## What this replaces
 
 - `offset`, `limit` and `jq:` become JavaScript.
+- `views` goes. Agents used it in 3% of the calls of 7 days. `changes` becomes `git diff`, and `diagnostics` is a separate tool.
 - `anchors`, result ids and the references in results serve the old editing tools. `edit` does not use them.
 - The return type of `read`, today a union of text, bytes, entries, image, images and an array of these, becomes one value for each kind of source.
 - On `develop`, `read` of an image inside a script also puts the image into the context, although the script did not ask to show it. This breaks the principle.
@@ -158,6 +163,7 @@ The PDF tasks took 3 to 17 seconds with the commands and 7 to 30 seconds without
 ## Open questions
 
 1. **Large text.** `filter` and `map` do not need the whole file in the sandbox. Decide what happens when a script reads a whole file that does not fit there.
-2. **Windows.** They have state besides their text. A command that saves an image and prints its path can replace them.
+2. **Views without a replacement.** The picture of a terminal (126 calls in 7 days), and the picture and the structure of a browser page (141 calls). A command that saves a PNG or prints text can replace them, also for windows.
+3. **`budget` of a `herdr:` timeline** (66 calls). Find out whether it only cuts the text or selects the important parts. `slice` replaces only a cut.
 
 **Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`.
