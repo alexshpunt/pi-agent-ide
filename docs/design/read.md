@@ -1,0 +1,83 @@
+# Read: give the data, not instructions
+
+Status: the principle is the direction of the `modern-axi` experiment. The contract and the values are a proposal. Nothing here is implemented.
+
+## Principle
+
+We do not tell the agent what to do with data. We give it a way to get the data.
+
+The agent reads something, and from then on it has an ordinary JavaScript value. It can cut it, change it, compare it, pass it on or show it. Models know how to do that, so it needs no parameters, no views and no guide.
+
+Our part is the codec: decode a source into the most natural JavaScript value, and encode it back when something is written.
+
+## Contract
+
+```js
+const text = await read("src/api.ts");
+const part = await read("src/api.ts", (text) => text.split("\n").slice(99, 150).join("\n"));
+const same = await read(["a.json", "b.json"], ([a, b]) => a === b);
+```
+
+- `read(source)` returns the value. The optional function receives the same value, and `read` returns its result.
+- For a text file, the value is the exact text that `edit` gives to its function. One function therefore works in both: `read(path, change)` previews the change and `edit(path, change)` writes it.
+- Reading shows nothing by itself. Only what the script returns or passes to `text()` or `image()` enters the context of the model.
+- A source that does not exist is an error. `edit` gives an empty text there, because that is how a file is created; for `read`, an empty text would hide a wrong path.
+- The value is complete. If it cannot be, `read` fails and says why. It never shortens the data silently.
+
+## Values
+
+Use a structure of JavaScript or of the web platform when one exists, so that the model already knows its fields.
+
+| Source                                  | Value                                                                 |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| Text file, also over SSH; terminal; URL | string                                                                |
+| Image                                   | the shape of `ImageData`: `width`, `height`, `data` with RGBA pixels  |
+| PDF                                     | array of pages, each with its text and its image (shape not designed) |
+| Directory                               | array of names                                                        |
+| Any other file                          | `Uint8Array`                                                          |
+
+JSON stays a string, as in `edit`. `JSON.parse` is shorter than a rule about when we parse.
+
+Example: look at one part of a screenshot. The rest of the image never reaches the model.
+
+```js
+const { width, data } = await read("screen.png");
+const [x, y, w, h] = [1200, 80, 400, 300];
+const part = new Uint8ClampedArray(w * h * 4);
+for (let row = 0; row < h; row++) {
+  const start = ((y + row) * width + x) * 4;
+  part.set(data.subarray(start, start + w * 4), row * w * 4);
+}
+image({ width: w, height: h, data: part });
+```
+
+A format with both a decoder and an encoder also works in `edit`: the function gets an image and returns an image. PDF has only a decoder.
+
+## What this replaces
+
+- `offset`, `limit` and `jq:` become JavaScript.
+- `anchors`, result ids and the references in results serve the old editing tools. `edit` does not use them.
+- The return type of `read`, today a union of text, bytes, entries, image, images and an array of these, becomes one value for each kind of source.
+- On `develop`, `read` of an image inside a script also puts the image into the context, although the script did not ask to show it. This breaks the principle.
+
+`search` stays a separate tool. It finds text without moving every file into the sandbox.
+
+## Measured
+
+In the Codemode sandbox (QuickJS, 256 MB for each script), with generated pixels:
+
+| Image       | RGBA    | Visit every pixel | Cut 400 × 300 |
+| ----------- | ------- | ----------------- | ------------- |
+| 1400 × 750  | 4.2 MB  | 189 ms            | 2 ms          |
+| 3840 × 2160 | 33.2 MB | 1,320 ms          | 1 ms          |
+
+Cutting is cheap. Work on every pixel of a large image is slow, and a command such as ImageMagick is better for it.
+
+## Open questions
+
+1. **Moving pixels into the sandbox.** Not measured. The sandbox has no `ImageData`, `OffscreenCanvas` or image decoder, so the host must decode and pass the bytes. If 33 MB is too slow, the value needs lazy pixels.
+2. **Showing pixels.** `image()` of Pi accepts encoded images only. Our side must encode the `ImageData` shape.
+3. **Writing the cut by hand.** The loop above is seven lines. Measure whether models write it correctly before adding any helper.
+4. **PDF pages.** Rendering every page in advance is expensive. The image of a page probably has to be asynchronous.
+5. **Large text.** Decide what happens when a file does not fit into the memory of the sandbox.
+6. **Live resources.** Terminals, Linear, GitHub and windows have state besides their text. Decide whether they return a string or an object.
