@@ -117,8 +117,12 @@ await tools.delete({ path: inspected.session });`;
     const output = getToolResultText(run, "native");
     expect(getToolExecution(run, "native").isError, output).toBe(false);
     // The declaration, the import and the call.
-    expect(output.match(/note\.ts/gu)).toHaveLength(1);
-    expect(output.match(/reference\.ts/gu)).toHaveLength(2);
+    const places = /^places: (.*)$/mu.exec(output)?.[1];
+    expect(places?.split(" ").map((uri) => path.posix.basename(uri))).toEqual([
+      "note.ts",
+      "reference.ts",
+      "reference.ts",
+    ]);
     for (const [file, content] of Object.entries({ "note.ts": note, "reference.ts": reference })) {
       const { bytes } = await backend.read(`${fixture.workspace}/${file}`);
       expect(bytes.toString("utf8")).toBe(content.replaceAll("greet", "welcome"));

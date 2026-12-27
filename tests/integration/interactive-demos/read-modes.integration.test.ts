@@ -109,8 +109,8 @@ test("shows every read rendering mode", async () => {
     const ast = getToolResultText(result, "demo-read-ast");
     const article = getToolResultText(result, "demo-read-web");
 
-    expect(source).toContain("export type CodeViewScheme");
-    expect(ast).toContain("export function parseCodeViewReference");
+    expect(source).toContain("export function resolveCodeViewPath");
+    expect(ast).toContain("export function resolveCodeViewPath");
     expect(article).toContain("# Demo Article");
   });
 });

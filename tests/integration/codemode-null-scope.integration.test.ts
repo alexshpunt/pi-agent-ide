@@ -86,7 +86,7 @@ text("omitted:" + JSON.stringify(omitted.map((value) => value !== null)));`,
 
     const output = getToolResultText(result, "script");
     expect(getToolExecution(result, "script").isError, output).toBe(false);
-    expect(output).toContain("nulls:[true,true,true,true,true,true]");
+    expect(output).toContain("nulls:[true,true,true,true,true]");
     expect(output).toContain("omitted:[true,true]");
     expect(output).toContain("limit is null");
     const block = codemodeFailures(output);

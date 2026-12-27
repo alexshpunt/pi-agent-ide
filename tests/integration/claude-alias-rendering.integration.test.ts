@@ -63,7 +63,10 @@ test.each(["on", "only"] as const)(
       const messages = run.providerRequests[0]?.messages as Message[];
       const declared = getCurrentTools(messages);
       expect(getProviderSystemPrompt(run)).not.toContain("mcp__fixture__");
-      expect(declared.map((tool) => tool.name)).toEqual(["codemode"]);
+      // Tools of other extensions stay direct; Pi's own `only` mode hides them too.
+      expect(declared.map((tool) => tool.name)).toEqual(
+        mode === "only" ? ["codemode"] : ["codemode", "mcp__foreign__read"],
+      );
       expect(declared[0]?.description).not.toContain("mcp__fixture__");
       expect(getToolExecution(run, "direct-alias").isError).toBe(false);
       expect(

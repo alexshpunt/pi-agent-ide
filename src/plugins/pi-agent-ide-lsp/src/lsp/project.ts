@@ -6,13 +6,9 @@ export function hasTypeScriptProjectQueries(client: LspClient): boolean {
   return client.supportsCommand(TSSERVER_REQUEST);
 }
 
-type TsserverQuery =
-  | ["projectInfo", { file: string; needFileNameList: true }]
-  | ["navto", { searchValue: string }];
-
-export async function requestTsserver<Body>(
+async function requestTsserver<Body>(
   client: LspClient,
-  query: TsserverQuery,
+  query: ["projectInfo", { file: string; needFileNameList: true }],
   signal?: AbortSignal,
 ): Promise<Body | undefined> {
   signal?.throwIfAborted();

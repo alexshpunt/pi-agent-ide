@@ -2,7 +2,6 @@ import { pathToFileURL } from "node:url";
 import { afterEach, expect, test, vi } from "vitest";
 import { LspClient } from "./client.ts";
 import { loadQueryProject } from "./project.ts";
-import { requestWorkspaceSymbols } from "./symbols.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -40,40 +39,5 @@ test("loads unopened project files only through the server's advertised command"
       ],
     },
     signal,
-  );
-});
-
-test("workspace queries search all loaded TypeScript projects and exclude import aliases", async () => {
-  const provider = client();
-  vi.spyOn(provider, "supportsCommand").mockReturnValue(true);
-  const file = "/workspace/frontend/src/source.ts";
-  const declaration = {
-    name: "renderLabel",
-    kind: "function",
-    file,
-    start: { line: 2, offset: 4 },
-    end: { line: 2, offset: 15 },
-  };
-  const request = vi.spyOn(provider, "sendRequest").mockResolvedValue({
-    success: true,
-    body: [{ ...declaration, kind: "alias", file: "/workspace/frontend/src/App.vue" }, declaration],
-  });
-  expect(await requestWorkspaceSymbols(provider, "renderLabel", 1)).toEqual([
-    {
-      name: "renderLabel",
-      kind: 12,
-      location: {
-        uri: pathToFileURL(file).href,
-        range: { start: { line: 1, character: 3 }, end: { line: 1, character: 14 } },
-      },
-    },
-  ]);
-  expect(request).toHaveBeenCalledWith(
-    "workspace/executeCommand",
-    {
-      command: "typescript.tsserverRequest",
-      arguments: ["navto", { searchValue: "renderLabel" }, { isAsync: false, expectsResult: true }],
-    },
-    undefined,
   );
 });

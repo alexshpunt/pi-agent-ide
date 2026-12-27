@@ -92,10 +92,6 @@ test("search tools search a list of directories as one scope", async () => {
     const astOutput = getToolResultText(result, "ast");
     expect(astOutput).toContain("src/api/use.ts:3");
     expect(astOutput).not.toContain("src/other");
-    const lspOutput = getToolResultText(result, "lsp");
-    expect(lspOutput).toContain("src/code-view/format.ts");
-    expect(lspOutput).toContain("src/api/use.ts");
-    expect(lspOutput).not.toContain("src/other");
   });
 }, 180_000);
 

@@ -1,11 +1,4 @@
-export {
-  type CodeViewReference,
-  type CodeViewScheme,
-  formatCodeViewReference,
-  formatSymbolSelector,
-  parseCodeViewReference,
-  resolveCodeViewPath,
-} from "#src/code-view/reference.ts";
+export { resolveCodeViewPath } from "#src/code-view/reference.ts";
 
 export {
   addDiagnosticAnnotations,

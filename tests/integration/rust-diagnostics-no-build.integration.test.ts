@@ -161,8 +161,10 @@ process.exit(spawnSync(rustc, args, { stdio: "inherit" }).status ?? 1);
               [
                 toolCall({
                   id: "symbols",
-                  name: "lsp_search",
-                  arguments: { declaration: "src/main.rs#main" },
+                  name: "codemode",
+                  arguments: {
+                    code: 'text(await lsp("textDocument/documentSymbol", {textDocument:{uri:"src/main.rs"}}));',
+                  },
                 }),
               ],
               { stopReason: "toolUse" },

@@ -2,19 +2,9 @@ export { LspClient } from "./client.ts";
 
 export { requestDiagnostics } from "./diagnostics.ts";
 
-export {
-  findDocumentSymbol,
-  findWorkspaceSymbol,
-  requestDocumentSymbols,
-  requestWorkspaceSymbols,
-  symbolKindName,
-} from "./symbols.ts";
-
 export { requestRename, workspaceEditEntries } from "./rename.ts";
 
 export type { LspWorkspaceEdit } from "./rename.ts";
-
-export type { LspWorkspaceSymbol } from "./symbols.ts";
 
 export { createLspCompiler } from "./lsp-compiler.ts";
 
@@ -37,5 +27,3 @@ export type {
 } from "./types.ts";
 
 export { DiagnosticSeverity as LspSeverity } from "./types.ts";
-
-export type { LspDocumentSymbol } from "./symbols.ts";

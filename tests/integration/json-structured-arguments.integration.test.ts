@@ -120,7 +120,7 @@ for (const step of ${JSON.stringify(steps).replaceAll("$issued-uuid:", "$script-
   results[step.id] = await tools[step.name](references(step.arguments));
   if (results[step.id] === null && !step.id.endsWith("-delete")) throw Error("Failed " + step.id);
 }
-const lists = Object.fromEntries(["search", "files", "ast", "lsp"].map(name => {
+const lists = Object.fromEntries(["search", "files", "ast"].map(name => {
   const value = results[${JSON.stringify(`script-${form}-`)} + name];
   return [name, name === "files" ? value : value.matches.map(match => match.path)];
 }));
@@ -183,8 +183,6 @@ text(JSON.stringify({ literal: results[${JSON.stringify(`script-${form}-literal`
       expect(directOutput).not.toContain("skip.ts");
       expect(data.lists[tool]?.some((file) => file.endsWith("/skip.ts"))).toBe(false);
     }
-    expect(getToolResultText(result, `direct-${form}-lsp`)).toContain("main.ts");
-    expect(data.lists.lsp).toEqual(expect.arrayContaining([expect.stringContaining("main.ts")]));
     for (const route of ["direct", "script"]) {
       const file = (name: string) => get(`${route}-${form}/${name}`);
       expect(await file("source.txt")).toBe("head\ntail\n");

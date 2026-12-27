@@ -18,7 +18,7 @@ import { isMethodNotFound } from "./lsp/errors.ts";
 import type { LspManager } from "./lsp/index.ts";
 import { assertLspLines } from "./lsp/line-breaks.ts";
 import { hasTypeScriptProjectQueries, loadQueryProject } from "./lsp/project.ts";
-import { retryWhileSourceChanges } from "./lsp/source-changes.ts";
+import { retryWhileSourceChanges, sourceChanged } from "./lsp/source-changes.ts";
 import type { LspPosition } from "./lsp/types.ts";
 import { identifierAt, renameSymbolAt } from "./rename-plan.ts";
 
@@ -124,6 +124,7 @@ export class LspRequests {
         return await rename(document, position, params.newName, cwd, signal);
       // tsserver answers from the files that it has loaded, so load the whole project first.
       await loadQueryProject(client, uri, signal);
+      const version = client.documentVersion(uri);
       result = await client.sendRequest(
         method,
         {
@@ -136,6 +137,9 @@ export class LspRequests {
         },
         signal,
       );
+      // Another session can change the document in the shared server while it answers.
+      if (client.documentVersion(uri) !== version)
+        throw sourceChanged(`The document changed during ${method}.`);
     } catch (error) {
       signal?.throwIfAborted();
       if (isMethodNotFound(error))

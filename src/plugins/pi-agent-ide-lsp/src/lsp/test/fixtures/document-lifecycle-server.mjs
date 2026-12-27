@@ -99,18 +99,7 @@ connection.onNotification("textDocument/didClose", ({ textDocument }) => {
   if (clearDelayMs > 0) setTimeout(() => send(textDocument.uri, undefined), clearDelayMs);
   else publish(textDocument.uri, undefined);
 });
-let finishOutline;
-connection.onRequest("textDocument/documentSymbol", () =>
-  process.env.LIFECYCLE_DEFER_OUTLINE === "1"
-    ? new Promise((resolve) => { finishOutline = resolve; })
-    : [],
-);
-connection.onRequest("lifecycle/outlinePending", () => finishOutline !== undefined);
-connection.onRequest("lifecycle/finishOutline", () => {
-  finishOutline?.([]);
-  finishOutline = undefined;
-  return null;
-});
+connection.onRequest("textDocument/documentSymbol", () => []);
 connection.onRequest("lifecycle/status", () => ({ open: [...open.keys()], events, watched, pid: process.pid }));
 connection.onRequest("lifecycle/text", ({ textDocument }) => texts.get(textDocument.uri) ?? null);
 connection.onRequest("lifecycle/publishDiagnostics", async ({ textDocument: { uri } }) => {
