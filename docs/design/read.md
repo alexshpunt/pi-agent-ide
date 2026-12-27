@@ -1,6 +1,6 @@
 # Read: give the data, not instructions
 
-Status: the principle is the direction of the `modern-axi` experiment. `read(path)` without `offset` and `limit` is decided. The rest of the contract and the values are a proposal. Nothing here is implemented.
+Status: the principle is the direction of the `modern-axi` experiment. `read(path)` without `offset` and `limit`, and the functions `filter` and `map`, are decided. The rest of the contract and the values are a proposal. Nothing here is implemented.
 
 ## Principle
 
@@ -14,17 +14,30 @@ Our part is the codec: decode a source into the most natural JavaScript value, a
 
 ```js
 const text = await read("src/api.ts");
-const part = await read("src/api.ts", (text) => text.split("\n").slice(99, 150).join("\n"));
-const same = await read(["a.json", "b.json"], ([a, b]) => a === b);
+const errors = await read("big.log", {
+  filter: (line) => line.includes("ERROR"),
+  map: (line, i) => `${i + 1}: ${line}`,
+});
 ```
 
-- `read(source)` returns the value. The optional function receives the same value, and `read` returns its result.
-- For a text file, the value is the exact text that `edit` gives to its function. One function therefore works in both: `read(path, change)` previews the change and `edit(path, change)` writes it.
+- `read(source)` returns the whole value.
+- `read(source, { filter, map })` goes through the elements of the source and returns an array. `filter` selects elements and `map` makes the result from each selected element. Both are optional.
+- For a text file, the value is the exact text that `edit` gives to its function. `text(change(await read(path)))` therefore previews what `edit(path, change)` writes.
 - Reading shows nothing by itself. Only what the script returns or passes to `text()` or `image()` enters the context of the model.
 - A source that does not exist is an error. `edit` gives an empty text there, because that is how a file is created; for `read`, an empty text would hide a wrong path.
 - The value is complete. If it cannot be, `read` fails and says why. It never shortens the data silently.
 
-**Decided** on 2026-12-27: `read` always returns the whole text. It has no `offset` and no `limit`. A part of a file is ordinary JavaScript.
+**Decided** on 2026-12-27: `read(path)` returns the whole text. It has no `offset` and no `limit`. A part of a file is ordinary JavaScript.
+
+## Filter and map
+
+**Decided** on 2026-12-27: `filter` and `map` are fields of one object.
+
+- For text, an element is a line without its line break. For a PDF it can be a page, and for a directory a name. The last two are proposals.
+- Both functions get `(element, index)`. The index counts from 0 in the source, also in `map`, so `map` can show the real line number.
+- The functions run next to the data, and only the result comes into the script. Lines 100 to 150 are `filter: (line, i) => i >= 99 && i < 150`.
+- A function that runs next to the data cannot see the variables of the script. `read` then runs it in the sandbox, over the same elements. The result is the same, and only large files are slower. This path is not tested.
+- `filter` sees one element. For the lines around a match, use the whole text or read again by index.
 
 ## Values
 
@@ -92,6 +105,18 @@ A format with both a decoder and an encoder also works in `edit`: the function g
 
 Splitting 20 MB into lines inside the sandbox takes 0.2 s, so the time goes to the way into the sandbox. The current `read` also prepares data for the old editing tools. We did not measure how much of the time this takes. Files over SSH are not measured.
 
+**Filter and map.** A prototype sent the source of the functions to a Node process next to the file. The file was a log of 44 MB with 14 matching lines, three runs for each case.
+
+| Case                           | Time         |
+| ------------------------------ | ------------ |
+| Lines 100 to 150, by index     | 1.0 to 1.3 s |
+| Lines with `ERROR`, with `map` | 0.8 to 1.2 s |
+| Start Node and do nothing      | 0.9 to 1.5 s |
+
+The pass over the file disappears in the time to start the process. With an outer variable, the function fails with a `ReferenceError`.
+
+In the scripts of 7 days, 173 of 1,834 callbacks on lines use an outer variable. This is 9%.
+
 **Errors.** When `read` failed on a large binary file, about 50 KB of its content came into the context, although the script printed nothing. A failed call must throw a short error.
 
 **Pixels.** In the Codemode sandbox (QuickJS, 256 MB for each script), with generated pixels:
@@ -109,7 +134,8 @@ Cutting is cheap. Work on every pixel of a large image is slow, and a command su
 2. **Showing pixels.** `image()` of Pi accepts encoded images only. Our side must encode the `ImageData` shape.
 3. **Writing the cut by hand.** The loop above is seven lines. Measure whether models write it correctly before adding any helper.
 4. **PDF pages.** Rendering every page in advance is expensive. The image of a page probably has to be asynchronous.
-5. **Large text.** Files of several megabytes are slow, see above. Measure `read` again without the preparation for the old tools. Decide what happens when a file does not fit into the memory of the sandbox.
-6. **Windows.** They have state besides their text. A command that saves an image and prints its path can replace them.
+5. **Large text.** `filter` and `map` do not need the whole file in the sandbox. Decide what happens when a script reads a whole file that does not fit there.
+6. **An image in `map`.** Pixels are not useful elements. `map` could get the image with the methods of the `sharp` library: `map: (img) => img.extract({ left, top, width, height })`. Compare this with a command that cuts the image.
+7. **Windows.** They have state besides their text. A command that saves an image and prints its path can replace them.
 
 **Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`.
