@@ -383,6 +383,8 @@ In Codemode, Search and `ast_search` return `{ id, complete, matches }` with an 
 
 The Codemode-only `whole-file-script-receipts` case writes, copies and moves a file in one script without printing the returned values. It checks the script result for each operation and excludes the file body. Its paid route remains unverified until execution.
 
+The Codemode-only `edit-function` case changes files with `edit(path, text => newText)`, for one file and for a list, and checks that a CRLF file keeps its line endings. Its paid route remains unverified until execution.
+
 The `write-json-text` case checks that Write saves JSON text byte for byte, including `1.0`, spacing and escaped quotes. `read-image-write` passes the image through Write `image`, not `content`.
 
 `json-structured-arguments` keeps JSON-text path-array recovery and rereads an issued result through a JSON-text `{ id }` source. It uses native Diff request objects. Recovery applies only when the literal source string is not an existing path and the decoded value is valid for that field. `json-literal-selectors` uses JSON objects containing `id` as literal text in every edit selector field and reads a file literally named `["a.txt","b.txt"]`. Final bytes preserve adjacent commas and the decoy files. Both cases have direct and Codemode routes; unrun routes remain unverified.

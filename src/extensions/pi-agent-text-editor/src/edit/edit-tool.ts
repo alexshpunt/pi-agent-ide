@@ -1,0 +1,188 @@
+import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { Type, type Static, type TSchema } from "typebox";
+import { Value } from "typebox/value";
+
+import type { TextPreEditState } from "#src/api/edit-pipeline.ts";
+import type { TextMutationToolRegistration } from "#src/api/mutation-tool.ts";
+import {
+  guardWholeFileWrite,
+  type FileWriteObservations,
+} from "#src/core/file-write-observations.ts";
+import type { TextEditorCore } from "#src/core/text-editor-core.ts";
+import { textChangesBetween, textConvention } from "./edit-text.ts";
+import type { ChangedText, EditReply, OpenedText } from "./sandbox-edit.ts";
+
+/** The requests that the sandbox function sends; scripts call `edit(path, text => newText)`. */
+export const editSchema = Type.Object(
+  {
+    path: Type.String(),
+    open: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })),
+    files: Type.Optional(
+      Type.Array(
+        Type.Object(
+          {
+            path: Type.String({ minLength: 1 }),
+            before: Type.String(),
+            after: Type.String(),
+            exists: Type.Boolean(),
+            blind: Type.Boolean(),
+          },
+          { additionalProperties: false },
+        ),
+        { minItems: 1 },
+      ),
+    ),
+  },
+  { additionalProperties: false },
+);
+type EditParameters = Static<typeof editSchema>;
+
+/** What the model sees: the function itself is in the description, not the requests it sends. */
+const shownSchema = Type.Object({});
+
+export const editMutationTool: TextMutationToolRegistration<typeof editSchema> = {
+  name: "edit",
+  description:
+    'Global function edit(path, text => newText): changes a file with your JavaScript function. Example: await edit("src/a.ts", text => text.replace("oldName", "newName")). A path that does not exist gives an empty text. Pass a list of paths to change several files together or not at all: edit([a, b], ([a, b]) => [newA, newB]).',
+  parameters: editSchema,
+  source: { field: "path" },
+  anchors: [],
+  mutate() {
+    throw new Error("Call edit(path, text => newText) in Codemode.");
+  },
+};
+
+/** Plans the file changes that a script function returned. */
+export function planScriptEdit(
+  state: TextPreEditState,
+  observations: FileWriteObservations,
+): TextPreEditState {
+  if (!Value.Check(editSchema, state.input) || state.input.files === undefined) return state;
+  const files = state.input.files;
+  return {
+    ...state,
+    // The sandbox runs the function again on fresh text, so waiting here cannot help.
+    sourceChangeRetry: {
+      delaysMs: [],
+      start: () => AbortSignal.timeout(0),
+      exhaustedMessage: () => "The file changed while it was being edited.",
+    },
+    planEdit: () =>
+      Promise.resolve({
+        files: files.map((file) => ({
+          source: file.path,
+          expectedContent: file.before,
+          changes: textChangesBetween(file.before, file.after),
+          rebase(current) {
+            const convention = textConvention(current);
+            return convention.open(current) === file.before
+              ? textChangesBetween(current, convention.save(file.after))
+              : undefined;
+          },
+          mayBeMissing: !file.exists,
+          ...(file.blind && { checkSnapshot: refuseUnseenChanges(observations) }),
+        })),
+      }),
+  };
+}
+
+/** A function that ignores the text may not discard changes made since the agent read the file. */
+function refuseUnseenChanges(observations: FileWriteObservations) {
+  const guard = guardWholeFileWrite(observations, undefined);
+  return async (...snapshot: Parameters<typeof guard>): Promise<string | undefined> =>
+    (await guard(...snapshot)) === undefined
+      ? undefined
+      : "The file changed after you read it, and this function replaces it without looking at the text. Read it again, or change the text that the function receives.";
+}
+
+/** Adds the opening of files to the generated mutation tool and answers in the sandbox protocol. */
+export function createEditTool<TDetails>(
+  core: TextEditorCore,
+  mutation: ToolDefinition<TSchema, TDetails>,
+): ToolDefinition<TSchema, TDetails> {
+  const execute = async (
+    ...[id, input, signal, onUpdate, context]: Parameters<typeof mutation.execute>
+  ): Promise<AgentToolResult<unknown>> => {
+    if (!Value.Check(editSchema, input)) throw new Error(editMutationTool.description);
+    const open = (paths: readonly string[]) => openTexts(core, paths, context.cwd, signal);
+    if (input.open !== undefined) return replyWith(await open(input.open));
+    if (input.files === undefined) throw new Error(editMutationTool.description);
+
+    const result = await mutation.execute(id, input, signal, onUpdate, context);
+    if (!isFailure(result)) return replyWith({ saved: true }, result);
+
+    const message = textOf(result);
+    const current = await open(input.files.map(({ path }) => path));
+    const stale = "opened" in current && differs(input.files, current.opened);
+    return replyWith({ failed: { code: stale ? "STALE" : "EDIT_FAILED", message } }, result);
+  };
+  return Object.defineProperties({} as ToolDefinition<TSchema, TDetails>, {
+    ...Object.getOwnPropertyDescriptors(mutation),
+    parameters: { value: shownSchema, enumerable: true, configurable: true, writable: true },
+    exposure: { value: "codemode", enumerable: true, configurable: true, writable: true },
+    execute: { value: execute, enumerable: true, configurable: true, writable: true },
+  });
+}
+
+async function openTexts(
+  core: TextEditorCore,
+  paths: readonly string[],
+  cwd: string,
+  signal: AbortSignal | undefined,
+): Promise<EditReply> {
+  const existing = new Map<string, boolean>();
+  const outcome = await core.editTexts(
+    paths.map((source) => ({
+      source,
+      read: true,
+      allowReadFailure: true,
+      checkSnapshot: (snapshot) => {
+        existing.set(source, snapshot.existed);
+        return Promise.resolve(undefined);
+      },
+    })),
+    { cwd, intent: "edit", ...(signal !== undefined && { signal }) },
+    (texts) => ({
+      changes: new Map(),
+      result: paths.map((path): OpenedText => {
+        const text = texts.get(path) ?? "";
+        return {
+          path,
+          text: textConvention(text).open(text),
+          exists: existing.get(path) ?? true,
+        };
+      }),
+      resourceEffect: true,
+    }),
+  );
+  return outcome.kind === "completed"
+    ? { opened: outcome.result }
+    : { failed: { code: outcome.failure.code, message: outcome.failure.message } };
+}
+
+function differs(files: NonNullable<EditParameters["files"]>, current: readonly OpenedText[]) {
+  return files.some((file: ChangedText, index) => current[index]?.text !== file.before);
+}
+
+function replyWith(reply: EditReply, result?: AgentToolResult<unknown>): AgentToolResult<unknown> {
+  return {
+    content: result?.content ?? [{ type: "text", text: "opened" in reply ? "Opened." : "Saved." }],
+    details: result?.details ?? {},
+    structuredContent: { status: "success", data: { reply }, errors: [] },
+  } as AgentToolResult<unknown>;
+}
+
+function isFailure(result: AgentToolResult<unknown>): boolean {
+  const record: unknown = result.structuredContent;
+  return (
+    result.isError === true ||
+    (record !== null &&
+      typeof record === "object" &&
+      "status" in record &&
+      record.status !== "success")
+  );
+}
+
+function textOf(result: AgentToolResult<unknown>): string {
+  return result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+}

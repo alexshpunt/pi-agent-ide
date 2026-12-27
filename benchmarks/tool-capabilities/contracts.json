@@ -1,5 +1,5 @@
 {
-  "pi": "1.5.2",
+  "pi": "1.12.0",
   "tools": [
     {
       "name": "ast_search",
@@ -681,6 +681,15 @@
           }
         },
         "required": ["before", "after"],
+        "type": "object"
+      }
+    },
+    {
+      "name": "edit",
+      "namespace": "ide_edit",
+      "exposure": "codemode",
+      "parameters": {
+        "properties": {},
         "type": "object"
       }
     },

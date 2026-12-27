@@ -2,6 +2,7 @@ import { astSearchValue } from "./ast-search.ts";
 import { copyValue } from "./copy.ts";
 import { deleteValue } from "./delete.ts";
 import { diffValue } from "./diff.ts";
+import { editValue } from "./edit.ts";
 import { fileSearchValue } from "./file-search.ts";
 import { insertValue } from "./insert.ts";
 import { lspSearchValue } from "./lsp-search.ts";
@@ -36,6 +37,7 @@ const values: Readonly<Record<string, ScriptValue>> = {
   move: moveValue,
   undo: undoValue,
   diff: diffValue,
+  edit: editValue,
   bash: terminalValue,
   powershell: terminalValue,
   remote_bash: terminalValue,

@@ -242,6 +242,7 @@ const groups: [string[], string[]][] = [
   ],
   [["codemode.silent-write"], ["write-silent"]],
   [["codemode.whole-file-receipts"], ["whole-file-script-receipts"]],
+  [["codemode.edit-function"], ["edit-function"]],
   [["edit.write-hook-feedback", "compose.write-hook-read"], ["write-hook-read"]],
   // These routes exercise the path-only policy used by the memory integration.
   [

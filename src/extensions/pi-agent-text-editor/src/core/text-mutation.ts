@@ -1679,7 +1679,12 @@ export async function executeTextMutationPipeline<TParameters extends TSchema>(
         )
           throw new Error("Semantic edit plan must contain distinct source files.");
         const outcome = await core.editTexts(
-          plan.files.map((file) => ({ source: file.source, read: true })),
+          plan.files.map((file) => ({
+            source: file.source,
+            read: true,
+            ...(file.mayBeMissing === true && { allowReadFailure: true }),
+            ...(file.checkSnapshot !== undefined && { checkSnapshot: file.checkSnapshot }),
+          })),
           {
             cwd: state.cwd,
             intent: definition.intent ?? "edit",

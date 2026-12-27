@@ -3019,6 +3019,17 @@ add(
 );
 
 add(
+  "edit-function",
+  ["codemode.edit-function"],
+  'In one Codemode script, change files only with the global function edit(path, text => newText). In task.txt, replace alpha with ALPHA. Then change both files in one call with a list of paths: append the line "both" to each of them. Use no other tool to change files.',
+  [{ tool: "edit", args: {}, contains: "ALPHA" }],
+  {
+    modes: ["codemode"],
+    files: { "task.txt": "alpha\nomega\n", "other.txt": "one\r\n" },
+    expected: { "task.txt": "ALPHA\nomega\nboth\n", "other.txt": "one\r\nboth\r\n" },
+  },
+);
+add(
   "whole-file-script-receipts",
   ["codemode.whole-file-receipts"],
   "In one Codemode script, write saved.txt containing exactly RECEIPT_BODY plus a newline, copy copy-source.txt to copy-target.txt, then move move-source.txt to move-target.txt. Await each operation, and do not print, return, or log their values. Finish the script without output. Report completion from the script result.",

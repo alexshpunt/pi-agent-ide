@@ -45,6 +45,7 @@ const editors = new Set([
   "copy",
   "move",
   "undo",
+  "edit",
   "stage",
   "unstage",
 ]);

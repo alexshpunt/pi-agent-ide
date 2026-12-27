@@ -17,6 +17,9 @@ importers:
       '@xterm/headless':
         specifier: ^6.0.0
         version: 6.0.0
+      acorn:
+        specifier: ^8.19.0
+        version: 8.19.0
       cross-spawn:
         specifier: ^7.0.6
         version: 7.0.6
@@ -886,6 +889,9 @@ importers:
       '@types/fs-extra':
         specifier: ^11.0.4
         version: 11.0.4
+      acorn:
+        specifier: ^8.19.0
+        version: 8.19.0
       diff:
         specifier: ^9.0.0
         version: 9.0.0

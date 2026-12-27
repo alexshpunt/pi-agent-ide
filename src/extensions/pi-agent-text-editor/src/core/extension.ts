@@ -41,6 +41,8 @@ import { createReadFragmentResolver } from "#src/core/read-fragment-resolver.ts"
 import { createTextTool } from "#src/core/text-mutation.ts";
 import { EDITING_GUIDELINES } from "#src/core/editing-guidelines.ts";
 import { registerDiff } from "#src/core/diff-tool.ts";
+import { withEditFunction } from "#src/edit/edit-script.ts";
+import { createEditTool, editMutationTool, planScriptEdit } from "#src/edit/edit-tool.ts";
 import { ToolCallInterceptionRenderStore } from "#src/core/tool-call-interceptor/rendering.ts";
 import { registerToolCallAnnotationSink } from "pi-agent-text-editor/api/tool-call-interceptor";
 
@@ -66,17 +68,18 @@ export default async function registerTextEditorCore(
   const core = createTextEditorCore(
     (registration, editor) => {
       mutationTools.add(registration.name);
+      const tool = createTextTool(
+        editor,
+        registration,
+        interceptionRendering,
+        () => getLastResolvedResource(pi)?.source,
+        resultTargets,
+        pi.events,
+        resultImages,
+        observations,
+      );
       pi.registerTool(
-        createTextTool(
-          editor,
-          registration,
-          interceptionRendering,
-          () => getLastResolvedResource(pi)?.source,
-          resultTargets,
-          pi.events,
-          resultImages,
-          observations,
-        ),
+        registration.name === editMutationTool.name ? createEditTool(editor, tool) : tool,
       );
     },
     resultTargets,
@@ -109,6 +112,25 @@ export default async function registerTextEditorCore(
     setup(api) {
       api.addAnchorResolver(createResultTargetAnchors(resultTargets));
     },
+  });
+  await core.registerPlugin({
+    protocol: TEXT_EDITOR_PROTOCOL,
+    apiVersion: TEXT_EDITOR_API_VERSION,
+    id: "script-edit",
+    setup(api) {
+      api.addMutationTool(editMutationTool);
+      api.tool(editMutationTool.name).addHandler({
+        stage: "text-pre-edit",
+        // Each call writes at once: a pending batch would hide a stale file from the function.
+        when: () => true,
+        handler: (state) => planScriptEdit(state, observations),
+      });
+    },
+  });
+  pi.on("tool_call", (event) => {
+    if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
+    if (pi.getAllTools().some(({ name, exposure }) => name === "edit" && exposure !== "hidden"))
+      event.input.code = withEditFunction(event.input.code);
   });
   pi.on("tool_result", (event) => {
     rememberLastResolvedResource(pi, event.details);

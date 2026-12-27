@@ -3,6 +3,7 @@ import { Value } from "typebox/value";
 
 import type { TextEditorToolId } from "#src/api/plugin-protocol.ts";
 import type { TextSemanticMutationHandler } from "#src/api/mutation-tool.ts";
+import type { TextResourceEditRequest } from "#src/core/text-editor-core.ts";
 
 export type TextEditPipelineStage = "text-pre-edit" | "text-edit" | "text-post-edit";
 
@@ -14,6 +15,10 @@ export interface TextEditPlan {
     readonly changes: readonly TextEditPlanChange[];
     /** Map the same edits onto the transaction's snapshot, or refuse if it is incompatible. */
     readonly rebase?: (current: string) => readonly TextEditPlanChange[] | undefined;
+    /** The edit creates the file, so a missing one reads as an empty text. */
+    readonly mayBeMissing?: boolean;
+    /** Refuses the edit with a reason, before anything is written. */
+    readonly checkSnapshot?: TextResourceEditRequest["checkSnapshot"];
   }[];
 }
 export interface TextEditPlanChange {

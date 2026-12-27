@@ -26,6 +26,7 @@ const toolBudgets = new Map<string, number>([
   ["copy", EDIT_EXECUTION_TIMEOUT_MS],
   ["move", EDIT_EXECUTION_TIMEOUT_MS],
   ["undo", EDIT_EXECUTION_TIMEOUT_MS],
+  ["edit", EDIT_EXECUTION_TIMEOUT_MS],
 ]);
 
 /** Shell tools have their own foreground-to-background transition, not a cancellation deadline. */

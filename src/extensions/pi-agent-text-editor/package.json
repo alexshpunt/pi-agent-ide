@@ -92,6 +92,7 @@
     "@lezer/common": "^1.5.2",
     "@lezer/javascript": "^1.5.4",
     "@types/fs-extra": "^11.0.4",
+    "acorn": "^8.19.0",
     "diff": "^9.0.0",
     "fs-extra": "^11.4.0",
     "oxfmt": "0.75.0",

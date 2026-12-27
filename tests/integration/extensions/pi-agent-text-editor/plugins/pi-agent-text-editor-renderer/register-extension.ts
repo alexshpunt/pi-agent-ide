@@ -12,7 +12,6 @@ import {
   TEXT_EDITOR_API_VERSION,
   TEXT_EDITOR_PROTOCOL,
 } from "#pi-agent-text-editor/api/plugin-protocol.ts";
-import { hideBuiltinEdit } from "#pi-agent-text-editor/core/builtin-edit.ts";
 import registerTextEditorCore from "#pi-agent-text-editor/core/extension.ts";
 import { registerTextEditBatching } from "#pi-agent-text-editor/core/text-edit-batch-registrar.ts";
 import { registerTextEditorTools } from "#pi-agent-text-editor/tools/extension.ts";
@@ -63,7 +62,6 @@ export default async function registerRendererTestStand(pi: ExtensionAPI): Promi
   await registerTextEditorRenderer(pi);
   registerTextEditorTools(pi, core);
   registerTextEditBatching(pi, core);
-  hideBuiltinEdit(pi);
   await Promise.all([
     registerLineHashTextAnchor(pi),
     registerConstantTextAnchors(pi),

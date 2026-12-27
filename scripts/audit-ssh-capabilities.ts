@@ -64,9 +64,9 @@ const tools: readonly (readonly [string, string, string])[] = [
     "src/plugins/pi-agent-ide-terminal/src/tools.ts",
   ],
   [
-    "edit (withdrawn host tool, not an execution capability)",
-    "M09 M25",
-    `${editor}/builtin-edit.ts`,
+    "edit (Codemode)",
+    "M06 M08 M09 M10 M18",
+    "src/extensions/pi-agent-text-editor/src/edit/edit-tool.ts",
   ],
 ];
 const protocols: Readonly<Record<string, string>> = {
