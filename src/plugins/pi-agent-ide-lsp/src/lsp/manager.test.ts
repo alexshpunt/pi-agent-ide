@@ -7,7 +7,7 @@ import { LspClient } from "./client.ts";
 import { LspManager } from "./manager.ts";
 import { LspServerRegistry } from "./registry.ts";
 import { LspSharedServers } from "./shared-servers.ts";
-import { searchSymbols } from "./symbol-search.ts";
+import { LspRequests } from "#src/lsp-request.ts";
 
 /** Startup timeout of a server that exits during startup; reporting the exit must not wait for it. */
 const STARTUP_TIMEOUT_MS = 10_000;
@@ -199,23 +199,16 @@ test.each([
   if (cwd === undefined) throw new Error("Missing fixture directory");
   const clients = await manager.prepareWorkspaceSymbols(cwd);
   expect(clients.map((client) => client.serverId)).toEqual(["typescript"]);
-  await expect(searchSymbols("value", cwd, 100, undefined, {}, manager)).resolves.toEqual({
-    hits: [],
-    contents: new Map(),
-    complete: true,
-  });
-  await expect(
-    searchSymbols("value", cwd, 100, undefined, { path: "config.json" }, manager),
-  ).rejects.toThrow(/unavailable/iu);
 });
 
 test("workspace symbols preserve errors from an advertised provider", async () => {
   const manager = await workspaceProviderFixture("true", "false", true);
   const cwd = directories[directories.length - 1];
   if (cwd === undefined) throw new Error("Missing fixture directory");
-  await expect(searchSymbols("value", cwd, 100, undefined, {}, manager)).rejects.toThrow(
-    "eligible workspace request failed",
-  );
+  const requests = new LspRequests(async () => manager);
+  await expect(
+    requests.send({ method: "workspace/symbol", params: { query: "value" } }, cwd),
+  ).rejects.toThrow("eligible workspace request failed");
 });
 
 test.each([false, true])(

@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   createAgentSession,
-  createCodemodeExtension,
   createToolSearchExtension,
   DefaultResourceLoader,
   SessionManager,
@@ -23,7 +22,6 @@ const root = path.resolve(".tmp/tool-search-discovery");
  */
 const queries: [query: string, tool: string][] = [
   ["ast_search", "ast_search"],
-  ["lsp_search", "lsp_search"],
   ["diff", "diff"],
   ["undo", "undo"],
   ["stage", "stage"],
@@ -34,10 +32,6 @@ const queries: [query: string, tool: string][] = [
     "ast_search structural code search syntax patterns captures enclosing functions classes",
     "ast_search",
   ],
-  [
-    "lsp_search find symbol declarations references definitions and call graph through language server",
-    "lsp_search",
-  ],
   ["diff compare two text-readable sources", "diff"],
   ["undo restore last text edit or uncommitted Git change", "undo"],
   [
@@ -45,13 +39,6 @@ const queries: [query: string, tool: string][] = [
     "ast_search",
   ],
   ["find code by syntax with ast-grep patterns", "ast_search"],
-  [
-    "navigation through language servers: symbol definitions, references and call graphs",
-    "lsp_search",
-  ],
-  ["find the definition of a symbol", "lsp_search"],
-  ["jump to definition", "lsp_search"],
-  ["list a symbol's calls and references", "lsp_search"],
   ["comparing text sources", "diff"],
   ["compare two files", "diff"],
   ["reverting the last text edit or an uncommitted Git change", "undo"],
@@ -92,7 +79,6 @@ beforeAll(async () => {
     noContextFiles: true,
     additionalExtensionPaths: [entry],
     extensionFactories: [
-      createCodemodeExtension(),
       createToolSearchExtension(),
       (pi) => {
         api = pi;
@@ -134,10 +120,10 @@ afterAll(async () => {
   if (fixture) await rm(fixture.cwd, { recursive: true, force: true });
 });
 
-test("a fresh session starts with the optional IDE tools deferred and tool_search active", () => {
+test("without Codemode a fresh session has tool_search and the optional IDE tools are deferred", () => {
   const { session, initial } = requiredValue(fixture);
   expect(initial).toContain("tool_search");
-  for (const name of ["ast_search", "lsp_search", "diff", "undo", "stage", "unstage", "debug"]) {
+  for (const name of ["ast_search", "diff", "undo", "stage", "unstage", "debug"]) {
     expect(initial).not.toContain(name);
     expect(session.getAllTools().find((tool) => tool.name === name)?.exposure).toBe("deferred");
   }

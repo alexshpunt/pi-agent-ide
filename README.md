@@ -42,7 +42,7 @@ Pi Agent IDE gives the [Pi coding agent](https://pi.dev/) a small set of develop
 | Find text and terminal output      | `search`                                                      |
 | Find files by path                 | `file_search`                                                 |
 | Find code by syntax structure      | `ast_search`                                                  |
-| Find symbols, references and calls | `lsp_search`                                                  |
+| Find symbols, references and calls | `lsp`                                                         |
 | Change text and filesystem objects | `write`, `replace`, `insert`, `delete`, `copy`, `move`        |
 | Compare, stage and restore changes | `diff`, `stage`, `unstage`, `undo`                            |
 | Run and interact with commands     | `bash` or `powershell`, then `shell:` resources               |
@@ -97,7 +97,7 @@ Once the selected index is usable, `semantic_search` returns ranked files with c
 
 The agent narrows a Read or Search result by searching inside it: a regex for a span between markers or part of a line, or an `ast_search` pattern whose captures select a function body or an argument list. Edits then change only those exact ranges, so the agent works with real code boundaries rather than guessing line numbers.
 
-Language-server support adds `lsp_search` for declarations, references and call graphs, plus diagnostics and semantic rename across references. Available features depend on the project's language server.
+Language-server support adds `lsp(method, params)` for scripts, which sends any standard LSP request, such as `textDocument/references` or `textDocument/rename`, plus diagnostics. Available features depend on the project's language server.
 
 ### Review edits against your own rules
 

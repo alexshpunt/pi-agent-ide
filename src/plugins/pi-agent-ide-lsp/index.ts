@@ -11,8 +11,6 @@ import {
   READ_PROTOCOL,
   type ReadPlugin,
 } from "pi-agent-read/api/plugin-protocol";
-import { connectSearchPlugin } from "pi-agent-search/api/connect-plugin";
-import { SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-search/api/plugin-protocol";
 
 import { readAgentIdeSetting, SETTINGS_UNAVAILABLE } from "pi-agent-ide/api/settings";
 import { LSP_RECIPES } from "./src/catalog.ts";
@@ -29,12 +27,7 @@ import {
 import { createLspDiagnosticSource } from "./src/diagnostic-source.ts";
 import { lspDoctorPlugin } from "./src/doctor-plugin.ts";
 import { createLspCompiler, LspManager, LspServerRegistry } from "./src/lsp/index.ts";
-import { createLspSearchResolver } from "./src/search-resolver.ts";
 import { registerLspTool } from "./src/tool-lsp.ts";
-import { registerLspSearchTool, type LspSearchRuntime } from "./src/tool-lsp-search.ts";
-import { connectResultTargets } from "pi-agent-resource";
-import { NameCaptures } from "./src/name-captures.ts";
-import { prepareSymbolRename } from "./src/rename-plan.ts";
 import { connectTextEditorPlugin } from "pi-agent-text-editor/api/connect-plugin";
 import {
   TEXT_EDITOR_PROTOCOL,
@@ -78,12 +71,6 @@ export async function registerLspWithOwner(
   pi: ExtensionAPI,
   owner?: LspRegistrationOwner,
 ): Promise<void> {
-  const nameCaptures = new NameCaptures();
-  const resultTargets = connectResultTargets(pi);
-  let resolveSearchRuntime!: (value: LspSearchRuntime) => void;
-  const searchRuntime = new Promise<LspSearchRuntime>(
-    (resolve) => (resolveSearchRuntime = resolve),
-  );
   const managers = new Map<string, SharedStartup<LspManager>>();
   const sharedServers = new LspSharedServers();
   let disposed = false;
@@ -215,34 +202,10 @@ export async function registerLspWithOwner(
               ),
           );
         });
-        api.tool("replace").addHandler({
-          stage: "text-pre-edit",
-          when: (input) => nameCaptures.matches(input),
-          handler: (state) =>
-            prepareSymbolRename(state, managerForFile, nameCaptures, resultTargets) ?? state,
-        });
       },
     }),
     connectReadPlugin(pi, readPlugin),
     connectDoctorPlugin(pi, lspDoctorPlugin),
-    connectSearchPlugin(pi, {
-      protocol: SEARCH_PROTOCOL,
-      apiVersion: SEARCH_API_VERSION,
-      id: "lsp-search",
-      setup(api): void {
-        // Not registered with search: lsp_search runs it through the shared execution core.
-        resolveSearchRuntime({
-          api,
-          resolver: createLspSearchResolver(
-            managerForFile,
-            api.registerSelection,
-            undefined,
-            nameCaptures,
-          ),
-        });
-      },
-    }),
-    registerLspSearchTool(pi, searchRuntime),
   ]);
 }
 

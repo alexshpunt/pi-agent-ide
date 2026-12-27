@@ -12,27 +12,9 @@ export {
 
 export { requestRename, workspaceEditEntries } from "./rename.ts";
 
-export { searchSymbols } from "./symbol-search.ts";
-
-export type { SymbolHit } from "./symbol-search.ts";
-
 export type { LspWorkspaceEdit } from "./rename.ts";
 
 export type { LspWorkspaceSymbol } from "./symbols.ts";
-
-export { requestCallHierarchy, requestReferences } from "./navigation.ts";
-
-export { readLspFileGraph, readLspSymbolGraph } from "./code-views.ts";
-
-export type { LspCodeSymbol } from "./code-views.ts";
-
-export type {
-  LspCallHierarchyItem,
-  LspCallHierarchyResult,
-  LspIncomingCall,
-  LspLocation,
-  LspOutgoingCall,
-} from "./navigation.ts";
 
 export { createLspCompiler } from "./lsp-compiler.ts";
 

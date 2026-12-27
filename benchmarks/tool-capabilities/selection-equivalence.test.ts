@@ -666,7 +666,7 @@ for (const mode of ["direct", "codemode"]) {
     const nameId = "RESULT#33333333-aaaa-4aaa-8aaa-333333333333";
     const otherId = "RESULT#44444444-aaaa-4aaa-8aaa-444444444444";
     const route: RouteStep[] = [
-      { tool: "lsp_search" },
+      { tool: "ast_search" },
       {
         tool: "replace",
         args: { text: "total" },
@@ -674,8 +674,8 @@ for (const mode of ["direct", "codemode"]) {
       },
     ];
     const declaration: Call = {
-      tool: "lsp_search",
-      args: { declaration: "task.ts#count" },
+      tool: "ast_search",
+      args: { pattern: "export const $name = $$$", path: "task.ts" },
       text: `SEARCH#ABCD:1:match task.ts:1-1 declaration task.ts#count\ncapture name: ${nameId}\ncapture other: ${otherId}`,
       value: {
         id,

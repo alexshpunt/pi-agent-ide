@@ -24,10 +24,6 @@ export function getIdeToolGuidance(registered: readonly Tool[]): ToolGuidance[] 
       "ast_search",
       " for structural code search: syntax patterns, captures and enclosing functions or classes.",
     ],
-    [
-      "lsp_search",
-      " for navigation through language servers: symbol definitions, references and call graphs.",
-    ],
     ["diff", " when comparing text sources."],
     ["undo", " when reverting the last text edit or an uncommitted Git change."],
   ] as const) {

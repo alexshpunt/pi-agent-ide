@@ -86,18 +86,25 @@ async function run(
 test.each([true, false])(
   "native discovery composes parameter schemas across extension registration order (%s)",
   async (before) => {
-    const result = await run(`capabilities-order-${before}`, "on", before, [
-      call("initial", "capability_snapshot"),
-      call("unmatched", "tool_search", { query: "zxqv704839z", limit: 1 }),
-      call("after-unmatched", "capability_snapshot"),
-      call("discover-alpha", "tool_search", { query: "ide_capability_alpha", limit: 1 }),
-      call("alpha", "capability_snapshot"),
-      call("discover-beta", "tool_search", { query: "capability_beta", limit: 1 }),
-      call("both", "capability_snapshot"),
-      call("use-beta", "capability_beta"),
-      call("repeated", "capability_snapshot"),
-      call("resource", "read", { path: "example.txt" }),
-    ]);
+    const result = await run(
+      `capabilities-order-${before}`,
+      "on",
+      before,
+      [
+        call("initial", "capability_snapshot"),
+        call("unmatched", "tool_search", { query: "zxqv704839z", limit: 1 }),
+        call("after-unmatched", "capability_snapshot"),
+        call("discover-alpha", "tool_search", { query: "ide_capability_alpha", limit: 1 }),
+        call("alpha", "capability_snapshot"),
+        call("discover-beta", "tool_search", { query: "capability_beta", limit: 1 }),
+        call("both", "capability_snapshot"),
+        call("use-beta", "capability_beta"),
+        call("repeated", "capability_snapshot"),
+        call("resource", "read", { path: "example.txt" }),
+      ],
+      [],
+      ["codemode"],
+    );
     expect(read(result, "initial").description).not.toContain(alpha);
     expect(read(result, "initial").description).not.toContain(beta);
     expect(read(result, "after-unmatched")).toEqual(read(result, "initial"));

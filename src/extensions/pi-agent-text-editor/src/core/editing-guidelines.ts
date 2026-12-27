@@ -1,6 +1,6 @@
 /** Shared editing workflows, emitted once when mutation tools are enabled. */
 export const EDITING_GUIDELINES = [
-  "Read only what you need: search for known text, find code by structure with ast_search or by symbol with lsp_search, and reuse anchors you already have.",
+  "Read only what you need: search for known text, find code by structure with ast_search, and reuse anchors you already have.",
   "For edit sources, pass one path or one result selection; lists take results or references, not paths, and may combine searches. If any item is unusable, the call changes nothing and lists all errors. A result passed with explicit selectors is their scope: they select inside its ranges. Omit an optional source to use its anchor's file or the last resolved source.",
   "Use these forms for text selectors: a line anchor from Read's anchors view, scope-begin-… or scope-end-… from its ast view, a SEARCH# reference, begin/end for the first/last line, or unique exact text. For an exact-text selector, copy text as shown in Read, with or without the current line prefixes; omit display prefixes from the text you write.",
   "In edit calls, use at or from alone for one selection, or from/after with through/before for a range. Use through for a block’s own closing line and before for the next opening line when the block has no closing line. Copy and Move prefix destination selectors with target; targetAfter or targetBefore alone inserts. Insert uses after or before without a range.",

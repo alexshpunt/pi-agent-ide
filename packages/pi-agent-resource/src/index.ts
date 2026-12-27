@@ -6,7 +6,6 @@ export { ResourceScheduler, resourceScheduler, type ResourceAccess } from "./res
 export {
   EDIT_EXECUTION_TIMEOUT_MS,
   EDIT_WAIT_TIMEOUT_MS,
-  NAVIGATION_TIMEOUT_MS,
   SEARCH_TIMEOUT_MS,
   configureSearchDeadline,
   ideToolTimeoutMs,
@@ -15,7 +14,6 @@ export {
   runWithinToolDeadline,
   snapshotOnToolDeadline,
   toolDeadlineFailure,
-  toolTimeLeftMs,
   trackToolCleanup,
   type DeadlineEffect,
   ToolDeadlineError,

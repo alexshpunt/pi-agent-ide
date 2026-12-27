@@ -10,7 +10,7 @@
  * move, and edits other sessions made meanwhile are kept, because each write reads the file
  * first.
  *
- * Shared by the concurrent-writer stress tests of `search`, `ast_search` and `lsp_search`
+ * Shared by the concurrent-writer stress tests of `search` and `ast_search`
  * (LPT-1382 owns it; ask there for what a reusing test needs).
  */
 import { readFile, writeFile } from "node:fs/promises";

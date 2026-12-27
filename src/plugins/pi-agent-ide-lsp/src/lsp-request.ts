@@ -12,10 +12,11 @@ import { Value } from "typebox/value";
 
 import type { LspManagerProvider } from "./manager-provider.ts";
 import type { LspClient } from "./lsp/client.ts";
-import { withLspDocuments } from "./lsp/document-leases.ts";
+import { keepDocumentsForNextRequest, withLspDocuments } from "./lsp/document-leases.ts";
 import { requestDiagnostics } from "./lsp/diagnostics.ts";
 import { isMethodNotFound } from "./lsp/errors.ts";
 import type { LspManager } from "./lsp/index.ts";
+import { assertLspLines } from "./lsp/line-breaks.ts";
 import { hasTypeScriptProjectQueries, loadQueryProject } from "./lsp/project.ts";
 import { retryWhileSourceChanges } from "./lsp/source-changes.ts";
 import type { LspPosition } from "./lsp/types.ts";
@@ -77,12 +78,14 @@ export class LspRequests {
       const [problem] = Value.Errors(parametersSchema, params);
       throw new Error(`${method}: params${problem?.instancePath ?? ""} ${problem?.message ?? ""}.`);
     }
-    return withLspDocuments(() =>
-      retryWhileSourceChanges(() => {
+    return withLspDocuments(() => {
+      // A script seldom stops at one request, and tsserver would load its project again for each.
+      keepDocumentsForNextRequest();
+      return retryWhileSourceChanges(() => {
         if (method === "workspace/symbol") return this.workspaceSymbols(params, cwd, signal);
         return this.documentRequest(method, params, cwd, signal);
-      }, signal),
-    );
+      }, signal);
+    });
   }
 
   /** A project can have several servers, and each knows only the symbols of its language. */
@@ -142,12 +145,13 @@ export class LspRequests {
     const isEmpty = result === null || (Array.isArray(result) && result.length === 0);
     const wrongPlace = position && noSymbolAt(content, position, named ?? source);
     if (isEmpty && wrongPlace) throw new Error(wrongPlace);
-    return withCheckableEdits(result, async (edited) =>
-      documentVersion(
+    return withCheckableEdits(result, async (edited) => {
+      const text =
         client.documentContent(edited) ??
-          (await document.manager.readSourceText(fileOf(edited), signal)),
-      ),
-    );
+        (await document.manager.readSourceText(fileOf(edited), signal));
+      assertLspLines(text);
+      return documentVersion(text);
+    });
   }
 
   private async open(source: string, cwd: string, signal?: AbortSignal): Promise<OpenDocument> {

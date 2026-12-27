@@ -139,7 +139,7 @@ process.exit(spawnSync(rustc, args, { stdio: "inherit" }).status ?? 1);
             RAYON_NUM_THREADS: "4",
           },
           extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-          tools: ["diagnostics", "read", "codemode", "lsp_search"],
+          tools: ["diagnostics", "read", "codemode"],
           conversation: [
             assistantMessage(
               [toolCall({ id: "plain", name: "read", arguments: { path: "src/main.rs" } })],

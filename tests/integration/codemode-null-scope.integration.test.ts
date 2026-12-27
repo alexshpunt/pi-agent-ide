@@ -26,7 +26,7 @@ async function run(cwd: string, code: string, direct: readonly Call[] = []) {
     rawMode: false,
     cwd,
     extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-    tools: ["search", "file_search", "ast_search", "lsp_search", "codemode"],
+    tools: ["search", "file_search", "ast_search", "codemode"],
     conversation: [
       assistantMessage(
         [
@@ -48,7 +48,6 @@ test("a null path fails in every search tool, while an omitted path searches the
   tools.search({ path: null, query: "needle" }),
   tools.file_search({ path: null, pattern: "a.ts" }),
   tools.ast_search({ path: null, pattern: "needle" }),
-  tools.lsp_search({ path: null, query: "needle" }),
   tools.search({ include: null, query: "needle" }),
   tools.file_search({ exclude: null, pattern: "a.ts" }),
 ]);
@@ -91,10 +90,10 @@ text("omitted:" + JSON.stringify(omitted.map((value) => value !== null)));`,
     expect(output).toContain("omitted:[true,true]");
     expect(output).toContain("limit is null");
     const block = codemodeFailures(output);
-    expect(block, output).toContain("6 of 8 IDE calls failed:");
-    for (const tool of ["search", "file_search", "ast_search", "lsp_search"])
+    expect(block, output).toContain("5 of 7 IDE calls failed:");
+    for (const tool of ["search", "file_search", "ast_search"])
       expect(block).toContain(`- ${tool}`);
-    expect(block.match(/path is null/gu)).toHaveLength(4);
+    expect(block.match(/path is null/gu)).toHaveLength(3);
     expect(block).toContain("include is null");
     expect(block).toContain("exclude is null");
     expect(block).toContain("failed or selected no text");

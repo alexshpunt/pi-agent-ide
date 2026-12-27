@@ -66,8 +66,8 @@ describe("IDE problem guards", () => {
   test("an internal tool error is reported and still reaches the agent as the tool error", async () => {
     const { api, tool: registered, problems } = guarded();
     const bug = new TypeError("cannot read properties of undefined");
-    api.registerTool(tool({ name: "lsp_search", execute: () => Promise.reject(bug) }));
-    await expect(run(registered("lsp_search"))).rejects.toBe(bug);
+    api.registerTool(tool({ name: "ast_search", execute: () => Promise.reject(bug) }));
+    await expect(run(registered("ast_search"))).rejects.toBe(bug);
     expect(problems.map((problem) => problem.error)).toEqual([bug]);
   });
 

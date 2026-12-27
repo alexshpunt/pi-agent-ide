@@ -3,12 +3,7 @@ import type { LspClient } from "./client.ts";
 import type { DocumentErrorsProvider } from "./corrected-names.ts";
 
 /** Languages clangd serves. */
-export const CLANG_LANGUAGES: ReadonlySet<string> = new Set([
-  "c",
-  "cpp",
-  "objective-c",
-  "objective-cpp",
-]);
+const CLANG_LANGUAGES: ReadonlySet<string> = new Set(["c", "cpp", "objective-c", "objective-cpp"]);
 
 /** The parts of a language server client that coverage checks use. */
 export type ReachClient = Pick<LspClient, "serverId" | "rootUri" | "toUri" | "documentContent">;
@@ -65,7 +60,7 @@ function searchedWord(name: string): string | undefined {
 }
 
 /** Opens the workspace files that write a name; see {@link createClangReach}. */
-export type ClangReachProvider = (
+type ClangReachProvider = (
   client: ReachClient,
   languageId: string,
   name: string,
@@ -87,8 +82,6 @@ export function createClangReach(input: {
   readonly manager: ReachManager;
   readonly cwd: string;
   readonly errorsOf: DocumentErrorsProvider;
-  /** Files the operation may open; others are ignored. */
-  readonly accepts?: (source: string) => boolean;
   readonly signal?: AbortSignal;
 }): ClangReachProvider {
   const { manager, cwd, errorsOf, signal } = input;
@@ -101,7 +94,6 @@ export function createClangReach(input: {
     const unopened: string[] = [];
     for (const source of [...new Set(found)].sort()) {
       signal?.throwIfAborted();
-      if (input.accepts !== undefined && !input.accepts(source)) continue;
       const uri = client.toUri(source);
       if (client.documentContent(uri) === undefined) {
         if (newlyOpened >= MAX_OPENED_FILES) {
@@ -163,7 +155,7 @@ export async function clangCoverage(
 }
 
 /** Whether nothing can be missing from a C/C++ answer. */
-export function coverageComplete(coverage: ClangCoverage | undefined): boolean {
+function coverageComplete(coverage: ClangCoverage | undefined): boolean {
   return (
     coverage === undefined ||
     (coverage.fatal.length === 0 &&
@@ -173,59 +165,8 @@ export function coverageComplete(coverage: ClangCoverage | undefined): boolean {
   );
 }
 
-/** Merge the coverage of several queries of one answer. */
-export function mergeCoverage(
-  items: readonly (ClangCoverage | undefined)[],
-): ClangCoverage | undefined {
-  const present = items.filter((item) => item !== undefined);
-  if (present.length === 0) return undefined;
-  const fatal = new Map<string, ClangCoverage["fatal"][number]>();
-  for (const error of present.flatMap((item) => item.fatal))
-    fatal.set(JSON.stringify([error.source, error.line, error.message]), error);
-  return {
-    fatal: [...fatal.values()],
-    unopened: [...new Set(present.flatMap((item) => item.unopened))].sort(),
-    missingDiagnostics: [...new Set(present.flatMap((item) => item.missingDiagnostics))].sort(),
-    unlisted: present.some((item) => item.unlisted),
-  };
-}
-
-/** Why a C/C++ answer can be missing references, one line per reason. */
-export function coverageNotes(
-  coverage: ClangCoverage | undefined,
-  display: (source: string) => string,
-): string[] {
-  if (coverage === undefined) return [];
-  const notes: string[] = [];
-  if (coverage.fatal.length > 0) {
-    const errors = coverage.fatal
-      .map((error) => `${display(error.source)}:${error.line} ${error.message}`)
-      .join("; ");
-    const first = display(requiredValue(coverage.fatal[0]).source);
-    notes.push(
-      `Incomplete: clang stopped with a fatal error (${errors}), so references after it can be missing. Fix it (diagnostics with path ${first}) and search again, or search the text.`,
-    );
-  }
-  if (coverage.unopened.length > 0)
-    notes.push(
-      `Incomplete: the name scan found these files, but the server did not check them: ${displayFiles(coverage.unopened, display)}. Search those files for references.`,
-    );
-  if (coverage.missingDiagnostics.length > 0)
-    notes.push(
-      `Incomplete: the server did not provide diagnostics for ${displayFiles(coverage.missingDiagnostics, display)}. The reference list may be incomplete.`,
-    );
-  if (coverage.unlisted)
-    notes.push(
-      "Incomplete: files that contain the name could not be listed, so references from files the server has not opened can be missing. Search the text.",
-    );
-  return notes;
-}
-
 /** Keep notes short when a name appears in a large workspace. */
-export function displayFiles(
-  sources: readonly string[],
-  display: (source: string) => string,
-): string {
+function displayFiles(sources: readonly string[], display: (source: string) => string): string {
   const limit = 8;
   const names = sources.slice(0, limit).map(display).join(", ");
   return sources.length > limit ? `${names} (and ${sources.length - limit} more)` : names;

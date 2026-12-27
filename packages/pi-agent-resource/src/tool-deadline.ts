@@ -4,8 +4,6 @@ import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 /** Reservation and file-lock acquisition is separate from executing the edit. */
 export const EDIT_WAIT_TIMEOUT_MS = 5_000;
 export const EDIT_EXECUTION_TIMEOUT_MS = 60_000;
-/** A read-only navigation request, including its startup and retries. */
-export const NAVIGATION_TIMEOUT_MS = 15_000;
 export const SEARCH_TIMEOUT_MS = 30_000;
 /** A configured Search may extend or disable its short budget, but not this watchdog. */
 const MAX_SEARCH_TIMEOUT_MS = 120_000;
@@ -16,7 +14,6 @@ const toolBudgets = new Map<string, number>([
   ["search", SEARCH_TIMEOUT_MS],
   ["file_search", SEARCH_TIMEOUT_MS],
   ["ast_search", SEARCH_TIMEOUT_MS],
-  ["lsp_search", 20_000],
   // A rename of a whole project waits until a cold server has loaded it.
   ["lsp", 120_000],
   ["diagnostics", 120_000],
@@ -57,11 +54,9 @@ export class ToolDeadlineError extends Error {
             : "The edit effect is unknown. Check the target before retrying."
           : effect === "not-applied"
             ? "No edit was applied. Reread the target before retrying."
-            : tool === "lsp_search"
-              ? "Narrow the path scope or search the text instead."
-              : tool === "debug"
-                ? "Check the debugger state before retrying."
-                : "Narrow the path scope or retry on a responsive target.";
+            : tool === "debug"
+              ? "Check the debugger state before retrying."
+              : "Narrow the path scope or retry on a responsive target.";
     super(`${tool} timed out after ${String(timeoutMs / 1000)} s on ${target}. ${action}`);
     this.name = "ToolDeadlineError";
   }
@@ -74,15 +69,8 @@ interface ActiveDeadline {
   readonly cleanup: Set<Promise<unknown>>;
   effect?: DeadlineEffect;
   readonly configure: (timeoutMs: number) => void;
-  endsAt?: number;
 }
 const active = new AsyncLocalStorage<ActiveDeadline>();
-
-/** Time the running tool call has left, for work that can stop early with what it has. */
-export function toolTimeLeftMs(): number | undefined {
-  const endsAt = active.getStore()?.endsAt;
-  return endsAt === undefined ? undefined : endsAt - performance.now();
-}
 
 /** Supply observed data only; an incomplete search must not create editable selections. */
 export function snapshotOnToolDeadline(snapshot: Snapshot): void {
@@ -169,7 +157,6 @@ export async function runWithinToolDeadline<T, F>(
         finish(error);
         active.run(deadline, () => controller.abort(error));
       };
-      deadline.endsAt = started + ms;
       const remaining = ms - (performance.now() - started);
       if (remaining <= 0) expire();
       else timer = setTimeout(expire, Math.ceil(remaining));

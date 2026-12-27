@@ -54,7 +54,7 @@ const gib = (mib: number) => (mib / 1024).toFixed(2);
 const reference = runs[0]?.worktrees[0]?.answers as Answers | undefined;
 
 const lines = [
-  "| Variant | Settings merged | Per-worktree peak / steady RSS (GiB) | Total peak / steady (GiB) | Servers (max) | First lsp_search result per worktree (s) | All questions done (s) | Same answers as reference |",
+  "| Variant | Settings merged | Per-worktree peak / steady RSS (GiB) | Total peak / steady (GiB) | Servers (max) | First symbol search result per worktree (s) | All questions done (s) | Same answers as reference |",
   "| --- | --- | --- | --- | --- | --- | --- | --- |",
 ];
 for (const run of runs) {

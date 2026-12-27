@@ -75,18 +75,12 @@ test("real Pi matches globs with / below the searched folder, not the session fo
       }
     }
     await mkdir(path.join(parent, ".git"));
-    await writeFile(path.join(cwd, "tsconfig.json"), '{"include":["tree/**/*.ts"]}\n');
     const calls = [
       { id: "files", name: "file_search", arguments: { path: outside, pattern: "src/*.ts" } },
       {
         id: "ast",
         name: "ast_search",
         arguments: { path: outside, pattern: "const $NAME = $VALUE", include: "src/*.ts" },
-      },
-      {
-        id: "lsp",
-        name: "lsp_search",
-        arguments: { path: "tree", query: "needleKept", include: "src/*.ts" },
       },
     ];
     const result = await new PiIntegrationTest({

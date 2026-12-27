@@ -41,10 +41,7 @@ const groups: [string[], string[]][] = [
   [["herdr.park-restore"], ["herdr-park-restore"]],
   [["herdr.park-refusal"], ["herdr-park-refusal"]],
   [["codemode.provider-tool-names"], ["codemode-tool-names"]],
-  [
-    ["discovery.ast-search", "discovery.lsp-search", "discovery.diff", "discovery.undo"],
-    ["deferred-navigation-recovery"],
-  ],
+  [["discovery.ast-search", "discovery.diff", "discovery.undo"], ["deferred-navigation-recovery"]],
   [
     [
       "standalone.discovery",
@@ -185,10 +182,6 @@ const groups: [string[], string[]][] = [
     ],
     ["file-search-script-paths"],
   ],
-  [["lsp_search.path-list"], ["lsp-path-list"]],
-  [["lsp.typescript-workspace-projects"], ["lsp-typescript-projects"]],
-  [["lsp.independent-projects"], ["lsp-independent-projects"]],
-  [["lsp.workspace-candidate-limit"], ["lsp-workspace-candidate-limit"]],
   [["search.literal-operators", "search.script-line-text"], ["search-literal-operators"]],
   [
     // Engine switching is a settings-menu lifecycle, checked in real Pi rather than a model route.
@@ -260,9 +253,6 @@ const groups: [string[], string[]][] = [
     ["insert-before"],
   ],
   [["edit.delete-selection", "compose.search-delete"], ["delete-selection"]],
-  [["edit.delete-declaration"], ["read-symbol-delete"]],
-  [["compose.symbol-read-delete"], ["read-symbol-delete"]],
-  [["lsp.declaration-refusals"], ["reject-lsp-declaration"]],
   [
     ["edit.copy-file", "edit.move-file", "edit.delete-file", "edit.whole-file-omission"],
     ["file-copy-move-delete"],
@@ -397,7 +387,7 @@ const groups: [string[], string[]][] = [
   [["outline.file"], ["ast-capture-rename", "outline-search-edit"]],
   [["search.ast", "compose.ast-capture-edit"], ["ast-capture-rename"]],
   // Both routes require { id: "<bare capture UUID>" }, stripping RESULT# even in Codemode.
-  [["compose.capture-uuid-source"], ["ast-capture-rename", "lsp-rename"]],
+  [["compose.capture-uuid-source"], ["ast-capture-rename"]],
   [["outline.page", "compose.outline-search-edit"], ["outline-search-edit"]],
   [["ast_search.rule", "compose.ast-search-enclosing"], ["ast-search-enclosing"]],
   [["read.ast-view", "edit.scope-anchors"], ["read-ast-boundary"]],
@@ -474,32 +464,7 @@ const groups: [string[], string[]][] = [
   [["debug.backend-vscode-refusal", "debug.backend-native"], ["debug-backend-fallback"]],
   // Rust has a separate no-build route; the TypeScript route does not prove Cargo safety.
   [["read.rust-diagnostics-no-build"], ["rust-diagnostics-no-build"]],
-  [
-    // lsp-read uses a stable TypeScript index. lsp-query-partial tests a stale candidate in real Pi.
-    ["lsp.symbols", "lsp.references", "lsp.graph", "lsp.diagnostics", "read.diagnostics-view"],
-    ["lsp-read"],
-  ],
-  [
-    [
-      "lsp.rename",
-      "lsp.rename-cross-file",
-      "lsp.rename-keeps-unrelated-names",
-      // Refusals must be actionable INVALID_REQUEST results, not plugin crashes.
-      "lsp.rename-refusal-recovery",
-      "lsp.rename-selector-refusal",
-      "compose.symbol-read-rename",
-    ],
-    ["lsp-rename"],
-  ],
-  // Declaration/calls selectors compare fixture-relative file paths, preserving symbol fragments.
-  // The quiet paid case checks nested calls. The real-Pi rename window tests cover layout drift,
-  // changes to overload binding, and bounded recovery from clangd refusals within one replace call.
-  // They also check that exhausted recovery reports SOURCE_CHANGED with no edit applied.
-  [["lsp.overload-selectors", "compose.symbol-overload-rename"], ["lsp-overload-rename"]],
-  [
-    ["lsp.script-call-graph", "compose.lsp-caller-id", "lsp.script-line-text"],
-    ["lsp-calls-script-value"],
-  ],
+  [["lsp.diagnostics", "read.diagnostics-view"], ["lsp-read"]],
   // The PDF route covers ordinary and recoverable documents; terminal silence is a separate check.
   [["read.image", "read.pdf"], ["read-media"]],
   [["compose.codemode-image-value"], ["codemode-image-value"]],

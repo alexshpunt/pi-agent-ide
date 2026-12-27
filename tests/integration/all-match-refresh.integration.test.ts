@@ -42,61 +42,6 @@ async function run(cwd: string, name: string, tools: string[], steps: Step[]) {
   }).run("Use an all-match anchor after the file changed.");
 }
 
-test("references found from a Search match stay usable as an all-match anchor after another edit", async () => {
-  await withTempWorkspace(async (cwd) => {
-    const source = [
-      "// header",
-      "inline float dot(float a, float b);",
-      "inline float dot(float a, float b) { return a * b; }",
-      "float first() { return dot(1, 2); }",
-      "float second() { return dot(3, 4) + dot(5, 6); }",
-      "int main() { return static_cast<int>(first() + second()); }",
-      "",
-    ].join("\n");
-    await writeFile(path.join(cwd, "main.cpp"), source);
-    const result = await run(
-      cwd,
-      "all-match-lsp-scope-refresh",
-      ["read", "search", "lsp_search", "replace"],
-      [
-        // clangd answers symbol searches from an index it fills after parsing the opened file.
-        { id: "warm", name: "lsp_search", arguments: { calls: "main.cpp#first" } },
-        {
-          id: "declaration",
-          name: "search",
-          arguments: { path: "main.cpp", query: "inline float dot(float a, float b);" },
-        },
-        {
-          id: "references",
-          name: "lsp_search",
-          arguments: {
-            query: "dot",
-            path: "$issued-searchmatch:declaration:1",
-            references: true,
-          },
-        },
-        // Another edit elsewhere in the file: the declaration scope moves down one line.
-        {
-          id: "elsewhere",
-          name: "replace",
-          arguments: { path: "main.cpp", at: "// header", text: "// header\n// added" },
-        },
-        {
-          id: "rename",
-          name: "replace",
-          arguments: { path: "$issued-searchallmatch:references", text: "dot_product" },
-        },
-      ],
-    );
-    for (const id of ["warm", "declaration", "references", "elsewhere", "rename"]) {
-      expect(getToolExecution(result, id).isError, getToolResultText(result, id)).toBe(false);
-    }
-    expect(await readFile(path.join(cwd, "main.cpp"), "utf8")).toBe(
-      source.replace("// header", "// header\n// added").replaceAll("dot(", "dot_product("),
-    );
-  });
-}, 180_000);
-
 test("a limited Search result cannot authorize an all-match edit", async () => {
   await withTempWorkspace(async (cwd) => {
     const source = "const value = 1;\nconst other = value + value;\n";

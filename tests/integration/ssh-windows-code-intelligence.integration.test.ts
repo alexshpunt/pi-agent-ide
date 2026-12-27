@@ -13,7 +13,7 @@ import {
 import { forceStandaloneIntegrationFile } from "#integration/support/pi-runtime/standalone.ts";
 import { selectedDirections, startTargetFixture } from "#integration/support/ssh-target-fixture.ts";
 import { remoteLocation } from "#src/backend/identity.ts";
-import { formatCodeViewReference } from "#src/code-view/reference.ts";
+import { enableNativeCodemode } from "#integration/support/pi-runtime/fixtures.ts";
 
 afterAll(forceStandaloneIntegrationFile());
 
@@ -33,7 +33,6 @@ test.skipIf(
     const cwd = await mkdtemp(path.join(base, "workspace-"));
     const project = "Project with spaces";
     const file = "greeting #1.ts";
-    const root = remoteLocation("fixture", fixture.canonical(project), "windows").source;
     const note = remoteLocation(
       "fixture",
       fixture.canonical(`${project}/${file}`),
@@ -45,9 +44,6 @@ test.skipIf(
       fixture.canonical(`${missingProject}/missing.lpt1286`),
       "windows",
     ).source;
-    const declaration = formatCodeViewReference("graph", note, ["helloOwner"]).slice(
-      "graph:".length,
-    );
     const code = [
       "export function helloOwner(): number {",
       '  const value = "café";',
@@ -107,28 +103,25 @@ test.skipIf(
           disabled: ["ide.formatter", "ide.lint", "ide.debugger", "ide.terminal"],
         }),
       );
+      await enableNativeCodemode(cwd);
       const run = await new PiIntegrationTest({
         testName: "ssh-windows-code-intelligence",
         artifactsDir: testArtifactsDir(import.meta.filename, path.resolve(".tmp/test-runs")),
         cwd,
         rawMode: false,
         isolateUserResources: true,
-        extensions: [path.resolve("src/pi-agent-ide.ts")],
-        tools: ["lsp_search", "diagnostics", "read", "ast_search", "outline"],
+        extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
+        tools: ["codemode", "lsp", "diagnostics", "read", "ast_search", "outline"],
         timeoutMs: 240_000,
         conversation: [
           assistantMessage([
             toolCall({
               id: "symbols",
-              name: "lsp_search",
-              arguments: { path: root, query: "helloOwner" },
-            }),
-          ]),
-          assistantMessage([
-            toolCall({
-              id: "declaration",
-              name: "lsp_search",
-              arguments: { declaration },
+              name: "codemode",
+              arguments: {
+                code: `const symbols = await lsp("textDocument/documentSymbol", { textDocument: { uri: ${JSON.stringify(note)} } });
+text(symbols.map(({ name }) => name).join(" "));`,
+              },
             }),
           ]),
           ...["start-diagnostics", "wait-diagnostics", "diagnostics"].map((id) =>
@@ -164,7 +157,6 @@ test.skipIf(
       }).run("Inspect the Windows project's types, diagnostics and structure.");
       for (const id of [
         "symbols",
-        "declaration",
         "diagnostics",
         "diagnostic-view",
         "structural",
@@ -172,10 +164,7 @@ test.skipIf(
         "outline",
       ])
         expect(getToolExecution(run, id).isError, getToolResultText(run, id)).toBe(false);
-      expect(getToolResultText(run, "symbols")).toContain(note);
-      expect(getToolResultText(run, "declaration")).toContain(
-        "export function helloOwner(): number",
-      );
+      expect(getToolResultText(run, "symbols")).toContain("helloOwner");
       expect(getToolResultText(run, "diagnostics")).toContain("2322");
       expect(getToolResultText(run, "diagnostic-view")).toContain("2322");
       expect(getToolResultText(run, "structural")).toContain("console.log(value)");

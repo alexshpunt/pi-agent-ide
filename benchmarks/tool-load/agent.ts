@@ -63,7 +63,7 @@ const TOOLS = [
   "move",
   "write",
   "ast_search",
-  "lsp_search",
+  "lsp",
   "codemode",
 ];
 

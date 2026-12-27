@@ -75,7 +75,6 @@ function cycleSteps(spec: LanguageSpec, files: AgentFiles, cycle: number): Step[
   const base = 1 + ((cycle * 7919 + agentNumber * 131) % (files.unitCount - 48));
   const unit = base;
   const insertAfter = base + 10;
-  const symbolUnit = base + 20;
   const codemodeUnit = base + 30;
   const detached = (cycle + agentNumber) % DETACHED_COUNT;
   const copied = (detached + 1) % DETACHED_COUNT;
@@ -164,20 +163,28 @@ function cycleSteps(spec: LanguageSpec, files: AgentFiles, cycle: number): Step[
       (result) => expectAll(result, ["Saved file"]),
     ),
     step(
-      "move-symbol-out",
-      "codemode",
+      "move-function-out",
+      "move",
       {
-        code: `const declaration = await tools.lsp_search({declaration:${JSON.stringify(file + "#" + detachedName(agent, detached))}}); const moved = await tools.move({path:declaration, target:${JSON.stringify(scratch)}, targetStart:"end"}); if (!moved) throw Error("Declaration move failed"); text("declaration moved");`,
+        path: file,
+        from: detachedMarker(spec, agent, detached),
+        through: detachedEnd(spec, agent, detached),
+        target: scratch,
+        targetAfter: "end",
       },
-      (result) => expectAll(result, ["declaration moved"]),
+      (result) => expectAll(result, ["Moved selected text"]),
     ),
     step(
-      "move-symbol-back",
-      "codemode",
+      "move-function-back",
+      "move",
       {
-        code: `const declaration = await tools.lsp_search({declaration:${JSON.stringify(scratch + "#" + detachedName(agent, detached))}}); const moved = await tools.move({path:declaration, target:${JSON.stringify(file)}, targetStart:${JSON.stringify(detachedMarker(spec, agent, detached))}}); if (!moved) throw Error("Declaration move failed"); text("declaration moved");`,
+        path: scratch,
+        from: detachedMarker(spec, agent, detached),
+        through: detachedEnd(spec, agent, detached),
+        target: file,
+        targetAfter: "end",
       },
-      (result) => expectAll(result, ["declaration moved"]),
+      (result) => expectAll(result, ["Moved selected text"]),
     ),
     step(
       "copy-text",
@@ -197,22 +204,13 @@ function cycleSteps(spec: LanguageSpec, files: AgentFiles, cycle: number): Step[
       { pattern: `${name}($A)`, path: file, language: spec.astLanguage, limit: 10 },
       (result) => expectAll(result, [":1:match"]) ?? expectNone(result, [":2:match"]),
     ),
-    step("lsp-symbol", "lsp_search", { query: name, path: file }, (result) =>
-      expectAll(result, [`definition ${name}`]),
-    ),
-    step("lsp-declaration", "lsp_search", { declaration: `${file}#${name}` }, (result) =>
-      expectAll(result, [`declaration ${file}#${name}`, stepLine]),
-    ),
-    step("lsp-calls", "lsp_search", { calls: `${file}#${name}` }, (result) =>
-      expectAll(result, [`## graph: ${name}`, "Incoming calls: 1"]),
-    ),
     step(
-      "replace-symbol",
+      "lsp-symbols",
       "codemode",
       {
-        code: `const declaration = await tools.lsp_search({declaration:${JSON.stringify(file + "#" + unitName(agent, symbolUnit))}}); const edited = await tools.replace({path:declaration, text:${JSON.stringify(functionText(spec, agent, symbolUnit, cycle))}}); if (!edited) throw Error("Declaration edit failed"); text("declaration edited");`,
+        code: `const symbols = await tools.lsp({ method: "textDocument/documentSymbol", params: { textDocument: { uri: ${JSON.stringify(file)} } } }); text(symbols.map((symbol) => symbol.name).join("\\n"));`,
       },
-      (result) => expectAll(result, ["declaration edited"]),
+      (result) => expectAll(result, [name]),
     ),
     step(
       "codemode-batch",
@@ -231,15 +229,7 @@ function cycleSteps(spec: LanguageSpec, files: AgentFiles, cycle: number): Step[
 }
 
 /** The function of a unit without its marker lines, as a symbol replacement. */
-function functionText(spec: LanguageSpec, agent: string, index: number, variant: number): string {
-  const lines = spec.unitFunction(agent, index, variant).trimEnd().split("\n");
-  return lines.slice(1, -1).join("\n");
-}
 
-/**
- * Codemode reuses a returned anchor: read lines with anchors, replace one by its anchor, then
- * search, ast_search and read diagnostics in parallel and check every result in the script.
- */
 function codemodeBatch(
   spec: LanguageSpec,
   files: AgentFiles,

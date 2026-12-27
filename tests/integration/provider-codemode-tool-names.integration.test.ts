@@ -8,12 +8,10 @@ import { testArtifactsDir } from "pi-coding-agent-test";
 import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
 import { piRuntime } from "#capabilities/inventory.ts";
 import { runProcess } from "#capabilities/sandbox.ts";
-import { codemodeToolNameMappings } from "#src/composite/codemode-tool-names.ts";
 
 interface WireTool {
   name?: string;
-  description?: string;
-  function?: { name: string; description: string };
+  function?: { name: string };
 }
 interface WireRequest {
   tools: WireTool[];
@@ -30,13 +28,13 @@ text({ before, after, probe });
 `;
 
 // Replace only the external service: real serializers, request hooks and native Codemode run
-// inside Pi. The completions fixture simulates a provider normalizing names before our hook.
+// inside Pi.
 test.each([
   { id: "oauth", api: "anthropic-messages", oauth: true },
   { id: "api-key", api: "anthropic-messages", oauth: false },
-  { id: "completions-renamed", api: "openai-completions", oauth: false },
+  { id: "completions", api: "openai-completions", oauth: false },
 ])(
-  "$id keeps provider names and native script names distinct",
+  "$id sends only the Codemode declaration and scripts use the native tool names",
   async ({ id, api, oauth }) => {
     await withTempWorkspace(async (cwd) => {
       const agentDir = path.join(cwd, "agent");
@@ -190,8 +188,6 @@ test.each([
             "--no-themes",
             "--no-mcp",
             "-e",
-            path.resolve("tests/integration/fixtures/renamed-completions-tools.ts"),
-            "-e",
             path.resolve("src/pi-agent-ide.ts"),
             "-e",
             "builtin:codemode",
@@ -226,33 +222,8 @@ test.each([
         expect(result.timedOut).toBe(false);
         expect(result.code, result.stderr || result.stdout).toBe(0);
         expect(requests).toHaveLength(2);
-        const names = new Set(["read", "bash", "write", "replace"]);
-        const expected =
-          oauth || api === "openai-completions"
-            ? [
-                ...["read", "bash", "write"].map((canonical) => ({
-                  displayed: oauth
-                    ? canonical[0]?.toUpperCase() + canonical.slice(1)
-                    : canonical.toUpperCase(),
-                  canonical,
-                })),
-              ]
-            : [];
-        for (const request of requests) {
-          const mappings = codemodeToolNameMappings(request, names);
-          expect(mappings.sort((a, b) => a.canonical.localeCompare(b.canonical))).toEqual(
-            [...expected].sort((a, b) => a.canonical.localeCompare(b.canonical)),
-          );
-          const description = requiredValue(
-            request.tools
-              .map((tool) => tool.function ?? tool)
-              .find((tool) => tool.name === "codemode"),
-          ).description;
-          for (const { displayed, canonical } of expected) {
-            expect(description).toContain(displayed);
-            expect(description).toContain(`tools.${canonical}`);
-          }
-        }
+        for (const request of requests)
+          expect(request.tools.map((tool) => (tool.function ?? tool).name)).toEqual(["codemode"]);
         const events = result.stdout
           .split("\n")
           .filter((line) => line.startsWith("{"))

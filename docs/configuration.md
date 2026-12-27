@@ -272,7 +272,7 @@ These options can start Cargo compilation during workspace loading, not just aft
 
 Use the global tool configuration directory for a machine-wide opt-in instead. Restart Pi or use `/reload` after changing either file. Remove the overrides to restore the safe defaults. See [rust-analyzer configuration](https://rust-analyzer.github.io/book/configuration.html) for its individual check options.
 
-Memory: on a large workspace (herdr-app, about 5.4 GiB per server) no further rust-analyzer option gave a large saving with identical answers, so the built-in entry adds none. `lru.capacity` and `numThreads` did not change memory. `cachePriming.enable: false` saves about 0.5 GiB per server with the same answers, but the first `lsp_search` result comes about 10 seconds later; add it to a custom entry only when memory matters more than that delay. `cargo.noDeps: true` cuts a server to under 1 GiB but makes rust-analyzer report false type errors and lose cross-crate references, so do not use it for diagnostics. The language server memory limits below bound the total instead.
+Memory: on a large workspace (herdr-app, about 5.4 GiB per server) no further rust-analyzer option gave a large saving with identical answers, so the built-in entry adds none. `lru.capacity` and `numThreads` did not change memory. `cachePriming.enable: false` saves about 0.5 GiB per server with the same answers, but the first symbol search result comes about 10 seconds later; add it to a custom entry only when memory matters more than that delay. `cargo.noDeps: true` cuts a server to under 1 GiB but makes rust-analyzer report false type errors and lose cross-crate references, so do not use it for diagnostics. The language server memory limits below bound the total instead.
 
 ### Language server memory limits
 
@@ -287,7 +287,7 @@ Language servers can hold gigabytes each, and the Pi sessions of one machine sha
 | `lsp.low-memory-threshold`        | `3`     | Gigabytes of available system memory below which idle language servers stop, least recently used first. `0` turns it off.                                                   |
 | `lsp.restart-above-memory`        | `8`     | Gigabytes of resident memory, including child processes, above which a language server is stopped and started again by the next request. `0` turns it off.                  |
 
-A TypeScript server counts as in use for `lsp.idle-timeout` after its last request. While in use it does not stop for low memory: it starts quickly, so agents that pause between two edits would otherwise make it load its project again and again. When every slot holds a server in use, an edit in one more project is not checked and does not wait: instead of diagnostics, the agent gets a message that names the setting and the projects that hold the slots. `lsp_search` and rename instead stop the least recently used server that no request is using, or wait like rust-analyzer does. Raise the limit if edits often report it; each TypeScript server of a large project can hold over 1 GB.
+A TypeScript server counts as in use for `lsp.idle-timeout` after its last request. While in use it does not stop for low memory: it starts quickly, so agents that pause between two edits would otherwise make it load its project again and again. When every slot holds a server in use, an edit in one more project is not checked and does not wait: instead of diagnostics, the agent gets a message that names the setting and the projects that hold the slots. An `lsp` request instead stops the least recently used server that no request is using, or waits like rust-analyzer does. Raise the limit if edits often report it; each TypeScript server of a large project can hold over 1 GB.
 
 Each server project is a separate rust-analyzer. When a third project needs one, the host stops the least recently used server that no request is using; the stopped project starts again with its next request. If every server is busy, the request waits up to 10 seconds for one to free up and tells the agent that it waited; after that it fails with a message that names the busy projects. A server that the host stopped because it exceeded the memory limit, or that was stopped to stay within the limits, is reported in the result of the request that starts it again.
 
@@ -510,13 +510,13 @@ Use **Diff presentation** in the Agent IDE settings UI to choose Full, Compact, 
 
 ### Code intelligence and feedback
 
-| ID              | Contribution                                     |
-| --------------- | ------------------------------------------------ |
-| `ide.ast`       | AST scopes, outlines, and structural search      |
-| `ide.formatter` | Formatter toolchain integration                  |
-| `ide.lint`      | Lint toolchain integration                       |
-| `ide.changes`   | Git changes, staging, and undo support           |
-| `ide.lsp`       | `lsp_search`, diagnostics, and compiler feedback |
+| ID              | Contribution                                |
+| --------------- | ------------------------------------------- |
+| `ide.ast`       | AST scopes, outlines, and structural search |
+| `ide.formatter` | Formatter toolchain integration             |
+| `ide.lint`      | Lint toolchain integration                  |
+| `ide.changes`   | Git changes, staging, and undo support      |
+| `ide.lsp`       | `lsp`, diagnostics, and compiler feedback   |
 
 ## Dependency examples
 

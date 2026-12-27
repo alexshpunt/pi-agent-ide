@@ -31,7 +31,7 @@ test.each([true, false])(
         artifactsDir: testArtifactsDir(import.meta.filename),
         cwd,
         extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-        tools: ["codemode", "read", "write", "lsp_search"],
+        tools: ["codemode", "read", "write", "lsp"],
         timeoutMs: 120_000,
         conversation: [
           assistantMessage(
@@ -44,7 +44,7 @@ test.each([true, false])(
 const file = await tools.read({path: "source.ts"});
 if(typeof file?.text!=="string"||!file.text.includes("Example")) throw Error(JSON.stringify(file));
 let available = false;
-try { const symbol=await tools.lsp_search({declaration:"source.ts#Example"}); available=symbol?.matches?.[0]?.text.includes("Example") === true; } catch {}
+try { const symbols=await lsp("textDocument/documentSymbol",{textDocument:{uri:"source.ts"}}); available=symbols.some(({name})=>name==="Example"); } catch {}
 if (available !== ${!disabled}) throw new Error("Wrong LSP module state");
 `,
                 },

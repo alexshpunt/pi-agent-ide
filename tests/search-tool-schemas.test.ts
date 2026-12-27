@@ -2,12 +2,9 @@ import { expect, test } from "vitest";
 import { Type } from "typebox";
 import { resultInputSchema } from "pi-agent-resource";
 import { astSearchSchema } from "#src/plugins/pi-agent-ide-ast/src/tool-ast-search.ts";
-import { lspSearchSchema } from "#src/plugins/pi-agent-ide-lsp/src/tool-lsp-search.ts";
 
-test.each([
-  ["ast_search", astSearchSchema],
-  ["lsp_search", lspSearchSchema],
-])("%s serializes an optional result-input path without compositor metadata", (_, schema) => {
+test("ast_search serializes an optional result-input path without compositor metadata", () => {
+  const schema = astSearchSchema;
   expect(Type.IsOptional(schema.properties.path)).toBe(true);
   const { description: _description, ...path } = JSON.parse(
     JSON.stringify(schema.properties.path),

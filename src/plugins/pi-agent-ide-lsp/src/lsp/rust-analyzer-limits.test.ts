@@ -5,12 +5,11 @@ import path from "node:path";
 import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { LspClient } from "./client.ts";
-import { withLspDocuments } from "./document-leases.ts";
 import { LspManager } from "./manager.ts";
 import { LspServerRegistry } from "./registry.ts";
 import { defaultLspServerLimits, type LspServerLimits } from "./server-limits.ts";
 import { LspSharedServers } from "./shared-servers.ts";
-import { searchSymbols } from "./symbol-search.ts";
+import { LspRequests } from "#src/lsp-request.ts";
 
 // The sessions here run as a Pi reloaded from a version without holds does: its copy of the
 // constants module lacks their names. The hosts are started from disk and have them. A stale module
@@ -194,10 +193,13 @@ async function oneSlotSearches() {
     maxInstances: { "rust-analyzer": 1 },
   };
   const owner = manager(path.join(base, "a"), limits, undefined, "typescript");
-  const search = (directory: "a" | "b") =>
-    withLspDocuments(() =>
-      searchSymbols("label", path.join(base, directory), 10, undefined, { path: "note.ts" }, owner),
-    );
+  const requests = new LspRequests(async () => owner);
+  const search = async (directory: "a" | "b") => {
+    const request = { method: "workspace/symbol", params: { query: "label" } };
+    const found = await requests.send(request, path.join(base, directory));
+    assert(Array.isArray(found));
+    return found.length;
+  };
   // Runs a search as its own operation even when started from inside another one.
   const outside = AsyncLocalStorage.snapshot();
   return { base, owner, search, separately: () => outside(search, "b") };
@@ -216,8 +218,8 @@ test("a search keeps its server when another search asks for the only slot", asy
     return client;
   });
 
-  expect((await search("a")).hits.length).toBeGreaterThan(0);
-  expect((await other)?.hits.length).toBeGreaterThan(0);
+  expect(await search("a")).toBeGreaterThan(0);
+  expect(await other).toBeGreaterThan(0);
 });
 
 test("a search keeps its server when another search asks for the slot while it starts", async () => {
@@ -237,8 +239,8 @@ test("a search keeps its server when another search asks for the slot while it s
     return stream;
   });
 
-  expect((await search("a")).hits.length).toBeGreaterThan(0);
-  expect((await other)?.hits.length).toBeGreaterThan(0);
+  expect(await search("a")).toBeGreaterThan(0);
+  expect(await other).toBeGreaterThan(0);
 });
 
 test("a search starts its server again when it stopped before the search could hold it", async () => {
@@ -251,11 +253,11 @@ test("a search starts its server again when it stopped before the search could h
     signal,
   ) {
     // The other search takes the slot before this one holds its server.
-    other = (await separately()).hits.length;
+    other = await separately();
     return hold.call(this, signal);
   });
 
-  expect((await search("a")).hits.length).toBeGreaterThan(0);
+  expect(await search("a")).toBeGreaterThan(0);
   expect(other).toBeGreaterThan(0);
 });
 
@@ -274,7 +276,7 @@ test("a search goes on when a connected host gives no hold", async () => {
     return Promise.reject(new Error("No hold"));
   });
 
-  expect((await search("a")).hits.length).toBeGreaterThan(0);
+  expect(await search("a")).toBeGreaterThan(0);
   expect(refused).toBe(1);
 }, 30_000);
 

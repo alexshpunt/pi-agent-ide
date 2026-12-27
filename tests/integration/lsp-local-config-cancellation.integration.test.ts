@@ -10,6 +10,7 @@ import {
   text,
   toolCall,
 } from "#integration/support/pi-runtime/native-pi-coding-agent-test.ts";
+import { enableNativeCodemode } from "#integration/support/pi-runtime/fixtures.ts";
 import { forceStandaloneIntegrationFile } from "#integration/support/pi-runtime/standalone.ts";
 
 const restore = forceStandaloneIntegrationFile();
@@ -29,6 +30,7 @@ test("loaded local config cancellation preserves its reason and ordinary symbols
         disabled: ["ide.ast", "ide.formatter", "ide.lint", "ide.debugger"],
       }),
     );
+    await enableNativeCodemode(cwd);
     const run = await new PiIntegrationTest({
       testName: "local-lsp-config-cancellation",
       artifactsDir: testArtifactsDir(import.meta.filename, path.resolve(".tmp/test-runs")),
@@ -37,15 +39,18 @@ test("loaded local config cancellation preserves its reason and ordinary symbols
       isolateUserResources: true,
       extensions: [
         path.resolve("src/pi-agent-ide.ts"),
+        "builtin:codemode",
         path.resolve("tests/integration/fixtures/lsp-local-config-live.ts"),
       ],
-      tools: ["lsp_search"],
+      tools: ["codemode", "lsp"],
       conversation: [
         assistantMessage([
           toolCall({
             id: "retry-symbols",
-            name: "lsp_search",
-            arguments: { query: "label", path: cwd, include: "*.ts" },
+            name: "codemode",
+            arguments: {
+              code: 'text(await lsp("textDocument/documentSymbol", { textDocument: { uri: "note.ts" } }));',
+            },
           }),
         ]),
         assistantMessage([text("The owned local registry recovered.")]),
@@ -69,7 +74,7 @@ test("loaded local config cancellation preserves its reason and ordinary symbols
       getToolExecution(run, "retry-symbols").isError,
       getToolResultText(run, "retry-symbols"),
     ).toBe(false);
-    expect(getToolResultText(run, "retry-symbols")).toMatch(/note\.ts:1:7[^\n]*\blabel\b/u);
+    expect(getToolResultText(run, "retry-symbols")).toContain("label");
     expect(run.tuiRenderedOutput).toContain("label");
   } finally {
     await rm(cwd, { recursive: true, force: true });

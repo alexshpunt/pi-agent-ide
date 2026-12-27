@@ -284,13 +284,6 @@ function fixturePath(value: string, cwd = "."): string {
   return prefix + path.posix.relative("/workspace/fixture", resolved);
 }
 
-/** Normalize only the file part: overload signatures and symbol fragments remain exact. */
-function fixtureSelector(value: string): string {
-  const fragment = value.indexOf("#");
-  return fragment < 0
-    ? fixturePath(value)
-    : fixturePath(value.slice(0, fragment)) + value.slice(fragment);
-}
 function debugProgram(args: Record<string, unknown>): unknown {
   return typeof args.program === "string"
     ? fixturePath(args.program, typeof args.cwd === "string" ? fixturePath(args.cwd) : ".")
@@ -861,14 +854,6 @@ export function validateRoute(
     tool = toolSemantics(tool);
     // Defaults describe execution semantics; they never rewrite retained call evidence.
     const normalized = { ...actual };
-    if (tool === "lsp_search") {
-      expected = { ...expected };
-      for (const field of ["declaration", "calls"]) {
-        if (typeof expected[field] === "string") expected[field] = fixtureSelector(expected[field]);
-        if (typeof normalized[field] === "string")
-          normalized[field] = fixtureSelector(normalized[field]);
-      }
-    }
     if (tool === "debug" && typeof expected.program === "string") {
       // A relative program is launched from this call's cwd, not necessarily the fixture root.
       expected = { ...expected, program: debugProgram(expected) };
@@ -894,7 +879,7 @@ export function validateRoute(
     }
     // Search roots form an unordered collection. Transfer source/target arrays remain paired.
     if (
-      ["search", "file_search", "ast_search", "lsp_search"].includes(tool) &&
+      ["search", "file_search", "ast_search"].includes(tool) &&
       Array.isArray(expected.path) &&
       Array.isArray(normalized.path)
     ) {

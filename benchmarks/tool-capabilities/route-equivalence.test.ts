@@ -508,66 +508,6 @@ async function outputPasses(id: string, text: string): Promise<boolean> {
   }
 }
 for (const mode of ["direct", "codemode"]) {
-  void test(`LSP selector file paths are equivalent without changing symbol fragments (${mode})`, () => {
-    const selectors: [string, string, string][] = [
-      ["read-symbol-delete", "declaration", "task.ts#doomed"],
-      ["rust-diagnostics-no-build", "declaration", "src/main.rs#main"],
-      ["lsp-read", "declaration", "task.ts#count"],
-      ["lsp-read", "calls", "task.ts#count"],
-      ["lsp-read", "calls", "task.ts"],
-      ["lsp-rename", "declaration", "task.ts#count"],
-      ["lsp-overload-rename", "declaration", "main.cpp#clamp"],
-      ["lsp-overload-rename", "declaration", "main.cpp#clamp(const Vec&, float, float)"],
-      ["lsp-calls-script-value", "calls", "task.ts#save"],
-    ];
-    for (const [id, field, selector] of selectors) {
-      const matching = steps(id).filter((step) => step.args?.[field] !== undefined);
-      const selected = matching.find((step) => {
-        const expected = step.args?.[field];
-        return expected instanceof RegExp ? expected.test(selector) : expected === selector;
-      });
-      assert.ok(selected, `${id}: ${selector}`);
-      const route = [{ tool: "lsp_search", args: selected.args }];
-      for (const prefix of ["", "./", "/workspace/fixture/", "file:///workspace/fixture/"]) {
-        const args = { [field]: prefix + selector };
-        assert.ok(
-          check(route, [{ tool: "lsp_search", args }], mode),
-          `${id}: ${prefix}${selector}`,
-        );
-        assert.ok(
-          !check(
-            route,
-            [{ tool: "lsp_search", args: { [field]: `/workspace/other/${selector}` } }],
-            mode,
-          ),
-        );
-      }
-      if (!(selected.args?.[field] instanceof RegExp) || selector.includes("(const Vec")) {
-        assert.ok(
-          !check(
-            route,
-            [{ tool: "lsp_search", args: { [field]: selector.replace(/#[\s\S]*/, "#other") } }],
-            mode,
-          ),
-        );
-      }
-    }
-    const overload = steps("lsp-overload-rename")[1];
-    assert.ok(overload);
-    assert.ok(
-      !check(
-        [{ tool: "lsp_search", args: overload.args }],
-        [
-          {
-            tool: "lsp_search",
-            args: { declaration: "/workspace/fixture/main.cpp#clamp(int, int, int)" },
-          },
-        ],
-        mode,
-      ),
-    );
-  });
-
   void test(`changes Read accepts the issued Replace result and retains Git provenance (${mode})`, () => {
     const route = steps("git-stage-unstage-undo").map(({ tool, args, reuse, after }) => ({
       tool,
@@ -1212,97 +1152,7 @@ void test("Search :line replacement keeps the line only with its sent separator,
     );
   }
 });
-void test("the nested TypeScript workspace route requires declaration and reference roles", () => {
-  const route = steps("lsp-typescript-projects");
-  const theme: Call = {
-    tool: "lsp_search",
-    args: { query: "initTheme", path: "frontend/src" },
-    value: {
-      complete: true,
-      matches: [
-        { path: "frontend/src/composables/useTheme.ts", text: "initTheme", role: "definition" },
-      ],
-    },
-  };
-  const uses = {
-    path: "frontend/src/App.ts",
-    text: "useRoleLabel",
-    role: "reference",
-  };
-  const definition = {
-    path: "frontend/src/composables/useRoleLabel.ts",
-    text: "useRoleLabel",
-    role: "definition",
-  };
-  const role: Call = {
-    tool: "lsp_search",
-    args: { query: "useRoleLabel", path: "frontend/src" },
-  };
-  for (const mode of ["direct", "codemode"]) {
-    const roleResult = (matches: Record<string, string>[]): Call => ({
-      ...role,
-      value:
-        mode === "direct" ? { data: { matches, complete: true } } : { matches, complete: true },
-    });
-    assert.ok(check(route, [theme, roleResult([uses, uses, definition])], mode));
-    assert.ok(!check(route, [theme, roleResult([uses, uses])], mode));
-    assert.ok(
-      !check(route, [theme, roleResult([uses, { ...uses, role: "definition" }, definition])], mode),
-    );
-  }
-});
-
 for (const mode of ["direct", "codemode"]) {
-  void test(`lsp-read accepts a recovered references call after independent operations in ${mode}`, () => {
-    const route = steps("lsp-read");
-    const query: Call = {
-      tool: "lsp_search",
-      args: { path: "task.ts", query: "count" },
-      text: `<uuid>${uuid}</uuid>\ncount`,
-      value: { id: result },
-    };
-    const references: Call = {
-      tool: "lsp_search",
-      args: { path: result, query: "count", references: true },
-      text: "count",
-    };
-    const independent: Call[] = [
-      { tool: "lsp_search", args: { declaration: "task.ts#count" }, text: "3" },
-      { tool: "lsp_search", args: { calls: "task.ts#count" }, text: "References" },
-      {
-        tool: "diagnostics",
-        args: { path: "problem.ts" },
-        text: "typescript-language-server:2322",
-      },
-      {
-        tool: "read",
-        args: { path: "problem.ts", views: ["diagnostics"] },
-        text: "typescript-language-server:2322",
-      },
-    ];
-    const recovered = [query, { ...references, error: true }, ...independent, references];
-    assert.ok(check(route, recovered, mode));
-    assert.ok(check(route, [...independent.toReversed(), query, references], mode));
-    for (const call of [query, references, ...independent]) {
-      assert.ok(
-        !check(
-          route,
-          recovered.filter((entry) => entry !== call),
-          mode,
-        ),
-        call.tool,
-      );
-    }
-    assert.ok(!check(route, [references, ...independent, query], mode));
-    assert.ok(
-      !check(
-        route,
-        [query, ...independent, { ...references, args: { ...references.args, path: "task.ts" } }],
-        mode,
-      ),
-    );
-  });
-
   void test(`independent requirements need distinct successful executions in ${mode}`, () => {
     const repeated: RouteStep[] = [{ tool: "read" }, { tool: "read" }];
     const read: Call = { tool: "read", args: { path: "task.txt" } };
@@ -1363,7 +1213,6 @@ void test("the free gate rejects invalid or forward explicit dependencies", () =
 
 const deferredCalls = [
   { tool: "ast_search", args: { path: "task.ts", pattern: "probe($ARG)" }, text: "probe(1)" },
-  { tool: "lsp_search", args: { query: "probe" }, text: "task.ts#probe" },
   { tool: "diff", args: { before: "task.ts", after: "task.ts" }, value: "" },
   { tool: "replace", args: { path: "task.txt", at: "OLD", text: "NEW" } },
   { tool: "undo", args: { file: "task.txt", change: "last" } },
@@ -1371,8 +1220,8 @@ const deferredCalls = [
 ] as const satisfies readonly Call[];
 const discoveryCall: Call = {
   tool: "tool_search",
-  args: { query: "ast_search lsp_search diff undo" },
-  details: { loaded: ["ast_search", "lsp_search", "diff", "undo"] },
+  args: { query: "ast_search diff undo" },
+  details: { loaded: ["ast_search", "diff", "undo"] },
 };
 
 void test("deferred navigation in Codemode needs only the actual calls, without discovery", () => {
@@ -1434,17 +1283,17 @@ for (const mode of ["direct", "codemode"]) {
     }
     assert.ok(
       !checkCalls([
-        ...deferredCalls.slice(0, 5),
-        { ...deferredCalls[5], text: "keep\nNEW\nlast\n" },
+        ...deferredCalls.slice(0, 4),
+        { ...deferredCalls[4], text: "keep\nNEW\nlast\n" },
       ]),
     );
     if (mode === "codemode") {
       for (const value of [null, "changed", {}]) {
         assert.ok(
           !checkCalls([
-            ...deferredCalls.slice(0, 2),
-            { ...deferredCalls[2], value },
-            ...deferredCalls.slice(3),
+            ...deferredCalls.slice(0, 1),
+            { ...deferredCalls[1], value },
+            ...deferredCalls.slice(2),
           ]),
         );
       }

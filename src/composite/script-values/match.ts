@@ -1,7 +1,7 @@
 import path from "node:path";
 
 /**
- * The match type that search, ast_search and lsp_search values share. One definition keeps their
+ * The match type that search and ast_search values share. One definition keeps their
  * values compatible and lets each tool's value module change independently.
  */
 export interface ScriptMatch {

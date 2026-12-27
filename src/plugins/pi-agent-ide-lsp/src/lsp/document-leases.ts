@@ -1,13 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { KeptDocument, LspClient, ServerHold } from "./client.ts";
-import { canKeep } from "./kept-documents.ts";
 import { hasTypeScriptProjectQueries } from "./project.ts";
 
 /**
- * How long the documents of a cut search stay open. A repeated call usually follows within seconds
- * of the answer, and the largest cold project load measured took 75 s. Longer would only keep a
- * server from idling and from being stopped under memory pressure.
+ * How long the documents of a request stay open. The next one usually follows within seconds of
+ * the answer. Longer would only keep a server from idling and from being stopped under memory
+ * pressure.
  */
 export const KEPT_DOCUMENTS_MS = 90_000;
 /** Kept files read at once while bringing them up to date. */
@@ -17,7 +16,7 @@ const REFRESH_BATCH = 16;
 interface OperationScope {
   readonly documents: Map<LspClient, Map<string, KeptDocument>>;
   readonly holds: { readonly client: LspClient; readonly hold: ServerHold }[];
-  /** Bringing the documents a cut search kept up to date, once per client. */
+  /** Bringing the documents an earlier request kept up to date, once per client. */
   readonly refreshed: Map<LspClient, Promise<void>>;
   keepDocuments: boolean;
   finished: boolean;
@@ -27,9 +26,9 @@ const operation = new AsyncLocalStorage<OperationScope>();
 
 /**
  * Run one language-server operation. Documents opened during it stay open until it finishes,
- * then close unless another operation still uses them, or a later one should continue a cut
- * search (see keepDocumentsForRepeat). Shared servers it uses are not stopped for another
- * session until it finishes. Nested calls join the outer operation.
+ * then close unless another operation still uses them, or they wait for the next request (see
+ * keepDocumentsForNextRequest). Shared servers it uses are not stopped for another session until
+ * it finishes. Nested calls join the outer operation.
  */
 export async function withLspDocuments<T>(run: () => Promise<T>): Promise<T> {
   if (operation.getStore() !== undefined) return run();
@@ -64,18 +63,10 @@ function keeps(client: LspClient): boolean {
   return hasTypeScriptProjectQueries(client);
 }
 
-/**
- * Leave this operation's documents open for a while after it succeeds, so a search repeated after
- * it ran out of time goes on where the server is. True when there are documents to keep.
- */
-export function keepDocumentsForRepeat(): boolean {
+/** Leave the documents of this operation open for a while after it succeeds. */
+export function keepDocumentsForNextRequest(): void {
   const scope = operation.getStore();
-  if (scope === undefined) return false;
-  scope.keepDocuments = true;
-  return [...scope.documents].some(
-    ([client, documents]) =>
-      keeps(client) && [...documents.values()].some(({ source }) => canKeep(source)),
-  );
+  if (scope !== undefined) scope.keepDocuments = true;
 }
 
 /**

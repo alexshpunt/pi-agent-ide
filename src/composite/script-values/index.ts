@@ -4,7 +4,6 @@ import { deleteValue } from "./delete.ts";
 import { diffValue } from "./diff.ts";
 import { fileSearchValue } from "./file-search.ts";
 import { insertValue } from "./insert.ts";
-import { lspSearchValue } from "./lsp-search.ts";
 import { moveValue } from "./move.ts";
 import { readValue, textReadValue } from "./read.ts";
 import { replaceValue } from "./replace.ts";
@@ -26,7 +25,6 @@ const values: Readonly<Record<string, ScriptValue>> = {
   diagnostics: textReadValue,
   search: searchValue,
   ast_search: astSearchValue,
-  lsp_search: lspSearchValue,
   file_search: fileSearchValue,
   semantic_search: semanticSearchValue,
   replace: replaceValue,

@@ -189,12 +189,12 @@ describe("capability route evidence", () => {
         : []),
     ];
 
-    // The first search also loads lsp_search, so the search for lsp_search itself finds nothing.
+    // The first search also loads debug, and a search for a loaded tool finds nothing.
     test.each(["direct", "codemode"])(
       "accepts tools that direct searches loaded together (%s)",
       (mode) => {
         const events = [
-          ...search("first", ["ast_search", "lsp_search", "debug"]),
+          ...search("first", ["ast_search", "debug"]),
           ...search("second", []),
           ...search("third", ["diff", "stage"]),
           ...search("fourth", ["undo"]),
@@ -207,14 +207,14 @@ describe("capability route evidence", () => {
     test("rejects incomplete, late or failed direct discovery", () => {
       const mode = "direct";
       const early = [
-        ...search("first", ["ast_search", "lsp_search", "diff"]),
+        ...search("first", ["ast_search", "diff"]),
         ...use(mode),
         ...use(mode, "undo"),
       ];
       expect(validateRoute(task, early, mode).passed).toBe(false);
       expect(validateRoute(task, [...early, ...search("late", ["undo"])], mode).passed).toBe(false);
       const failed = [
-        ...search("first", ["ast_search", "lsp_search", "diff"]),
+        ...search("first", ["ast_search", "diff"]),
         ...search("second", ["undo"]).map((event) =>
           event.type === "tool_execution_end" ? { ...event, isError: true } : event,
         ),
@@ -225,7 +225,7 @@ describe("capability route evidence", () => {
 
     test("does not count a nested call named tool_search", () => {
       const events = [
-        ...search("first", ["ast_search", "lsp_search", "diff"]),
+        ...search("first", ["ast_search", "diff"]),
         { type: "tool_execution_start", toolCallId: "outer", toolName: "codemode" },
         ...search("nested", ["undo"], "outer"),
         { type: "tool_execution_end", toolCallId: "outer", toolName: "codemode", isError: false },

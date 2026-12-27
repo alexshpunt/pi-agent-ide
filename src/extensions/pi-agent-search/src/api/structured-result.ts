@@ -194,9 +194,8 @@ const preview = { matches: 100, textBytes: 4096 } as const;
  * The record of a call that does not hand its result to a script: the first 100 matches, each with
  * its match and line text when each is at most 4 KB. The record of every call must stay within the 1 MiB
  * limit of structured results, which only a script's call lifts. `truncated` marks a shortened
- * list (including skipped candidates) and `textTruncated` an omitted text. A resolver's own value,
- * such as an lsp_search call graph, keeps each list of matches it holds as a preview. Data of other
- * kinds stays as it is.
+ * list (including skipped candidates) and `textTruncated` an omitted text. A resolver's own value
+ * keeps each list of matches it holds as a preview. Data of other kinds stays as it is.
  */
 export function selectionPreview(data: unknown): unknown {
   if (isRecord(data) && data.kind === "custom" && isRecord(data.value))

@@ -9,7 +9,6 @@ import {
   text,
   toolCall,
 } from "pi-coding-agent-test";
-import { nestedResultTexts } from "#integration/support/nested-results.ts";
 import { expect, test } from "vitest";
 import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
 import { textResultChecks } from "#integration/support/text-result-checks.ts";
@@ -39,7 +38,7 @@ async function runAstComposition(
     rawMode: true,
     cwd,
     extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-    tools: ["read", "search", "ast_search", "lsp_search", "replace", "codemode"],
+    tools: ["read", "search", "ast_search", "replace", "codemode"],
     conversation: [
       ...scripts.map((code, index) =>
         assistantMessage(
@@ -146,67 +145,6 @@ text({groups:3,complete:true});`,
   });
 });
 
-test("composes real LSP discovery and explicit external references without mixing same-name symbols", async () => {
-  await withTempWorkspace(async (cwd) => {
-    await mkdir(path.join(cwd, ".pi/pi-agent-ide"), { recursive: true });
-    await writeFile(
-      path.join(cwd, ".pi/pi-agent-ide/lsp-servers.json"),
-      JSON.stringify({
-        version: 1,
-        servers: {
-          typescript: {
-            command: ["typescript-language-server", "--stdio"],
-            rootMarkers: ["tsconfig.json"],
-            languages: { typescript: { extensions: [".ts"] } },
-            capabilities: ["diagnostics"],
-          },
-        },
-      }),
-    );
-    await writeFile(
-      path.join(cwd, "tsconfig.json"),
-      JSON.stringify({ compilerOptions: { noEmit: true, strict: true }, include: ["*.ts"] }),
-    );
-    await writeFile(
-      path.join(cwd, "service.ts"),
-      "export function ping(value: string) { return value; }\r\n",
-    );
-    await writeFile(path.join(cwd, "other.ts"), 'export function ping() { return "unrelated"; }\n');
-    const consumer =
-      'import { ping } from "./service";\r\n"😀"; ping("inside");\r\nping("outside");';
-    await writeFile(path.join(cwd, "consumer.ts"), consumer);
-    const run = await runAstComposition(
-      cwd,
-      "lsp-scope-navigation-composition",
-      [
-        `const window=await tools.read({path:"service.ts",offset:1,limit:1});
-const strict=await tools.lsp_search({path:window,query:"ping"});
-check(strict.matches.length===1 && strict.matches[0].path==="service.ts" && strict.matches[0].line===1 && strict.matches[0].text==="ping","LSP escaped Read or lost exact coordinates");
-const nav=await tools.lsp_search({path:window,query:"ping",references:true});
-const places=nav.matches.map(match=>match.path+":"+match.line+" "+match.text);
-text(places.join(String.fromCharCode(10)));
-check(!places.some(place=>place.startsWith("other.ts")),"LSP mixed same-name declarations");
-// The exact text "ping" at line 2, after a surrogate pair, proves the UTF-16 mapping.
-check(places.includes("consumer.ts:2 ping"),"Reference UTF16 mapping lost");
-const external=nav.matches.find(match=>match.path==="consumer.ts" && match.line===3);
-check(external,"External reference missing");
-const selected=await tools.read({path:external});
-const textHit=await tools.search({path:selected,query:"ping"});
-check(textHit.matches.length===1 && textHit.matches[0].path==="consumer.ts" && textHit.matches[0].line===3,"LSP target cannot be searched");
-text(await tools.replace({path:textHit,text:"PING"}));`,
-      ],
-      true,
-    );
-    expectScriptsPassed(run, 1);
-    expect(await readFile(path.join(cwd, "consumer.ts"), "utf8")).toBe(
-      consumer.replace('ping("outside")', 'PING("outside")'),
-    );
-    // A direct call's readable result, as the nested call shows it, keeps roles and declarations.
-    const navigation = nestedResultTexts(run, "lsp_search").at(-1);
-    expect(navigation).toContain("LSP reference navigation");
-    expect(navigation).toContain("consumer.ts:2:7 reference ping · declared at service.ts:1:17");
-  });
-}, 120_000);
 test("retains every node of a capture larger than the ordinary match preview", async () => {
   await withTempWorkspace(async (cwd) => {
     const arguments_ = Array.from({ length: 120 }, (_, index) => `arg${String(index)}`);

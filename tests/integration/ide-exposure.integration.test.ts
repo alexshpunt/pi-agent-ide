@@ -127,14 +127,12 @@ test.each(["on", "only"])(
           code: 'text((await tools.read({path: "example.txt"})).text); text(await searchTools("stage", {namespace: "ide_git"})); text(await describeNamespace("ide_edit"));',
         }),
         call("discover", "tool_search", { query: "ide_debug debug", limit: 1 }),
-        mode === "on"
-          ? call("debug", "debug", { adapter: "debugpy", program: "example.txt" })
-          : call("debug", "codemode", {
-              code: 'text(await tools.debug({adapter: "debugpy", program: "example.txt"}));',
-            }),
+        call("debug", "codemode", {
+          code: 'text(await tools.debug({adapter: "debugpy", program: "example.txt"}));',
+        }),
         call("after", "ide_exposure_probe"),
       ],
-      { defaultTools: ["+codemode"], codemode: { mode, inlineBudget: 0 } },
+      { defaultTools: ["+codemode", "+tool_search"], codemode: { mode, inlineBudget: 0 } },
     );
     const state = snapshot(result);
     expect(state.active).not.toContain("debug");
@@ -147,7 +145,8 @@ test.each(["on", "only"])(
         "diff",
         "undo",
         "ast_search",
-        "lsp_search",
+        "edit",
+        "lsp",
         "debug",
         "stage",
         "unstage",
@@ -159,7 +158,7 @@ test.each(["on", "only"])(
       ["diff", "deferred", "ide_read"],
       ["undo", "deferred", "ide_edit"],
       ["ast_search", "deferred", "ide_ast_search"],
-      ["lsp_search", "deferred", "ide_lsp_search"],
+      ["lsp", "codemode", "ide_lsp"],
       ["search", "direct", "ide_search"],
       ["write", "direct", "ide_edit"],
       ["bash", "direct", "ide_terminal"],
@@ -172,18 +171,16 @@ test.each(["on", "only"])(
         namespace: { name: namespace },
       });
     expect(state.tools.find((tool) => tool.name === "read")?.annotations?.readOnlyHint).toBe(false);
-    for (const name of ["diff", "undo", "ast_search", "lsp_search"]) {
+    for (const name of ["diff", "undo", "ast_search", "lsp", "edit"])
       expect(state.active).not.toContain(name);
-      expect(declarations(result).map((tool) => tool.name)).not.toContain(name);
-    }
-    expect(declarations(result).map((tool) => tool.name)).not.toContain("apply");
+    // The model uses the IDE tools only from scripts; other tools keep their declarations.
+    for (const index of result.providerRequests.keys())
+      expect(
+        declarations(result, index)
+          .map((tool) => tool.name)
+          .sort(),
+      ).toEqual(["codemode", "ide_exposure_probe", "tool_search"]);
     expect(state.tools.map((tool) => tool.name)).not.toContain("apply");
-    expect(declarations(result).map((tool) => tool.name)).not.toContain("debug");
-    expect(
-      declarations(result)
-        .map((tool) => tool.name)
-        .includes("read"),
-    ).toBe(mode === "on");
     expect(getToolExecution(result, "apply").isError).toBe(true);
     expect(getToolResultText(result, "script")).toContain("native-exposure-marker");
     expect(getToolResultText(result, "script")).not.toContain("third-party-stage-marker");
@@ -193,7 +190,7 @@ test.each(["on", "only"])(
   },
 );
 
-test("script discovery leaves deferred tools out of direct declarations", async () => {
+test("a discovered IDE tool stays in scripts and gets no direct declaration", async () => {
   const result = await runCase(
     "ide-script-discovery",
     [
@@ -205,7 +202,7 @@ test("script discovery leaves deferred tools out of direct declarations", async 
       }),
       call("direct-route", "tool_search", { query: "diff", limit: 1 }),
     ],
-    { defaultTools: ["+codemode"], codemode: { mode: "on", inlineBudget: 0 } },
+    { defaultTools: ["+codemode", "+tool_search"], codemode: { mode: "on", inlineBudget: 0 } },
   );
   expect(getToolExecution(result, "wrong-route").isError).toBe(true);
   expect(getToolResultText(result, "wrong-route")).toContain("native-exposure-marker");
@@ -213,8 +210,8 @@ test("script discovery leaves deferred tools out of direct declarations", async 
   expect(getToolResultText(result, "script-route")).toContain(
     JSON.stringify({ diff: "", names: ["diff"], schema: true }),
   );
-  expect(declarations(result, 2).map((tool) => tool.name)).not.toContain("diff");
-  expect(declarations(result, 3).map((tool) => tool.name)).toContain("diff");
+  expect(getToolResultText(result, "direct-route")).toContain("diff");
+  expect(declarations(result, 3).map((tool) => tool.name)).not.toContain("diff");
 });
 
 test("deferred Git tools execute through native Codemode after namespace discovery", async () => {
@@ -339,7 +336,7 @@ test("defaultTools + activates a deferred tool but later deactivation is respect
       call("snapshot", "ide_exposure_probe", { deactivate: "debug" }),
       call("after", "ide_exposure_probe"),
     ],
-    { defaultTools: ["+debug"] },
+    { defaultTools: ["-codemode", "+debug"] },
   );
   expect(declarations(result).map((tool) => tool.name)).toContain("debug");
   expect(snapshot(result, "after").active).not.toContain("debug");
@@ -347,13 +344,17 @@ test("defaultTools + activates a deferred tool but later deactivation is respect
 });
 
 test("resume keeps discovered tools and applies CLI tool selections and exclusions", async () => {
-  const recorded = await runCase("ide-resume-recording", [
-    call("discover", "tool_search", { query: "ide_debug debug", limit: 1 }),
-    call("snapshot", "ide_exposure_probe"),
-  ]);
+  const recorded = await runCase(
+    "ide-resume-recording",
+    [
+      call("discover", "tool_search", { query: "ide_debug debug", limit: 1 }),
+      call("snapshot", "ide_exposure_probe"),
+    ],
+    { defaultTools: ["-codemode"] },
+  );
   expect(snapshot(recorded).active).toContain("debug");
   const transcript = requiredValue((await PiRun.open(recorded.artifacts.directory)).session);
-  const resume = async (tools?: string[], settings: Record<string, unknown> = {}) => {
+  const resume = async (tools?: string[], defaultTools: string[] = []) => {
     const cwd = await mkdtemp(path.join(root, "resume-"));
     const agentDir = path.join(cwd, "agent");
     const previousCwd = process.cwd();
@@ -361,7 +362,10 @@ test("resume keeps discovered tools and applies CLI tool selections and exclusio
     let session: AgentSession | undefined;
     try {
       await mkdir(agentDir);
-      await writeFile(path.join(agentDir, "settings.json"), JSON.stringify(settings));
+      await writeFile(
+        path.join(agentDir, "settings.json"),
+        JSON.stringify({ defaultTools: ["-codemode", ...defaultTools] }),
+      );
       await writeFile(path.join(cwd, "recorded.jsonl"), transcript);
       process.chdir(cwd);
       process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -406,7 +410,7 @@ test("resume keeps discovered tools and applies CLI tool selections and exclusio
   const plain = await resume();
   expect(plain.active).toEqual(expect.arrayContaining(["debug", "tool_search"]));
   // A relative removal changes the restored declarations, even when settings request the tool.
-  const removed = await resume(["-debug"], { defaultTools: ["+debug"] });
+  const removed = await resume(["-debug"], ["+debug"]);
   expect(removed.active).not.toContain("debug");
   expect(removed.callable).toContain("debug");
   // A relative addition extends the restored set.
@@ -417,17 +421,21 @@ test("resume keeps discovered tools and applies CLI tool selections and exclusio
   expect(allowed.active).not.toContain("debug");
   expect(allowed.callable).not.toContain("debug");
   // Settings exclusions are not reactivated by the restored transcript.
-  const excluded = await resume(undefined, { defaultTools: ["-debug"] });
+  const excluded = await resume(undefined, ["-debug"]);
   expect(excluded.active).not.toContain("debug");
   expect(excluded.callable).not.toContain("debug");
 }, 180_000);
 
 test("discovered activation follows the resumed branch and exclusions survive reload", async () => {
-  const recorded = await runCase("ide-lifecycle-recording", [
-    call("before", "ide_exposure_probe"),
-    call("discover", "tool_search", { query: "ide_debug debug", limit: 1 }),
-    call("snapshot", "ide_exposure_probe"),
-  ]);
+  const recorded = await runCase(
+    "ide-lifecycle-recording",
+    [
+      call("before", "ide_exposure_probe"),
+      call("discover", "tool_search", { query: "ide_debug debug", limit: 1 }),
+      call("snapshot", "ide_exposure_probe"),
+    ],
+    { defaultTools: ["-codemode"] },
+  );
   const persisted = await PiRun.open(recorded.artifacts.directory);
   expect(persisted.session).toBeDefined();
   const cwd = await mkdtemp(path.join(root, "lifecycle-"));
@@ -437,6 +445,10 @@ test("discovered activation follows the resumed branch and exclusions survive re
   let session: AgentSession | undefined;
   try {
     await mkdir(agentDir);
+    await writeFile(
+      path.join(agentDir, "settings.json"),
+      JSON.stringify({ defaultTools: ["-codemode"] }),
+    );
     await writeFile(path.join(cwd, "recorded.jsonl"), requiredValue(persisted.session));
     process.chdir(cwd);
     process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -487,7 +499,7 @@ test("discovered activation follows the resumed branch and exclusions survive re
     expect(session.getActiveToolNames()).toContain("debug");
     await writeFile(
       path.join(agentDir, "settings.json"),
-      JSON.stringify({ defaultTools: ["-debug", "-stage", "-unstage"] }),
+      JSON.stringify({ defaultTools: ["-codemode", "-debug", "-stage", "-unstage"] }),
     );
     await session.reload();
     expect(session.getCallableToolNames()).not.toContain("debug");
@@ -497,7 +509,7 @@ test("discovered activation follows the resumed branch and exclusions survive re
     expect(session.getActiveToolNames()).not.toContain("debug");
     await writeFile(
       path.join(agentDir, "settings.json"),
-      JSON.stringify({ defaultTools: ["+debug"] }),
+      JSON.stringify({ defaultTools: ["-codemode", "+debug"] }),
     );
     await session.reload();
     expect(session.getActiveToolNames()).toContain("debug");

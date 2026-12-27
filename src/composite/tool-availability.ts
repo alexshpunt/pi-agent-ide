@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { CODEMODE, isIdeTool, throughCodemode } from "#src/composite/codemode-only.ts";
 
-const DEFERRED_IDE_TOOLS = new Set(["ast_search", "lsp_search", "diff", "undo"]);
+const DEFERRED_IDE_TOOLS = new Set(["ast_search", "diff", "undo"]);
 
 function withExposure<
   T extends Pick<ToolDefinition, "description" | "promptGuidelines" | "parameters">,

@@ -4,7 +4,6 @@ import { validateToolArguments, type JsonObject } from "@earendil-works/pi-ai";
 import { readToolParameters } from "#src/extensions/pi-agent-read/src/api/read-parameters.ts";
 import { searchSchema } from "#src/extensions/pi-agent-search/src/api/search-parameters.ts";
 import { astSearchSchema } from "#src/plugins/pi-agent-ide-ast/src/tool-ast-search.ts";
-import { lspSearchSchema } from "#src/plugins/pi-agent-ide-lsp/src/tool-lsp-search.ts";
 import { replaceSchema } from "#src/extensions/pi-agent-text-editor/src/tools/tool-text-replace.ts";
 import { insertSchema } from "#src/extensions/pi-agent-text-editor/src/tools/tool-text-insert.ts";
 import { deleteSchema } from "#src/extensions/pi-agent-text-editor/src/tools/tool-text-delete.ts";
@@ -23,7 +22,6 @@ const tools: readonly (readonly [string, TSchema, readonly string[], boolean])[]
   ["read", readToolParameters, ["path"], true],
   ["search", searchSchema, ["path"], true],
   ["ast_search", astSearchSchema, ["path"], true],
-  ["lsp_search", lspSearchSchema, ["path"], true],
   ["replace", replaceSchema, ["path"], true],
   ["insert", insertSchema, ["path"], true],
   ["delete", deleteSchema, ["path"], true],

@@ -1,5 +1,4 @@
 import { PiIntegrationTest } from "#integration/support/pi-runtime/native-pi-coding-agent-test.ts";
-import { withDeclarationSelections } from "#integration/support/declaration-selections.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -30,20 +29,18 @@ async function run(
   );
   await writeFile(path.join(cwd, ".pi/pi-agent-ide/extensions.json"), JSON.stringify({ disabled }));
   await writeFile(path.join(cwd, "names.cpp"), SOURCE);
-  return new PiIntegrationTest(
-    withDeclarationSelections({
-      testName: name,
-      artifactsDir: testArtifactsDir(import.meta.filename),
-      rawMode: false,
-      cwd,
-      extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-      tools: ["read", "search", "replace", "delete", "move", "codemode"],
-      conversation: [
-        ...calls.map((call) => assistantMessage([call], { stopReason: "toolUse" })),
-        assistantMessage([text("Rename finished.")]),
-      ],
-    }),
-  ).run("Rename call_a to FuncA where it is not renamed yet");
+  return new PiIntegrationTest({
+    testName: name,
+    artifactsDir: testArtifactsDir(import.meta.filename),
+    rawMode: false,
+    cwd,
+    extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
+    tools: ["read", "search", "replace", "delete", "move", "codemode"],
+    conversation: [
+      ...calls.map((call) => assistantMessage([call], { stopReason: "toolUse" })),
+      assistantMessage([text("Rename finished.")]),
+    ],
+  }).run("Rename call_a to FuncA where it is not renamed yet");
 }
 
 function codemode(id: string, code: string) {
@@ -122,33 +119,5 @@ text(await tools.move({path:source,target}));`,
     expect(output).toContain("Already had this text, left as is: 1 target at line:column 2:1.");
     expect(await readFile(path.join(cwd, "spare.txt"), "utf8")).toBe("keep  keep\n");
     expect(await readFile(path.join(cwd, "names.cpp"), "utf8")).toBe(SOURCE);
-  });
-});
-
-test("a symbol rename to its current name succeeds without a write", async () => {
-  await withTempWorkspace(async (cwd) => {
-    const library =
-      "export function alpha(): number {\n  return 1;\n}\nexport const value = alpha();\n";
-    await writeFile(path.join(cwd, "lib.ts"), library);
-    await writeFile(
-      path.join(cwd, "tsconfig.json"),
-      JSON.stringify({ compilerOptions: { strict: true }, include: ["lib.ts"] }),
-    );
-    const result = await run(
-      cwd,
-      "already-done-symbol-rename",
-      [
-        toolCall({
-          id: "rename",
-          name: "replace",
-          arguments: { path: "fixture:declaration:lib.ts#alpha#name", text: "alpha" },
-        }),
-      ],
-      ["ide.lint"],
-    );
-    const output = getToolResultText(result, "rename");
-    expect(getToolExecution(result, "rename").isError, output).toBe(false);
-    expect(output).toContain("No changes: every target already has this text.");
-    expect(await readFile(path.join(cwd, "lib.ts"), "utf8")).toBe(library);
   });
 });

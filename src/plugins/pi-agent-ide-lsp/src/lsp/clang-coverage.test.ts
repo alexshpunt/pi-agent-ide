@@ -1,10 +1,8 @@
 import { expect, test, vi } from "vitest";
 import {
   clangCoverage,
-  coverageNotes,
   createClangReach,
   MAX_OPENED_FILES,
-  mergeCoverage,
   renameRefusal,
   type ClangCoverage,
   type ReachClient,
@@ -81,18 +79,6 @@ test("one operation opens a limited number of files for all its names and looks 
   expect(filesContaining).toHaveBeenCalledTimes(2);
 });
 
-test("files outside the accepted scope are not opened", async () => {
-  const { client, manager, openFile, errorsOf } = fixture(["/workspace/a.cpp", "/other/b.cpp"]);
-  const reach = createClangReach({
-    manager,
-    cwd: "/workspace",
-    errorsOf,
-    accepts: (source) => source.startsWith("/workspace/"),
-  });
-  expect((await reach(client, "cpp", "name"))?.opened).toEqual(["file:///workspace/a.cpp"]);
-  expect(openFile).toHaveBeenCalledTimes(1);
-});
-
 test("an owner without a text search reports that files could not be listed", async () => {
   const { client, manager, errorsOf } = fixture(undefined);
   const reach = await createClangReach({ manager, cwd: "/workspace", errorsOf })(
@@ -102,9 +88,9 @@ test("an owner without a text search reports that files could not be listed", as
   );
   expect(reach).toMatchObject({ opened: [], unlisted: true });
   if (!reach) throw new Error("expected a reach");
-  expect(coverageNotes(await clangCoverage(reach, [], errorsOf, (uri) => uri), String)).toEqual([
-    expect.stringContaining("could not be listed"),
-  ]);
+  await expect(clangCoverage(reach, [], errorsOf, String)).resolves.toMatchObject({
+    unlisted: true,
+  });
 });
 
 test("coverage distinguishes missing diagnostics from paths skipped by the server", async () => {
@@ -134,7 +120,7 @@ test("coverage distinguishes missing diagnostics from paths skipped by the serve
   expect(errorsOf).not.toHaveBeenCalledWith("file:///workspace/unopened.cpp");
 });
 
-test("notes and rename refusals say what can be missing", () => {
+test("a rename refusal says what can be missing", () => {
   const coverage: ClangCoverage = {
     fatal: [{ source: "/workspace/a.cpp", line: 2, message: "'x.h' file not found" }],
     unopened: ["/workspace/c.cpp"],
@@ -142,11 +128,6 @@ test("notes and rename refusals say what can be missing", () => {
     unlisted: false,
   };
   const display = (source: string) => source.slice("/workspace/".length);
-  const notes = coverageNotes(coverage, display);
-  expect(notes).toHaveLength(3);
-  expect(notes[0]).toContain("a.cpp:2 'x.h' file not found");
-  expect(notes[1]).toContain("c.cpp");
-  expect(notes[2]).toContain("b.cpp");
   const refusal = renameRefusal(coverage, display);
   expect(refusal).toContain("a.cpp:2 'x.h' file not found");
   expect(refusal).toContain("c.cpp");
@@ -155,21 +136,4 @@ test("notes and rename refusals say what can be missing", () => {
     renameRefusal({ fatal: [], unopened: [], missingDiagnostics: [], unlisted: false }, display),
   ).toBeUndefined();
   expect(renameRefusal(undefined, display)).toBeUndefined();
-});
-
-test("merged coverage keeps each fatal error once", () => {
-  const error = { source: "/workspace/a.cpp", line: 2, message: "'x.h' file not found" };
-  expect(
-    mergeCoverage([
-      { fatal: [error], unopened: ["a.cpp"], missingDiagnostics: ["c.cpp"], unlisted: false },
-      undefined,
-      { fatal: [error], unopened: ["b.cpp"], missingDiagnostics: ["c.cpp"], unlisted: true },
-    ]),
-  ).toEqual({
-    fatal: [error],
-    unopened: ["a.cpp", "b.cpp"],
-    missingDiagnostics: ["c.cpp"],
-    unlisted: true,
-  });
-  expect(mergeCoverage([undefined])).toBeUndefined();
 });

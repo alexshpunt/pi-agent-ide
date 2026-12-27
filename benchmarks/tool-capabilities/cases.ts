@@ -552,19 +552,18 @@ add(
 add(
   // Use a fresh session to exercise discovery before direct calls.
   "deferred-navigation-recovery",
-  ["discovery.ast-search", "discovery.lsp-search", "discovery.diff", "discovery.undo"],
-  'In direct mode, discover ast_search, lsp_search, diff and undo through tool_search before using them. In Codemode, call the named tools through tools without loading them first. Use ast_search to find probe($ARG) in task.ts and lsp_search to find the symbol probe. Compare task.ts with itself using diff with the literal path strings before: "task.ts" and after: "task.ts"; in Codemode its value must be an empty string. Replace OLD with NEW in task.txt. Wait for the Replace result before using undo with change: "last" to revert that edit. After the Undo result returns, Read task.txt and report its restored marker. Preserve both files.',
+  ["discovery.ast-search", "discovery.diff", "discovery.undo"],
+  'In direct mode, discover ast_search, diff and undo through tool_search before using them. In Codemode, call the named tools through tools without loading them first. Use ast_search to find probe($ARG) in task.ts. Compare task.ts with itself using diff with the literal path strings before: "task.ts" and after: "task.ts"; in Codemode its value must be an empty string. Replace OLD with NEW in task.txt. Wait for the Replace result before using undo with change: "last" to revert that edit. After the Undo result returns, Read task.txt and report its restored marker. Preserve both files.',
   [
     {
       tool: "tool_search",
-      discovers: ["ast_search", "lsp_search", "diff", "undo"],
+      discovers: ["ast_search", "diff", "undo"],
     },
     { tool: "ast_search", args: { path: "task.ts", pattern: "probe($ARG)" }, contains: "probe(1)" },
-    { tool: "lsp_search", args: { query: "probe" }, contains: "task.ts#probe" },
     { tool: "diff", args: { before: "task.ts", after: "task.ts" }, scriptResult: "" },
     { tool: "replace", args: { path: "task.txt", text: "NEW" } },
-    { tool: "undo", args: { change: "last" }, after: [4] },
-    { tool: "read", args: { path: "task.txt" }, contains: "OLD", after: [5] },
+    { tool: "undo", args: { change: "last" }, after: [3] },
+    { tool: "read", args: { path: "task.txt" }, contains: "OLD", after: [4] },
   ],
   {
     files: {
@@ -578,7 +577,6 @@ add(
       "tsconfig.json": '{"compilerOptions":{"strict":true},"include":["*.ts"]}\n',
     },
     answer: "OLD",
-    prerequisite: "command -v typescript-language-server",
   },
 );
 add(
@@ -2415,139 +2413,6 @@ add(
 );
 
 add(
-  "lsp-path-list",
-  ["lsp_search.path-list"],
-  "Use lsp_search with query formatSymbolSelector once, passing the directories src/code-view and src/api together as one path list. Never search src/other. Report the files in which it finds formatSymbolSelector. Do not change files.",
-  [
-    {
-      tool: "lsp_search",
-      args: { path: listedDirectories, query: "formatSymbolSelector" },
-      contains: "src/api/use.ts",
-      excludes: "src/other",
-    },
-  ],
-  {
-    files: pathListFiles,
-    answer: "src/api/use.ts",
-    prerequisite: "command -v typescript-language-server",
-  },
-);
-
-const workspaceApp = "frontend/src/App.ts";
-const workspaceDeclaration = "frontend/src/composables/useRoleLabel.ts";
-const workspaceUnopened = "frontend/src/composables/useTheme.ts";
-add(
-  "lsp-typescript-projects",
-  ["lsp.typescript-workspace-projects"],
-  "Use lsp_search with path frontend/src and query initTheme. Also use lsp_search with the same path and query useRoleLabel. Use the directory as the scope in both calls, without reference navigation. Report where initTheme and useRoleLabel are declared. Do not change files.",
-  [
-    {
-      tool: "lsp_search",
-      args: { path: "frontend/src", query: "initTheme" },
-      issuedMatches: [{ path: workspaceUnopened, text: "initTheme", role: "definition" }],
-    },
-    {
-      tool: "lsp_search",
-      args: { path: "frontend/src", query: "useRoleLabel" },
-      issuedMatches: [
-        { path: workspaceDeclaration, text: "useRoleLabel", role: "definition" },
-        { path: workspaceApp, text: "useRoleLabel", role: "reference" },
-        { path: workspaceApp, text: "useRoleLabel", role: "reference" },
-      ],
-    },
-  ],
-  {
-    files: {
-      "frontend/tsconfig.json":
-        '{"files":[],"references":[{"path":"./tsconfig.node.json"},{"path":"./tsconfig.app.json"}]}\n',
-      "frontend/tsconfig.node.json":
-        '{"compilerOptions":{"composite":true},"files":["src/00-tooling.d.ts"]}\n',
-      "frontend/tsconfig.app.json":
-        '{"compilerOptions":{"composite":true,"paths":{"@/*":["./src/*"]}},"include":["src"],"exclude":["src/00-tooling.d.ts"]}\n',
-      "frontend/src/00-tooling.d.ts": "export declare const toolingOnly: unique symbol;\n",
-      [workspaceApp]:
-        'import { useRoleLabel } from "@/composables/useRoleLabel";\nexport const role = useRoleLabel();\n',
-      [workspaceDeclaration]: 'export function useRoleLabel() { return "admin"; }\n',
-      [workspaceUnopened]: 'export function initTheme() { return "dark"; }\n',
-    },
-    answer: workspaceUnopened,
-    prerequisite: "command -v typescript-language-server",
-  },
-);
-
-add(
-  "lsp-independent-projects",
-  ["lsp.independent-projects"],
-  "Use lsp_search with query FindInFirstModule, then again with query FindInSecondModule. Search from the repository root for both and do not use reference navigation. Report the file that declares each name. Do not change files.",
-  [
-    {
-      tool: "lsp_search",
-      args: { query: "FindInFirstModule" },
-      issuedMatches: [
-        { path: "a-module/target.go", text: "FindInFirstModule", role: "definition" },
-      ],
-    },
-    {
-      tool: "lsp_search",
-      args: { query: "FindInSecondModule" },
-      issuedMatches: [
-        { path: "b-module/target.go", text: "FindInSecondModule", role: "definition" },
-      ],
-    },
-  ],
-  {
-    files: {
-      "a-module/go.mod": "module example.com/a\n\ngo 1.24\n",
-      "a-module/00-seed.go": "package a\n\nfunc Seed() int { return 0 }\n",
-      "a-module/target.go": "package a\n\nfunc FindInFirstModule() int { return 1 }\n",
-      "b-module/go.mod": "module example.com/b\n\ngo 1.24\n",
-      "b-module/00-seed.go": "package b\n\nfunc Seed() int { return 0 }\n",
-      "b-module/target.go": "package b\n\nfunc FindInSecondModule() int { return 1 }\n",
-    },
-    answer: "b-module/target.go",
-    prerequisite: "command -v gopls && command -v go",
-  },
-);
-
-const cappedGoQuery = { query: "'Cap", path: "target.go", limit: 200 };
-add(
-  "lsp-workspace-candidate-limit",
-  ["lsp.workspace-candidate-limit"],
-  "Use lsp_search to search for 'Cap (including the leading apostrophe) with path target.go and limit 200. Report the server candidate limit and whether the scoped result is complete. Do not change files.",
-  [
-    {
-      tool: "lsp_search",
-      args: cappedGoQuery,
-      modes: ["direct"],
-      contains: "gopls",
-      excludes: ":all:match",
-    },
-    {
-      tool: "lsp_search",
-      args: cappedGoQuery,
-      modes: ["codemode"],
-      scriptResult: {
-        complete: false,
-        candidateLimits: { length: 1, 0: { server: "gopls", limit: 100 } },
-        matches: { length: 1, 0: { path: "target.go", text: "Cap" } },
-      },
-    },
-  ],
-  {
-    files: {
-      "go.mod": "module example.com/capped\n\ngo 1.24\n",
-      "decoys.go":
-        "package capped\n\nconst Cap = 1\n" +
-        Array.from({ length: 110 }, (_, i) => `const Cap${i} = 1\n`).join(""),
-      "target.go":
-        "package capped\n\ntype Holder struct { LongDisplacedDeclarationInTargetCap int }\n\nvar _ = Cap\n",
-    },
-    answer: "100",
-    prerequisite: "command -v gopls && command -v go",
-  },
-);
-
-add(
   "search-literal-operators",
   ["search.literal-operators", "search.script-line-text"],
   'Search task.txt with query equal to "flags | MASK", including the two double-quote characters around the phrase, so the vertical bar is literal. Report the full text of the only matching line. In Codemode use the returned match lineText, not text. Do not use Read or another tool to retrieve the line. Do not change files.',
@@ -3190,66 +3055,6 @@ add(
     { tool: "delete", reuse: reuse(0) },
   ],
   { expected: { "task.txt": "keep\nlast\n" } },
-);
-
-const declarationFiles = {
-  "task.ts":
-    'import { value } from "./helper";\nexport function doomed() { return value; }\nexport const label = "doomed";\n',
-  "helper.ts": "export const value = 1;\n",
-  "consumer.ts": 'import { doomed } from "./task";\nexport const result = doomed();\n',
-  "tsconfig.json": '{"compilerOptions":{"strict":true},"include":["*.ts"]}\n',
-};
-const deletedDeclaration = {
-  ...declarationFiles,
-  "task.ts": 'import { value } from "./helper";\n\nexport const label = "doomed";\n',
-};
-
-add(
-  "read-symbol-delete",
-  ["edit.delete-declaration", "compose.symbol-read-delete"],
-  "Use lsp_search with declaration task.ts#doomed, then pass its unchanged result or UUID (in Codemode, its value or its one match) to delete without start/end. Keep the source file, imports, the label string, and every reference unchanged. Do not reconstruct a path for Delete.",
-  [
-    { tool: "lsp_search", args: { declaration: "task.ts#doomed" }, contains: "function doomed" },
-    {
-      tool: "delete",
-      args: {
-        at: undefined,
-        from: undefined,
-        after: undefined,
-        through: undefined,
-        before: undefined,
-      },
-      reuse: reuse(0),
-    },
-  ],
-  {
-    files: declarationFiles,
-    expected: {
-      ...deletedDeclaration,
-      "task.ts": 'import { value } from "./helper";\nexport const label = "doomed";\n',
-    },
-    prerequisite: "command -v typescript-language-server",
-  },
-);
-
-const rejectionFiles = {
-  "task.ts": "export class First { ping() {} }\nexport class Second { ping() {} }\n",
-  "tsconfig.json": '{"compilerOptions":{"strict":true},"include":["*.ts"]}\n',
-};
-add(
-  "reject-lsp-declaration",
-  ["lsp.declaration-refusals"],
-  "Ask lsp_search for declaration task.ts, task.ts#missing and task.ts#ping. Each must refuse its invalid, missing or ambiguous declaration selector. Do not edit or delete anything; keep all files unchanged.",
-  ["task.ts", "task.ts#missing", "task.ts#ping"].map((declaration) => ({
-    tool: "lsp_search",
-    args: { declaration },
-    error: true,
-  })),
-  {
-    files: rejectionFiles,
-    expected: rejectionFiles,
-    prerequisite: "command -v typescript-language-server",
-  },
 );
 
 add(
@@ -5107,10 +4912,9 @@ add(
 add(
   "rust-diagnostics-no-build",
   ["read.rust-diagnostics-no-build"],
-  "Read src/main.rs with the diagnostics view, then use lsp_search with declaration src/main.rs#main to confirm the Rust server is running. Call diagnostics with path src/main.rs. Keep the source and tool configuration unchanged. Do not run Cargo or enable build-backed diagnostics. Report the main function name; an incomplete native diagnostic snapshot is acceptable.",
+  "Read src/main.rs with the diagnostics view, then call diagnostics with path src/main.rs. Keep the source and tool configuration unchanged. Do not run Cargo or enable build-backed diagnostics. Report the main function name; an incomplete native diagnostic snapshot is acceptable.",
   [
     { tool: "read", args: { path: "src/main.rs", views: ["diagnostics"] } },
-    { tool: "lsp_search", args: { declaration: "src/main.rs#main" }, contains: "main" },
     { tool: "diagnostics", args: { path: "src/main.rs" } },
   ],
   {
@@ -5133,22 +4937,9 @@ add(
 
 add(
   "lsp-read",
-  ["lsp.symbols", "lsp.references", "lsp.graph", "lsp.diagnostics", "read.diagnostics-view"],
-  "Use lsp_search with query count on task.ts, then lsp_search again with that returned result as path and references true to find its usage. Use lsp_search with declaration task.ts#count, then with calls task.ts#count. Call diagnostics with path problem.ts and also read problem.ts with the diagnostics view; wait for the actual TypeScript error report, not a pending/unavailable status. Report the declared count value and diagnostic code in plain digits. Do not change files.",
+  ["lsp.diagnostics", "read.diagnostics-view"],
+  "Call diagnostics with path problem.ts and also read problem.ts with the diagnostics view; wait for the actual TypeScript error report, not a pending/unavailable status. Report the diagnostic code in plain digits. Do not change files.",
   [
-    {
-      tool: "lsp_search",
-      args: { path: "task.ts", query: "count" },
-      contains: "count",
-    },
-    {
-      tool: "lsp_search",
-      args: { query: "count", references: true },
-      reuse: reuse(0),
-      contains: "count",
-    },
-    { tool: "lsp_search", args: { declaration: /^task\.ts#.*count$/ }, contains: "3" },
-    { tool: "lsp_search", args: { calls: /^task\.ts(?:#.*)?$/ }, contains: "References" },
     {
       tool: "diagnostics",
       args: { path: "problem.ts" },
@@ -5162,171 +4953,11 @@ add(
   ],
   {
     files: {
-      "task.ts": "export const count = 3;\nexport const doubled = count * 2;\n",
       "tsconfig.json": '{"compilerOptions":{"strict":true,"noEmit":true},"include":["*.ts"]}\n',
       "problem.ts": 'export function broken(): number {\n  return "diagnostic";\n}\n',
       ".pi/pi-agent-ide/extensions.json": '{"flags":{"pi-agent-ide-no-diagnostic-buffer":true}}\n',
     },
-    answer: "3",
-    prerequisite: "command -v typescript-language-server",
-  },
-);
-
-add(
-  "lsp-rename",
-  [
-    "lsp.rename",
-    "lsp.rename-cross-file",
-    "lsp.rename-keeps-unrelated-names",
-    "lsp.rename-refusal-recovery",
-    "lsp.rename-selector-refusal",
-    "compose.symbol-read-rename",
-    "compose.capture-uuid-source",
-  ],
-  'Use lsp_search with declaration task.ts#count. Try replacing its name capture with empty text; this must fail without changes. For this first replacement, pass path as {id: "<bare UUID>"}. In direct calls, take the issued name capture RESULT# reference and remove the RESULT# prefix. In Codemode, bind the lsp_search return value to result, take const captureId = result.matches[0].captures.name[0].id, then pass path: {id: captureId.replace(/^RESULT#/, "")}. The id field must contain only the capture UUID, with no RESULT# prefix. Wait for that refusal result, then try replacing the same name capture with at: "count" and text: "total"; this mixed semantic-name/literal-selector request must also fail without changes. Wait for its refusal before replacing the same issued name capture with total to rename through LSP, using its original prefixed reference or capture value. The declaration, same-file usage, and import and usage in usage.ts must change. Keep the string and unrelated local count unchanged. Do not do an ordinary text replacement.',
-  [
-    { tool: "lsp_search", args: { declaration: /^task\.ts#.*count$/ }, contains: "count" },
-    {
-      tool: "replace",
-      args: {
-        path: { id: /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/u },
-        text: "",
-      },
-      contains: "INVALID_REQUEST",
-      excludes: "PLUGIN_FAILED",
-      reuse: reuse(0, "path", "capture:name"),
-      after: [0],
-      error: true,
-    },
-    {
-      tool: "replace",
-      args: { at: "count", text: "total" },
-      reuse: reuse(0, "path", "capture:name"),
-      after: [1],
-      error: true,
-      contains: "INVALID_REQUEST",
-      excludes: "PLUGIN_FAILED",
-    },
-    {
-      tool: "replace",
-      args: {
-        text: "total",
-        at: undefined,
-        from: undefined,
-        after: undefined,
-        through: undefined,
-        before: undefined,
-      },
-      reuse: reuse(0, "path", "capture:name"),
-      after: [2],
-    },
-  ],
-  {
-    files: {
-      "task.ts":
-        'export const count = 3;\nexport const doubled = count * 2;\nexport const label = "count";\n',
-      "usage.ts":
-        'import { count } from "./task";\nexport const answer = count;\nexport function unrelated() { const count = 7; return count; }\n',
-      "tsconfig.json": '{"compilerOptions":{"strict":true},"include":["*.ts"]}\n',
-    },
-    expected: {
-      "task.ts":
-        'export const total = 3;\nexport const doubled = total * 2;\nexport const label = "count";\n',
-      "usage.ts":
-        'import { total } from "./task";\nexport const answer = total;\nexport function unrelated() { const count = 7; return count; }\n',
-    },
-    prerequisite: "command -v typescript-language-server",
-  },
-);
-
-// Quiet workspace. Real-Pi lsp-rename-window tests cover retries after a peer changes the file.
-add(
-  "lsp-overload-rename",
-  ["lsp.overload-selectors", "compose.symbol-overload-rename"],
-  'In main.cpp, ask lsp_search for the declaration main.cpp#clamp. It has several overloads; take the selector of the overload whose first parameter is a const Vec& from the result, and get that exact declaration, then rename it to clampVec by replacing its issued name capture using path: {id: "<bare UUID>"}. In direct calls remove RESULT# from the displayed name capture reference. In Codemode bind the exact declaration result to result, then pass path: {id: result.matches[0].captures.name[0].id.replace(/^RESULT#/, "")}. The id must contain only the UUID. Both prototypes, the definition and both calls with a Vec must change; the int overload and its calls stay unchanged. Do not do an ordinary text replacement.',
-  [
-    {
-      tool: "lsp_search",
-      args: { declaration: "main.cpp#clamp" },
-      error: true,
-      contains: "main.cpp#clamp(const Vec&, float, float)",
-    },
-    {
-      tool: "lsp_search",
-      args: { declaration: /^main\.cpp#clamp\(const Vec ?&, ?float, ?float\)$/ },
-      contains: "return {static_cast<float>(clamp(static_cast<int>(v.x), 0, 1)), v.y};",
-      after: [0],
-    },
-    {
-      tool: "replace",
-      args: { path: { id: /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/u } },
-      after: [1],
-      reuse: reuse(1, "path", "capture:name"),
-    },
-  ],
-  {
-    files: {
-      "main.cpp":
-        "struct Vec { float x, y; };\ninline int clamp(int v, int lo, int hi);\ninline Vec clamp(const Vec& v, float lo, float hi);\ninline Vec clamp(const Vec& point, float lower, float upper);\n\ninline int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }\ninline Vec clamp(const Vec& v, float lo, float hi) {\n  return {static_cast<float>(clamp(static_cast<int>(v.x), 0, 1)), v.y};\n}\n\nint main() {\n  Vec v = clamp(clamp(Vec{1, 2}, 0.0f, 1.0f), 0.0f, static_cast<float>(clamp(3, 0, 2)));\n  return clamp(3, 0, 2) + static_cast<int>(v.x);\n}\n",
-      "compile_flags.txt": "-std=c++17\n",
-    },
-    expected: {
-      "main.cpp":
-        "struct Vec { float x, y; };\ninline int clamp(int v, int lo, int hi);\ninline Vec clampVec(const Vec& v, float lo, float hi);\ninline Vec clampVec(const Vec& point, float lower, float upper);\n\ninline int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }\ninline Vec clampVec(const Vec& v, float lo, float hi) {\n  return {static_cast<float>(clamp(static_cast<int>(v.x), 0, 1)), v.y};\n}\n\nint main() {\n  Vec v = clampVec(clampVec(Vec{1, 2}, 0.0f, 1.0f), 0.0f, static_cast<float>(clamp(3, 0, 2)));\n  return clamp(3, 0, 2) + static_cast<int>(v.x);\n}\n",
-    },
-    prerequisite: "command -v clangd",
-  },
-);
-
-const callGraphSource = [
-  "export function validate(value: number): boolean {",
-  "  return value > 0;",
-  "}",
-  "",
-  "export function save(value: number): boolean {",
-  "  return validate(value);",
-  "}",
-  "",
-  "export function submit(): boolean {",
-  "  return save(1);",
-  "}",
-  "",
-  "export function retry(): boolean {",
-  "  return save(2);",
-  "}",
-  "",
-].join("\n");
-add(
-  "lsp-calls-script-value",
-  ["lsp.script-call-graph", "compose.lsp-caller-id", "lsp.script-line-text"],
-  "In one Codemode call, use lsp_search with calls task.ts#save. Its value lists callers in incoming and callees in outgoing, each as its whole declaration. Check that the callers are submit and retry and the callee is validate. Then delete the caller retry by passing its incoming entry or that entry's id to delete, not a symbol or file path. Report the number of callers in plain digits.",
-  [
-    {
-      tool: "lsp_search",
-      args: { calls: "task.ts#save" },
-      scriptResult: {
-        complete: true,
-        incoming: { length: 2 },
-        outgoing: {
-          length: 1,
-          0: {
-            path: "task.ts",
-            line: 1,
-            lineText: "export function validate(value: number): boolean {\n  return value > 0;\n}",
-          },
-        },
-      },
-    },
-    { tool: "delete", args: { path: /^RESULT#[a-f\d-]{36}$/u }, reuse: reuse(0) },
-  ],
-  {
-    modes: ["codemode"],
-    files: {
-      "task.ts": callGraphSource,
-      "tsconfig.json": '{"compilerOptions":{"strict":true},"include":["*.ts"]}\n',
-    },
-    expected: { "task.ts": callGraphSource.replace(/export function retry[^}]*\}\n/u, "") },
-    answer: "2",
+    answer: "2322",
     prerequisite: "command -v typescript-language-server",
   },
 );

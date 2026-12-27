@@ -39,7 +39,7 @@ function events(calls: Call[], mode = "direct"): RunEvent[] {
 }
 for (const mode of ["direct", "codemode"]) {
   void test(`independent search roots are a set, but transfer pairs stay ordered (${mode})`, () => {
-    for (const tool of ["search", "file_search", "ast_search", "lsp_search"]) {
+    for (const tool of ["search", "file_search", "ast_search"]) {
       const task = { steps: [{ tool, args: { path: ["one", "two", "three"] } }] };
       const check = (roots: string[]) =>
         validateRoute(task, events([{ tool, args: { path: roots } }], mode), mode).passed;

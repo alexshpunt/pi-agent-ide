@@ -57,7 +57,7 @@ async function run(cwd: string, name: string, steps: readonly Step[]) {
       path.resolve("tests/integration/fixtures/issued-reference-provider.ts"),
       path.resolve("src/pi-agent-ide.ts"),
     ],
-    tools: ["read", "search", "file_search", "ast_search", "lsp_search"],
+    tools: ["read", "search", "file_search", "ast_search"],
     conversation: [
       ...steps.map((step) =>
         assistantMessage([toolCall({ ...step, delayMs: 0 })], { stopReason: "toolUse" }),
@@ -78,9 +78,8 @@ test("search tools search a list of directories as one scope", async () => {
         name: "ast_search",
         arguments: { path: listed, pattern: "formatSymbolSelector($$$ARGS)" },
       },
-      { id: "lsp", name: "lsp_search", arguments: { path: listed, query: "formatSymbolSelector" } },
     ]);
-    for (const id of ["text", "files", "ast", "lsp"])
+    for (const id of ["text", "files", "ast"])
       expect(getToolExecution(result, id).isError, getToolResultText(result, id)).toBe(false);
 
     const textOutput = getToolResultText(result, "text");
@@ -141,9 +140,8 @@ test("a list that mixes paths and results names the accepted forms", async () =>
         name: "ast_search",
         arguments: { path: mixed, pattern: "formatSymbolSelector($$$ARGS)" },
       },
-      { id: "lsp", name: "lsp_search", arguments: { path: mixed, query: "formatSymbolSelector" } },
     ]);
-    for (const id of ["text", "ast", "lsp"]) {
+    for (const id of ["text", "ast"]) {
       expect(getToolExecution(result, id).isError).toBe(true);
       expect(getToolResultText(result, id)).toContain(
         "either file and directory paths or Read/Search/edit results",

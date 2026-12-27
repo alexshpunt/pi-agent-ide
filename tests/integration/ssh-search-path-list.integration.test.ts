@@ -83,7 +83,7 @@ async function runOnTarget(
       rawMode: false,
       isolateUserResources: true,
       extensions: [path.resolve("src/pi-agent-ide.ts")],
-      tools: ["search", "file_search", "ast_search", "lsp_search"],
+      tools: ["search", "file_search", "ast_search"],
       timeoutMs: 150000,
       conversation: [
         ...steps(root).map((step) => assistantMessage([toolCall(step)])),
@@ -147,26 +147,4 @@ test("text, file and AST search take a list of SSH paths as one scope", async ()
   expect(getToolExecutionDetails(mixedMachines)).toMatchObject({
     failure: { code: "INVALID_REQUEST" },
   });
-}, 240000);
-
-test("LSP search takes a list of SSH directories as one scope", async () => {
-  const { run, root } = await runOnTarget("ssh-lsp-search-path-list", {}, (root): Step[] => [
-    // clangd answers symbol searches from an index it fills after parsing the opened file.
-    {
-      id: "warm",
-      name: "lsp_search",
-      arguments: { calls: `${root}/lib/lib.h#call_normalize_routine` },
-    },
-    {
-      id: "lsp",
-      name: "lsp_search",
-      arguments: { path: [`${root}/a`, `${root}/b`], query: "call_normalize_routine" },
-    },
-  ]);
-  for (const id of ["warm", "lsp"])
-    expect(getToolExecution(run, id).isError, getToolResultText(run, id)).toBe(false);
-  const lspOutput = getToolResultText(run, "lsp");
-  expect(lspOutput).toContain(`${root}/a/a.cpp:2:`);
-  expect(lspOutput).toContain(`${root}/b/b.cpp:2:`);
-  expect(lspOutput).not.toContain("c.cpp");
 }, 240000);

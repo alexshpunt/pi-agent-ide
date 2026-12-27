@@ -1,6 +1,6 @@
 /**
- * The tools a capability attempt starts with. Deferred IDE tools, such as diff, undo, ast_search
- * and lsp_search, stay inactive as in an ordinary session, so routes reach them through
+ * The tools a capability attempt starts with. Deferred IDE tools, such as diff, undo and
+ * ast_search, stay inactive as in an ordinary session, so routes reach them through
  * tool_search or Codemode. tool_search only searches inactive tools.
  */
 export const CAPABILITY_DEFAULT_TOOLS = [

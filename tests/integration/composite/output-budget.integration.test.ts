@@ -685,88 +685,6 @@ test("bounds real Read images and Codemode's aggregate forwarded media", async (
     await rm(cwd, { recursive: true, force: true });
   }
 }, 90000);
-test("bounds LSP symbol discovery and reference navigation limits", async () => {
-  const cwd = await workspace();
-  try {
-    const prefix = "budget_" + path.basename(cwd).replaceAll("-", "_");
-    const declarations = Array.from(
-      { length: 80 },
-      (_, index) => `function ${prefix}_${index}() { return ${index}; } // ${"x".repeat(1000)}`,
-    ).join("\n");
-    expect(Buffer.byteLength(declarations)).toBeGreaterThan(DEFAULT_MAX_BYTES);
-    // Long valid source paths stress result bytes without depending on provider name shortening.
-    const source =
-      Array.from({ length: 6 }, (_, index) => `nested_${index}_${"path".repeat(20)}`).join("/") +
-      "/symbols.ts";
-    await mkdir(path.dirname(path.join(cwd, source)), { recursive: true });
-    await writeFile(path.join(cwd, source), declarations);
-    await mkdir(path.join(cwd, ".pi/pi-agent-ide"), { recursive: true });
-    await writeFile(
-      path.join(cwd, "tsconfig.json"),
-      JSON.stringify({
-        compilerOptions: { noEmit: true, strict: true },
-        include: ["**/*.ts"],
-      }),
-    );
-    await writeFile(
-      path.join(cwd, ".pi/pi-agent-ide/lsp-servers.json"),
-      JSON.stringify({
-        version: 1,
-        servers: {
-          typescript: {
-            command: ["typescript-language-server", "--stdio"],
-            rootMarkers: ["tsconfig.json"],
-            languages: { typescript: { extensions: [".ts"] } },
-            capabilities: ["diagnostics"],
-          },
-        },
-      }),
-    );
-    const exact = `${prefix}_0`;
-    await writeFile(
-      path.join(cwd, "uses.ts"),
-      Array.from({ length: 400 }, (_, index) => `const use_${index} = ${exact}();`).join("\n"),
-    );
-    const cases = [1, 80, 1000].flatMap((limit) => [
-      { query: prefix, path: source, limit },
-      { query: exact, path: source, limit, references: true as const },
-    ]);
-    const resultFor = await runBatches(
-      {
-        testName: "symbol-limit-matrix",
-        cwd,
-        artifactsDir: testArtifactsDir(import.meta.filename, path.join(root, ".tmp/test-runs")),
-        extensions: [extension],
-        transport: "rpc",
-        isolateUserResources: true,
-        tools: ["lsp_search"],
-        timeoutMs: 60000,
-      },
-      cases.map((args, index) =>
-        assistantMessage(
-          [toolCall({ id: `symbol-${index}`, name: "lsp_search", arguments: args })],
-          {
-            stopReason: "toolUse",
-          },
-        ),
-      ),
-      3,
-    );
-    for (const [index, args] of cases.entries()) {
-      const result = resultFor(index);
-      const output = getToolResultText(result, `symbol-${index}`);
-      expect(getToolResultMessage(result, `symbol-${index}`).isError, output).toBe(false);
-      expect(output).toContain(prefix);
-      expectBounded(output);
-      expect((output.match(/SEARCH#[^\n]*:\d+:match /gu) ?? []).length).toBeLessThanOrEqual(
-        args.limit,
-      );
-      if ("references" in args && args.limit > 1) expect(output).toContain("uses.ts");
-    }
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
-  }
-}, 150000);
 test("stresses limits on HTTP text and terminal search", async () => {
   const cwd = await workspace();
   const body = Array.from(
@@ -931,7 +849,11 @@ for (const nested of [false, true]) {
       search: { query: "needle", path: hugePath },
       file_search: { pattern: "needle", path: hugePath },
       ast_search: { pattern: "needle($A)", path: hugePath },
-      lsp_search: { declaration: `${hugePath}#needle` },
+      edit: { path: hugePath, text: "new" },
+      lsp: {
+        method: "textDocument/documentSymbol",
+        params: { textDocument: { uri: hugePath } },
+      },
       diagnostics: { path: hugePath },
       outline: { path: hugePath },
       write: { path: hugePath, content: "new" },

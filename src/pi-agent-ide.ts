@@ -29,7 +29,7 @@ import { createNestedIdeRendering } from "#src/composite/nested-tool-rendering.t
 import { createIdeTextResults } from "#src/composite/text-results.ts";
 import { registerDetachedResults } from "#src/composite/detached-results.ts";
 import { preserveResponsesToolOmission } from "#src/composite/responses-tools.ts";
-import { explainCodemodeToolNames } from "#src/composite/codemode-tool-names.ts";
+import { explainDirectOnlyDiscovery } from "#src/composite/direct-only-discovery.ts";
 import { registerOperationApproval } from "pi-agent-tool-ui/operation-approval";
 import { createAgentIdeSettingsRegistry } from "#src/composite/settings-registry.ts";
 import { readAgentIdeSetting } from "#src/api/settings.ts";
@@ -116,11 +116,9 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
       api === "openai-responses"
         ? preserveResponsesToolOmission(event.payload, names)
         : event.payload;
-    return explainCodemodeToolNames(
-      payload,
-      names,
-      registered.some((tool) => tool.name === "tool_search" && tool.exposure === "model-only"),
-    );
+    return registered.some((tool) => tool.name === "tool_search" && tool.exposure === "model-only")
+      ? explainDirectOnlyDiscovery(payload)
+      : payload;
   });
   pi.on("session_start", (event, context) => {
     shutDown = false;

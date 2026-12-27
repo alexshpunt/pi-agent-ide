@@ -63,22 +63,8 @@ test.each(["on", "only"] as const)(
       const messages = run.providerRequests[0]?.messages as Message[];
       const declared = getCurrentTools(messages);
       expect(getProviderSystemPrompt(run)).not.toContain("mcp__fixture__");
-      expect(
-        declared.some((tool) =>
-          ["mcp__fixture__read", "mcp__fixture__replace"].includes(tool.name),
-        ),
-      ).toBe(false);
-      expect(declared.find((tool) => tool.name === "codemode")?.description).not.toContain(
-        "mcp__fixture__read",
-      );
-      expect(declared.find((tool) => tool.name === "codemode")?.description).not.toContain(
-        "mcp__fixture__replace",
-      );
-      if (mode === "on") {
-        expect(declared.filter((tool) => tool.name === "read")).toHaveLength(1);
-        expect(declared.filter((tool) => tool.name === "replace")).toHaveLength(1);
-        expect(getProviderSystemPrompt(run).match(/^- read:/gmu)).toHaveLength(1);
-      }
+      expect(declared.map((tool) => tool.name)).toEqual(["codemode"]);
+      expect(declared[0]?.description).not.toContain("mcp__fixture__");
       expect(getToolExecution(run, "direct-alias").isError).toBe(false);
       expect(
         getToolExecution(run, "nested-alias").isError,

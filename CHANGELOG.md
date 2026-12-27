@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- `edit(path, text => newText)` in Codemode scripts changes a file with a JavaScript function. A list of paths changes all its files or none, and `edit(change)` applies the `WorkspaceEdit` of a language server. If the function throws, or if a file cannot be saved, no file changes.
+- `lsp(method, params)` in Codemode scripts sends any standard request to the language server of a file, for example `textDocument/references`, `textDocument/rename` or `textDocument/codeAction`, and returns its answer. The server and the open documents are managed for you.
+
+### Changed
+
+- The model now uses the IDE tools only from Codemode scripts, and Pi Agent IDE activates Codemode at the start of a session. The tools of other extensions stay direct. To use the IDE tools as direct calls, add `-codemode` to `defaultTools` in the Pi settings.
+- Descriptions of `write`, `replace`, `insert`, `delete`, `copy` and `move` are no longer sent to the model. Scripts can still call them.
+
+### Removed
+
+- `lsp_search`. Use `lsp` instead. Its answers are the plain answers of the server: they have no selection ids for edits, no overload selectors, and no notes about C and C++ references that clangd can miss. A C or C++ rename still fails when clangd cannot see all uses of the name.
+
 ### Fixed
 
 - Starting a debug session no longer fails and ends the program when the program runs for more than 30 seconds before it stops. The session stays `running`, and reading it again shows the stop once the program reaches it. `continue` and the step commands no longer report an error in the same situation.

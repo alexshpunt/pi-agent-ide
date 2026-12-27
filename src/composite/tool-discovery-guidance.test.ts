@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { getIdeToolGuidance } from "./tool-discovery-guidance.ts";
 
-const names = ["ast_search", "lsp_search", "diff", "undo", "stage", "unstage", "debug"];
+const names = ["ast_search", "diff", "undo", "stage", "unstage", "debug"];
 const tools = names.map((name) => ({
   name,
   exposure: "deferred" as const,
@@ -14,7 +14,6 @@ const tools = names.map((name) => ({
 test("registered IDE tools are listed once, with Git tools grouped", () => {
   expect(getIdeToolGuidance(tools).map(({ names }) => names)).toEqual([
     ["ast_search"],
-    ["lsp_search"],
     ["diff"],
     ["undo"],
     ["stage", "unstage"],

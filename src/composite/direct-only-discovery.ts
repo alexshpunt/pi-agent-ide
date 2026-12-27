@@ -41,39 +41,11 @@ function mapDeclarations(payload: unknown, map: (tool: RecordValue) => RecordVal
   );
 }
 
-/** Compare actual provider declarations, without a provider/model-specific rename table. */
-export function codemodeToolNameMappings(
-  payload: unknown,
-  names: ReadonlySet<string>,
-): { displayed: string; canonical: string }[] {
-  const mappings = new Map<string, { displayed: string; canonical: string }>();
-  mapDeclarations(payload, (tool) => {
-    if (typeof tool.name !== "string" || names.has(tool.name)) return tool;
-    const displayed = tool.name;
-    const matches = [...names].filter((name) => name.toLowerCase() === displayed.toLowerCase());
-    const [canonical] = matches;
-    if (matches.length === 1 && canonical) mappings.set(displayed, { displayed, canonical });
-    return tool;
-  });
-  return [...mappings.values()];
-}
-
-/** Clarify script member names and model-only discovery in provider declarations. */
-export function explainCodemodeToolNames(
-  payload: unknown,
-  names: ReadonlySet<string>,
-  directOnlyDiscovery = false,
-): unknown {
-  const mappings = codemodeToolNameMappings(payload, names);
-  if (!directOnlyDiscovery && mappings.length === 0) return payload;
-  return mapDeclarations(payload, (tool) => {
-    if (typeof tool.description !== "string") return tool;
-    if (directOnlyDiscovery && tool.name === "tool_search")
-      return { ...tool, description: `For direct calls only. ${tool.description}` };
-    if (tool.name !== "codemode" || mappings.length === 0) return tool;
-    return {
-      ...tool,
-      description: `${tool.description}\n\nUse these exact JavaScript members inside Codemode instead of the provider-facing tool names:\n${mappings.map(({ displayed, canonical }) => `${displayed} → tools.${canonical}`).join("\n")}`,
-    };
-  });
+/** Tells the model that tool_search loads tools for direct calls, not for scripts. */
+export function explainDirectOnlyDiscovery(payload: unknown): unknown {
+  return mapDeclarations(payload, (tool) =>
+    tool.name === "tool_search" && typeof tool.description === "string"
+      ? { ...tool, description: `For direct calls only. ${tool.description}` }
+      : tool,
+  );
 }
