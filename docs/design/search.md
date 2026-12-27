@@ -4,11 +4,12 @@ Status: **Decided** on 2026-12-27. Nothing here is implemented.
 
 ## Decision
 
-`search` and `file_search` go away. The agent runs commands in `bash`:
+`search`, `file_search` and `ast_search` go away. The agent runs commands in `bash`:
 
 ```js
 await bash("rg -n -g '!*.test.ts' 'timeout:\\s*[0-9]{4,}' src"); // text
 await bash("rg --files -g '*.test.ts' src"); // files
+await bash("ast-grep run -p 'fetchUser($A, $B)' -l ts src"); // structure of code
 ```
 
 The agent selects the command. `grep` and `find` are as good as `rg` when they do the work.
@@ -19,6 +20,7 @@ For an address that `read` supports, such as a web page or `docs:`, the agent us
 
 - Models know `rg`, `grep` and `find`. `search` has its own query language and eight parameters.
 - An earlier decision kept `search` because PowerShell 5.1 breaks double quotes in the arguments of `rg`. In 7 days, 23 of 17,092 direct calls searched on Windows over SSH. This is too rare to keep a tool for it.
+- The same reason kept `ast_search`. Agents used it 22 times in 7 days.
 - We also expected errors with quotes and backslashes inside a JavaScript string. The test below did not show them.
 
 ## What we lose
@@ -29,15 +31,16 @@ For an address that `read` supports, such as a web page or `docs:`, the agent us
 
 ## Requirements
 
-- `rg` must be on the machine. Pi downloads `rg` and `fd` into its own folder when its terminal interface starts. We did not find this download for the other modes. There we need a check at the start with a clear message.
-- The folder with these programs must be in the `PATH` of our `bash`.
-- `bash` must end lines with `\n`. Today it gives `\r\n`, so `output.split("\n")` leaves `\r` at the end of each path, and the next `read` or `edit` fails. The tests below used `\n`.
-- A machine over SSH needs its own `rg`. This is also true for `search` today.
+- `rg` and `ast-grep` come with our package, so the user installs nothing. `@ast-grep/cli` is a dependency already. We add `@vscode/ripgrep`, which has 6 MB on Linux. Both work after an install without install scripts.
+- Pi also downloads `rg` and `fd` into its own folder when its terminal interface starts. We did not find this download for the other modes, so we do not depend on it.
+- Our `bash` puts these programs at the end of `PATH`. A version that the user installed therefore comes first.
+- **Decided** on 2026-12-27: `bash` ends lines with `\n`. Today it gives `\r\n`, so `output.split("\n")` leaves `\r` at the end of each path, and the next `read` or `edit` fails. The tests below used `\n`.
+- **Decided** on 2026-12-27: when the output does not fit the limit of `bash`, about 1 million characters, the call throws. The error has the path of the file with the complete output. Today `bash` cuts the middle and sets `truncated`, and a script that does not check this field takes the result as complete.
+- A machine over SSH needs its own `rg` and `ast-grep`. This is also true for the tools of today.
 
-## Open questions
+## Open question
 
-1. **All records of a service.** `rg` cannot search all records of `memory://`, all tasks or all agents of `herdr:`. This was 7% of the direct calls. The extensions that own these addresses must offer it.
-2. **Long output.** `bash` gives a script about 1 million characters. From a longer output it cuts the middle and sets `truncated`. A script that does not check this field takes the result as complete. Decide if this must be an error.
+**All records of a service.** `rg` cannot search all records of `memory://`, all tasks or all agents of `herdr:`. This was 7% of the direct calls. The extensions that own these addresses must offer it.
 
 ## Measured
 
@@ -65,5 +68,12 @@ Both failures ended with an error and not with a wrong answer. One script combin
 | One field of every `package.json`                | 9 of 9  |
 
 35 scripts used `find` and 10 used `rg --files`.
+
+**Structure of code.** The same models wrote `ast-grep` commands, three times for each task.
+
+| Task                                                             | Correct |
+| ---------------------------------------------------------------- | ------- |
+| Calls with exactly two arguments, not in comments, on some lines | 9 of 9  |
+| Calls of an `async` function without `await`                     | 9 of 9  |
 
 **Without a search program.** `read` of 898 files and a `RegExp` in the sandbox took 63 to 73 seconds with the tools of today. `rg` in `bash` took 0.5 to 1 second, and `search` 0.3 to 0.4 seconds. All three found the same lines.
