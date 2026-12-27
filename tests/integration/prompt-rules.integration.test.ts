@@ -15,21 +15,27 @@ const rules = (prompt: string): string[] => {
   return match[1].split("\n");
 };
 
-test.each([false, true])(
-  "IDE preserves other rules when the prompt is forced: %s",
-  async (forced) => {
+// With Codemode, Pi does not declare bash directly and adds no rule for it.
+test.each([
+  { forced: false, codemode: false },
+  { forced: true, codemode: false },
+  { forced: false, codemode: true },
+  { forced: true, codemode: true },
+])(
+  "IDE preserves other rules: forced prompt $forced, Codemode $codemode",
+  async ({ forced, codemode }) => {
     const root = path.resolve(".tmp/prompt-rules");
     await mkdir(root, { recursive: true });
     const cwd = await mkdtemp(path.join(root, "run-"));
     try {
       const result = await new PiIntegrationTest({
-        testName: `prompt-rules-${forced}`,
+        testName: `prompt-rules-${forced}-${codemode}`,
         cwd,
         environment: { PROMPT_RULES_FORCE: forced ? "1" : "0" },
         extensions: [
           path.resolve("tests/integration/fixtures/prompt-rules-baseline.ts"),
           path.resolve("src/pi-agent-ide.ts"),
-          "builtin:codemode",
+          ...(codemode ? ["builtin:codemode"] : []),
           "builtin:tool-search",
         ],
         conversation: [assistantMessage([text("Done")])],
@@ -37,7 +43,7 @@ test.each([false, true])(
       const baseline = await readFile(path.join(cwd, "baseline-prompt.txt"), "utf8");
       const prompt = getProviderSystemPrompt(result);
       const before = rules(baseline);
-      expect(before.filter((rule) => rule === bashRule)).toHaveLength(1);
+      expect(before.filter((rule) => rule === bashRule)).toHaveLength(codemode ? 0 : 1);
       expect(rules(prompt)).toEqual(before.filter((rule) => rule !== bashRule));
       if (forced)
         expect(prompt).toBe(`${baseline.replace(`${bashRule}\n`, "")}\nfixture extension guidance`);
