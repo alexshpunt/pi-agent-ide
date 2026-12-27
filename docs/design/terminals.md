@@ -1,0 +1,85 @@
+# Terminals: bash starts, tmux controls
+
+Status: **Decided** on 2026-12-27 for the interface and the commands. Nothing here is implemented.
+
+## Principle
+
+Models know tmux. We give them a tool with the name and the commands of tmux, and we add the one thing that tmux does not have: a good way to wait.
+
+`bash` starts a command and returns its session. `tmux` controls that session. Both exist only inside Codemode, as the other tools of Pi Agent IDE.
+
+```js
+const { session } = await bash("npm run dev", { background: true });
+text(await tmux(`wait-for-text -t ${session} -E 'ready|Error'`));
+await tmux(`send-keys -t ${session} C-c`);
+await tmux(`wait-for-exit -t ${session}`);
+```
+
+This example is part of the description of the tool. It shows that the agent passes the session from `bash` and does not invent a name.
+
+## Form
+
+- `tmux(command: string): Promise<string>`. The command is one string, as in `bash`.
+- We divide the string into words and obey quotes. No shell reads it, so `(Pdb)` needs no quotes.
+- One call runs one command. A `|` or `&&` outside quotes is an error that says so. A chain is several lines of JavaScript.
+- The tool runs inside Pi and controls our own terminals. It does not need tmux on the machine. A terminal over SSH or in PowerShell therefore gets the same commands.
+- A real `tmux` inside `bash` stays available and is not connected to this tool.
+- A failed command throws an ordinary error.
+
+## Commands
+
+| Command                         | Result                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------- |
+| `send-keys -t 7 'text' Enter`   | Sends text and named keys, such as `C-c`                                              |
+| `capture-pane -p -t 7`          | Returns the screen. With `-S -`, it returns all output                                |
+| `wait-for-text -t 7 TEXT`       | Waits for text in the new output and returns the new output. Our addition             |
+| `wait-for-silence -t 7 SECONDS` | Waits until the output stops for this time and returns the new output. Our addition   |
+| `wait-for-exit -t 7`            | Waits until the command ends and returns its exit code. Our addition                  |
+| `kill-session -t 7`             | Stops the command. It does not fail if the command already ended                      |
+| `list-sessions`                 | Shows each session, its command, its state, its exit code and the time without output |
+| `help`                          | Shows these commands                                                                  |
+
+`-t` accepts the number or the name of a session. If `-t` is missing and only one session exists, the tool uses that session. If there are more, the error lists them.
+
+Each other command is an error that lists the available commands. Windows, panes, layouts, buffers and settings of tmux are not supported. `new-session` is not necessary, because `bash` starts all sessions.
+
+## Rules for waiting
+
+- **New output** starts at the last `send-keys` or after the last text that a wait found, whichever is later. An old `(Pdb)` prompt therefore does not end a new wait. It also works when the script starts the wait before it sends the keys.
+- **The echo does not count.** After `send-keys 'make; echo DONE' Enter`, the word `DONE` in the echo of the command is not a match.
+- **The text is exact by default.** Prompts are full of special characters: as a regular expression, `[y/N]` matches one letter, and `app.py(5)` does not match itself. `-E` selects a regular expression, as in `grep`. `^` and `$` match at each line.
+- If an exact text did not appear but matches as a regular expression, the error tells the agent to add `-E`.
+- **The wait for text ends when the command ends.** If the text did not appear, the error contains the exit code and the last lines.
+- `-T SECONDS` sets the limit. The default is the same as in `bash`. After the limit, the error contains the current screen.
+
+## What stays
+
+- Pi wakes the agent when a background command ends, and reminds it when a command is silent for a long time.
+- A finished terminal stays readable.
+- The user sees the same terminals as today.
+
+## What this removes
+
+- The addresses `shell:` in `read`, `search`, `write`, `insert`, `delete` and `move`. JavaScript can search the string from `capture-pane`.
+- The frames of a terminal over time. Agents used them 3 times in 7 days.
+
+## Evidence
+
+**Sessions.** In 7 days and 367 sessions, agents started about 1,500 background commands, read terminals about 1,900 times and sent input only about 120 times. Ctrl+C was 39 of the 65 direct key inputs. About 2,000 of 16,000 direct `bash` commands contained `sleep`.
+
+**Models.** gpt-6.2-sol, claude-haiku-5-5 and deepseek-v4.1-flash wrote a script for one task: set a breakpoint in pdb, print a variable, stop the program. A test version of both functions ran each script. It had the form above, but only `wait-for-text` with exact text.
+
+| Case                                                        | Correct |
+| ----------------------------------------------------------- | ------- |
+| The script starts pdb with `bash`                           | 9 of 9  |
+| An earlier script started pdb, and only the number is known | 8 of 9  |
+
+No script invented a session, wrote its own wait loop or used `sleep`. In the one failure, the model passed the regular expression `^TOTAL_READ_DONE` as text.
+
+Limits of this test: one task, similar to the example in the description. Servers, full-screen programs, SSH and Windows were not tested. The additions after this test were not tested: `-E`, the two other waits, the returned output and the echo rule.
+
+## Open questions
+
+1. **The screen as an image.** Agents used it in 29 of 1,380 direct reads. Proposal: `capture-pane` saves a PNG and returns its path.
+2. **Debug sessions.** A console debugger, such as pdb, gdb or lldb, works in a terminal. We would lose the sessions of VS Code and the languages without a console debugger.
+3. **Echo.** A program can change the echo, for example with syntax colors or completion. Test the rule on real shells and REPLs.

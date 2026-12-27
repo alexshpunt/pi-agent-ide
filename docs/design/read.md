@@ -28,13 +28,13 @@ const same = await read(["a.json", "b.json"], ([a, b]) => a === b);
 
 Use a structure of JavaScript or of the web platform when one exists, so that the model already knows its fields.
 
-| Source                                  | Value                                                                 |
-| --------------------------------------- | --------------------------------------------------------------------- |
-| Text file, also over SSH; terminal; URL | string                                                                |
-| Image                                   | the shape of `ImageData`: `width`, `height`, `data` with RGBA pixels  |
-| PDF                                     | array of pages, each with its text and its image (shape not designed) |
-| Directory                               | array of names                                                        |
-| Any other file                          | `Uint8Array`                                                          |
+| Source                        | Value                                                                 |
+| ----------------------------- | --------------------------------------------------------------------- |
+| Text file, also over SSH; URL | string                                                                |
+| Image                         | the shape of `ImageData`: `width`, `height`, `data` with RGBA pixels  |
+| PDF                           | array of pages, each with its text and its image (shape not designed) |
+| Directory                     | array of names                                                        |
+| Any other file                | `Uint8Array`                                                          |
 
 JSON stays a string, as in `edit`. `JSON.parse` is shorter than a rule about when we parse.
 
@@ -80,4 +80,6 @@ Cutting is cheap. Work on every pixel of a large image is slow, and a command su
 3. **Writing the cut by hand.** The loop above is seven lines. Measure whether models write it correctly before adding any helper.
 4. **PDF pages.** Rendering every page in advance is expensive. The image of a page probably has to be asynchronous.
 5. **Large text.** Decide what happens when a file does not fit into the memory of the sandbox.
-6. **Live resources.** Terminals, Linear, GitHub and windows have state besides their text. Decide whether they return a string or an object.
+6. **Windows.** They have state besides their text. A command that saves an image and prints its path can replace them.
+
+**Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`.
