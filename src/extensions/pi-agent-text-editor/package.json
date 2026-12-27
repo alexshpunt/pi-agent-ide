@@ -84,10 +84,6 @@
       "types": "./src/api/last-resolved-resource.ts",
       "default": "./src/api/last-resolved-resource.ts"
     },
-    "./api/tool-call-interceptor": {
-      "types": "./src/api/tool-call-interceptor.ts",
-      "default": "./src/api/tool-call-interceptor.ts"
-    },
     "./api/tool-renderer": {
       "types": "./src/api/tool-renderer.ts",
       "default": "./src/api/tool-renderer.ts"
@@ -104,7 +100,6 @@
     "diff": "^9.0.0",
     "fs-extra": "^11.4.0",
     "oxfmt": "0.75.0",
-    "partial-json": "^0.1.7",
     "pi-agent-invariant": "workspace:^",
     "pi-agent-read": "workspace:^",
     "pi-agent-resource": "workspace:^",

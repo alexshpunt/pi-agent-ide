@@ -38,13 +38,11 @@ const paths = {
 };
 
 test.each(Object.entries(paths))(
-  "stops a stale anchor before payload for a %s path and permits recovery",
+  "refuses a stale anchor for a %s path and permits recovery",
   async (form, source) => {
     await withTempWorkspace(async (cwd) => {
       await fixture(cwd);
       const anchor = "$issued-anchor:selection:2" + (form === "jsonValue" ? "|OLD" : "");
-      const prefix = `{"path":${JSON.stringify(source)},"after":${JSON.stringify(anchor)},`;
-      const payload = '"text":"MUST_NOT_BE_INSERTED"}';
       const run = await new PiIntegrationTest({
         testName: `stale-result-path-${form}`,
         artifactsDir: testArtifactsDir(import.meta.filename),
@@ -65,19 +63,7 @@ test.each(Object.entries(paths))(
               ]
             : []),
           turn("change", "replace", { path: source, at: "OLD", text: "CHANGED" }),
-          assistantMessage(
-            [
-              text("Attempt the stale insertion."),
-              toolCall({
-                id: "stale",
-                name: "insert",
-                argumentsJson: prefix + payload,
-                chunks: { kind: "explicit", chunks: [prefix, payload] },
-                delayMs: 20,
-              }),
-            ],
-            { stopReason: "toolUse" },
-          ),
+          turn("stale", "insert", { path: source, after: anchor, text: "MUST_NOT_BE_INSERTED" }),
           turn("current", "read", { path: "note.txt", views: ["anchors"] }),
           turn("recovery", "insert", {
             path: "note.txt",
@@ -86,37 +72,13 @@ test.each(Object.entries(paths))(
           }),
           assistantMessage([text("Done")]),
         ],
-      }).run("Reject a stale result-path anchor before its text arrives, then recover");
+      }).run("Reject a stale result-path anchor, then recover");
       expect(getToolExecution(run, "selection").isError).toBe(false);
       if (form === "jsonValue") expect(getToolExecution(run, "copied").isError).toBe(true);
       expect(getToolExecution(run, "change").isError).toBe(false);
       expect(getToolExecution(run, "stale").isError).toBe(true);
-      expect(getToolResultMessage(run, "stale").details).toMatchObject({
-        guardId: "stale-anchor",
-        effect: "not-applied",
-        stoppedEarly: true,
-        field: "after",
-      });
-      expect(
-        run.traceEvents.some((trace) => {
-          if (
-            trace.type !== "message_update" ||
-            trace.event === null ||
-            typeof trace.event !== "object"
-          )
-            return false;
-          const update = (
-            trace.event as { assistantMessageEvent?: { type?: unknown; delta?: unknown } }
-          ).assistantMessageEvent;
-          return (
-            update?.type === "toolcall_delta" &&
-            typeof update.delta === "string" &&
-            update.delta.includes("MUST_NOT_BE_INSERTED")
-          );
-        }),
-      ).toBe(false);
+      expect(getToolResultMessage(run, "stale").details).toMatchObject({ effect: "not-applied" });
       expect(getToolExecution(run, "recovery").isError).toBe(false);
-      expect(getToolResultMessage(run, "recovery").details).not.toHaveProperty("guardId");
       expect(await readFile(path.join(cwd, "note.txt"), "utf8")).toBe(
         "keep\nCHANGED\nRECOVERED\nlast\n",
       );
@@ -148,13 +110,8 @@ test("attributes a stale range start to its own field without unrelated candidat
       ],
     }).run("Refuse a stale opening selector");
     expect(getToolExecution(run, "stale").isError).toBe(true);
-    const details = getToolResultMessage(run, "stale").details;
-    expect(details).toMatchObject({
-      guardId: "stale-anchor",
-      effect: "not-applied",
-      field: "from",
-    });
-    expect(details).not.toHaveProperty("context");
+    expect(getToolResultMessage(run, "stale").details).toMatchObject({ effect: "not-applied" });
+    expect(getToolResultText(run, "stale")).toContain("from anchor");
     expect(getToolResultText(run, "stale")).not.toMatch(/^[A-Z\d]{7}\|/mu);
     expect(await readFile(path.join(cwd, "note.txt"), "utf8")).toBe("keep\nCHANGED\nlast\n");
   });

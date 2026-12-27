@@ -4,7 +4,7 @@ import { TEXT_EDITOR_API_VERSION, TEXT_EDITOR_PROTOCOL } from "#src/api/plugin-p
 import type { TextSemanticMutationResult } from "#src/api/mutation-tool.ts";
 import { createTextEditorCore } from "#src/core/text-editor-core.ts";
 import { createTextTool } from "#src/core/text-mutation.ts";
-import { ToolCallInterceptionRenderStore } from "#src/core/tool-call-interceptor/rendering.ts";
+import { ToolCallInterceptionRenderStore } from "pi-agent-tool-call-interception";
 import { insertMutationTool } from "#src/tools/tool-text-insert.ts";
 import { deleteMutationTool } from "#src/tools/tool-text-delete.ts";
 

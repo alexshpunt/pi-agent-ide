@@ -55,10 +55,6 @@ export const moduleLabels = {
     "Select lines by content-derived anchors that stay valid while other lines change.",
   ],
   "editor.anchor.exact": ["Exact text selectors", "Locate edit ranges using unique source text."],
-  "editor.stale-anchor": [
-    "Stale selection recovery",
-    "Provide recovery guidance when an edit selection is outdated.",
-  ],
   "ide.ast": [
     "Structural code support",
     "Read code outlines and search or edit exact syntax-tree nodes.",

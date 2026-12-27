@@ -8,8 +8,7 @@ export type BatchCallExecutionState =
   | "completed"
   | "failed-not-applied"
   | "failed-applied"
-  | "failed-unknown"
-  | "blocked";
+  | "failed-unknown";
 
 export interface BatchCallFailure {
   readonly error: unknown;
@@ -22,9 +21,6 @@ export interface BatchCallExecutionEntry {
   readonly state: BatchCallExecutionState;
   readonly result?: AgentToolResult<unknown>;
   readonly failure?: BatchCallFailure;
-  readonly blockedDetails?: unknown;
-  readonly recovered: boolean;
-  readonly reason?: string;
 }
 
 export interface BatchExecutionReporter<TDetails = unknown> {
@@ -37,46 +33,25 @@ export class BatchExecutionJournal {
   private readonly entries: Map<string, BatchCallExecutionEntry>;
 
   constructor(callIds: readonly string[]) {
-    this.entries = new Map(
-      callIds.map((callId) => [callId, { callId, state: "pending", recovered: false }]),
-    );
+    this.entries = new Map(callIds.map((callId) => [callId, { callId, state: "pending" }]));
   }
 
-  reporter(recovered = false): BatchExecutionReporter {
+  reporter(): BatchExecutionReporter {
     return {
       start: (callId) => {
-        this.transition(callId, { state: "running", recovered });
+        this.transition(callId, { state: "running" });
       },
       complete: (callId, result) => {
-        this.transition(callId, { state: "completed", result, recovered });
+        this.transition(callId, { state: "completed", result });
       },
       fail: (callId, failure) => {
         this.transition(callId, {
           state: `failed-${failure.effect}`,
           failure,
           ...(failure.result !== undefined && { result: failure.result }),
-          recovered,
         });
       },
     };
-  }
-
-  block(callId: string, result: AgentToolResult<unknown>, details?: unknown): void {
-    this.transition(callId, {
-      state: "blocked",
-      result,
-      blockedDetails: details,
-      recovered: false,
-    });
-  }
-
-  skip(callId: string, reason: string): void {
-    this.transition(callId, {
-      state: "failed-not-applied",
-      failure: { error: new Error(reason), effect: "not-applied" },
-      recovered: false,
-      reason,
-    });
   }
 
   markRunningUnknown(error: unknown): void {
@@ -85,7 +60,6 @@ export class BatchExecutionJournal {
         this.transition(entry.callId, {
           state: "failed-unknown",
           failure: { error, effect: "unknown" },
-          recovered: entry.recovered,
         });
       }
     }

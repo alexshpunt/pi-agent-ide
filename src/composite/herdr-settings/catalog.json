@@ -410,13 +410,6 @@
       "defaultEnabled": true
     },
     {
-      "id": "editor.stale-anchor",
-      "name": "Stale selection recovery",
-      "description": "Provide recovery guidance when an edit selection is outdated.",
-      "dependencies": ["editor.core"],
-      "defaultEnabled": true
-    },
-    {
       "id": "ide.ast",
       "name": "Structural code support",
       "description": "Read code outlines and search or edit exact syntax-tree nodes.",

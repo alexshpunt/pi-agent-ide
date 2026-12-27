@@ -14,7 +14,7 @@ import { createResultTargetAnchors } from "#src/core/result-target-anchors.ts";
 import { findSourceAliases } from "#src/core/source-aliases.ts";
 import { createTextEditorCore } from "#src/core/text-editor-core.ts";
 import { createTextTool } from "#src/core/text-mutation.ts";
-import { ToolCallInterceptionRenderStore } from "#src/core/tool-call-interceptor/rendering.ts";
+import { ToolCallInterceptionRenderStore } from "pi-agent-tool-call-interception";
 import { copyMutationTool } from "#src/tools/tool-text-copy.ts";
 import { moveMutationTool } from "#src/tools/tool-text-move.ts";
 

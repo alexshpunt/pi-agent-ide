@@ -26,7 +26,6 @@ import {
 } from "pi-agent-resource";
 import { editingSelectorFields } from "pi-agent-text-editor/api/text-selector-fields";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
-import { assertToolCallArgumentsNotBlocked } from "pi-agent-text-editor/api/tool-call-interceptor";
 import { READ_PROTOCOL, READ_API_VERSION } from "pi-agent-read/api/plugin-protocol";
 import { limitIdeOutput } from "./output-limits.ts";
 import { nullableValueSchema, scriptValueOf } from "./script-values/index.ts";
@@ -407,9 +406,6 @@ export function createIdeTextResults(
     // Pi validates before tool_call hooks. Prepare both direct and nested calls before that
     // boundary, retaining each tool's own compatibility rules and its live schema getter.
     const prepareArguments = (args: unknown): unknown => {
-      // The guard binds the finalized argument object before preparation. JSON decoding can
-      // clone it, so preserve an early refusal before passing a different object to the tool.
-      assertToolCallArgumentsNotBlocked(pi.events, args);
       const normalized = normalizeStructuredArguments(args, definition.parameters);
       return definition.prepareArguments ? definition.prepareArguments(normalized) : normalized;
     };

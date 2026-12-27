@@ -4,11 +4,8 @@ import path from "node:path";
 import { formatLineHashAnchor } from "pi-agent-text-anchor-line-hash/api/anchor";
 import {
   assistantMessage,
-  type ChunkSpec,
-  getToolCallNames,
   getToolExecution,
   getToolExecutionDetails,
-  getToolExecutions,
   PiIntegrationTest,
   testArtifactsDir,
   text,
@@ -20,10 +17,6 @@ import { createExtensionSet } from "#integration/support/pi-runtime/extension-se
 import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
 
 const extensions = createExtensionSet();
-const staleAnchorExtension = path.join(
-  process.cwd(),
-  "src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-stale-anchor/index.ts",
-);
 afterAll(() => extensions.dispose());
 
 function call(name: string, id: string, arguments_: Record<string, unknown>) {
@@ -218,163 +211,10 @@ describe("pi-agent-text-editor batch recovery", () => {
         getToolExecution(result, "atomic-stale"),
       );
       expect(staleDetails).toHaveProperty("batchRecovery.state", "failed-not-applied");
-      expect(staleDetails).toHaveProperty("batchRecovery.recovered", false);
       expect(getToolExecution(result, "atomic-after-stale").isError).toBe(false);
 
       await expect(readFile(firstFile, "utf8")).resolves.toBe("alpha\nfirst-change\nsecond\nomega");
       await expect(readFile(secondFile, "utf8")).resolves.toBe("beta\nsecond-change\nomega-change");
-    });
-  });
-
-  test("keeps completed streamed calls and aborts the unfinished stale body", async () => {
-    await withTempWorkspace(async (directory) => {
-      const file = path.join(directory, "streamed-batch.txt");
-      const source = [
-        "alpha",
-        "first",
-        "second",
-        "third",
-        "fourth",
-        "fifth",
-        "sixth",
-        "omega",
-      ].join("\n");
-      const outdatedStreamedAnchor = formatLineHashAnchor(source.replace("third", "outdated"), 4);
-      const staleText = Array.from(
-        { length: 100 },
-        (_, index) => `stale text ${String(index + 1).padStart(2, "0")}`,
-      ).join("\n");
-      const staleChunks: ChunkSpec = {
-        kind: "explicit",
-        chunks: [
-          `{"at":${JSON.stringify(outdatedStreamedAnchor)},`,
-          `"text":${JSON.stringify(staleText)}}`,
-        ],
-      };
-      const tailCalls = [
-        { id: "tail-fourth", line: 5 },
-        { id: "tail-fifth", line: 6 },
-        { id: "tail-sixth", line: 7 },
-      ];
-      const tailChunks = tailCalls.map(({ id, line }, index) => ({
-        id,
-        contentIndex: index + 4,
-        argumentsJson: `{"at":${JSON.stringify(formatLineHashAnchor(source, line))},"text":${JSON.stringify(
-          `${id}\n${staleText}\n`,
-        )}}`,
-        chunks: {
-          kind: "explicit" as const,
-          chunks: [
-            `{"at":${JSON.stringify(formatLineHashAnchor(source, line))},`,
-            `"text":${JSON.stringify(`${id}\n${staleText}\n`)}}`,
-          ],
-        },
-      }));
-      await writeFile(file, source, "utf8");
-
-      const result = await new PiIntegrationTest({
-        artifactsDir: testArtifactsDir(expect.getState().testPath),
-        testName: "text-editor-streamed-stale-batch-tail",
-        cwd: directory,
-        extensions: [...extensions.paths, staleAnchorExtension],
-        tools: ["replace"],
-        conversation: [
-          assistantMessage(
-            [
-              call("replace", "safe-first", {
-                path: "streamed-batch.txt",
-                at: formatLineHashAnchor(source, 2),
-                text: "first-change\n",
-              }),
-              call("replace", "safe-second", {
-                at: formatLineHashAnchor(source, 3),
-                text: "second-change\n",
-              }),
-              ...tailChunks.map(({ id, contentIndex, argumentsJson, chunks }) =>
-                toolCall({
-                  id,
-                  name: "replace",
-                  contentIndex,
-                  argumentsJson,
-                  chunks,
-                  delayMs: 10,
-                }),
-              ),
-              toolCall({
-                id: "streamed-stale",
-                name: "replace",
-                contentIndex: 3,
-                argumentsJson: staleChunks.chunks.join(""),
-                chunks: staleChunks,
-                delayMs: 10,
-              }),
-            ],
-            { stopReason: "toolUse" },
-          ),
-          assistantMessage([text("done")]),
-        ],
-      }).run("Apply the batch until an anchor is stale");
-      const deltas = result.traceEvents.flatMap((trace) => {
-        if (
-          trace.type !== "message_update" ||
-          typeof trace.event !== "object" ||
-          trace.event === null
-        ) {
-          return [];
-        }
-
-        const update = (
-          trace.event as { assistantMessageEvent?: { type?: unknown; delta?: unknown } }
-        ).assistantMessageEvent;
-        return update?.type === "toolcall_delta" && typeof update.delta === "string"
-          ? [update.delta]
-          : [];
-      });
-
-      // Argument preparation refuses the incomplete stale call before its tool_call hook.
-      expect(getToolCallNames(result).filter((name) => name === "replace")).toHaveLength(5);
-      expect(
-        result.traceEvents.some(
-          (trace) =>
-            trace.type === "tool_call" &&
-            typeof trace.event === "object" &&
-            trace.event !== null &&
-            "toolCallId" in trace.event &&
-            trace.event.toolCallId === "streamed-stale",
-        ),
-      ).toBe(false);
-      expect(
-        getToolExecutions(result)
-          .filter(({ toolName }) => toolName === "replace")
-          .map(({ toolCallId }) => toolCallId)
-          .sort(),
-      ).toEqual(
-        ["safe-first", "safe-second", "streamed-stale", ...tailCalls.map(({ id }) => id)].sort(),
-      );
-      expect(getToolExecution(result, "streamed-stale").isError).toBe(true);
-      expect(getToolExecution(result, "safe-first").isError).toBe(false);
-      expect(getToolExecution(result, "safe-second").isError).toBe(false);
-      for (const { id } of tailCalls) {
-        expect(getToolExecution(result, id).isError).toBe(false);
-      }
-      expect(deltas).toContain(staleChunks.chunks[0]);
-      expect(deltas).not.toContain(staleChunks.chunks[1]);
-
-      for (const tail of tailChunks) {
-        expect(deltas).toContain(tail.chunks.chunks[0]);
-        expect(deltas).toContain(tail.chunks.chunks[1]);
-      }
-
-      await expect(readFile(file, "utf8")).resolves.toBe(
-        [
-          "alpha",
-          "first-change",
-          "second-change",
-          "third",
-          ...tailCalls.flatMap(({ id }) => [id, ...staleText.split("\n")]),
-          "omega",
-        ].join("\n"),
-      );
     });
   });
 });

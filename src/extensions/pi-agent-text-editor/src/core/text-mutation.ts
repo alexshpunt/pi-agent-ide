@@ -111,7 +111,7 @@ import {
   TOOL_CALL_INTERCEPTION_ANCHOR_RENDER_PATCH,
   type ToolCallInterceptionRenderStore,
   withToolCallInterceptionRendering,
-} from "#src/core/tool-call-interceptor/rendering.ts";
+} from "pi-agent-tool-call-interception";
 
 import type { TextEditExecutionOutcome, TextPreEditState } from "#src/api/edit-pipeline.ts";
 import type {
@@ -133,7 +133,6 @@ import type { ToolCallAnchorRenderState } from "pi-agent-tool-call-interception"
 import type { Static, TSchema } from "typebox";
 import { executeWholeFileTool, isWholeFileInvocation } from "#src/core/file-operation-tools.ts";
 import { writeAgentResult } from "./write-agent-result.ts";
-import { assertToolCallArgumentsNotBlocked } from "./tool-call-interceptor/coordinator.ts";
 import { mutationResultSchema, structuredMutation } from "./structured-result.ts";
 import type { ResultImageStore, ResultTargetStore } from "pi-agent-resource";
 
@@ -174,7 +173,6 @@ export function createTextTool<TParameters extends TSchema>(
       parameters: definition.parameters,
       outputSchema: mutationResultSchema(definition.name),
       prepareArguments: (arguments_) => {
-        assertToolCallArgumentsNotBlocked(events, arguments_);
         checkRawEditingSelectorTypes(definition.name, arguments_);
         // oxlint-disable-next-line typescript/no-unsafe-return -- TypeBox resolves only concrete tool schemas.
         return prepareGuardedArguments(

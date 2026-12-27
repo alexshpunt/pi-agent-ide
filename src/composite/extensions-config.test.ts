@@ -60,11 +60,11 @@ describe("Pi Agent IDE extension config", () => {
       disabled: ["editor.anchor.exact", "editor.anchor.line-hash"],
     });
     await writeJson(paths.projectPath, {
-      disabled: ["editor.anchor.line-hash", "editor.stale-anchor"],
+      disabled: ["editor.anchor.line-hash", "editor.anchor.constant"],
     });
 
     await expect(readPiAgentIdeExtensionsConfig(paths)).resolves.toEqual({
-      disabled: ["editor.anchor.exact", "editor.anchor.line-hash", "editor.stale-anchor"],
+      disabled: ["editor.anchor.exact", "editor.anchor.line-hash", "editor.anchor.constant"],
       enabled: [],
       preset: "full",
       noAnimations: false,

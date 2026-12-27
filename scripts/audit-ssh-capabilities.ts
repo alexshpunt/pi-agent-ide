@@ -30,7 +30,6 @@ const builtinRows: Readonly<Record<string, string>> = {
   "editor.anchor.constant": "M06 M09",
   "editor.anchor.line-hash": "M06 M09",
   "editor.anchor.exact": "M06 M09",
-  "editor.stale-anchor": "M06 M09",
   "ide.ast": "M06 M08 M14",
   "ide.formatter": "M17 M24",
   "ide.lint": "M16 M17 M24",

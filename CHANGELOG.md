@@ -15,6 +15,7 @@
 ### Removed
 
 - `lsp_search`. Use `lsp` instead. Its answers are the plain answers of the server: they have no selection ids for edits, no overload selectors, and no notes about C and C++ references that clangd can miss. A C or C++ rename still fails when clangd cannot see all uses of the name.
+- Pi Agent IDE no longer wraps the response stream of the model provider. The wrapper stopped a direct edit call early when its line anchor was outdated. Such a call is now refused when it runs, and it still changes nothing. The module `editor.stale-anchor` is gone; settings that name it in `disabled` stay valid.
 
 ### Fixed
 

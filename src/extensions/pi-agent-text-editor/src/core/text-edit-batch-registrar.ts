@@ -32,7 +32,6 @@ import {
 } from "#src/core/text-change-engine.ts";
 import {
   executeWithBatchCoordinator,
-  registerBlockedToolCall,
   registerToolBatch,
   type ToolBatchDefinition,
 } from "#src/core/text-edit-batch-coordinator.ts";
@@ -58,7 +57,6 @@ import {
   textMutationOperationReceipts,
   withMutationResultMetadata,
 } from "#src/core/text-mutation.ts";
-import { registerBlockedToolCallSink } from "#src/core/tool-call-interceptor/coordinator.ts";
 
 import type { TextEditIntent } from "#src/api/edit-completion.ts";
 import type {
@@ -278,7 +276,6 @@ export function registerTextEditBatching(pi: ExtensionAPI, core: TextEditorCore)
     registrations.set(registration.name, registration);
     sourceTools.push(registration.name);
   });
-  registerBlockedToolCallSink(pi, registerBlockedToolCall);
   registerToolBatch(pi, definition);
 }
 

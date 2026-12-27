@@ -35,7 +35,6 @@ const TEXT_EDITOR_EXTENSION_IDS = new Set([
   "editor.anchor.constant",
   "editor.anchor.line-hash",
   "editor.anchor.exact",
-  "editor.stale-anchor",
   "ide.ast",
 ]);
 

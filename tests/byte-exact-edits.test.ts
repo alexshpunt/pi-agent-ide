@@ -41,7 +41,7 @@ import { keepLookalikeBytes } from "#pi-agent-text-editor/core/lookalike-bytes.t
 import { createResultTargetAnchors } from "#pi-agent-text-editor/core/result-target-anchors.ts";
 import { createTextEditorCore } from "#pi-agent-text-editor/core/text-editor-core.ts";
 import { createTextTool } from "#pi-agent-text-editor/core/text-mutation.ts";
-import { ToolCallInterceptionRenderStore } from "#pi-agent-text-editor/core/tool-call-interceptor/rendering.ts";
+import { ToolCallInterceptionRenderStore } from "pi-agent-tool-call-interception";
 import { copyMutationTool } from "#pi-agent-text-editor/tools/tool-text-copy.ts";
 import { deleteMutationTool } from "#pi-agent-text-editor/tools/tool-text-delete.ts";
 import { insertMutationTool } from "#pi-agent-text-editor/tools/tool-text-insert.ts";

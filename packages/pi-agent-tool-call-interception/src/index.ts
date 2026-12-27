@@ -74,7 +74,6 @@ interface InterceptionRenderState {
 }
 
 interface ToolCallInterceptionRenderEntry {
-  readonly annotation: ToolCallAnnotation | undefined;
   readonly renderArgumentPatch: Readonly<Record<string, unknown>> | undefined;
   readonly invalidate: (() => void) | undefined;
 }
@@ -174,28 +173,11 @@ function anchorRenderPatchFromArguments(
 export class ToolCallInterceptionRenderStore {
   private readonly entries = new Map<string, ToolCallInterceptionRenderEntry>();
 
-  public readonly annotate = (toolCallId: string, annotation: ToolCallAnnotation): void => {
-    const current = this.entries.get(toolCallId);
+  public bind(toolCallId: string, invalidate: () => void): void {
     this.entries.set(toolCallId, {
-      annotation,
-      renderArgumentPatch: current?.renderArgumentPatch,
-      invalidate: current?.invalidate,
-    });
-    current?.invalidate?.();
-  };
-
-  public bind(toolCallId: string, invalidate: () => void): ToolCallAnnotation | undefined {
-    const current = this.entries.get(toolCallId);
-    this.entries.set(toolCallId, {
-      annotation: current?.annotation,
-      renderArgumentPatch: current?.renderArgumentPatch,
+      renderArgumentPatch: this.entries.get(toolCallId)?.renderArgumentPatch,
       invalidate,
     });
-    return current?.annotation;
-  }
-
-  public get(toolCallId: string): ToolCallAnnotation | undefined {
-    return this.entries.get(toolCallId)?.annotation;
   }
 
   public readonly resolveArguments = (
@@ -210,7 +192,6 @@ export class ToolCallInterceptionRenderStore {
     }
 
     this.entries.set(toolCallId, {
-      annotation: current?.annotation,
       renderArgumentPatch: mergedPatch,
       invalidate: current?.invalidate,
     });
@@ -234,8 +215,6 @@ class AnnotatedToolCall implements Component {
     private component: Component,
     private theme: Theme,
     private state: InterceptionRenderState,
-    private readonly annotations: ToolCallInterceptionRenderStore,
-    private readonly toolCallId: string,
     private backgroundAnsi: string | undefined,
   ) {}
 
@@ -259,7 +238,7 @@ class AnnotatedToolCall implements Component {
 
   public render(width: number): string[] {
     const lines = this.component.render(width);
-    const annotation = this.annotations.get(this.toolCallId) ?? this.state[INTERCEPTION_ANNOTATION];
+    const annotation = this.state[INTERCEPTION_ANNOTATION];
     let renderedLines: string[];
 
     if (annotation === undefined) {
@@ -367,7 +346,7 @@ export function withToolCallInterceptionRendering<TParameters extends TSchema, T
     },
     renderCall(arguments_, theme, context) {
       const state = context.state as InterceptionRenderState;
-      const annotation = annotations.bind(context.toolCallId, context.invalidate);
+      annotations.bind(context.toolCallId, context.invalidate);
       const renderArgumentPatch =
         annotations.getRenderArgumentPatch(context.toolCallId) ?? state[RENDER_ARGUMENT_PATCH];
       const anchorRenderPatch = anchorRenderPatchFromArguments(renderArgumentPatch);
@@ -384,9 +363,6 @@ export function withToolCallInterceptionRendering<TParameters extends TSchema, T
         argumentPatch === undefined
           ? arguments_
           : ({ ...argumentPatch, ...arguments_ } as typeof arguments_);
-      if (annotation !== undefined) {
-        state[INTERCEPTION_ANNOTATION] = annotation;
-      }
 
       const previous =
         context.lastComponent instanceof AnnotatedToolCall ? context.lastComponent : undefined;
@@ -412,14 +388,7 @@ export function withToolCallInterceptionRendering<TParameters extends TSchema, T
         return previous;
       }
 
-      return new AnnotatedToolCall(
-        component,
-        theme,
-        state,
-        annotations,
-        context.toolCallId,
-        backgroundAnsi,
-      );
+      return new AnnotatedToolCall(component, theme, state, backgroundAnsi);
     },
     renderResult(result, options, theme, context) {
       const state = context.state as InterceptionRenderState;
@@ -445,7 +414,7 @@ export function withToolCallInterceptionRendering<TParameters extends TSchema, T
         lastComponent: previous?.inner ?? context.lastComponent,
       };
       const persisted = getToolCallInterception(result.details)?.annotation;
-      const transient = annotations.get(context.toolCallId) ?? state[INTERCEPTION_ANNOTATION];
+      const transient = state[INTERCEPTION_ANNOTATION];
       const annotation =
         persisted ?? (options.isPartial || context.isError ? transient : undefined);
 

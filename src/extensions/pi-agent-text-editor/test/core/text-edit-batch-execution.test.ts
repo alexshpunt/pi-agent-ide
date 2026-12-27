@@ -13,8 +13,8 @@ describe("BatchExecutionJournal", () => {
     reporter.complete("first", result);
 
     expect(journal.snapshot()).toEqual([
-      { callId: "first", state: "completed", result, recovered: false },
-      { callId: "second", state: "pending", recovered: false },
+      { callId: "first", state: "completed", result },
+      { callId: "second", state: "pending" },
     ]);
   });
 
@@ -29,15 +29,5 @@ describe("BatchExecutionJournal", () => {
       state: "failed-unknown",
       failure: { error, effect: "unknown" },
     });
-  });
-
-  it("keeps blocked calls and recovered transitions distinct", () => {
-    const journal = new BatchExecutionJournal(["blocked", "recovered"]);
-    journal.block("blocked", result, { guardId: "stale-anchor" });
-    journal.reporter(true).start("recovered");
-    journal.reporter(true).complete("recovered", result);
-
-    expect(journal.get("blocked")).toMatchObject({ state: "blocked", recovered: false });
-    expect(journal.get("recovered")).toMatchObject({ state: "completed", recovered: true });
   });
 });

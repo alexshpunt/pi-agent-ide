@@ -108,12 +108,6 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
       import("#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-exact/index.ts"),
     ["editor.core"],
   ),
-  builtin(
-    "editor.stale-anchor",
-    () =>
-      import("#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-stale-anchor/index.ts"),
-    ["editor.core"],
-  ),
   builtin("ide.ast", () => import("#src/plugins/pi-agent-ide-ast/index.ts"), [
     "ide.core",
     "read.core",

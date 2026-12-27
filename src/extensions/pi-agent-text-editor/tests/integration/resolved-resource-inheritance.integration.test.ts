@@ -32,10 +32,6 @@ const extensions = [
     extensionRoot,
     "src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-line-hash/index.ts",
   ),
-  path.join(
-    extensionRoot,
-    "src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-stale-anchor/index.ts",
-  ),
 ];
 const tempRoot = path.join(repoRoot, ".tmp/pi-agent-text-editor");
 

@@ -18,7 +18,7 @@ describe("built-in extension catalog", () => {
     const ids = BUILTIN_EXTENSIONS.map((extension) => extension.id);
     expect(ids).not.toContain("editor.argument-order");
     expect(ids).not.toContain("editor.overwrite");
-    expect(ids).toContain("editor.stale-anchor");
+    expect(ids).not.toContain("editor.stale-anchor");
   });
 
   test("keeps terminal sessions independently selectable and enabled by default", () => {

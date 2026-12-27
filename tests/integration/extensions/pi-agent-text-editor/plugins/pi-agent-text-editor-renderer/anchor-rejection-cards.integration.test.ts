@@ -25,7 +25,7 @@ test("keeps all anchor rejection codes and private recovery details separate fro
     await createFixture(
       agentDirectory,
       "pi-agent-ide/extensions.json",
-      JSON.stringify({ disabled: ["editor.stale-anchor", "ide.lsp", "ide.lint", "ide.semantic"] }),
+      JSON.stringify({ disabled: ["ide.lsp", "ide.lint", "ide.semantic"] }),
     );
     await createFixture(agentDirectory, "settings.json", JSON.stringify({ theme: "dark" }));
     const fixtures = {

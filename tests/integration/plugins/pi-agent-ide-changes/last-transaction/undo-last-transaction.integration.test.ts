@@ -25,18 +25,10 @@ import { createFixture, withTempWorkspace } from "#integration/support/pi-runtim
 const runFile = promisify(execFile);
 const extensions = createExtensionSet();
 const undoExtension = path.resolve("src/plugins/pi-agent-ide-changes/index.ts");
-const staleAnchorExtension = path.resolve(
-  "src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-stale-anchor/index.ts",
-);
 const outsideWriteExtension = path.resolve(
   "tests/integration/plugins/pi-agent-ide-changes/last-transaction/support/register-outside-write.ts",
 );
-const runtimeExtensions = [
-  ...extensions.paths,
-  undoExtension,
-  staleAnchorExtension,
-  outsideWriteExtension,
-];
+const runtimeExtensions = [...extensions.paths, undoExtension, outsideWriteExtension];
 
 const done = assistantMessage([text("The last transaction undo scenario finished")]);
 

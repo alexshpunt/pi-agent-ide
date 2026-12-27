@@ -7,7 +7,7 @@ import { TEXT_EDITOR_API_VERSION, TEXT_EDITOR_PROTOCOL } from "#src/api/plugin-p
 import { createTextEditorCore } from "#src/core/text-editor-core.ts";
 import { createResultTargetAnchors } from "#src/core/result-target-anchors.ts";
 import { createTextTool } from "#src/core/text-mutation.ts";
-import { ToolCallInterceptionRenderStore } from "#src/core/tool-call-interceptor/rendering.ts";
+import { ToolCallInterceptionRenderStore } from "pi-agent-tool-call-interception";
 import { replaceMutationTool } from "#src/tools/tool-text-replace.ts";
 import { copyMutationTool } from "#src/tools/tool-text-copy.ts";
 

@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import { TEXT_EDITOR_API_VERSION, TEXT_EDITOR_PROTOCOL } from "#src/api/plugin-protocol.ts";
 import { createTextEditorCore } from "#src/core/text-editor-core.ts";
 import { createTextTool } from "#src/core/text-mutation.ts";
-import { ToolCallInterceptionRenderStore } from "#src/core/tool-call-interceptor/rendering.ts";
+import { ToolCallInterceptionRenderStore } from "pi-agent-tool-call-interception";
 import { deleteMutationTool } from "#src/tools/tool-text-delete.ts";
 import { replaceMutationTool } from "#src/tools/tool-text-replace.ts";
 import { executeRegisteredTextBatch } from "#src/core/text-edit-batch-registrar.ts";

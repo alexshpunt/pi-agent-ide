@@ -44,22 +44,18 @@ import { EDITING_GUIDELINES } from "#src/core/editing-guidelines.ts";
 import { registerDiff } from "#src/core/diff-tool.ts";
 import { withEditFunction } from "#src/edit/edit-script.ts";
 import { createEditTool, editMutationTool, planScriptEdit } from "#src/edit/edit-tool.ts";
-import { ToolCallInterceptionRenderStore } from "#src/core/tool-call-interceptor/rendering.ts";
-import { registerToolCallAnnotationSink } from "pi-agent-text-editor/api/tool-call-interceptor";
+import { ToolCallInterceptionRenderStore } from "pi-agent-tool-call-interception";
 
 export default async function registerTextEditorCore(
   pi: ExtensionAPI,
 ): Promise<ReturnType<typeof createTextEditorCore>> {
   const interceptionRendering = new ToolCallInterceptionRenderStore();
-  const connectInterceptionRendering = () => {
+  clearLastResolvedResource(pi);
+  pi.on("session_start", () => {
     clearLastResolvedResource(pi);
-    registerToolCallAnnotationSink(pi, interceptionRendering.annotate);
-  };
-  connectInterceptionRendering();
-  pi.on("session_start", connectInterceptionRendering);
+  });
   pi.on("session_shutdown", () => {
     clearLastResolvedResource(pi);
-    registerToolCallAnnotationSink(pi);
     interceptionRendering.clear();
   });
   const observations = new FileWriteObservations(pi);

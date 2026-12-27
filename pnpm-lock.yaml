@@ -901,9 +901,6 @@ importers:
       oxfmt:
         specifier: 0.75.0
         version: 0.75.0
-      partial-json:
-        specifier: ^0.1.7
-        version: 0.1.7
       pi-agent-invariant:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-invariant
@@ -1022,21 +1019,6 @@ importers:
       pi-agent-tool-ui:
         specifier: workspace:^
         version: link:../../../../../packages/pi-agent-tool-ui
-
-  src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-stale-anchor:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-invariant
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-resource
-      pi-agent-text-editor:
-        specifier: workspace:^
-        version: link:../..
 
   src/plugins/pi-agent-ide-ast:
     dependencies:

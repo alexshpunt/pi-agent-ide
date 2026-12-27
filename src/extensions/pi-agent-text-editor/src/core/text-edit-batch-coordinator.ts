@@ -1,7 +1,6 @@
 import { requiredValue } from "pi-agent-invariant";
 import { BatchExecutionJournal, type BatchExecutionReporter } from "./text-edit-batch-execution.ts";
 
-import type { BlockedToolCall, ToolBatchRecoveryDefinition } from "./text-edit-batch-recovery.ts";
 import type {
   AgentToolResult,
   AgentToolUpdateCallback,
@@ -54,7 +53,6 @@ export interface ToolBatchDefinition<TState = unknown> {
     toolCallId: string,
     patch: Readonly<Record<string, unknown>>,
   ) => void;
-  readonly recovery?: ToolBatchRecoveryDefinition<TState>;
 }
 
 interface RawToolCall {
@@ -82,28 +80,11 @@ interface BatchPlan {
   readonly batchId: string;
   readonly remainingCallIds: Set<string>;
   readonly journal: BatchExecutionJournal;
-  readonly blockedCalls: BlockedToolCall[];
   execution?: Promise<BatchExecution>;
 }
 
 const batchPlans = new Map<string, BatchPlan>();
 const coordinators = new WeakMap<object, CoordinatorState>();
-const blockedToolCalls = new Map<string, BlockedToolCall>();
-
-export function registerBlockedToolCall(blocked: BlockedToolCall): void {
-  blockedToolCalls.set(blocked.callId, blocked);
-  const plan = batchPlans.get(blocked.callId);
-
-  if (plan?.blockedCalls.every((item) => item.callId !== blocked.callId)) {
-    plan.blockedCalls.push(blocked);
-    plan.journal.block(blocked.callId, blocked.result, blocked.details);
-  }
-}
-
-function clearCoordinatorCalls(): void {
-  batchPlans.clear();
-  blockedToolCalls.clear();
-}
 
 function asRawToolCall(value: unknown): RawToolCall | undefined {
   if (
@@ -200,10 +181,6 @@ function rewriteMessage(
     if (createPlans && run.length >= 2) {
       const calls = run.map(({ call }) => call);
       const journal = new BatchExecutionJournal(calls.map((call) => call.id));
-      const blockedCalls = calls.flatMap((call) => {
-        const blocked = blockedToolCalls.get(call.id);
-        return blocked === undefined ? [] : [blocked];
-      });
       const plan: BatchPlan = {
         definition,
         candidates: run,
@@ -212,12 +189,7 @@ function rewriteMessage(
         batchId: `${String(Date.now())}-${String(state.nextBatchId++)}`,
         remainingCallIds: new Set(calls.map((call) => call.id)),
         journal,
-        blockedCalls,
       };
-
-      for (const blocked of blockedCalls) {
-        journal.block(blocked.callId, blocked.result, blocked.details);
-      }
 
       for (const call of calls) {
         batchPlans.set(call.id, plan);
@@ -296,10 +268,7 @@ function ensureBatchExecution(
     let executionError: unknown;
 
     try {
-      const executable = plan.candidates.filter(
-        ({ call }) => plan.journal.get(call.id).state !== "blocked",
-      );
-      const parameters = plan.definition.buildArguments(executable);
+      const parameters = plan.definition.buildArguments(plan.candidates);
       aggregate = await plan.definition.execute(
         plan.carrierId,
         parameters,
@@ -320,75 +289,11 @@ function ensureBatchExecution(
       plan.journal.markRunningUnknown(error);
     }
 
-    await recoverBatch(plan, signal, context);
     const perCallResults = finalBatchResults(plan, executionError);
     return aggregate === undefined ? { perCallResults } : { aggregate, perCallResults };
   })();
 
   return plan.execution;
-}
-
-async function recoverBatch(
-  plan: BatchPlan,
-  signal: AbortSignal | undefined,
-  context: ExtensionContext,
-): Promise<void> {
-  const recovery = plan.definition.recovery;
-
-  if (!recovery) {
-    return;
-  }
-
-  const input = {
-    batchId: plan.batchId,
-    calls: plan.calls,
-    candidates: plan.candidates,
-    journal: plan.journal.snapshot(),
-    blockedCalls: plan.blockedCalls,
-    cwd: context.cwd,
-    signal,
-    ctx: context,
-  };
-  const requested = new Set(recovery.select(input));
-  const selected = plan.candidates.filter(({ call }) => {
-    const state = plan.journal.get(call.id).state;
-    return requested.has(call.id) && (state === "pending" || state === "failed-not-applied");
-  });
-
-  if (selected.length === 0) {
-    return;
-  }
-
-  try {
-    const outcome = await recovery.execute({
-      ...input,
-      selected,
-      reporter: plan.journal.reporter(true),
-    });
-
-    for (const [callId, result] of outcome.results) {
-      if (selected.some(({ call }) => call.id === callId)) {
-        plan.journal.reporter(true).complete(callId, result);
-      } else if (plan.journal.get(callId).state === "completed") {
-        plan.journal.reporter().complete(callId, result);
-      }
-    }
-
-    for (const [callId, reason] of outcome.skipped ?? []) {
-      plan.journal.skip(callId, reason);
-    }
-  } catch (error) {
-    for (const { call } of selected) {
-      const state = plan.journal.get(call.id).state;
-
-      if (state === "pending" || state === "running" || state === "failed-not-applied") {
-        plan.journal.reporter(true).fail(call.id, {
-          error,
-          effect: state === "running" ? "unknown" : "not-applied",
-        });
-      }
-    }
-  }
 }
 
 function finalBatchResults(
@@ -410,15 +315,13 @@ function finalBatchResults(
               batchRecovery: {
                 batchId: plan.batchId,
                 state: entry.state,
-                recovered: entry.recovered,
-                ...(entry.reason !== undefined && { reason: entry.reason }),
               },
             },
           },
         ];
       }
 
-      const cause = entry.failure?.error ?? executionError ?? entry.reason;
+      const cause = entry.failure?.error ?? executionError;
       const message =
         cause instanceof Error
           ? cause.message
@@ -433,8 +336,6 @@ function finalBatchResults(
             batchRecovery: {
               batchId: plan.batchId,
               state: entry.state,
-              recovered: entry.recovered,
-              ...(entry.reason !== undefined && { reason: entry.reason }),
             },
           },
           isError: true,
@@ -453,7 +354,6 @@ function releaseBatchCall(plan: BatchPlan, toolCallId: string): void {
 
   for (const call of plan.calls) {
     batchPlans.delete(call.id);
-    blockedToolCalls.delete(call.id);
   }
 }
 
@@ -540,7 +440,7 @@ function coordinatorFor(pi: ExtensionAPI): CoordinatorState {
     });
     pi.on("before_provider_request", (event) => filterProviderTools(state, event));
     pi.on("agent_end", () => {
-      clearCoordinatorCalls();
+      batchPlans.clear();
     });
   }
 
@@ -566,7 +466,6 @@ export function registerToolBatch<TState>(
     ...(definition.onRenderArguments !== undefined && {
       onRenderArguments: definition.onRenderArguments,
     }),
-    ...(definition.recovery !== undefined && { recovery: definition.recovery }),
     ...(definition.splitResult !== undefined && {
       splitResult: (aggregate, calls, candidates) =>
         requiredValue(definition.splitResult)(
