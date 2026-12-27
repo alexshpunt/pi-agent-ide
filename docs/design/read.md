@@ -1,6 +1,6 @@
 # Read: give the data, not instructions
 
-Status: the principle is the direction of the `modern-axi` experiment. The contract and the values are a proposal. Nothing here is implemented.
+Status: the principle is the direction of the `modern-axi` experiment. `read(path)` without `offset` and `limit` is decided. The rest of the contract and the values are a proposal. Nothing here is implemented.
 
 ## Principle
 
@@ -23,6 +23,8 @@ const same = await read(["a.json", "b.json"], ([a, b]) => a === b);
 - Reading shows nothing by itself. Only what the script returns or passes to `text()` or `image()` enters the context of the model.
 - A source that does not exist is an error. `edit` gives an empty text there, because that is how a file is created; for `read`, an empty text would hide a wrong path.
 - The value is complete. If it cannot be, `read` fails and says why. It never shortens the data silently.
+
+**Decided** on 2026-12-27: `read` always returns the whole text. It has no `offset` and no `limit`. A part of a file is ordinary JavaScript.
 
 ## Values
 
@@ -64,7 +66,35 @@ A format with both a decoder and an encoder also works in `edit`: the function g
 
 ## Measured
 
-In the Codemode sandbox (QuickJS, 256 MB for each script), with generated pixels:
+**Parts of a file.** Three models wrote scripts for a file of 400 lines, three times for each task. We ran the scripts and compared the lines that they showed.
+
+| Task                               | JavaScript only | `offset` and `limit` | Both described |
+| ---------------------------------- | --------------- | -------------------- | -------------- |
+| Lines 100 to 150                   | 9 of 9          | 9 of 9               | 9 of 9         |
+| Line 212 with 5 lines on each side | 9 of 9          | 9 of 9               | 9 of 9         |
+| A function on lines 318 to 341     | 9 of 9          | 9 of 9               | 9 of 9         |
+| The last 20 lines                  | 6 of 9          | 7 of 9               | 9 of 9         |
+
+- Every miss showed 19 lines instead of 20, because the file ends with a line break. The parameters do not prevent this: for this task, all scripts used JavaScript in every variant.
+- A script has 105 to 152 characters on average with JavaScript, and 79 to 102 with the parameters.
+
+**Whole files.** Time of the current `read` in a script, for local files:
+
+| Size   | Time                      |
+| ------ | ------------------------- |
+| 10 KB  | 0.2 to 0.4 s              |
+| 100 KB | 0.3 to 0.6 s              |
+| 400 KB | 0.8 to 1.1 s              |
+| 1 MB   | 1.6 to 1.8 s              |
+| 5 MB   | 6 to 8 s                  |
+| 20 MB  | 25 s, one run             |
+| 44 MB  | fails after 30 s, one run |
+
+Splitting 20 MB into lines inside the sandbox takes 0.2 s, so the time goes to the way into the sandbox. The current `read` also prepares data for the old editing tools. We did not measure how much of the time this takes. Files over SSH are not measured.
+
+**Errors.** When `read` failed on a large binary file, about 50 KB of its content came into the context, although the script printed nothing. A failed call must throw a short error.
+
+**Pixels.** In the Codemode sandbox (QuickJS, 256 MB for each script), with generated pixels:
 
 | Image       | RGBA    | Visit every pixel | Cut 400 × 300 |
 | ----------- | ------- | ----------------- | ------------- |
@@ -79,7 +109,7 @@ Cutting is cheap. Work on every pixel of a large image is slow, and a command su
 2. **Showing pixels.** `image()` of Pi accepts encoded images only. Our side must encode the `ImageData` shape.
 3. **Writing the cut by hand.** The loop above is seven lines. Measure whether models write it correctly before adding any helper.
 4. **PDF pages.** Rendering every page in advance is expensive. The image of a page probably has to be asynchronous.
-5. **Large text.** Decide what happens when a file does not fit into the memory of the sandbox.
+5. **Large text.** Files of several megabytes are slow, see above. Measure `read` again without the preparation for the old tools. Decide what happens when a file does not fit into the memory of the sandbox.
 6. **Windows.** They have state besides their text. A command that saves an image and prints its path can replace them.
 
 **Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`.
