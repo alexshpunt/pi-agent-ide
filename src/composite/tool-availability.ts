@@ -119,7 +119,14 @@ export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi
       )
         active.add("tool_search");
       const previous = pi.getActiveTools();
-      const next = [...active].filter((name) => !hidden.has(name));
+      // Pi activates its own `edit` by name. Ours is a function for scripts: a direct call of it
+      // can only fail, and Codemode reaches it without activation.
+      const scriptOnly = new Set(
+        available
+          .filter(({ name, exposure }) => exposure === "codemode" && definitions.has(name))
+          .map(({ name }) => name),
+      );
+      const next = [...active].filter((name) => !hidden.has(name) && !scriptOnly.has(name));
       if (next.length !== previous.length || next.some((name) => !previous.includes(name)))
         pi.setActiveTools(next);
     },

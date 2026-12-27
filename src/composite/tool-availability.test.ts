@@ -84,6 +84,47 @@ test("an excluded IDE tool stays hidden when registered again and keeps live met
   expect(active).toContain("read");
 });
 
+test("a tool for scripts is not offered for direct calls, even when the host activates its name", () => {
+  const tools = new Map<string, ToolDefinition["exposure"]>();
+  let active = ["read", "edit"];
+  const availability = createIdeToolAvailability({
+    registerTool: (tool) => {
+      tools.set(tool.name, tool.exposure);
+    },
+    getSettings: () => ({}),
+    getAllTools: () =>
+      [...tools].map(([name, exposure]) => ({
+        name,
+        description: name,
+        parameters: Type.Object({}),
+        exposure: exposure ?? "direct",
+        sourceInfo: { path: "test", source: "inline", scope: "temporary", origin: "top-level" },
+      })),
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+  });
+  for (const [name, exposure] of [
+    ["read", "direct"],
+    ["edit", "codemode"],
+  ] as const)
+    availability.api.registerTool({
+      name,
+      label: name,
+      exposure,
+      description: name,
+      namespace: { name: "ide_fixture", description: "Fixture." },
+      parameters: Type.Object({}),
+      execute: async () => ({ content: [], details: undefined }),
+    });
+
+  availability.reconcile(true);
+
+  expect(active).toEqual(["read"]);
+  expect(tools.get("edit")).toBe("codemode");
+});
+
 test.each([undefined, { name: "external_fixture", description: "Fixture namespace" }])(
   "capability loader exclusions apply before reconciliation regardless of namespace (%s)",
   (namespace) => {
