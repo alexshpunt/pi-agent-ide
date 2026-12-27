@@ -68,7 +68,8 @@ test("inherits the last resolved resource in a later edit call", async () => {
     }).run("Read the fixture, then replace its first line without repeating the path");
 
     expect(getToolResultMessage<JsonValue>(result, "read-file").details).toMatchObject({
-      source: file,
+      // The shared test runner can move the workspace.
+      source: expect.stringMatching(/\/fixture\.txt$/u) as string,
       resolvedBy: "filesystem",
     });
     expect(getToolExecution(result, "replace-line").isError).not.toBe(true);

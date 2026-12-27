@@ -19,7 +19,7 @@ interface Snapshot {
 
 // The connector is an optional external prerequisite, never installed or fetched by the test.
 test.skipIf(connector === undefined)(
-  "the installed subscription connector declares IDE tools once and keeps direct and nested calls",
+  "the installed subscription connector leaves IDE tools to Codemode and keeps the direct route",
   async () => {
     await withTempWorkspace(async (cwd) => {
       const agentDir = path.join(cwd, "agent");
@@ -113,20 +113,18 @@ test.skipIf(connector === undefined)(
       for (const snapshot of state.snapshots) {
         expect(snapshot.activeTools).toContain("read");
         expect(snapshot.system).not.toContain("mcp__agent_ide__");
-        expect(snapshot.system.match(/^- read:/gmu)).toHaveLength(1);
-        expect(snapshot.tools.filter((tool) => tool.name === "read")).toHaveLength(1);
+        expect(snapshot.tools.some((tool) => tool.name === "read")).toBe(false);
+        expect(snapshot.system.match(/^### `read`$/gmu)).toHaveLength(1);
         expect(JSON.stringify(snapshot.tools)).not.toContain("mcp__agent_ide__");
-        expect(snapshot.wire.tools.filter((tool) => tool.name === "read")).toHaveLength(1);
+        expect(snapshot.wire.tools.map((tool) => tool.name)).toEqual([
+          "mcp__builtin_codemode__codemode",
+        ]);
         for (const name of ideTools) {
           const alias = `mcp__agent_ide__${name}`;
           expect(snapshot.activeTools).toContain(alias);
           expect(snapshot.aliases.filter((tool) => tool.name === alias)).toEqual([
-            expect.objectContaining({ exposure: "deferred" }),
+            expect.objectContaining({ exposure: "model-only" }),
           ]);
-          expect(snapshot.system.match(new RegExp(`^- ${name}:`, "gmu"))).toHaveLength(1);
-          expect(snapshot.tools.filter((tool) => tool.name === name)).toHaveLength(1);
-          expect(snapshot.wire.tools.filter((tool) => tool.name === alias)).toHaveLength(1);
-          expect(snapshot.wire.tools.some((tool) => tool.name === name)).toBe(false);
         }
         expect(snapshot.wire.system).not.toContain("mcp__agent_ide__");
       }
