@@ -38,7 +38,9 @@ export class AgentDocumentationRegistry {
           readViews(input).some((view) =>
             trigger.viewPrefixes?.some((prefix) => view.startsWith(prefix)),
           );
-        return resourceMatches && viewMatches;
+        const argumentMatches =
+          trigger.enabledArgument === undefined || isEnabled(input, trigger.enabledArgument);
+        return resourceMatches && viewMatches && argumentMatches;
       }),
     );
   }
@@ -89,6 +91,14 @@ function freezeDocument(document: AgentDocumentation): AgentDocumentation {
       enumerable: true,
     });
   return Object.freeze(snapshot);
+}
+
+function isEnabled(input: unknown, name: string): boolean {
+  return (
+    typeof input === "object" &&
+    input !== null &&
+    (input as Readonly<Record<string, unknown>>)[name] === true
+  );
 }
 
 function readViews(input: unknown): readonly string[] {

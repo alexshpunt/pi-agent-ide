@@ -41,10 +41,11 @@ export default async function registerTerminal(
       id: "terminal",
       description: "Foreground and background commands, shell resources, and processes",
       triggers: [
-        { tool: "bash" },
-        { tool: "powershell" },
-        { tool: "remote_bash" },
-        { tool: "remote_powershell" },
+        // A plain command needs no guide.
+        ...["bash", "powershell", "remote_bash", "remote_powershell"].map((tool) => ({
+          tool,
+          enabledArgument: "background",
+        })),
         ...["read", "search", "write", "insert", "delete", "move"].map((tool) => ({
           tool,
           resourcePrefixes: ["shell:"],

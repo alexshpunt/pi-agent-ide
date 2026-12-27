@@ -26,6 +26,19 @@ describe("AgentDocumentationRegistry", () => {
     expect(registry.list().map(({ id }) => id)).toEqual(["valid"]);
   });
 
+  test("a guide for an enabled argument does not match a plain call", () => {
+    const registry = new AgentDocumentationRegistry();
+    registry.register([
+      document("sessions", { triggers: [{ tool: "bash", enabledArgument: "background" }] }),
+    ]);
+    const matching = (input: { command: string; background?: boolean }) =>
+      registry.matching("bash", input).map(({ id }) => id);
+
+    expect(matching({ command: "ls" })).toEqual([]);
+    expect(matching({ command: "ls", background: false })).toEqual([]);
+    expect(matching({ command: "serve", background: true })).toEqual(["sessions"]);
+  });
+
   test("lists deterministically and filters by tool, resource, and view prefix", () => {
     const registry = new AgentDocumentationRegistry();
     registry.register([

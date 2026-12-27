@@ -42,16 +42,11 @@ export function buildIdeDiscoveryGuidance(
   tools: readonly Tool[],
   active: readonly string[],
 ): string {
+  // Scripts see the namespaces of all tools with their descriptions.
+  if (active.includes("codemode")) return "";
   const guidance = getIdeToolGuidance(tools);
   const routes: string[] = [];
-  const codemode = active.includes("codemode");
-  if (codemode) {
-    routes.push(
-      "Inside Codemode, call known tools as tools.<name>(args), including deferred IDE tools. Find other tools with the script discovery functions in the Codemode description.",
-    );
-  }
-  const hasDeferred = guidance.some(({ names }) => names.some((name) => !active.includes(name)));
-  if (!codemode && hasDeferred) {
+  if (guidance.some(({ names }) => names.some((name) => !active.includes(name)))) {
     routes.push(
       active.includes("tool_search")
         ? "For direct calls, use tool_search to load tools not yet listed."

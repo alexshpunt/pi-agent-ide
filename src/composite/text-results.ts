@@ -27,6 +27,7 @@ import {
 import { editingSelectorFields } from "pi-agent-text-editor/api/text-selector-fields";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
 import { READ_PROTOCOL, READ_API_VERSION } from "pi-agent-read/api/plugin-protocol";
+import { CODEMODE } from "./codemode-only.ts";
 import { limitIdeOutput } from "./output-limits.ts";
 import { nullableValueSchema, scriptValueOf } from "./script-values/index.ts";
 import type { ImageBlock } from "./script-values/read.ts";
@@ -124,6 +125,11 @@ async function boundEditorBatchReceipts(details: unknown, save: (text: string) =
     },
   };
 }
+const DIRECT_RESULTS = "The system-result reference of a result is its id and not file content.";
+/** What the declared types of the tools do not tell. */
+const SCRIPT_RESULTS =
+  "In scripts, a failed IDE call returns null and the script goes on; the result of the script lists the reason. With complete: false, an empty list proves nothing. A nonzero exit_code is a value, and there is none while the command runs.";
+
 /** Keep tool records private while strings carry registered composition references. */
 export function createIdeTextResults(
   pi: ExtensionAPI,
@@ -264,8 +270,14 @@ export function createIdeTextResults(
   pi.on("session_shutdown", clear);
   pi.on("agent_end", clearCalls);
   pi.on("before_agent_start", (event) => {
-    event.systemPromptOptions.sections[options.promptSection ?? "ide_results"] =
-      "Direct IDE calls return readable text; the system-result reference is not file content. Pass an unchanged result or its UUID to compose tools. Codemode calls return the inline value types. Text Read values hold exactly the requested text without notices; bytes are base64 and directory names end with /. Search match lists hold every found match with whole text and a one-based line; AST captures are keyed by metavariable name without $. An id selects its result, match or capture; pass that value or its RESULT# id to a source or selector parameter. A result selects only its returned ranges, not surrounding preview context. Sources without selections have no id. A false complete means incomplete coverage, so an empty list proves nothing. A broadened Search keeps the original matches empty and places hints in fallback; refine the query before editing them. Diff is complete, or empty for equal sources. Edits return the id of verified output text or null when no text is selected; filesystem/text delete returns null. A failed IDE call normally resolves to null and the script continues; a multi-source Read keeps its array with null at failed sources, and a provider action keeps its receipt. Terminal exit_code is absent while running; a nonzero exit is a value, not a tool failure. Check the Codemode result's failed calls and effects before retrying. Pi can still reject invalid or blocked calls. Omit optional arguments rather than passing null. Store/load retains values in the session; references cannot be reused across sessions.";
+    const codemode = pi.getActiveTools().includes(CODEMODE);
+    // With Codemode, the tools of other owners are still direct calls too.
+    const direct = !codemode || options.promptSection !== undefined;
+    event.systemPromptOptions.sections[options.promptSection ?? "ide_results"] = [
+      ...(direct ? [DIRECT_RESULTS] : []),
+      ...(codemode ? [SCRIPT_RESULTS] : []),
+      "An id works as a path or selector of another tool, only in this session, and selects exactly the text of its result. Omit optional arguments instead of passing null.",
+    ].join(" ");
   });
   pi.on("tool_execution_start", (event) => {
     if (event.parentToolCallId !== undefined)

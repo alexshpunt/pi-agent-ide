@@ -11,6 +11,7 @@
 
 - The model now uses the IDE tools only from Codemode scripts, and Pi Agent IDE activates Codemode at the start of a session. The tools of other extensions stay direct. To use the IDE tools as direct calls, add `-codemode` to `defaultTools` in the Pi settings.
 - Descriptions of `write`, `replace`, `insert`, `delete`, `copy` and `move` are no longer sent to the model. Scripts can still call them.
+- The system prompt is shorter. The model is no longer told to read a guide before it uses a feature, and the terminal guide now arrives with the first background command or `shell:` resource instead of the first command.
 
 ### Removed
 

@@ -194,8 +194,7 @@ function renderListing(documents: readonly AgentDocumentation[]): string {
 function renderPromptGuideline(documents: readonly AgentDocumentation[]): string | undefined {
   if (documents.length === 0) return undefined;
   return [
-    "Before using a tool or feature that has a guide below, read its docs:<id> once.",
-    "Available documents:",
+    "Guides, as docs:<id> for read. The first result of a feature brings its guide, so you do not have to read it before.",
     ...documents.map((document) => `  - ${document.id} — ${document.description}`),
   ].join("\n");
 }

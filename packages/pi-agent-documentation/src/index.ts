@@ -15,6 +15,8 @@ export interface AgentDocumentationTrigger {
   readonly resourcePrefixes?: readonly string[];
   /** Restrict calls to views with one of these prefixes. Omit for every view. */
   readonly viewPrefixes?: readonly string[];
+  /** Restrict calls to those that set this argument to true. */
+  readonly enabledArgument?: string;
 }
 
 /** A packaged guide that can be read explicitly or added to the first relevant result, without blocking execution. */

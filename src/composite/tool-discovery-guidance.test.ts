@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { getIdeToolGuidance } from "./tool-discovery-guidance.ts";
+import { buildIdeDiscoveryGuidance, getIdeToolGuidance } from "./tool-discovery-guidance.ts";
 
 const names = ["ast_search", "diff", "undo", "stage", "unstage", "debug"];
 const tools = names.map((name) => ({
@@ -34,4 +34,10 @@ test("debug guidance belongs only to the IDE debugger namespace", () => {
     namespace: { name: "external", description: "Fixture" },
   };
   expect(getIdeToolGuidance([debug])).toEqual([]);
+});
+
+test("only a session without Codemode gets guidance: scripts see the namespaces", () => {
+  expect(buildIdeDiscoveryGuidance(tools, ["codemode"])).toBe("");
+  const direct = buildIdeDiscoveryGuidance(tools, ["read", "tool_search"]);
+  for (const text of ["tool_search", ...names]) expect(direct).toContain(text);
 });
