@@ -89,14 +89,17 @@ export default async function registerTextEditorCore(
     },
   );
   pi.on("before_agent_start", (event) => {
-    const enabled = pi
-      .getAllTools()
-      .some(
-        (tool) =>
-          tool.name !== editMutationTool.name &&
-          mutationTools.has(tool.name) &&
-          tool.exposure !== "hidden",
-      );
+    // With Codemode the model edits files through `edit`, which needs no guidelines.
+    const enabled =
+      !pi.getActiveTools().includes("codemode") &&
+      pi
+        .getAllTools()
+        .some(
+          (tool) =>
+            tool.name !== editMutationTool.name &&
+            mutationTools.has(tool.name) &&
+            tool.exposure !== "hidden",
+        );
     event.systemPromptOptions.sections.ide_editing = enabled ? EDITING_GUIDELINES.join("\n") : "";
   });
   declareScriptFunction(pi, editMutationTool.name);

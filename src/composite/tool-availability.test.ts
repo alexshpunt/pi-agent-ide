@@ -80,7 +80,7 @@ test("an excluded IDE tool stays hidden when registered again and keeps live met
   expect(hidden?.annotations).toBe(read.annotations);
   selection = ["+read"];
   availability.reconcile(true);
-  expect(tools.get("read")).toBe(read);
+  expect(tools.get("read")).toMatchObject({ exposure: "direct", namespace: read.namespace });
   expect(active).toContain("read");
 });
 
@@ -123,6 +123,47 @@ test("a tool for scripts is not offered for direct calls, even when the host act
 
   expect(active).toEqual(["read"]);
   expect(tools.get("edit")).toBe("codemode");
+});
+
+test.each([
+  { settings: [], tools: ["codemode", "tool_search"], activated: ["codemode"] },
+  { settings: ["-codemode"], tools: ["codemode", "tool_search"], activated: ["tool_search"] },
+  { settings: [], tools: ["tool_search"], activated: ["tool_search"] },
+])("the model reaches IDE tools through $activated", ({ settings, tools, activated }) => {
+  const registered = new Map<string, ToolDefinition["exposure"]>(
+    tools.map((name) => [name, "model-only"]),
+  );
+  let active: string[] = [];
+  const availability = createIdeToolAvailability({
+    registerTool: (tool) => {
+      registered.set(tool.name, tool.exposure);
+    },
+    getSettings: () => ({ defaultTools: settings }),
+    getAllTools: () =>
+      [...registered].map(([name, exposure]) => ({
+        name,
+        description: name,
+        parameters: Type.Object({}),
+        exposure: exposure ?? "direct",
+        sourceInfo: { path: "test", source: "inline", scope: "temporary", origin: "top-level" },
+      })),
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+  });
+  availability.api.registerTool({
+    name: "ast_search",
+    label: "ast_search",
+    description: "Fixture",
+    namespace: { name: "ide_fixture", description: "Fixture." },
+    parameters: Type.Object({}),
+    execute: async () => ({ content: [], details: undefined }),
+  });
+
+  availability.reconcile(true, [], true);
+
+  expect(active).toEqual(activated);
 });
 
 test.each([undefined, { name: "external_fixture", description: "Fixture namespace" }])(

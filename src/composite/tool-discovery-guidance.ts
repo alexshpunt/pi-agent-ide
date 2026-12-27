@@ -45,7 +45,6 @@ export function getIdeToolGuidance(registered: readonly Tool[]): ToolGuidance[] 
 export function buildIdeDiscoveryGuidance(
   tools: readonly Tool[],
   active: readonly string[],
-  codemodeOnly: boolean,
 ): string {
   const guidance = getIdeToolGuidance(tools);
   const routes: string[] = [];
@@ -56,12 +55,12 @@ export function buildIdeDiscoveryGuidance(
     );
   }
   const hasDeferred = guidance.some(({ names }) => names.some((name) => !active.includes(name)));
-  if (!(codemode && codemodeOnly) && hasDeferred) {
-    if (active.includes("tool_search")) {
-      routes.push("For direct calls, use tool_search to load tools not yet listed.");
-    } else if (!codemode) {
-      routes.push("Enable native tool_search to load deferred IDE tools.");
-    }
+  if (!codemode && hasDeferred) {
+    routes.push(
+      active.includes("tool_search")
+        ? "For direct calls, use tool_search to load tools not yet listed."
+        : "Enable native tool_search to load deferred IDE tools.",
+    );
   }
   return [
     ...routes,

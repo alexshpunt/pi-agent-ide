@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { CODEMODE, isIdeTool, throughCodemode } from "#src/composite/codemode-only.ts";
 
 const DEFERRED_IDE_TOOLS = new Set(["ast_search", "lsp_search", "diff", "undo"]);
 
@@ -51,14 +52,14 @@ export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi
   const definitions = new Map<string, ToolAvailability>();
   const hidden = new Set<string>();
   const registerTool: ExtensionAPI["registerTool"] = (registered) => {
-    const definition =
-      registered.namespace?.name.startsWith("ide_") &&
-      registered.exposure !== "hidden" &&
-      DEFERRED_IDE_TOOLS.has(registered.name)
+    const ideTool = isIdeTool(registered);
+    const exposed =
+      ideTool && registered.exposure !== "hidden" && DEFERRED_IDE_TOOLS.has(registered.name)
         ? withExposure(registered, "deferred")
         : registered;
+    const definition = ideTool ? throughCodemode(exposed) : exposed;
     const capabilityLoader = definition.name.startsWith("ide_capability_");
-    if (definition.namespace?.name.startsWith("ide_") === true || capabilityLoader) {
+    if (ideTool || capabilityLoader) {
       definitions.set(definition.name, {
         hide: () => pi.registerTool(withExposure(definition, "hidden")),
         restore: () => pi.registerTool(definition),
@@ -77,9 +78,9 @@ export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi
   return {
     api: { ...pi, registerTool },
     /**
-     * Enforce exclusions. At session startup, also make deferred IDE tools discoverable through
-     * tool_search, and activate configured or restored tools unless the host already owns that
-     * loadout (`hostLoadout`).
+     * Enforce exclusions. At session startup, also activate Codemode, through which the model uses
+     * the IDE tools, or tool_search when there is no Codemode, and activate configured or restored
+     * tools unless the host already owns that loadout (`hostLoadout`).
      */
     reconcile(
       activateDefaults = false,
@@ -111,8 +112,11 @@ export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi
         )
           active.add(tool.name);
       }
+      const codemode = !excluded.has(CODEMODE) && available.some((tool) => tool.name === CODEMODE);
+      if (activateDefaults && codemode) active.add(CODEMODE);
       if (
         activateDefaults &&
+        !codemode &&
         !excluded.has("tool_search") &&
         available.some((tool) => tool.name === "tool_search") &&
         available.some((tool) => definitions.has(tool.name) && tool.exposure === "deferred")

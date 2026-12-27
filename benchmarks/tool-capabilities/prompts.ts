@@ -1,7 +1,25 @@
-import { parallelToolFamily } from "#src/composite/parallel-tool-guidance.ts";
 import { routeStepApplies, type CapabilityCase } from "./validation.ts";
 
-export { parallelToolFamily as parallelCallFormat };
+type ParallelToolFamily = "responses" | "completions" | "anthropic" | "neutral";
+
+export function parallelCallFormat(api: unknown): ParallelToolFamily {
+  switch (api) {
+    case "openai-responses":
+    case "openai-codex-responses":
+    case "azure-openai-responses": {
+      return "responses";
+    }
+    case "openai-completions": {
+      return "completions";
+    }
+    case "anthropic-messages": {
+      return "anthropic";
+    }
+    default: {
+      return "neutral";
+    }
+  }
+}
 
 /** Describe one independent direct batch using the selected API format. */
 export function parallelCalls(api: string | undefined, count: number): string {
@@ -11,7 +29,7 @@ export function parallelCalls(api: string | undefined, count: number): string {
     anthropic: "as separate tool_use blocks in one assistant message",
     neutral: "in one assistant message before receiving any of their results",
   };
-  return `Treat these ${count} calls as independent. Submit all ${count} direct calls together ${formats[parallelToolFamily(api)]}.`;
+  return `Treat these ${count} calls as independent. Submit all ${count} direct calls together ${formats[parallelCallFormat(api)]}.`;
 }
 
 /** Render a case for the selected model API and execution route. */

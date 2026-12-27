@@ -23,7 +23,7 @@ import {
   buildIdeDiscoveryGuidance,
   explainCodemodeDiscoveryError,
 } from "#src/composite/tool-discovery-guidance.ts";
-import { buildParallelToolGuidance } from "#src/composite/parallel-tool-guidance.ts";
+import { createIdeScriptCatalog } from "#src/composite/codemode-only.ts";
 import { createIdeCapabilities } from "#src/composite/capabilities.ts";
 import { createNestedIdeRendering } from "#src/composite/nested-tool-rendering.ts";
 import { createIdeTextResults } from "#src/composite/text-results.ts";
@@ -139,7 +139,8 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
           ).map((tool) => tool.name);
     availability.reconcile(true, restored);
   });
-  pi.on("before_agent_start", (event, context) => {
+  const describeIdeTools = createIdeScriptCatalog(pi);
+  pi.on("before_agent_start", (event) => {
     availability.reconcile();
     const options = event.systemPromptOptions;
     if (options.toolSnippets.bash)
@@ -161,11 +162,10 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
         options.sections.rules = corrected;
       }
     }
-    options.sections.parallel_tool_calls = buildParallelToolGuidance(context.model?.api);
+    options.sections.ide_tools = describeIdeTools();
     options.sections.ide_discovery = buildIdeDiscoveryGuidance(
       pi.getAllTools(),
       pi.getActiveTools(),
-      pi.getSettings().codemode?.mode === "only",
     );
   });
   const flags = createFeatureFlags(pi, {
