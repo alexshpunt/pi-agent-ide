@@ -103,7 +103,7 @@ const code = await read("src/nope.ts"); // Error: src/nope.ts does not exist
 - The return type of `read`, today a union of text, bytes, entries, image, images and an array of these, becomes one value for each kind of source.
 - On `develop`, `read` of an image inside a script also puts the image into the context, although the script did not ask to show it. This breaks the principle.
 
-`search` stays a separate tool. It finds text without moving every file into the sandbox.
+`search` and `file_search` go away. `rg` in `bash` finds text without moving every file into the sandbox, see [Search](search.md).
 
 ## Measured
 
