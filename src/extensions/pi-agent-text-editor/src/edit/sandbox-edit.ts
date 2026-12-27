@@ -23,15 +23,23 @@ export type EditReply =
 
 export type EditRequest =
   | { readonly path: string; readonly open: readonly string[] }
-  | { readonly path: string; readonly files: readonly ChangedText[] };
+  | { readonly path: string; readonly files: readonly ChangedText[] }
+  /** Changes that a language server returned, as the script got them. */
+  | { readonly path: string; readonly workspaceEdit: UncheckedWorkspaceEdit };
+
+/** What a script passes as a `WorkspaceEdit`. The tool checks it before it changes a file. */
+interface UncheckedWorkspaceEdit {
+  readonly changes?: unknown;
+  readonly documentChanges?: unknown;
+}
 
 type Replacement = string | ((...match: unknown[]) => string);
 type ReplaceMethod = "replace" | "replaceAll";
 
 export interface SandboxEdit {
   edit(
-    target: string | readonly string[],
-    change: (text: string | readonly string[]) => unknown,
+    target: string | readonly string[] | UncheckedWorkspaceEdit | null,
+    change?: (text: string | readonly string[]) => unknown,
   ): Promise<boolean>;
   /** Wraps the first argument of a `replace` call, so `edit` learns what the call found. */
   observe(method: ReplaceMethod, pattern: unknown): unknown;
@@ -245,6 +253,22 @@ export function createSandboxEdit(
     return changed.length > 0;
   };
 
+  /** Applies what `lsp` returned. Unlike a function, it cannot run again on a changed file. */
+  const applyWorkspaceEdit = async (
+    workspaceEdit: UncheckedWorkspaceEdit | null | undefined,
+  ): Promise<boolean> => {
+    if (workspaceEdit === null || workspaceEdit === undefined)
+      throw failure("edit received no changes. Nothing was written.");
+    const documents = workspaceEdit.documentChanges ?? workspaceEdit.changes;
+    if (typeof documents !== "object" || documents === null)
+      throw failure(
+        "Call edit(path, text => newText), or edit(change) with a WorkspaceEdit of the language server. Nothing was written.",
+      );
+    if (Object.keys(documents).length === 0) return false;
+    await send({ path: "workspace edit", workspaceEdit });
+    return true;
+  };
+
   return {
     observe,
     async edit(target, change) {
@@ -254,15 +278,21 @@ export function createSandboxEdit(
         .filter((line) => /^\s*at /u.test(line));
       const caller = frames.slice(1).join("\n");
       const single = typeof target === "string";
-      const paths = single ? [target] : target;
-      if (typeof change !== "function")
+      const paths = single
+        ? [target]
+        : Array.isArray(target)
+          ? (target as readonly string[])
+          : undefined;
+      if (paths !== undefined && typeof change !== "function")
         throw new TypeError("Call edit(path, text => newText): a path and a function.");
       for (let attempt = 1; ; attempt += 1) {
         try {
+          if (paths === undefined || change === undefined)
+            return await applyWorkspaceEdit(target as UncheckedWorkspaceEdit | null | undefined);
           return await changeOnce(paths, single, change);
         } catch (error) {
           // Someone else wrote the file after it was opened: run the function on the new text.
-          if (isStale(error) && attempt < maxAttempts) continue;
+          if (isStale(error) && paths !== undefined && attempt < maxAttempts) continue;
           // As in every QuickJS stack, the message is not a part of it.
           if (error instanceof Error && ownErrors.has(error)) error.stack = caller;
           throw error;

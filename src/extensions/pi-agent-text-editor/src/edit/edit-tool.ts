@@ -1,9 +1,17 @@
+import { fileURLToPath } from "node:url";
+
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 
 import type { TextPreEditState } from "#src/api/edit-pipeline.ts";
 import type { TextMutationToolRegistration } from "#src/api/mutation-tool.ts";
+import {
+  applyDocumentEdits,
+  documentEdits,
+  documentVersion,
+  workspaceEditSchema,
+} from "#src/api/workspace-edit.ts";
 import {
   guardWholeFileWrite,
   type FileWriteObservations,
@@ -32,6 +40,7 @@ export const editSchema = Type.Object(
         { minItems: 1 },
       ),
     ),
+    workspaceEdit: Type.Optional(Type.Unknown()),
   },
   { additionalProperties: false },
 );
@@ -43,7 +52,7 @@ const shownSchema = Type.Object({});
 export const editMutationTool: TextMutationToolRegistration<typeof editSchema> = {
   name: "edit",
   description:
-    'Global function edit(path, text => newText): changes a file with your JavaScript function. Example: await edit("src/a.ts", text => text.replace("oldName", "newName")). A path that does not exist gives an empty text. Pass a list of paths to change several files together or not at all: edit([a, b], ([a, b]) => [newA, newB]).',
+    'Global function edit(path, text => newText): changes a file with your JavaScript function. Example: await edit("src/a.ts", text => text.replace("oldName", "newName")). A path that does not exist gives an empty text. Pass a list of paths to change several files together or not at all: edit([a, b], ([a, b]) => [newA, newB]). It also applies the WorkspaceEdit that lsp returns: edit(change).',
   parameters: editSchema,
   source: { field: "path" },
   anchors: [],
@@ -106,14 +115,21 @@ export function createEditTool<TDetails>(
     if (!Value.Check(editSchema, input)) throw new Error(editMutationTool.description);
     const open = (paths: readonly string[]) => openTexts(core, paths, context.cwd, signal);
     if (input.open !== undefined) return replyWith(await open(input.open));
-    if (input.files === undefined) throw new Error(editMutationTool.description);
+    const files =
+      input.workspaceEdit === undefined
+        ? input.files
+        : await workspaceEditFiles(input.workspaceEdit, open);
+    if (files === undefined) throw new Error(editMutationTool.description);
+    if (!Array.isArray(files)) return replyWith(files);
+    if (files.length === 0) return replyWith({ saved: true });
 
-    const result = await mutation.execute(id, input, signal, onUpdate, context);
+    const request = { path: input.path, files };
+    const result = await mutation.execute(id, request, signal, onUpdate, context);
     if (!isFailure(result)) return replyWith({ saved: true }, result);
 
     const message = textOf(result);
-    const current = await open(input.files.map(({ path }) => path));
-    const stale = "opened" in current && differs(input.files, current.opened);
+    const current = await open(files.map(({ path }) => path));
+    const stale = "opened" in current && differs(files, current.opened);
     return replyWith({ failed: { code: stale ? "STALE" : "EDIT_FAILED", message } }, result);
   };
   return Object.defineProperties({} as ToolDefinition<TSchema, TDetails>, {
@@ -122,6 +138,50 @@ export function createEditTool<TDetails>(
     exposure: { value: "codemode", enumerable: true, configurable: true, writable: true },
     execute: { value: execute, enumerable: true, configurable: true, writable: true },
   });
+}
+
+/** The new texts of the files that a language server wants to change, or the reason to refuse. */
+async function workspaceEditFiles(
+  workspaceEdit: unknown,
+  open: (paths: readonly string[]) => Promise<EditReply>,
+): Promise<NonNullable<EditParameters["files"]> | EditReply> {
+  const refuse = (message: string): EditReply => ({
+    failed: { code: "EDIT_FAILED", message: `${message} Nothing was written.` },
+  });
+  if (!Value.Check(workspaceEditSchema, workspaceEdit)) {
+    const [problem] = Value.Errors(workspaceEditSchema, workspaceEdit);
+    return refuse(
+      `This is not a WorkspaceEdit with text edits: ${problem?.instancePath} ${problem?.message}.`,
+    );
+  }
+  const documents = documentEdits(workspaceEdit).map((document) => ({
+    ...document,
+    path: pathOfUri(document.textDocument.uri),
+  }));
+  const reply = await open(documents.map(({ path }) => path));
+  if (!("opened" in reply)) return reply;
+
+  const files: NonNullable<EditParameters["files"]> = [];
+  for (const [index, { path, textDocument, edits }] of documents.entries()) {
+    const file = reply.opened[index];
+    if (!file?.exists) return refuse(`${path} does not exist.`);
+    const version = textDocument.version ?? undefined;
+    if (version !== undefined && version !== documentVersion(file.text))
+      return refuse(`${path} changed after the language server answered. Send the request again.`);
+    let after: string;
+    try {
+      after = applyDocumentEdits(file.text, edits);
+    } catch (error) {
+      return refuse(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (after !== file.text)
+      files.push({ path, before: file.text, after, exists: true, blind: false });
+  }
+  return files;
+}
+
+function pathOfUri(uri: string): string {
+  return uri.startsWith("file://") ? fileURLToPath(uri) : uri;
 }
 
 async function openTexts(

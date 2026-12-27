@@ -2,13 +2,13 @@ import { astSearchValue } from "./ast-search.ts";
 import { copyValue } from "./copy.ts";
 import { deleteValue } from "./delete.ts";
 import { diffValue } from "./diff.ts";
-import { editValue } from "./edit.ts";
 import { fileSearchValue } from "./file-search.ts";
 import { insertValue } from "./insert.ts";
 import { lspSearchValue } from "./lsp-search.ts";
 import { moveValue } from "./move.ts";
 import { readValue, textReadValue } from "./read.ts";
 import { replaceValue } from "./replace.ts";
+import { editValue, lspValue } from "./sandbox-reply.ts";
 import { searchValue } from "./search.ts";
 import { semanticSearchValue } from "./semantic-search.ts";
 import { terminalValue } from "./terminal.ts";
@@ -38,6 +38,7 @@ const values: Readonly<Record<string, ScriptValue>> = {
   undo: undoValue,
   diff: diffValue,
   edit: editValue,
+  lsp: lspValue,
   bash: terminalValue,
   powershell: terminalValue,
   remote_bash: terminalValue,

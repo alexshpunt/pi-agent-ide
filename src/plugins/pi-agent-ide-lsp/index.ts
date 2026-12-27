@@ -30,6 +30,7 @@ import { createLspDiagnosticSource } from "./src/diagnostic-source.ts";
 import { lspDoctorPlugin } from "./src/doctor-plugin.ts";
 import { createLspCompiler, LspManager, LspServerRegistry } from "./src/lsp/index.ts";
 import { createLspSearchResolver } from "./src/search-resolver.ts";
+import { registerLspTool } from "./src/tool-lsp.ts";
 import { registerLspSearchTool, type LspSearchRuntime } from "./src/tool-lsp-search.ts";
 import { connectResultTargets } from "pi-agent-resource";
 import { NameCaptures } from "./src/name-captures.ts";
@@ -180,6 +181,7 @@ export async function registerLspWithOwner(
     managers.clear();
   });
 
+  registerLspTool(pi, managerForFile);
   const readPlugin = {
     protocol: READ_PROTOCOL,
     apiVersion: READ_API_VERSION,

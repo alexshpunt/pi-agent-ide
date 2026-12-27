@@ -829,6 +829,23 @@
       }
     },
     {
+      "name": "lsp",
+      "namespace": "ide_lsp",
+      "exposure": "codemode",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "params": {}
+        },
+        "required": ["method"],
+        "type": "object"
+      }
+    },
+    {
       "name": "lsp_search",
       "namespace": "ide_lsp_search",
       "exposure": "deferred",

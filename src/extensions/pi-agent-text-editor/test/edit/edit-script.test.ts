@@ -18,6 +18,7 @@ async function runScript(script: string, initial: Readonly<Record<string, string
             exists: files.has(path),
           })),
         });
+      if ("workspaceEdit" in request) throw new Error("This test has no language server.");
       if (request.files.some(({ path, before }) => (files.get(path) ?? "") !== before))
         return Promise.resolve({ failed: { code: "STALE", message: "changed" } });
       for (const { path, after } of request.files) files.set(path, after);
@@ -173,6 +174,15 @@ describe("edit in a script", () => {
 
     expect(error).toBeDefined();
     expect(files.a).toMatch(/^x\d+$/u);
+  });
+
+  test("needs changes when it gets no function", async () => {
+    for (const change of ["null", "{ range: {} }", '"a"']) {
+      const { error, files } = await runScript(`await edit(${change});`, { a: "x" });
+      expect(error).toBeDefined();
+      expect(files).toEqual({ a: "x" });
+    }
+    expect((await runScript("return await edit({ changes: {} });", {})).value).toBe(false);
   });
 });
 

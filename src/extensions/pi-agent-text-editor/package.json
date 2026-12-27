@@ -16,6 +16,14 @@
       "types": "./src/api/anchor-inspection.ts",
       "default": "./src/api/anchor-inspection.ts"
     },
+    "./api/codemode-script": {
+      "types": "./src/api/codemode-script.ts",
+      "default": "./src/api/codemode-script.ts"
+    },
+    "./api/workspace-edit": {
+      "types": "./src/api/workspace-edit.ts",
+      "default": "./src/api/workspace-edit.ts"
+    },
     "./api/connect-plugin": {
       "types": "./src/api/connect-plugin.ts",
       "default": "./src/api/connect-plugin.ts"

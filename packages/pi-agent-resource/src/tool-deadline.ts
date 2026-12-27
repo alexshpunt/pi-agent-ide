@@ -17,6 +17,8 @@ const toolBudgets = new Map<string, number>([
   ["file_search", SEARCH_TIMEOUT_MS],
   ["ast_search", SEARCH_TIMEOUT_MS],
   ["lsp_search", 20_000],
+  // A rename of a whole project waits until a cold server has loaded it.
+  ["lsp", 120_000],
   ["diagnostics", 120_000],
   ["debug", 60_000],
   ["write", EDIT_EXECUTION_TIMEOUT_MS],

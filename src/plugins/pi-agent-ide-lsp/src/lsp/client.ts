@@ -447,6 +447,14 @@ export class LspClient {
           diagnostic: { dynamicRegistration: true, relatedDocumentSupport: false },
           documentSymbol: { hierarchicalDocumentSymbolSupport: true },
           foldingRange: { lineFoldingOnly: true },
+          // Without these a server returns commands that only an editor can run, not text edits.
+          codeAction: {
+            codeActionLiteralSupport: {
+              codeActionKind: { valueSet: ["quickfix", "refactor", "source"] },
+            },
+            dataSupport: true,
+            resolveSupport: { properties: ["edit"] },
+          },
         },
       },
       initializationOptions: this._initOptions,

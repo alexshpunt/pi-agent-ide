@@ -3030,6 +3030,27 @@ add(
   },
 );
 add(
+  "lsp-function",
+  ["codemode.lsp-function"],
+  "In one Codemode script, rename the exported constant count of task.ts to total in the whole project with a Language Server Protocol request through the global function lsp(method, params), and apply its answer with edit(change). Use no other tool to change files.",
+  [
+    { tool: "lsp", args: { method: "textDocument/rename" }, contains: "total" },
+    { tool: "edit", args: {}, contains: "total" },
+  ],
+  {
+    modes: ["codemode"],
+    files: {
+      "tsconfig.json": '{ "include": ["*.ts"] }\n',
+      "task.ts": "export const count = 1;\n",
+      "usage.ts": 'import { count } from "./task";\nexport const value = count;\n',
+    },
+    expected: {
+      "task.ts": "export const total = 1;\n",
+      "usage.ts": 'import { total } from "./task";\nexport const value = total;\n',
+    },
+  },
+);
+add(
   "whole-file-script-receipts",
   ["codemode.whole-file-receipts"],
   "In one Codemode script, write saved.txt containing exactly RECEIPT_BODY plus a newline, copy copy-source.txt to copy-target.txt, then move move-source.txt to move-target.txt. Await each operation, and do not print, return, or log their values. Finish the script without output. Report completion from the script result.",

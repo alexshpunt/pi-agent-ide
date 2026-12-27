@@ -14,6 +14,7 @@ import { withLspDocuments } from "./lsp/document-leases.ts";
 import { SOURCE_CHANGED, sourceChanged } from "./lsp/source-changes.ts";
 import { requestRename, type LspWorkspaceEdit } from "./lsp/rename.ts";
 import type { LspClient } from "./lsp/client.ts";
+import type { LspManager } from "./lsp/index.ts";
 import type { LspPosition, LspTextEdit } from "./lsp/types.ts";
 import { documentUri } from "./lsp/document-uri.ts";
 import { assertLspLines } from "./lsp/line-breaks.ts";
@@ -27,7 +28,7 @@ import {
 } from "./lsp/clang-coverage.ts";
 
 /** The identifier that contains `position`, or an empty string. */
-function identifierAt(content: string, position: LspPosition): string {
+export function identifierAt(content: string, position: LspPosition): string {
   const line = content.split("\n")[position.line] ?? "";
   for (const match of line.matchAll(/[\p{L}\p{N}_$]+/gu))
     if (match.index <= position.character && position.character < match.index + match[0].length)
@@ -321,8 +322,80 @@ async function planRename(
   if (entry === undefined)
     throw new Error("The name capture no longer identifies this declaration. Repeat lsp_search.");
   const position = entry.selectionRange.start;
+  const oldName = identifierAt(target.content, position);
+  const renamed = await renameSymbolAt(
+    cwd,
+    signal,
+    {
+      manager,
+      client: target.client,
+      uri: target.uri,
+      source,
+      content,
+      position,
+      names: [entry.name, oldName],
+    },
+    newName,
+  );
+  return {
+    files: renamed.map(({ source: file, content: before, edits }) => {
+      const offset = offsets(before);
+      const changes = edits.map((change) => ({
+        from: offset(change.range.start),
+        to: offset(change.range.end),
+        insert: change.newText,
+      }));
+      return {
+        source: file,
+        expectedContent: before,
+        changes,
+        rebase: (current: string) =>
+          rebaseRename(
+            before,
+            current,
+            edits,
+            changes,
+            oldName,
+            newName,
+            manager.languageId(path.extname(file)),
+          ),
+      };
+    }),
+  };
+}
+
+/** A symbol at a position of a document that is open on its server. */
+export interface RenameTarget {
+  readonly manager: LspManager;
+  readonly client: LspClient;
+  readonly uri: string;
+  readonly source: string;
+  /** The text of the document on the server. */
+  readonly content: string;
+  readonly position: LspPosition;
+  /** The names of the symbol: as the server gives it and as the text has it. */
+  readonly names: readonly [reported: string, written: string];
+}
+
+/** The edits of one file, for exactly this content of it. */
+export interface RenamedFile {
+  readonly source: string;
+  readonly uri: string;
+  readonly content: string;
+  readonly edits: readonly LspTextEdit[];
+}
+
+/**
+ * Asks for the edits of a rename and checks that they belong to the current text of every file
+ * and that the server knows all places. Writes nothing.
+ */
+export async function renameSymbolAt(
+  cwd: string,
+  signal: AbortSignal | undefined,
+  { manager, client, uri: targetUri, source, content, position, names: oldNames }: RenameTarget,
+  newName: string,
+): Promise<RenamedFile[]> {
   const fileOf = (uri: string) => (uri.startsWith("ssh://") ? uri : fileURLToPath(uri));
-  const { client, uri: targetUri } = target;
   const snapshots = new Map([
     [targetUri, { file: source, content, version: client.documentVersion(targetUri) }],
   ]);
@@ -349,7 +422,6 @@ async function planRename(
     );
   }, signal);
   await loadQueryProject(client, targetUri, signal);
-  const oldNames = [entry.name, identifierAt(target.content, position)];
   // clangd renames unopened files from its index; opened files become participants with edits
   // from a fresh parse.
   const reach = await createClangReach({
@@ -358,7 +430,7 @@ async function planRename(
     errorsOf,
     ...(signal && { signal: signal }),
   })(
-    target.client,
+    client,
     manager.languageId(path.extname(source)),
     // A selector can end with an overload signature; the name at the declaration has none.
     oldNames[1] || oldNames[0] || "",
@@ -394,13 +466,13 @@ async function planRename(
   const entries = snapshots.size === 1 ? preview : await renameOnSnapshots();
   if (reach !== undefined) {
     const refusal = renameRefusal(
-      await clangCoverage(reach, [target.uri, ...entries.keys()], errorsOf, fileOf),
+      await clangCoverage(reach, [targetUri, ...entries.keys()], errorsOf, fileOf),
       (file) => (file.startsWith("ssh://") ? file : path.relative(cwd, file)),
     );
     if (refusal !== undefined) throw new Error(refusal);
   }
   // Clang renames names it corrected from a misspelling; those places keep their own text.
-  const files: TextEditPlan["files"][number][] = [];
+  const files: RenamedFile[] = [];
   for (const [uri, serverEdits] of entries) {
     const before = snapshots.get(uri);
     if (!before)
@@ -416,28 +488,8 @@ async function planRename(
       errorsOf,
     );
     if (edits.length === 0) continue;
-    const offset = offsets(before.content);
-    const changes = edits.map((change) => ({
-      from: offset(change.range.start),
-      to: offset(change.range.end),
-      insert: change.newText,
-    }));
-    files.push({
-      source: before.file,
-      expectedContent: before.content,
-      changes,
-      rebase: (current) =>
-        rebaseRename(
-          before.content,
-          current,
-          edits,
-          changes,
-          oldNames[1] ?? "",
-          newName,
-          manager.languageId(path.extname(before.file)),
-        ),
-    });
+    files.push({ source: before.file, uri, content: before.content, edits });
   }
   checkSnapshots();
-  return { files };
+  return files;
 }
