@@ -17,7 +17,16 @@ await tmux(`wait-for-exit -t ${session}`);
 
 This example is part of the description of the tool. It shows that the agent passes the session from `bash` and does not invent a name.
 
-## Form
+## Form of bash
+
+**Decided** on 2026-12-27: `bash(command, { cwd, timeoutSeconds, background, name })` returns `{ output, exit_code, session }`.
+
+- The command comes first. `cols` and `rows` go away, because about 1% of the calls use them.
+- Output and errors stay together, as in a terminal. An agent that needs them apart adds `2>err.log` to the command.
+- A command with an exit code other than 0 is a result and not an error. `rg` gives 1 when it finds nothing.
+- Lines end with `\n`. An output over the limit throws, see [Search](search.md#requirements).
+
+## Form of tmux
 
 - `tmux(command: string): Promise<string>`. The command is one string, as in `bash`.
 - We divide the string into words and obey quotes. No shell reads it, so `(Pdb)` needs no quotes.
