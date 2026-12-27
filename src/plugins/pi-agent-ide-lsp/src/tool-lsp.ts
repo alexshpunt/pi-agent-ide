@@ -1,5 +1,6 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
+  declareScriptFunction,
   isGlobalCall,
   isToolCallAsFunction,
   prepareScript,
@@ -56,6 +57,7 @@ export function registerLspTool(pi: ExtensionAPI, managerFor: LspManagerProvider
       }
     },
   });
+  declareScriptFunction(pi, "lsp");
   pi.on("tool_call", (event) => {
     if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
     if (pi.getAllTools().some(({ name, exposure }) => name === "lsp" && exposure !== "hidden"))
