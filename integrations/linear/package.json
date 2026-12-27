@@ -41,19 +41,16 @@
     "#linear/*": "./src/*",
     "#linear-tests/*": "./tests/*",
     "#linear-scripts/*": "./scripts/*",
-    "#linear-axi/*": "./packages/linear-axi/*",
     "#linear-package": "./package.json"
   },
   "scripts": {
-    "build": "pnpm --filter @nikolauska/linear-axi run build",
-    "typecheck": "tsc --noEmit && pnpm --filter @nikolauska/linear-axi run typecheck",
+    "typecheck": "tsc --noEmit",
     "test:node": "node --test tests/*.node.mjs",
-    "test:axi": "pnpm --filter @nikolauska/linear-axi test",
-    "package:public": "pnpm run build && node scripts/build-public-package.mjs",
+    "package:public": "node scripts/build-public-package.mjs",
     "check:package": "pnpm run package:public --verify-install"
   },
   "dependencies": {
-    "@nikolauska/linear-axi": "workspace:*",
+    "@alexshpunt/linear-axi": "https://github.com/alexshpunt/linear-axi/releases/download/v0.4.1/linear-axi.tgz",
     "@toon-format/toon-v4": "npm:@toon-format/toon@4.4.0",
     "jiti": "2.7.0",
     "pi-agent-ide": "workspace:^1.2.0"

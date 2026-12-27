@@ -1,6 +1,6 @@
 import { encode } from "@toon-format/toon-v4";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { NativeWorkflowClient } from "#linear-axi/src/native-workflow.ts";
+import { NativeWorkflowClient } from "@alexshpunt/linear-axi/dist/testing.js";
 const args = process.argv.slice(2);
 const value = (key) => args[args.indexOf(key) + 1];
 const workspace = "example";

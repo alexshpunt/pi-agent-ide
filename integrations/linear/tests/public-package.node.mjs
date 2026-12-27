@@ -25,9 +25,8 @@ async function fixture() {
     private: true,
     type: "module",
     scripts: { prepare: "node missing-development-build.js" },
-    dependencies: { "@nikolauska/linear-axi": "workspace:*" },
+    dependencies: { "@alexshpunt/linear-axi": "https://example.com/linear-axi.tgz" },
     devDependencies: { typescript: "^6.0.0" },
-    workspaces: ["packages/*"],
     pi: { extensions: ["./src/index.ts"] },
   };
   await file("package.json", manifest);
@@ -39,9 +38,9 @@ async function fixture() {
   await file("docs/usage.md", "Read linear://your-workspace/issue/ENG-12\n");
   await file(".pi/linear.json", { axiPath: "private-backend" });
   await file(".linear-project", { workspace: "example-fixture", project: id });
-  await file("packages/linear-axi/package.json", {
-    name: "@nikolauska/linear-axi",
-    version: "0.3.1",
+  await file("node_modules/@alexshpunt/linear-axi/package.json", {
+    name: "@alexshpunt/linear-axi",
+    version: "0.4.0",
     private: true,
     type: "module",
     scripts: { prepack: "node missing-development-build.js" },
@@ -50,12 +49,18 @@ async function fixture() {
     devDependencies: { typescript: "^7.0.0" },
     pi: { extensions: ["dist/extension.js"] },
   });
-  await file("packages/linear-axi/dist/bin.js", "console.log('usage: linear-axi');\n");
-  await file("packages/linear-axi/dist/worker.js", "export {};\n");
-  await file("packages/linear-axi/dist/usage-log.js", "export {};\n");
-  await file("packages/linear-axi/dist/old-build.js", "export {};\n");
-  await file("packages/linear-axi/LICENSE", "MIT License\nOriginal backend notice\n");
-  await file("packages/linear-axi/README.md", "# Bundled AXI backend\n");
+  await file(
+    "node_modules/@alexshpunt/linear-axi/dist/bin.js",
+    "console.log('usage: linear-axi');\n",
+  );
+  await file("node_modules/@alexshpunt/linear-axi/dist/worker.js", "export {};\n");
+  await file("node_modules/@alexshpunt/linear-axi/dist/usage-log.js", "export {};\n");
+  await file("node_modules/@alexshpunt/linear-axi/dist/testing.js", "export {};\n");
+  await file(
+    "node_modules/@alexshpunt/linear-axi/LICENSE",
+    "MIT License\nOriginal backend notice\n",
+  );
+  await file("node_modules/@alexshpunt/linear-axi/README.md", "# Bundled AXI backend\n");
   return { directory, source, output, file, manifest };
 }
 
@@ -87,25 +92,24 @@ void test("stages a public runtime without changing private source", () =>
     assert.equal(manifest.private, undefined);
     assert.equal(manifest.scripts, undefined);
     assert.equal(manifest.devDependencies, undefined);
-    assert.equal(manifest.workspaces, undefined);
-    assert.equal(jsonObject(manifest.dependencies)["@nikolauska/linear-axi"], "0.3.1");
-    assert.deepEqual(manifest.bundledDependencies, ["@nikolauska/linear-axi"]);
+    assert.equal(jsonObject(manifest.dependencies)["@alexshpunt/linear-axi"], "0.4.0");
+    assert.deepEqual(manifest.bundledDependencies, ["@alexshpunt/linear-axi"]);
     const backend = await json(
-      path.join(result.stage, "node_modules/@nikolauska/linear-axi/package.json"),
+      path.join(result.stage, "node_modules/@alexshpunt/linear-axi/package.json"),
     );
     assert.equal(backend.private, undefined);
     assert.equal(backend.scripts, undefined);
     assert.equal(backend.pi, undefined);
     assert.equal(
       await readFile(
-        path.join(result.stage, "node_modules/@nikolauska/linear-axi/README.md"),
+        path.join(result.stage, "node_modules/@alexshpunt/linear-axi/README.md"),
         "utf8",
       ),
       "# Bundled AXI backend\n",
     );
     assert.match(
       await readFile(
-        path.join(result.stage, "node_modules/@nikolauska/linear-axi/LICENSE"),
+        path.join(result.stage, "node_modules/@alexshpunt/linear-axi/LICENSE"),
         "utf8",
       ),
       /Original backend notice/,
@@ -139,9 +143,9 @@ void test("publishes the SDK range independently from the Linear version", () =>
 
 void test("hoists declared backend runtime dependencies and rejects incompatible ranges", () =>
   withFixture(async (f) => {
-    const backendFile = path.join(f.source, "packages/linear-axi/package.json");
+    const backendFile = path.join(f.source, "node_modules/@alexshpunt/linear-axi/package.json");
     const backend = await json(backendFile);
-    await f.file("packages/linear-axi/package.json", {
+    await f.file("node_modules/@alexshpunt/linear-axi/package.json", {
       ...backend,
       dependencies: { "runtime-example": "^1.2.0" },
     });
@@ -154,7 +158,7 @@ void test("hoists declared backend runtime dependencies and rejects incompatible
     );
     assert.equal(
       jsonObject(
-        (await json(path.join(result.stage, "node_modules/@nikolauska/linear-axi/package.json")))
+        (await json(path.join(result.stage, "node_modules/@alexshpunt/linear-axi/package.json")))
           .dependencies,
       )["runtime-example"],
       "^1.2.0",
@@ -169,11 +173,14 @@ void test("hoists declared backend runtime dependencies and rejects incompatible
   }));
 void test("rejects an unbuilt backend and unexpected local runtime dependencies", () =>
   withFixture(async (f) => {
-    await rm(path.join(f.source, "packages/linear-axi/dist"), { recursive: true });
+    await rm(path.join(f.source, "node_modules/@alexshpunt/linear-axi/dist"), { recursive: true });
     await assert.rejects(createPublicPackage({ root: f.source, output: f.output }), {
       code: "AXI_NOT_BUILT",
     });
-    await f.file("packages/linear-axi/dist/bin.js", "console.log('usage: linear-axi');\n");
+    await f.file(
+      "node_modules/@alexshpunt/linear-axi/dist/bin.js",
+      "console.log('usage: linear-axi');\n",
+    );
     await f.file("package.json", {
       ...f.manifest,
       dependencies: {
@@ -225,15 +232,15 @@ void test("installs the actual tarball with normal lifecycle behavior and runs i
     );
     const installed = path.join(consumer, "node_modules/pi-agent-linear");
     assert.equal((await json(path.join(installed, "package.json"))).scripts, undefined);
-    const cli = path.join(installed, "node_modules/@nikolauska/linear-axi/dist/bin.js");
+    const cli = path.join(installed, "node_modules/@alexshpunt/linear-axi/dist/bin.js");
     assert.match(
       execFileSync(process.execPath, [cli, "--help"], { cwd: consumer, encoding: "utf8" }),
       /usage: linear-axi/,
     );
-    assert.equal(result.files.includes("node_modules/@nikolauska/linear-axi/LICENSE"), true);
-    assert.equal(result.files.includes("node_modules/@nikolauska/linear-axi/dist/worker.js"), true);
+    assert.equal(result.files.includes("node_modules/@alexshpunt/linear-axi/LICENSE"), true);
+    assert.equal(result.files.includes("node_modules/@alexshpunt/linear-axi/dist/worker.js"), true);
     assert.equal(
-      result.files.includes("node_modules/@nikolauska/linear-axi/dist/old-build.js"),
+      result.files.includes("node_modules/@alexshpunt/linear-axi/dist/testing.js"),
       false,
     );
     assert.equal(result.files.includes(".linear-project"), false);

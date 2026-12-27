@@ -12,7 +12,7 @@ import {
 } from "pi-coding-agent-test";
 import { expect, test } from "vitest";
 
-import { linearPackageRoot as root } from "#linear-tests/fixtures/package-root.ts";
+import { axiCli, linearPackageRoot as root } from "#linear-tests/fixtures/package-root.ts";
 
 test("App sign-in carries the selected permissions through real Pi and the production OAuth backend", async () => {
   await mkdir(path.join(root, ".tmp"), { recursive: true });
@@ -70,10 +70,7 @@ test("App sign-in carries the selected permissions through real Pi and the produ
   try {
     await mkdir(path.join(cwd, ".pi"));
     await mkdir(path.join(cwd, "bin"));
-    await writeFile(
-      path.join(cwd, ".pi/linear.json"),
-      JSON.stringify({ axiPath: path.join(root, "packages/linear-axi/src/bin.ts") }),
-    );
+    await writeFile(path.join(cwd, ".pi/linear.json"), JSON.stringify({ axiPath: axiCli }));
     await writeFile(
       path.join(cwd, "bin/xdg-open"),
       `#!${process.execPath}\nimport { writeFileSync } from 'node:fs';\nconst url = new URL(process.argv[2]);\nwriteFileSync(${JSON.stringify(path.join(cwd, "consent.json"))}, JSON.stringify({actor:url.searchParams.get('actor'), scopes:url.searchParams.get('scope')?.split(',')}));\nconst callback=new URL(url.searchParams.get('redirect_uri'));\ncallback.searchParams.set('state',url.searchParams.get('state'));\ncallback.searchParams.set('code','synthetic-code');\nconst response=await fetch(callback); if(!response.ok) process.exit(2);\n`,

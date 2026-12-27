@@ -1,13 +1,13 @@
 import { required } from "./fixtures/check.ts";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, expect, test, vi } from "vitest";
 import { encode } from "@toon-format/toon-v4";
 import { decodeIssue } from "#linear/axi.ts";
 import { createLinearTextBackend } from "#linear/text-backend.ts";
 import { createLinearAuthBoundary } from "#linear/auth-boundary.ts";
 import { createLinearTextCreationHandler } from "#linear/text-create.ts";
+import { axiTesting } from "#linear-tests/fixtures/package-root.ts";
 import { linearErrorRateLimit, linearResourceError } from "#linear/resource-failure.ts";
 interface CommentFixture {
   directory: string;
@@ -15,17 +15,13 @@ interface CommentFixture {
   attempts: { transport: "mcp" | "native"; input: Record<string, unknown> }[];
   close(): Promise<void>;
 }
-// The backend has separate compiler settings; load its actual protocol fixture at runtime.
-const fixturePath = fileURLToPath(
-  import.meta.resolve("#linear-axi/test/fixtures/comment-create.ts"),
-);
 const {
   COMMENT_ID,
   COMMENT_ISSUE_ID,
   COMMENT_WORKSPACE,
   PRIVATE_COMMENT_ERROR,
   commentCreateFixture,
-} = (await import(fixturePath)) as {
+} = (await import(axiTesting)) as {
   COMMENT_ID: string;
   COMMENT_ISSUE_ID: string;
   COMMENT_WORKSPACE: string;

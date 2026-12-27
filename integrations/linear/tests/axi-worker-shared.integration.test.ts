@@ -6,17 +6,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { jsonRecord } from "./fixtures/check.ts";
-import { linearPackageRoot as root } from "#linear-tests/fixtures/package-root.ts";
+import { axiWorker, linearPackageRoot as root } from "#linear-tests/fixtures/package-root.ts";
 
 /**
  * Several Pi processes use the machine's one `linear-axi` worker. The Pis are small stand-in
  * processes that call the Pi extension's own worker client; the worker is the backend's real
- * `worker.ts`, started by whichever client needs it first. The endpoint directory is private
+ * `worker.js`, started by whichever client needs it first. The endpoint directory is private
  * to this test, so a worker of the user's own Pis is never reached.
  */
 
 const clientScript = path.join(root, "tests/fixtures/axi-worker-client.ts");
-const backendWorker = path.join(root, "packages/linear-axi/src/worker.ts");
+const backendWorker = axiWorker;
 
 let base: string;
 let runtimeDirectory: string;

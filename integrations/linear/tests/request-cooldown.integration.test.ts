@@ -37,7 +37,11 @@ interface McpFixture {
   close(): Promise<void>;
 }
 
-import { linearPackageRoot as root } from "#linear-tests/fixtures/package-root.ts";
+import {
+  axiCli,
+  axiTesting,
+  linearPackageRoot as root,
+} from "#linear-tests/fixtures/package-root.ts";
 const control = (id: string, action: "select-work" | "snapshot" | "arm") =>
   assistantMessage([toolCall({ id, name: "request_cooldown_control", arguments: { action } })], {
     stopReason: "toolUse",
@@ -52,9 +56,7 @@ const read = (id: string, source: string) =>
 // and safe rate timing crosses both the agent result and native TUI without another request.
 test("real Pi reuses Linear preflight and suppresses HTTP after a server cooldown", async () => {
   const ide = await currentIde();
-  // A variable import keeps the backend's separate compiler settings out of the frontend project.
-  const fixturePath = path.join(root, "packages/linear-axi/test/fixtures/mcp-request-count.ts");
-  const { createMcpRequestCountFixture, PRIVATE_RATE_LIMIT_BODY } = (await import(fixturePath)) as {
+  const { createMcpRequestCountFixture, PRIVATE_RATE_LIMIT_BODY } = (await import(axiTesting)) as {
     createMcpRequestCountFixture(): Promise<McpFixture>;
     PRIVATE_RATE_LIMIT_BODY: string;
   };
@@ -103,7 +105,7 @@ test("real Pi reuses Linear preflight and suppresses HTTP after a server cooldow
     await writeFile(
       path.join(cwd, ".pi/linear.json"),
       JSON.stringify({
-        axiPath: path.join(root, "packages/linear-axi/src/bin.ts"),
+        axiPath: axiCli,
       }),
     );
     const envFile = path.join(cwd, "empty.env");

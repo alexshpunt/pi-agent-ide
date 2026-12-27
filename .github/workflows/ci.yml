@@ -165,11 +165,10 @@ jobs:
         id: unit-tests
         run: pnpm test:unit:report
 
-      - name: Test the Linear package and AXI
+      - name: Test the Linear package
         if: needs.plan.outputs.full == 'true'
         run: |
           pnpm --filter pi-agent-linear run test:node
-          pnpm --filter pi-agent-linear run test:axi
           pnpm --filter pi-agent-linear run check:package
 
       - name: Upload unit test report

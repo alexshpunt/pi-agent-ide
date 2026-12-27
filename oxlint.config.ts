@@ -96,7 +96,6 @@ export default defineConfig({
         // Command-line programs.
         "integrations/agent-data/bin/**",
         "integrations/herdr/src/reload-all-cli.ts",
-        "integrations/linear/packages/linear-axi/src/bin.ts",
         // Standalone services and protocol workers.
         "integrations/github/src/broker/**",
         "src/backend/web-browser-worker.mjs",
