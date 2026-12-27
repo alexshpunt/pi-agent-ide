@@ -1,12 +1,9 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { createRequire } from "node:module";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
 import { backendCli } from "./backend.mjs";
-
-const require = createRequire(import.meta.url);
 
 async function configuredPath(file: string, base: string): Promise<string | undefined> {
   let content: string;
@@ -41,8 +38,5 @@ export async function axiPath(cwd: string): Promise<string> {
   const local = await configuredPath(path.join(cwd, ".pi", "linear.json"), cwd);
   if (local !== undefined) return local;
   const agentDir = getAgentDir();
-  return (
-    (await configuredPath(path.join(agentDir, "linear.json"), agentDir)) ??
-    backendCli(path.dirname(require.resolve("@nikolauska/linear-axi/package.json")))
-  );
+  return (await configuredPath(path.join(agentDir, "linear.json"), agentDir)) ?? backendCli();
 }

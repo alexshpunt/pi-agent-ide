@@ -101,4 +101,4 @@ Report defects in the [Pi Agent IDE issue tracker](https://github.com/alexshpunt
 
 ## License
 
-[MIT](LICENSE). The bundled AXI backend is based on [Linear AXI v0.3.1](https://github.com/nikolauska/linear-axi/tree/v0.3.1) and retains its own MIT copyright and license notice.
+[MIT](LICENSE). The bundled backend is [linear-axi](https://github.com/alexshpunt/linear-axi), which is based on [Linear AXI v0.3.1](https://github.com/nikolauska/linear-axi/tree/v0.3.1) and retains its own MIT copyright and license notice.

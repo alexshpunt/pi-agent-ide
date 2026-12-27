@@ -4,8 +4,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, test, vi } from "vitest";
 import { createAuthRunner, type AuthStatus } from "#linear/auth-process.ts";
+import { axiTesting } from "#linear-tests/fixtures/package-root.ts";
 
-// Each test starts a real child that cold-loads the backend's TypeScript, which takes seconds
+// Each test starts a real child that cold-loads the backend, which takes seconds
 // on a loaded machine, and the timeout case also waits out the runner's own 30 s limit.
 const CHILD_READY_MS = 30_000;
 const LOADED_TEST_MS = 90_000;
@@ -21,10 +22,7 @@ async function fixture() {
   const store = path.join(root, "connection.json");
   const marker = path.join(root, "dispatched");
   const entry = path.join(root, "cli.mjs");
-  const source = pathToFileURL(
-    path.join(path.dirname(import.meta.dirname), "packages/linear-axi/src/managed-connection.ts"),
-  ).href;
-  // Keep the backend in its own TypeScript project, just like the real child process.
+  const source = pathToFileURL(axiTesting).href;
   const { ManagedConnection } = (await import(source)) as {
     ManagedConnection: new (options: { env: NodeJS.ProcessEnv; fetchImpl: typeof fetch }) => {
       importCredential(input: { type: "oauth"; token: string }): Promise<AuthStatus>;

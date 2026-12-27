@@ -1,8 +1,5 @@
-import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import {
   assistantMessage,
   getToolExecution,
@@ -31,42 +28,6 @@ const cases = [
 // Contract: real AXI failures remain errors while safe stage/cause information crosses Pi's Read boundary.
 test("AXI diagnoses reach direct and nested Read without private text or replay", async () => {
   const ide = await currentIde();
-  const axiSource = path.resolve(
-    process.env.LINEAR_TEST_AXI_SOURCE ?? path.join(root, "packages/linear-axi"),
-  );
-  const git = promisify(execFile);
-  const snapshot = async () => {
-    const head = (await git("git", ["-C", axiSource, "rev-parse", "HEAD"])).stdout.trim();
-    const files = (
-      await git("git", [
-        "-C",
-        axiSource,
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "--",
-        "src",
-        "package.json",
-        "package-lock.json",
-      ])
-    ).stdout
-      .trim()
-      .split("\n")
-      .sort();
-    const hash = createHash("sha256");
-    for (const file of files) {
-      hash.update(file + "\0");
-      hash.update(await readFile(path.join(axiSource, file)));
-    }
-    const workspaceRoot = (
-      await git("git", ["-C", root, "rev-parse", "--show-toplevel"])
-    ).stdout.trim();
-    hash.update("workspace-pnpm-lock.yaml\0");
-    hash.update(await readFile(path.join(workspaceRoot, "pnpm-lock.yaml")));
-    return { source: axiSource, head, sourceSha256: hash.digest("hex") };
-  };
-  const before = await snapshot();
   await mkdir(path.join(root, ".tmp"), { recursive: true });
   const cwd = await mkdtemp(path.join(root, ".tmp/read-errors-"));
   try {
@@ -78,7 +39,6 @@ test("AXI diagnoses reach direct and nested Read without private text or replay"
       rawMode: false,
       tuiSize: { cols: 110, rows: 60 },
       timeoutMs: 60000,
-      environment: { LINEAR_TEST_AXI_SOURCE: axiSource },
       extensions: [
         ide.extension,
         "builtin:codemode",
@@ -126,12 +86,6 @@ test("AXI diagnoses reach direct and nested Read without private text or replay"
       "Observe controlled Linear read failures, read one successful issue and do not retry failed requests.",
     );
     await ide.record(result.artifacts.directory);
-    const after = await snapshot();
-    expect(after).toEqual(before);
-    await writeFile(
-      path.join(result.artifacts.directory, "axi-source.json"),
-      JSON.stringify(after, null, 2),
-    );
     for (const [identifier, code, reason] of cases) {
       expect(getToolExecution(result, identifier).isError).toBe(true);
       const message = getToolResultText(result, identifier);

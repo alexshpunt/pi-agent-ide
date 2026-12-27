@@ -16,19 +16,16 @@
 //    pending record.
 //  - Remove always passes the connection ID: AXI's `logout` WITHOUT an ID removes the shared default connection.
 //  - Secrets (a key, a callback address with its code) reach AXI only through stdin and are never part of an error.
-//  - The backend is the global `<agentDir>/linear.json` `axiPath` or the installed @nikolauska/linear-axi. A project's
+//  - The backend is the global `<agentDir>/linear.json` `axiPath` or the installed @alexshpunt/linear-axi. A project's
 //    `.pi/linear.json` is deliberately NOT honoured: this adapter feeds credentials to the program, and a repository must
 //    not be able to choose it.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { NODE_SCRIPT, backendCli } from "./backend.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
 const COMMAND_TIMEOUT_MS = 30_000;
 const LOGIN_TIMEOUT_MS = 300_000; // AXI's own maximum for a listening login
 const STOP_GRACE_MS = 3_000;
@@ -58,16 +55,12 @@ function backend(ctx) {
   }
   let executable = configured;
   if (!executable) {
-    let directory;
     try {
-      directory = path.dirname(
-        createRequire(import.meta.url).resolve("@nikolauska/linear-axi/package.json"),
-      );
+      const cli = backendCli();
+      if (existsSync(cli)) executable = cli;
     } catch {
-      directory = path.join(path.dirname(HERE), "packages", "linear-axi");
+      // Not installed; reported below.
     }
-    const cli = backendCli(directory);
-    if (existsSync(cli)) executable = cli;
   }
   if (!executable)
     throw new SettingsError(
@@ -84,6 +77,8 @@ function environment(ctx, connectionId) {
   delete env.LINEAR_AXI_AUTH_EPOCH;
   delete env.LINEAR_AXI_CONNECTION_ID;
   if (connectionId) env.LINEAR_AXI_CONNECTION_ID = connectionId;
+  // linear-axi changes accounts only for a person; the Account page acts for one.
+  env.LINEAR_AXI_HOST = "herdr";
   return env;
 }
 

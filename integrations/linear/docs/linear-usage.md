@@ -15,14 +15,14 @@ Built-in source tags distinguish `task` (agent-data task operations, including `
 
 ## Add a caller
 
-Use the bundled `@nikolauska/linear-axi/dist/usage-log.js` recorder rather than writing SQLite directly; a working copy has it as source in `src/usage-log.ts`. Call it once for each response; for an MCP dispatch use `path: "mcp"` and the tool name, and omit headers. Supply the verified Linear viewer ID, not a credential; omit `identity` if unknown. `source` must be a short stable lowercase component identifier (`[a-z0-9_-]`, at most 32 characters). Never pass request bodies or tokens.
+Use the bundled `@alexshpunt/linear-axi/dist/usage-log.js` recorder rather than writing SQLite directly. Call it once for each response; for an MCP dispatch use `path: "mcp"` and the tool name, and omit headers. Supply the verified Linear viewer ID, not a credential; omit `identity` if unknown. `source` must be a short stable lowercase component identifier (`[a-z0-9_-]`, at most 32 characters). Never pass request bodies or tokens.
 
 ```js
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
 const fromLinear = createRequire(import.meta.resolve("pi-agent-linear/package.json"));
-const moduleUrl = pathToFileURL(fromLinear.resolve("@nikolauska/linear-axi/dist/usage-log.js"));
+const moduleUrl = pathToFileURL(fromLinear.resolve("@alexshpunt/linear-axi/dist/usage-log.js"));
 const { recordLinearUsage } = await import(moduleUrl.href);
 recordLinearUsage({
   source: "my-component",

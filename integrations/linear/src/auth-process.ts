@@ -306,7 +306,8 @@ export function createAuthRunner(
     const executable = await resolveExecutable(cwd);
     if (options.signal?.aborted) throw new Error("LINEAR_AUTH_CANCELLED");
     const javascript = NODE_SCRIPT.test(executable);
-    const environment = { ...process.env };
+    // linear-axi changes accounts only for a person; the callers here act for one.
+    const environment: NodeJS.ProcessEnv = { ...process.env, LINEAR_AXI_HOST: "pi" };
     delete environment.LINEAR_AXI_AUTH_EPOCH;
     delete environment.LINEAR_AXI_CONNECTION_ID;
     if (options.connectionId !== undefined)

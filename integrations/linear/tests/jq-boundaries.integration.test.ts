@@ -14,7 +14,7 @@ import { expect, test } from "vitest";
 import { currentIde } from "./fixtures/current-ide.ts";
 import { readTextData } from "./fixtures/read-data.ts";
 
-import { linearPackageRoot as root } from "#linear-tests/fixtures/package-root.ts";
+import { axiCli, linearPackageRoot as root } from "#linear-tests/fixtures/package-root.ts";
 const call = (id: string, name: string, args: Record<string, unknown>) =>
   assistantMessage([toolCall({ id, name, arguments: args })], { stopReason: "toolUse" });
 
@@ -29,7 +29,7 @@ test("real Pi preserves JSON types and page coverage, and writes a field without
   try {
     await writeFile(
       path.join(fixture.directory, ".pi/linear.json"),
-      JSON.stringify({ axiPath: path.join(root, "packages/linear-axi/src/bin.ts") }),
+      JSON.stringify({ axiPath: axiCli }),
     );
     const envFile = path.join(fixture.directory, "empty.env");
     await writeFile(envFile, "");

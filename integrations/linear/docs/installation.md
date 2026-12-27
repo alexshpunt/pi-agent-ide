@@ -195,7 +195,7 @@ linear-axi auth default --id none --json
 If the browser cannot reach the callback listener, use manual completion in your own private terminal. Do not run these login steps through agent tools or copy their output into a conversation. From the directory where you installed the tarball, locate its backend and start named read-only MCP sign-in:
 
 ```sh
-AXI=$(node -e 'const r=require("node:module").createRequire(require.resolve("pi-agent-linear/package.json"));console.log(r.resolve("@nikolauska/linear-axi/dist/bin.js"))')
+AXI=$(node -e 'const r=require("node:module").createRequire(require.resolve("pi-agent-linear/package.json"));console.log(r.resolve("@alexshpunt/linear-axi/dist/bin.js"))')
 node "$AXI" auth login --method mcp --actor user --name "Remote MCP" --scope read --manual --json
 ```
 
