@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
 
@@ -129,6 +130,17 @@ export async function buildReleaseRuntime(
               ? specifier.split("/").slice(0, 2).join("/")
               : specifier.split("/")[0];
             return internalNames.has(name ?? "") ? undefined : { path: specifier, external: true };
+          });
+          // These modules export the source text of functions that run elsewhere, such as in the
+          // Codemode sandbox. A compiled function calls esbuild helpers that do not exist there.
+          builder.onLoad({ filter: /\.build-time\.ts$/ }, async ({ path: source }) => {
+            const values = (await import(pathToFileURL(source).href)) as Record<string, unknown>;
+            return {
+              contents: Object.entries(values)
+                .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)
+                .join("\n"),
+              loader: "ts",
+            };
           });
           builder.onLoad({ filter: /\.ts$/ }, ({ path: source }) => {
             const contents = readFileSync(source, "utf8");

@@ -1,6 +1,6 @@
 import { parse, type AnyNode, type CallExpression } from "acorn";
 
-import { createSandboxEdit } from "./sandbox-edit.ts";
+import { sandboxEditSource } from "./sandbox-source.build-time.ts";
 
 const OPTIONS_LINE = /^\s*\/\/ @options:[^\n]*\n/u;
 const HELPER = "__edit";
@@ -19,7 +19,7 @@ export function withEditFunction(script: string): string {
 }
 
 function sandboxSetup(): string {
-  const source = JSON.stringify(`(${createSandboxEdit.toString()})`);
+  const source = JSON.stringify(`(${sandboxEditSource})`);
   return `globalThis.${HELPER}=(0,eval)(${source})(request=>tools.edit(request),note=>text(note));globalThis.edit=${HELPER}.edit;`;
 }
 

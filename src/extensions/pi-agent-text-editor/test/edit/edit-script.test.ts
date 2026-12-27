@@ -172,7 +172,7 @@ describe("edit in a script", () => {
     );
 
     expect(error).toBeDefined();
-    expect(files.a).toMatch(/^x\d$/u);
+    expect(files.a).toMatch(/^x\d+$/u);
   });
 });
 

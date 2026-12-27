@@ -52,7 +52,8 @@ export function createSandboxEdit(
     readonly missing: string[];
   }
 
-  const maxAttempts = 3;
+  // Many agents may write one file, and an attempt takes only a few milliseconds.
+  const maxAttempts = 10;
   const maxShownPlaces = 5;
   const maxShownText = 120;
   const observers = new Set<Observer>();
