@@ -98,7 +98,7 @@ const code = await read("src/nope.ts"); // Error: src/nope.ts does not exist
 ## What this replaces
 
 - `offset`, `limit` and `jq:` become JavaScript.
-- `views` goes. Agents used it in 3% of the calls of 7 days. `changes` becomes `git diff`, and `diagnostics` is a separate tool.
+- `views` goes. Agents used it in 3% of the calls of 7 days. `changes` becomes `git diff`, and problems come after an edit, see [Symbols and problems](symbols.md).
 - `anchors`, result ids and the references in results serve the old editing tools. `edit` does not use them.
 - The return type of `read`, today a union of text, bytes, entries, image, images and an array of these, becomes one value for each kind of source.
 - On `develop`, `read` of an image inside a script also puts the image into the context, although the script did not ask to show it. This breaks the principle.

@@ -31,9 +31,9 @@ For an address that `read` supports, such as a web page or `docs:`, the agent us
 
 ## Requirements
 
-- `rg` and `ast-grep` come with our package, so the user installs nothing. `@ast-grep/cli` is a dependency already. We add `@vscode/ripgrep`, which has 6 MB on Linux. Both work after an install without install scripts.
+- `rg` and `ast-grep` come with our package, so the user installs nothing. `@ast-grep/cli` is a dependency already, but we must update it. We add `@vscode/ripgrep`, which has 6 MB on Linux. Both work after an install without install scripts.
 - Pi also downloads `rg` and `fd` into its own folder when its terminal interface starts. We did not find this download for the other modes, so we do not depend on it.
-- Our `bash` puts these programs at the end of `PATH`. A version that the user installed therefore comes first.
+- Our `bash` puts these programs at the start of `PATH`, so that every agent gets the version that we tested. The newest `ast-grep` matters: models write `ast-grep run --kind`, and 0.42 does not know this option. 0.51 does.
 - **Decided** on 2026-12-27: `bash` ends lines with `\n`. Today it gives `\r\n`, so `output.split("\n")` leaves `\r` at the end of each path, and the next `read` or `edit` fails. The tests below used `\n`.
 - **Decided** on 2026-12-27: when the output does not fit the limit of `bash`, about 1 million characters, the call throws. The error has the path of the file with the complete output. Today `bash` cuts the middle and sets `truncated`, and a script that does not check this field takes the result as complete.
 - A machine over SSH needs its own `rg` and `ast-grep`. This is also true for the tools of today.
