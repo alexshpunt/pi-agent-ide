@@ -39,6 +39,7 @@ import { createTextEditorCore } from "#src/core/text-editor-core.ts";
 import { createResultTargetAnchors } from "#src/core/result-target-anchors.ts";
 import { createReadFragmentResolver } from "#src/core/read-fragment-resolver.ts";
 import { createTextTool } from "#src/core/text-mutation.ts";
+import { declareScriptFunction } from "#src/api/codemode-script.ts";
 import { EDITING_GUIDELINES } from "#src/core/editing-guidelines.ts";
 import { registerDiff } from "#src/core/diff-tool.ts";
 import { withEditFunction } from "#src/edit/edit-script.ts";

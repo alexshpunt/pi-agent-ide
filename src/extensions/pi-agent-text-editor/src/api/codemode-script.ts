@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { parse, type AnyNode, type CallExpression } from "acorn";
 
 const OPTIONS_LINE = /^\s*\/\/ @options:[^\n]*\n/u;
@@ -79,11 +79,21 @@ function callsOf(body: string): CallExpression[] {
   return calls;
 }
 
+/** The part of the extension API that declares a script function. */
+interface PromptHost {
+  getAllTools(): readonly Pick<ToolDefinition, "name" | "description" | "exposure">[];
+  getActiveTools(): readonly string[];
+  on(
+    event: "before_agent_start",
+    handler: (event: { systemPromptOptions: { sections: Record<string, string> } }) => void,
+  ): void;
+}
+
 /**
  * Tells the model how to call a function that exists only in scripts. Codemode lists such a tool
  * by its name alone, and nobody guesses that an argument is a function.
  */
-export function declareScriptFunction(pi: ExtensionAPI, name: string): void {
+export function declareScriptFunction(pi: PromptHost, name: string): void {
   pi.on("before_agent_start", (event) => {
     const tool = pi.getAllTools().find((candidate) => candidate.name === name);
     const callable =
