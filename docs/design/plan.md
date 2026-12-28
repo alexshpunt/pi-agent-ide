@@ -1,0 +1,122 @@
+# Implementation plan
+
+Status: proposal of 2026-12-28. No step has started. The other documents in this folder describe the result. This document gives the order of the work and the proof for each step.
+
+## Goal
+
+The model gets five tools: `read`, `edit`, `bash`, `tmux` and `lsp`. All other work uses commands in `bash`.
+
+## State of the branch
+
+| Part              | State                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| Codemode only     | Done. The first request has 13,400 characters. On `develop` it has 31,500                                  |
+| `edit`            | Done for files. It uses the same core as the old tools, which also knows addresses. No proof for these yet |
+| `lsp`             | Done                                                                                                       |
+| `bash`            | Old form, with `\r\n`, a cut in the middle and `null` after a failed start                                 |
+| `tmux`            | Does not exist. The session manager of the terminals stays and gets a new front                            |
+| `read`            | Old form, with `views`, `offset`, `limit` and anchors                                                      |
+| Old tools         | Still registered. Old editing tools are hidden from the catalog, but they serve all addresses              |
+| `pi-agent-doctor` | Checks programs and gives instructions. It cannot install                                                  |
+
+## Who still needs the old tools
+
+An old tool can go only after its last user has a replacement. Calls of 7 days in 380 sessions, direct and in scripts. The count for scripts is a lower limit, because it finds only addresses that are written in the call.
+
+| Address                    | Read  | Search | Write | Replacement                                                          |
+| -------------------------- | ----- | ------ | ----- | -------------------------------------------------------------------- |
+| `task://`                  | 1,895 | 210    | 2,475 | `read` and `edit`. This is the largest user, so step 3 must prove it |
+| `shell:`                   | 1,511 | 81     | 410   | `tmux`, step 2                                                       |
+| `memory://`                | 739   | 835    | 1,775 | A command, step 4. All calls come from 12 sessions or fewer          |
+| `herdr:`                   | 325   | 67     | 719   | A command, step 4                                                    |
+| `github:`                  | 581   | 15     | 463   | A command, step 4                                                    |
+| `linear:`                  | 427   | 103    | 312   | `linear-axi`, step 4                                                 |
+| `session:` of `pi-compact` | 246   | 306    | 0     | `read` with `filter`                                                 |
+| `computer:`                | 99    | 34     | 27    | Open, see [Decisions](#decisions-that-remain)                        |
+
+## Steps
+
+Each step is one PR into `modern-axi`, except step 4, which has one PR for each service. The branch works after each step.
+
+### 0. Merge `develop`
+
+Five commits. A trial merge has one conflict, in `CHANGELOG.md`. `linear-axi` moved to its own repository.
+
+### 1. `bash`
+
+- `bash(command, { cwd, timeoutSeconds, background, name })` returns `{ output, exit_code, session }`. We use the same way to declare a script function as `edit` and `lsp`.
+- Lines end with `\n`. An output over the limit throws with the path of the complete file. A command that cannot start throws.
+- `rg` and `ast-grep` 0.51 are at the start of `PATH`. We add `@vscode/ripgrep`.
+- `remote_powershell` stays for Windows over SSH, with 333 calls in 7 days, and gets the same form.
+
+Proof: tests with a real terminal for line ends, the limit, a failed start and `PATH`, also from the packed release. Three models repeat the tasks for `rg` and `ast-grep`.
+
+### 2. `tmux`
+
+- The commands and the rules for waiting are in [Terminals](terminals.md).
+- `capture-pane` can save a PNG. The code for the picture of the screen exists already.
+- `shell:` leaves `read`, `search`, `write`, `insert`, `delete` and `move`.
+
+Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/N]`, a stopped server and a session over SSH. Three models repeat the task with the debugger, now with the real tool.
+
+### 3. `read`, and `edit` for addresses
+
+- `read` returns the value itself and accepts `filter` and `map`. `views`, `offset`, `limit`, anchors and PDF go.
+- All tools throw. No tool returns `null` in place of an error.
+- `edit` changes the text of an address, such as `task://`. An address that cannot be written gives a short error.
+- In a loop over files, "nothing changed" is a note and not a failure.
+
+Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files, SSH and `task://`. Time for 1 MB and 44 MB, local and over SSH. A callback with an outer variable gives the same result as one without it.
+
+### 4. Services as commands
+
+- Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use.
+- Memory: a new command that searches, reads and writes records. It keeps the checks and the commit in Git.
+- `herdr:`: a new command that lists agents, reads a timeline and sends a message. Here we find out whether `budget` only cuts the text.
+- The notices of these extensions stay. They name the command in place of the address.
+
+Proof: each command does the work of the ten most frequent calls of the last 7 days, on real data. Three models use it with only its name.
+
+### 5. Remove the old tools
+
+- `search`, `file_search`, `ast_search`, `outline`, `diagnostics` and `semantic_search`.
+- `write`, `replace`, `insert`, `delete`, `copy` and `move`.
+- Their code, settings, guides and views in the terminal interface. `edit` and the problems after an edit keep the parts that they use.
+- `/semantic-index` puts `colgrep` or the wrapper of `vera` into `PATH`, see [Search](search.md#search-by-meaning).
+
+This is the largest removal: `search` and the syntax tree plugin alone have 12,000 lines without tests.
+
+Proof: type check, lint, the affected tests, and the packed release starts in a real Pi. The catalog of the first request contains five tools.
+
+### 6. Programs and the browser
+
+- `pi-agent-doctor` gets an installer: a list of programs for each extension, a fixed version, a checksum and our own folder. The person sees the progress.
+- First `jq`, `ffmpeg`, the PDF commands and Pillow on Linux, then macOS and Windows.
+- `agent-browser` comes with the package.
+
+Proof: a clean container without these programs. Pi starts at once, the programs appear, and a model reads one page of a PDF and cuts an image. A second start downloads nothing.
+
+### 7. Move to the new version
+
+- Update `pi-agent-computer-use` and `pi-compact`, which use the interface that we remove.
+- Run the edit benchmark on three models and compare it with `develop`. This is a paid run and needs a separate agreement.
+- The user works with the branch as the main Pi. After that we merge it into `develop` as version 2.0, because the public interface for extensions changes.
+- Remove the copies and the login data of the experiment from the test machine.
+
+## In each step
+
+- We update the matrix in `benchmarks/tool-capabilities` and run `pnpm check:capabilities`.
+- We measure the size of the first request. It must not grow without a reason.
+- If models need a guide for a new form, the form is wrong and we change it.
+
+## Decisions that remain
+
+| Question                                            | Proposal                                                                                                                                 | Step |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `diff`, `undo`, `index_change`                      | Remove. 2 calls of `diff` and none of the others in 7 days. `git` does most of this work                                                 | 5    |
+| `debug`                                             | Remove. 8 calls in 7 days. A console debugger works in `tmux`. We lose the sessions of VS Code                                           | 5    |
+| How `computer:` selects a picture, a text or a tree | A part of the address or an own command. 69 of 81 direct reads use `views`, so `read` cannot remove `views` for it without a replacement | 3    |
+| A Pi without Codemode                               | We leave the tools of Pi as they are and say that our tools need Codemode. The old direct tools do not exist any more                    | 5    |
+| Source of the programs                              | One file for each program where a trusted build exists, otherwise conda-forge                                                            | 6    |
+| Python with Pillow                                  | An own environment in our folder. The Python of the person does not change                                                               | 6    |
+| Programs on a machine over SSH                      | We install nothing there. The error of the shell is enough                                                                               | 6    |

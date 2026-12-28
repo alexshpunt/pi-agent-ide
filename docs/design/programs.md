@@ -16,7 +16,7 @@ We remove our own tools and rely on commands that models know. These commands mu
 
 ## Programs
 
-Use in 379 sessions of 7 days on one machine, which had all of these programs except ImageMagick and speech recognition.
+Use in 379 sessions of 7 days on one machine. It had all of these programs except ImageMagick and speech recognition. Some of its Python environments had no Pillow.
 
 | Program                 | Sessions             | Decision                                                 |
 | ----------------------- | -------------------- | -------------------------------------------------------- |
