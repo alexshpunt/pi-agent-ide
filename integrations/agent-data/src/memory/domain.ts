@@ -42,21 +42,6 @@ export interface MemorySaved {
   readonly from?: string;
 }
 
-export interface SearchMatch {
-  readonly source: string;
-  readonly lineNumber: number;
-  readonly startColumn: number;
-  readonly endColumn: number;
-  readonly matchedText: string;
-  readonly lineText: string;
-}
-
-export interface SearchOptions {
-  readonly caseSensitive?: boolean;
-  readonly wholeWord?: boolean;
-  readonly limit?: number;
-}
-
 function summaryOf(text: string, catalog: boolean): string {
   try {
     const { kind, summary } = validateRecord(text, catalog);
@@ -373,7 +358,7 @@ export class MemoryDomain {
       throw new MemoryError(
         "MEMORY_EMPTY_RECORD",
         target.source,
-        `To remove ${target.source}, delete it with path alone.`,
+        `${target.source}: a record cannot be empty.`,
       );
     }
     this.validate(target, text);
@@ -463,57 +448,5 @@ export class MemoryDomain {
       refs.push({ catalog, name: CATALOG_NAME }, ...(await this.provider.listRecords(catalog)));
     }
     return refs;
-  }
-
-  /** Find literal or `regex:` matches line by line in the records under a scope address. */
-  async search(
-    scope: string,
-    query: string,
-    options: SearchOptions = {},
-  ): Promise<{
-    readonly source: string;
-    readonly matches: SearchMatch[];
-    readonly complete: boolean;
-  }> {
-    const { caseSensitive = false, wholeWord = false, limit = 50 } = options;
-    const target = await this.target(scope);
-    const refs = await this.refsOf(target);
-    let pattern: RegExp;
-    try {
-      const body = query.startsWith("regex:")
-        ? query.slice(6)
-        : query.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-      pattern = new RegExp(wholeWord ? `\\b(?:${body})\\b` : body, caseSensitive ? "gu" : "giu");
-    } catch {
-      throw new MemoryError(
-        "MEMORY_SEARCH_INVALID",
-        target.source,
-        "The regular expression is invalid.",
-      );
-    }
-    const matches: SearchMatch[] = [];
-    let complete = true;
-    scan: for (const ref of refs) {
-      const record = await this.current(ref).catch(() => undefined);
-      if (!record) continue;
-      for (const [index, lineText] of record.text.split(/\r?\n/u).entries()) {
-        for (const match of lineText.matchAll(pattern)) {
-          if (!match[0]) continue;
-          if (matches.length >= limit) {
-            complete = false;
-            break scan;
-          }
-          matches.push({
-            source: addressOf(pathOf(ref)),
-            lineNumber: index + 1,
-            startColumn: match.index,
-            endColumn: match.index + match[0].length,
-            matchedText: match[0],
-            lineText,
-          });
-        }
-      }
-    }
-    return { source: target.source, matches, complete };
   }
 }

@@ -139,6 +139,7 @@ Each other command is an error that lists the available commands. Windows, panes
 
 ## What this removes
 
+- The picture of the screen. **Decided** on 2026-12-28: `capture-pane` gives the text, and this is enough. Agents used the picture in 29 of 1,380 direct reads.
 - The addresses `shell:` in `read`, `search`, `write`, `insert`, `delete` and `move`. JavaScript can search the string from `capture-pane`.
 - The frames of a terminal over time. Agents used them 3 times in 7 days.
 
@@ -180,6 +181,5 @@ Limits of the tests with models: full-screen programs, SSH and Windows were not 
 
 ## Open questions
 
-1. **The screen as an image.** Agents used it in 29 of 1,380 direct reads. Proposal: `capture-pane` saves a PNG and returns its path. The agent opens it with `read`. This is our addition, because tmux has only text. The agent needs it for colors and borders of a program with a terminal interface.
-2. **Debug sessions.** A console debugger, such as pdb, gdb or lldb, works in a terminal. It also works on Windows, see [Evidence](#evidence). We would lose the sessions of VS Code and the languages without a console debugger.
-3. **Echo in zsh.** The rule works in Bash, Python, pdb and `node inspect`, also for a line that is longer than the terminal and for keys that arrive before the prompt. The test for zsh exists, but zsh was not installed on the machine of the test.
+1. **Debug sessions.** A console debugger, such as pdb, gdb or lldb, works in a terminal. It also works on Windows, see [Evidence](#evidence). We would lose the sessions of VS Code and the languages without a console debugger.
+2. **Echo in zsh.** The rule works in Bash, Python, pdb and `node inspect`, also for a line that is longer than the terminal and for keys that arrive before the prompt. The test for zsh exists, but zsh was not installed on the machine of the test.

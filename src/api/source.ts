@@ -22,7 +22,7 @@ export interface SourceContext {
 
 /** Texts that live behind addresses, such as `github:owner/repo/issues/12`. */
 export interface TextSource {
-  /** The start of each address, with its colon, such as `github:`. */
+  /** The start of each address, such as `github:` or `task://`. */
   readonly scheme: string;
   /**
    * The most common address, such as `github:owner/repo/issues/12`. The model sees it in the
@@ -61,8 +61,8 @@ export class SourceError extends Error {
 
 /** Gives scripts the addresses of a source: `read`, `edit` and `write` then work with its texts. */
 export async function registerSource(pi: ExtensionAPI, source: TextSource): Promise<void> {
-  const id = source.scheme.replace(/:$/u, "");
-  if (!/^[a-z][a-z0-9+.-]*:$/u.test(source.scheme))
+  const id = source.scheme.replace(/:(?:\/\/)?$/u, "");
+  if (!/^[a-z][a-z0-9+.-]*:(?:\/\/)?$/u.test(source.scheme))
     throw new Error(`A scheme needs lowercase letters and a colon, such as github:. Got ${id}.`);
   const owns = (address: unknown): address is string =>
     typeof address === "string" && address.startsWith(source.scheme);
@@ -93,20 +93,9 @@ export async function registerSource(pi: ExtensionAPI, source: TextSource): Prom
           priority: -200,
           resolver: resolverOf(id, owns, (address, context) => editable(source, address, context)),
         });
-        api.tool("write").addSemanticHandler({
-          matches: (input) => owns(pathOf(input)),
-          async execute(context, input) {
-            const address = String(pathOf(input));
-            const text = fieldOf(input, "content");
-            if (typeof text !== "string")
-              throw failureOf(new SourceError("Write a text.", "refused"), address);
-            const created = await save(source, address, text, undefined, context);
-            return {
-              source: created ?? address,
-              summary: created === undefined ? `Saved ${address}.` : `Created ${created}.`,
-              data: { kind: "source", effect: "applied" },
-            };
-          },
+        api.addAddressWriter({
+          scheme: source.scheme,
+          write: (address, text, context) => save(source, address, text, undefined, context),
         });
       },
     }),
@@ -188,14 +177,4 @@ function failureOf(
 
 function contentOf(text: string): AgentContent {
   return [{ type: "text", text }];
-}
-
-function pathOf(input: unknown): unknown {
-  return fieldOf(input, "path");
-}
-
-function fieldOf(input: unknown, name: string): unknown {
-  return input !== null && typeof input === "object"
-    ? (Object.getOwnPropertyDescriptor(input, name)?.value as unknown)
-    : undefined;
 }

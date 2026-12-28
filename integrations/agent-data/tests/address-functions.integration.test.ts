@@ -112,7 +112,7 @@ test("a script reads, edits and writes tasks and memory records like files", asy
     expect(values.readOnly).toMatch(/^TASK_MEMORY_READ_ONLY: task:\/\/TEST-1\./u);
     expect(values.badTask).toMatch(/^TASK_INVALID_FIELD: task:\/\/new\..*"title"/u);
     expect(values.badRecord).toMatch(/^MEMORY_FRONT_MATTER_MISSING: .*source_session:/su);
-    expect(values.missing).toMatch(/^MEMORY_NOT_FOUND: memory:\/\/toys\/none\./u);
+    expect(values.missing).toMatch(/^memory:\/\/toys\/none /u);
     expect(await readFile(path.join(toys, "kite.md"), "utf8")).toContain("garage");
   } finally {
     await rm(cwd, { recursive: true, force: true });

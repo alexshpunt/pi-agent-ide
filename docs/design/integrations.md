@@ -206,7 +206,7 @@ These parts are gone:
 
 - **Stops that need nothing.** `hc` also reports the stop of a helper that only waits for its own helper. Our extension did not wake the owner for it. This costs some extra turns. We propose the same rule in `hc`.
 - **Open questions of a helper.** Our extension told the owner that a helper waits for an answer of the user.
-- **`pi-reload-all` and `pi-restart-all`**, two commands for the user that reloaded all Pi agents of one machine.
+- **`pi-reload-all` and `pi-restart-all`**, two commands for the user that reloaded all Pi agents of one machine. **Decided** on 2026-12-28: they have no replacement. The user restarts a chat himself.
 
 ## Web search
 
@@ -252,7 +252,7 @@ registerSource({
 - Without `write`, the address is read-only.
 - `example` is the address that the description of `read` shows to the model.
 
-It exists since 2026-12-28 in `src/api/source.ts`. A text in parts comes with its first user, `session:`, in step 5.
+It exists since 2026-12-28 in `src/api/source.ts`, and `github:`, `linear:`, `task://` and `memory://` use it. A text in parts comes with its first user, `session:`, in step 5.
 
 ## Evidence
 

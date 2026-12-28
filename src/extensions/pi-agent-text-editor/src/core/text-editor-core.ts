@@ -64,6 +64,7 @@ import {
   type TextSemanticMutationHandler,
 } from "#src/api/mutation-tool.ts";
 import {
+  type AddressWriter,
   isResourceResolverRegistration,
   isTextAnchorResolverRegistration,
   isTextEditorToolId,
@@ -256,6 +257,7 @@ interface PluginContributionDraft {
   readonly anchorResolvers: TextAnchorResolverContribution[];
   readonly presenters?: TextPresenterContribution[];
   readonly handlers: RegisteredHandler[];
+  readonly addressWriters?: AddressWriter[];
   readonly semanticHandlers?: RegisteredSemanticHandler[];
   readonly promptContributions: PromptContribution[];
   readonly writablePromptContributions: WritablePromptContribution[];
@@ -504,6 +506,7 @@ export interface TextEditorCore {
   preservesToolCallBoundaries(): boolean;
   /** Selected pre-edit planners require the standalone pipeline. */
   hasMatchingPreEditHandler(tool: TextEditorToolId, input: unknown): boolean;
+  addressWriterOf(address: string): AddressWriter | undefined;
   getSemanticMutationHandler(
     tool: TextEditorToolId,
     input: unknown,
@@ -542,6 +545,7 @@ export function createTextEditorCore(
   const resolvers: RegisteredResolver[] = [];
   const anchorRegistry = new TextAnchorRegistry();
   const handlers: RegisteredHandler[] = [];
+  const addressWriters: AddressWriter[] = [];
   const semanticHandlers: RegisteredSemanticHandler[] = [];
   const presenters: RegisteredPresenter[] = [];
   const postEditHandlers = new Map<string, TextPostEditHandlerRegistration>();
@@ -648,6 +652,7 @@ export function createTextEditorCore(
 
     handlers.push(...draft.handlers);
     fileOperationResolvers.push(...(draft.fileOperationResolvers ?? []));
+    addressWriters.push(...(draft.addressWriters ?? []));
     semanticHandlers.push(...(draft.semanticHandlers ?? []));
     mutationGuards.push(...(draft.mutationGuards ?? []));
     deleteGuards.push(...(draft.deleteGuards ?? []));
@@ -958,6 +963,7 @@ export function createTextEditorCore(
           registered.registration.when?.(input) === true,
       );
     },
+    addressWriterOf: (address) => addressWriters.find(({ scheme }) => address.startsWith(scheme)),
     getSemanticMutationHandler(tool, input): TextSemanticMutationHandler | undefined {
       const matches = semanticHandlers.filter(
         (registered) => registered.tool === tool && registered.handler.matches(input),
@@ -2635,6 +2641,7 @@ function createPluginContributionController(
     anchorResolvers: [],
     presenters: [],
     handlers: [],
+    addressWriters: [],
     semanticHandlers: [],
     promptContributions: [],
     writablePromptContributions: [],
@@ -2741,6 +2748,22 @@ function createPluginContributionController(
     },
   });
   const api: TextEditorPluginApi = {
+    addAddressWriter(writer): void {
+      assertAvailable();
+      if (state === "setup") {
+        requiredValue(setupDraft.addressWriters).push(writer);
+        return;
+      }
+      registerContributions({
+        resolvers: [],
+        anchorResolvers: [],
+        handlers: [],
+        promptContributions: [],
+        writablePromptContributions: [],
+        tools: [],
+        addressWriters: [writer],
+      });
+    },
     addMutationTool(registration): void {
       assertAvailable();
       assertTextMutationToolRegistration(registration);

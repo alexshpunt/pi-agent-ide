@@ -16,7 +16,7 @@ The model gets six tools: `read`, `write`, `edit`, `bash`, `tmux` and `lsp`. A u
 | `edit`, `write`   | Done for files, also over SSH. Short answers and only new errors. No proof for addresses yet  |
 | `lsp`             | Done                                                                                          |
 | `bash`            | Done, also `powershell`                                                                       |
-| `tmux`            | Done. The picture of a terminal waits for a decision of the user                              |
+| `tmux`            | Done                                                                                          |
 | `read`            | Old form, with `views`, `offset`, `limit` and anchors                                         |
 | Old tools         | Still registered. Old editing tools are hidden from the catalog, but they serve all addresses |
 | `pi-agent-doctor` | Checks programs and gives instructions. It cannot install                                     |
@@ -59,7 +59,7 @@ Result on 2026-12-28: done. The packed release gave the correct values on this m
 ### 2. `tmux`
 
 - The commands and the rules for waiting are in [Terminals](terminals.md).
-- `capture-pane` can save a PNG. The code for the picture of the screen exists already.
+- `capture-pane` gives only text. **Decided** on 2026-12-28: there is no picture of the screen.
 - `shell:` leaves `read`, `search`, `write`, `insert`, `delete` and `move`.
 
 Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/N]`, a stopped server and a session over SSH. Three models repeat the task with the debugger, now with the real tool.

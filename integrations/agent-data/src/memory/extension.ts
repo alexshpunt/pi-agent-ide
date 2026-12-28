@@ -15,7 +15,7 @@ import {
   type ClassifyResult,
   type RecallHit,
 } from "./recall.ts";
-import { installMemoryResources, type OpenMemory } from "./resources.ts";
+import { installMemorySource, type OpenMemory } from "./source.ts";
 import {
   cleanText,
   lastAssistantReply,
@@ -107,7 +107,7 @@ export async function installMemory(pi: ExtensionAPI): Promise<void> {
     inputs = [];
     widget(ctx, status ? [status] : undefined);
   };
-  await installMemoryResources(pi, () => memory);
+  await installMemorySource(pi, () => memory);
 
   pi.on("session_start", async (event, ctx) => {
     memory = undefined;

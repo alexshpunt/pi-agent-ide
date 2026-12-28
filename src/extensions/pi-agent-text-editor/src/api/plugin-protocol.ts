@@ -104,8 +104,20 @@ export interface TextEditorRecoveryConfigSection {
   readonly timeoutMs: number;
   readonly settings: unknown;
 }
+/** Saves a complete text at the addresses of one scheme, without a look at the present text. */
+export interface AddressWriter {
+  /** The start of each address, such as `task://`. */
+  readonly scheme: string;
+  /** Returns the address of a text that it created. */
+  write(
+    address: string,
+    text: string,
+    context: { readonly cwd: string; readonly signal?: AbortSignal },
+  ): Promise<string | undefined>;
+}
 export interface TextEditorPluginApi {
   addResolver(registration: ResourceResolverRegistration): void;
+  addAddressWriter(writer: AddressWriter): void;
   /** Register an ordered whole-file owner; URI failures never fall back to local files. */
   addFileOperationResolver(resolver: FileOperationResolver): void;
   inspectTextAnchors(request: TextAnchorInspectionRequest): Promise<TextAnchorInspectionOutcome>;
