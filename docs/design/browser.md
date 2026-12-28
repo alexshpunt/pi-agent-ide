@@ -1,10 +1,10 @@
 # Browser: a command in bash
 
-Status: **Decided** on 2026-12-28 that the agent gets a browser as a command. The choice of `agent-browser` is a proposal. See also [Programs](programs.md). Nothing here is implemented.
+Status: **Decided** on 2026-12-28 that the agent gets a browser as a command. The choice of `agent-browser` is a proposal, and it is implemented. See also [Programs](programs.md).
 
 ## Proposal
 
-The package contains `agent-browser`, and our `bash` has it in `PATH`. One line tells the agent that the command controls a browser.
+The package contains `agent-browser`, and our `bash` has it at the end of `PATH`. One sentence in the description of `bash` tells the agent that the command controls a browser.
 
 ```js
 await bash("agent-browser open http://localhost:3000");

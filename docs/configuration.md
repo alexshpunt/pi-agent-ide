@@ -356,18 +356,19 @@ Use **Diff presentation** in the Agent IDE settings UI to choose Full, Compact, 
 
 ### Core tools
 
-| ID                  | Contribution                                  |
-| ------------------- | --------------------------------------------- |
-| `ide.core`          | IDE toolchain protocol                        |
-| `ide.tips`          | Passive startup-tip provider core             |
-| `ide.doctor`        | `/agent-ide-doctor` and contribution protocol |
-| `ide.languages`     | Project language definitions for doctor       |
-| `ide.documentation` | Guides at `docs:` addresses                   |
-| `ide.terminal`      | `bash`, `powershell` and `tmux`               |
-| `ide.processes`     | The list of active terminal sessions          |
-| `read.core`         | `read` and the read plugin protocol           |
-| `editor.core`       | `write`, `edit` and the editor protocol       |
-| `editor.renderer`   | Diffs of edits                                |
+| ID                  | Contribution                                                               |
+| ------------------- | -------------------------------------------------------------------------- |
+| `ide.core`          | IDE toolchain protocol                                                     |
+| `ide.tips`          | Passive startup-tip provider core                                          |
+| `ide.doctor`        | `/agent-ide-doctor` and contribution protocol                              |
+| `ide.languages`     | Project language definitions for doctor                                    |
+| `ide.programs`      | Installs `jq`, `ffmpeg`, PDF commands and Python when the machine has none |
+| `ide.documentation` | Guides at `docs:` addresses                                                |
+| `ide.terminal`      | `bash`, `powershell` and `tmux`                                            |
+| `ide.processes`     | The list of active terminal sessions                                       |
+| `read.core`         | `read` and the read plugin protocol                                        |
+| `editor.core`       | `write`, `edit` and the editor protocol                                    |
+| `editor.renderer`   | Diffs of edits                                                             |
 
 ### Read
 

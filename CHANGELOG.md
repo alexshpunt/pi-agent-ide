@@ -20,6 +20,8 @@
 - `tmux(command)` in Codemode scripts controls the sessions that `bash` and `powershell` started, with the commands of tmux: `send-keys`, `capture-pane`, `kill-session` and `list-sessions`. `wait-for-text`, `wait-for-silence` and `wait-for-exit` wait for a program without a loop or `sleep`. It needs no tmux on the machine and also works over SSH and in PowerShell.
 - `bash` and `powershell` take `stdin`, a text for the standard input of the command.
 - `rg` and `ast-grep` work in local commands without an installed copy.
+- Pi Agent IDE installs the programs that agents expect and that the machine does not have: `jq`, `ffmpeg` with `ffprobe`, the PDF commands `pdftotext`, `pdftoppm` and `pdfinfo`, and Python with Pillow. This happens in the background after the first start and needs no administrator rights. The programs of the machine have priority. The download has up to 212 MB. To turn it off, disable the module `ide.programs`.
+- The program `agent-browser` controls a browser from `bash`. It uses the installed Chrome.
 
 ### Changed
 
