@@ -1,5 +1,5 @@
 import type { ToolCallEvent, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { parse, type AnyNode, type CallExpression } from "acorn";
+import { parse, type AnyNode } from "acorn";
 
 import { sandboxFunctionSource } from "./sandbox-function-source.build-time.ts";
 
@@ -33,19 +33,6 @@ export function prepareScript(
   for (const { from, to, text } of prepared.changes.toSorted((a, b) => b.from - a.from))
     result = result.slice(0, from) + text + result.slice(to);
   return options + prepared.setup + result;
-}
-
-/**
- * A call `tools.name(...)` with the arguments of the global function. The arguments of a tool are
- * one object literal.
- */
-function isToolCallAsFunction(call: CallExpression, name: string): boolean {
-  const { arguments: arguments_ } = call;
-  return (
-    isToolReference(call.callee, name) &&
-    arguments_.length > 0 &&
-    (arguments_.length > 1 || arguments_[0]?.type !== "ObjectExpression")
-  );
 }
 
 /** `tools.name` or `tools["name"]`. */
@@ -115,7 +102,7 @@ export function registerScriptFunction(pi: ScriptHost, name: string, inputSource
   installScriptFunction(
     pi,
     name,
-    `(0,eval)(${source})("${name}",${toolRequestSource(name)},(0,eval)(${input}))`,
+    `(0,eval)(${source})(${toolRequestSource(name)},(0,eval)(${input}))`,
   );
 }
 
@@ -133,26 +120,16 @@ export function toolRequestSource(name: string): string {
 
 /**
  * Gives scripts the global function `name` and tells the model about it. `expression` is the code
- * that creates the function in the sandbox. With `keepTool`, `tools.name({ ... })` still calls the
- * tool itself.
+ * that creates the function in the sandbox.
  */
-export function installScriptFunction(
-  pi: ScriptHost,
-  name: string,
-  expression: string,
-  { keepTool = false }: { readonly keepTool?: boolean } = {},
-): void {
+export function installScriptFunction(pi: ScriptHost, name: string, expression: string): void {
   declareScriptFunction(pi, name);
   const setup = `globalThis.${name}=${expression};`;
   pi.on("tool_call", (event) => {
     if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
     if (!pi.getAllTools().some((tool) => tool.name === name && tool.exposure !== "hidden")) return;
     event.input.code = prepareScript(event.input.code, (nodes) => {
-      const references = keepTool
-        ? nodes.flatMap((node) =>
-            node.type === "CallExpression" && isToolCallAsFunction(node, name) ? [node.callee] : [],
-          )
-        : nodes.filter((node) => isToolReference(node, name));
+      const references = nodes.filter((node) => isToolReference(node, name));
       // Without a call, as in `commands.map(bash)`, the name is a reference too.
       if (
         references.length === 0 &&

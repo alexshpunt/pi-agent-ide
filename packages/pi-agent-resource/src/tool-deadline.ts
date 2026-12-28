@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 
+import { scriptResult } from "./script-result.ts";
+
 /** Reservation and file-lock acquisition is separate from executing the edit. */
 export const EDIT_WAIT_TIMEOUT_MS = 5_000;
 export const EDIT_EXECUTION_TIMEOUT_MS = 60_000;
@@ -43,21 +45,13 @@ export class ToolDeadlineError extends Error {
   }
 }
 
-type Snapshot = (error: ToolDeadlineError) => AgentToolResult<unknown> | undefined;
 interface ActiveDeadline {
   readonly tool: string;
-  recovery?: Snapshot;
   readonly cleanup: Set<Promise<unknown>>;
   effect?: DeadlineEffect;
   readonly configure: (timeoutMs: number) => void;
 }
 const active = new AsyncLocalStorage<ActiveDeadline>();
-
-/** Supply observed data only; an incomplete search must not create editable selections. */
-export function snapshotOnToolDeadline(snapshot: Snapshot): void {
-  const deadline = active.getStore();
-  if (deadline) deadline.recovery = snapshot;
-}
 
 /** Await exit acknowledgement from a native operation, within the cancellation cleanup budget. */
 export function trackToolCleanup(completion: Promise<unknown>): void {
@@ -82,15 +76,7 @@ export function runWithToolDeadline<T extends AgentToolResult<unknown>>(
   effect: DeadlineEffect | undefined,
   run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T | AgentToolResult<unknown>> {
-  return runWithinToolDeadline(
-    tool,
-    target,
-    timeoutMs,
-    parent,
-    effect,
-    run,
-    (error, snapshot) => snapshot?.(error) ?? toolDeadlineFailure(error),
-  );
+  return runWithinToolDeadline(tool, target, timeoutMs, parent, effect, run, toolDeadlineFailure);
 }
 
 /** Use the shared deadline for deferred tool work that has its own outcome journal. */
@@ -101,7 +87,7 @@ export async function runWithinToolDeadline<T, F>(
   parent: AbortSignal | undefined,
   effect: DeadlineEffect | undefined,
   run: (signal: AbortSignal) => Promise<T>,
-  onTimeout: (error: ToolDeadlineError, snapshot: Snapshot | undefined) => F,
+  onTimeout: (error: ToolDeadlineError) => F,
 ): Promise<T | F> {
   parent?.throwIfAborted();
   const controller = new AbortController();
@@ -151,22 +137,20 @@ export async function runWithinToolDeadline<T, F>(
           " Cancellation was sent, but native cleanup could not be confirmed. Check the target before retrying.";
       }
     }
-    return onTimeout(result, deadline.recovery);
+    return onTimeout(result);
   } finally {
     clearTimeout(timer);
     parent?.removeEventListener("abort", cancel);
   }
 }
 
-export function toolDeadlineFailure(error: ToolDeadlineError): AgentToolResult<unknown> {
+function toolDeadlineFailure(error: ToolDeadlineError): AgentToolResult<unknown> {
   const { code, tool, target, timeoutMs, effect, message } = error;
-  return {
-    content: [{ type: "text", text: message }],
-    details: { code, tool, target, timeoutMs, ...(effect === undefined ? {} : { effect }) },
-    isError: true,
-    structuredContent: {
-      status: "error",
-      errors: [{ code, source: target, message }],
-    },
-  };
+  return scriptResult({ failed: message }, message, {
+    code,
+    tool,
+    target,
+    timeoutMs,
+    ...(effect !== undefined && { effect }),
+  });
 }

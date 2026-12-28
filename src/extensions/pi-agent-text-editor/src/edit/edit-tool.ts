@@ -1,8 +1,7 @@
-import type { JsonValue } from "@earendil-works/pi-ai";
 import { fileURLToPath } from "node:url";
 
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { ResourceError, withProviderReason } from "pi-agent-resource";
+import { ResourceError, scriptResult, withProviderReason } from "pi-agent-resource";
 import { textConvention } from "pi-agent-text";
 import { Container } from "@earendil-works/pi-tui";
 import { Type, type Static, type TSchema } from "typebox";
@@ -67,6 +66,7 @@ export function createEditTool(
     label: "Edit",
     description,
     parameters: shownSchema,
+    outputSchema: {},
     exposure: "codemode",
     renderShell: "self",
     renderCall(...call) {
@@ -210,16 +210,9 @@ function replyWith(
     readonly changed?: boolean;
   } = {},
 ): AgentToolResult<FileMutationBatchResult> {
-  return {
-    content: [{ type: "text", text }],
-    // The person sees only the requests that changed something.
-    details: { results: [...results], ...(!changed && { effect: "not-applied" }) },
-    structuredContent: {
-      status: "success",
-      data: { reply: { ...reply } as JsonValue },
-      errors: [],
-    },
-    // The sandbox function reads the reply. The person sees a failed call.
-    ...("failed" in reply && { isError: true }),
-  };
+  // The person sees only the requests that changed something.
+  return scriptResult({ ...reply }, text, {
+    results: [...results],
+    ...(!changed && { effect: "not-applied" }),
+  });
 }

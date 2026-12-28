@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
-import { READ_API_VERSION, READ_PROTOCOL } from "pi-agent-read/api/plugin-protocol";
+import { READ_API_VERSION, READ_PROTOCOL } from "pi-agent-read/api/read-plugin";
 import {
   DOCUMENTATION_API_VERSION,
   DOCUMENTATION_PROTOCOL,
@@ -58,12 +58,6 @@ export default async function registerDocumentation(
             });
           },
         },
-      });
-      api.describe({
-        path: () =>
-          registry.list().length === 0
-            ? undefined
-            : "docs: — list of guides; docs:<id> — one guide.",
       });
     },
   });

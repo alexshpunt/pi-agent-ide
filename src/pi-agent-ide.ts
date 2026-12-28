@@ -24,7 +24,7 @@ import { registerReadFunction } from "#src/composite/read-function.ts";
 import { createIdeScriptCatalog } from "#src/composite/codemode-only.ts";
 import { createIdeCapabilities } from "#src/composite/capabilities.ts";
 import { createNestedIdeRendering } from "#src/composite/nested-tool-rendering.ts";
-import { createIdeTextResults } from "#src/composite/text-results.ts";
+import { withToolDeadlines } from "#src/composite/tool-deadlines.ts";
 import { registerDetachedResults } from "#src/composite/detached-results.ts";
 import { preserveResponsesToolOmission } from "#src/composite/responses-tools.ts";
 import { explainDirectOnlyDiscovery } from "#src/composite/direct-only-discovery.ts";
@@ -68,7 +68,7 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   const pi = problems.guard(host, { id: "core" });
   pi.on("session_start", staleReloadNotice());
   const livePreferences: Record<string, string> = { ...config.preferences };
-  for (const id of ["ui.codemode", "ui.read", "ui.diffs", "ui.terminal"]) {
+  for (const id of ["ui.codemode", "ui.diffs", "ui.terminal"]) {
     listenPresentationPreference(pi, id, (value) => {
       if (value === undefined) delete livePreferences[id];
       else livePreferences[id] = value;
@@ -92,8 +92,7 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
     pi,
     () => livePreferences["ui.codemode"] !== "on",
   );
-  const textResults = createIdeTextResults(nestedRendering.api);
-  const availability = createIdeToolAvailability(textResults.api);
+  const availability = createIdeToolAvailability(withToolDeadlines(nestedRendering.api));
   const capabilities = createIdeCapabilities(availability.api);
   // Pi can still run an in-flight request's payload hook after it disposed the session that
   // issued it. Its context is stale then, and the request is being cancelled anyway.
@@ -211,6 +210,5 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   );
   capabilities.finalize(() => availability.reconcile(true, [], true));
   pi.on("tool_result", explainCodemodeDiscoveryError);
-  textResults.finalize();
   registerDetachedResults(pi);
 }

@@ -15,9 +15,8 @@ export class SeenFiles {
 
   constructor(pi: Pick<ExtensionAPI, "events" | "on">) {
     const unsubscribe = pi.events.on(FILE_TEXT_READ_EVENT, (event) => {
-      const { keys, digest, complete } = event as FileTextRead;
-      // After a partial read, the older version stays the one that the agent knows.
-      for (const key of keys) if (complete || !this.digests.has(key)) this.digests.set(key, digest);
+      const { keys, digest } = event as FileTextRead;
+      for (const key of keys) this.digests.set(key, digest);
     });
     pi.on("session_start", () => {
       this.digests.clear();

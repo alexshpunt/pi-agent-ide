@@ -39,7 +39,6 @@
     "lsp",
     "nodejs",
     "observability",
-    "pdf",
     "pi",
     "pi-agent",
     "pi-coding-agent",
@@ -98,7 +97,6 @@
     "#pi-agent-text-anchor-exact/*": "./src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-exact/*",
     "#pi-agent-text-editor-renderer/*": "./src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/*",
     "#pi-agent-text-editor/*": "./src/extensions/pi-agent-text-editor/src/*",
-    "#test-fixtures/pdf": "./packages/pi-agent-pdf/test/pdf-fixture.ts",
     "#capabilities/*": "./benchmarks/tool-capabilities/*",
     "#scripts/*": "./scripts/*"
   },
@@ -134,10 +132,6 @@
     "./api/approval": {
       "types": "./src/api/approval.ts",
       "default": "./src/api/approval.ts"
-    },
-    "./api/code-view": {
-      "types": "./src/api/code-view.ts",
-      "default": "./src/api/code-view.ts"
     },
     "./api/connect-plugin": {
       "types": "./src/api/connect-plugin.ts",
@@ -257,10 +251,8 @@
     "node-pty": "1.2.0-beta.18",
     "pi-agent-doctor": "workspace:^",
     "pi-agent-documentation": "workspace:^",
-    "pi-agent-filesystem-jq": "workspace:^",
     "pi-agent-image": "workspace:^",
     "pi-agent-invariant": "workspace:^",
-    "pi-agent-pdf": "workspace:^",
     "pi-agent-read": "workspace:^",
     "pi-agent-resource": "workspace:^",
     "pi-agent-text": "workspace:^",

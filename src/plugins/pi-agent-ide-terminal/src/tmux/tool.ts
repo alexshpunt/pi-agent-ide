@@ -1,5 +1,6 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { scriptResult } from "pi-agent-resource";
 import { registerScriptFunction, type ScriptReply } from "pi-agent-text-editor/api/codemode-script";
 import { toolCallHeader } from "pi-agent-tool-ui";
 import { Type } from "typebox";
@@ -40,6 +41,7 @@ export function registerTmuxTool(
     description:
       "Global function tmux(command): controls the sessions of the shell tools and returns text. Commands: send-keys, capture-pane, wait-for-text, wait-for-silence, wait-for-exit, kill-session, list-sessions, help. Example: const { session } = await bash(\"npm run dev\", { background: true }); await tmux(`wait-for-text -t ${session} -E 'ready|Error'`); await tmux(`send-keys -t ${session} C-c`); await tmux(`wait-for-exit -t ${session}`). wait-for-text looks only at output after the last send-keys. When nothing else is left to do, end your turn: you get a message when the command ends.",
     parameters: tmuxSchema,
+    outputSchema: {},
     renderCall: ({ command }, theme, context) =>
       toolCallHeader(
         context.lastComponent,
@@ -85,9 +87,5 @@ export function registerTmuxTool(
 }
 
 function replyWith(reply: ScriptReply): AgentToolResult<unknown> {
-  return {
-    content: [{ type: "text", text: String("failed" in reply ? reply.failed : reply.result) }],
-    details: {},
-    structuredContent: { status: "success", data: { reply }, errors: [] },
-  } as AgentToolResult<unknown>;
+  return scriptResult(reply, String("failed" in reply ? reply.failed : reply.result), {});
 }

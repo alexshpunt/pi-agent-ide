@@ -259,13 +259,12 @@ function isUnsupportedBinaryMediaType(mediaType: string | undefined): boolean {
     type.endsWith("+json") ||
     type === "application/xml" ||
     type.endsWith("+xml") ||
-    type === "application/xhtml+xml" ||
-    type === "application/pdf"
+    type === "application/xhtml+xml"
   );
 }
 
 function hasSupportedDocumentExtension(url: URL): boolean {
-  return /\.(?:avif|bmp|gif|jpe?g|pdf|png|webp)$/iu.test(url.pathname);
+  return /\.(?:avif|bmp|gif|jpe?g|png|webp)$/iu.test(url.pathname);
 }
 
 async function readBoundedBody(

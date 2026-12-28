@@ -4,7 +4,7 @@ import {
   READ_API_VERSION,
   READ_PROTOCOL,
   type ReadCompletionEvent,
-  type ReadRequest,
+  type ReadGuardEvent,
 } from "./read.ts";
 import {
   connectTextEditorPlugin,
@@ -20,15 +20,7 @@ export type FileHookDecision =
   | { readonly decision: "deny"; readonly reason: string };
 
 /** A resolved Resource that is about to be read. */
-export interface BeforeReadEvent {
-  readonly requestedSource: string;
-  readonly resourceSource: string;
-  readonly resolvedBy: string;
-  readonly cwd: string;
-  readonly request: ReadRequest;
-  readonly audience: "agent" | "script";
-  readonly signal?: AbortSignal;
-}
+export type BeforeReadEvent = ReadGuardEvent;
 
 export interface BeforeReadHook {
   readonly id: string;
@@ -122,16 +114,16 @@ export function connectBeforeReadHook(
   });
 }
 
-/** One Resource that a successful Read tool call returned. */
+/** One successful `read` in a script. */
 export type AfterReadEvent = ReadCompletionEvent;
 
-/** An observer of successful Read tool calls. */
+/** An observer of successful reads. */
 export interface AfterReadHook {
   readonly id: string;
   run(event: AfterReadEvent): void | Promise<void>;
 }
 
-/** Observe each Resource a successful Read tool call returns. Observer failures do not change its result. */
+/** Observe each successful `read`. Observer failures do not change its value. */
 export function connectAfterReadHook(pi: ExtensionAPI, hook: AfterReadHook): void | Promise<void> {
   assertHook(hook);
   return connectReadPlugin(pi, {

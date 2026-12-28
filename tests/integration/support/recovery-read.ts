@@ -1,4 +1,4 @@
-import type { ReadRequest } from "pi-agent-read/api/tools/read";
+import type { ReadRequest } from "pi-agent-read/api/read-plugin";
 
 type RecoveryRead = Pick<ReadRequest, "offset" | "limit" | "views"> & { readonly path: string };
 

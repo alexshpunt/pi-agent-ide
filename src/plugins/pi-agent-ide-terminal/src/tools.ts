@@ -13,12 +13,13 @@ import {
 import { Type } from "typebox";
 import { Text } from "@earendil-works/pi-tui";
 
-import { COMPACT_READ_ROWS } from "#src/extensions/pi-agent-read/src/core/tools/read/read-renderer.ts";
+import { scriptResult } from "pi-agent-resource";
+import { COMPACT_ROWS } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
 import {
   formatAgentTerminalSnapshot,
   terminalOutputTail,
 } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
-import { shellReply, type ShellReply } from "#src/plugins/pi-agent-ide-terminal/src/shell-reply.ts";
+import { shellReply } from "#src/plugins/pi-agent-ide-terminal/src/shell-reply.ts";
 import { shellWithInput } from "#src/plugins/pi-agent-ide-terminal/src/stdin.ts";
 import { renderRunCall, renderRunResult } from "#src/plugins/pi-agent-ide-terminal/src/renderer.ts";
 
@@ -176,6 +177,7 @@ export function registerTerminalTools(
         promptGuidelines: [`Edit files with the edit tools, not ${toolName}.`],
         description: shellDescription(scope, toolProfile),
         parameters: runParameters,
+        outputSchema: {},
         async execute(toolCallId, input, signal, onUpdate, context) {
           try {
             ui.bind(context);
@@ -353,19 +355,9 @@ function terminalPreview(snapshot: TerminalSessionSnapshot) {
   };
 }
 
-/** The structured content of a tool that a script function calls. */
-function replyContent(reply: ShellReply) {
-  return { status: "success", data: { reply }, errors: [] };
-}
-
 /** The command has no session: a script throws and a direct call is an error. */
 function notStarted(failed: string) {
-  return {
-    content: [{ type: "text" as const, text: failed }],
-    details: {},
-    isError: true,
-    structuredContent: replyContent({ failed }),
-  };
+  return scriptResult({ failed }, failed, {});
 }
 
 async function shellToolResult(snapshot: TerminalSessionSnapshot, routingNotice?: string) {
@@ -381,7 +373,7 @@ async function shellToolResult(snapshot: TerminalSessionSnapshot, routingNotice?
               text: `${routingNotice}\n\n${preview.content[0]?.text ?? ""}`,
             },
           ],
-    structuredContent: replyContent(await shellReply(snapshot)),
+    structuredContent: await shellReply(snapshot),
   };
 }
 async function captureInitialBackgroundPreview(
@@ -407,7 +399,7 @@ async function captureInitialBackgroundPreview(
         .replaceAll("\r", "")
         .split("\n")
         .filter((line) => line.length > 0).length;
-      if (rows >= COMPACT_READ_ROWS || snapshot.status !== "running") finish();
+      if (rows >= COMPACT_ROWS || snapshot.status !== "running") finish();
     };
     unsubscribe = manager.onDidChange((changed) => {
       if (changed.id === session.id) publish();

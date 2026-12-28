@@ -3,7 +3,7 @@ import path from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
-import { READ_API_VERSION, READ_PROTOCOL } from "pi-agent-read/api/plugin-protocol";
+import { READ_API_VERSION, READ_PROTOCOL } from "pi-agent-read/api/read-plugin";
 
 interface BackgroundCase {
   mode: "terminal" | "review" | "queue" | "abort";

@@ -4,7 +4,7 @@ import {
   READ_API_VERSION,
   READ_PROTOCOL,
   type ReadPlugin,
-} from "pi-agent-read/api/plugin-protocol";
+} from "pi-agent-read/api/read-plugin";
 
 export default async function oversizedResource(pi: ExtensionAPI): Promise<void> {
   pi.on("tool_call", (event, context) => {

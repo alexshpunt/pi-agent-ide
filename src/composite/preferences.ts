@@ -64,7 +64,6 @@ export const AGENT_IDE_PREFERENCES: readonly AgentIdePreference[] = [
     "Diffs",
     "Choose how mutation and comparison diffs are displayed.",
   ),
-  presentationPreference("ui.read", "Read", "Choose how Read calls and results are displayed."),
   presentationPreference(
     "ui.terminal",
     "Terminal",

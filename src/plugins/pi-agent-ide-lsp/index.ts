@@ -1,17 +1,9 @@
 import { connectDoctorPlugin } from "pi-agent-doctor/api/connect-plugin";
-import { createSourceMappedTextReadHandler } from "pi-agent-ide/api/code-view";
 import { connectIdePlugin } from "pi-agent-ide/api/connect-plugin";
 import { resolveExternalToolProjectRoot } from "pi-agent-ide/api/tool-config";
 import path from "node:path";
 import { IDE_API_VERSION, IDE_PROTOCOL, type IdePlugin } from "pi-agent-ide/api/plugin-protocol";
 import type { IdeTool } from "pi-agent-ide/api/toolchain";
-import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
-import {
-  READ_API_VERSION,
-  READ_PROTOCOL,
-  type ReadPlugin,
-} from "pi-agent-read/api/plugin-protocol";
-
 import { readAgentIdeSetting, SETTINGS_UNAVAILABLE } from "pi-agent-ide/api/settings";
 import { LSP_RECIPES } from "./src/catalog.ts";
 import { LSP_IDLE_TIMEOUT_SETTING, lspIdleTimeoutMs } from "./src/idle-timeout.ts";
@@ -169,19 +161,6 @@ export async function registerLspWithOwner(
   });
 
   registerLspTool(pi, managerForFile);
-  const readPlugin = {
-    protocol: READ_PROTOCOL,
-    apiVersion: READ_API_VERSION,
-    id: "lsp",
-    setup(api) {
-      api.addHandler({
-        stage: "read",
-        when: { resolvedBy: "any", contentKind: "text" },
-        handler: createSourceMappedTextReadHandler(),
-      });
-    },
-  } satisfies ReadPlugin;
-
   await Promise.all([
     connectIdePlugin(pi, idePlugin),
     connectTextEditorPlugin(pi, {
@@ -204,7 +183,6 @@ export async function registerLspWithOwner(
         });
       },
     }),
-    connectReadPlugin(pi, readPlugin),
     connectDoctorPlugin(pi, lspDoctorPlugin),
   ]);
 }

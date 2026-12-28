@@ -20,7 +20,6 @@ const LIVE_PREFERENCES = new Set([
   "search.semantic.engine",
   "ui.codemode",
   "ui.diffs",
-  "ui.read",
   "ui.terminal",
   "processes.activity",
 ]);

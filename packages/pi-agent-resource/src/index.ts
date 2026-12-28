@@ -1,7 +1,3 @@
-export {
-  normalizeStructuredArguments,
-  type StructuredSourceContext,
-} from "./json-structured-arguments.ts";
 export { ResourceScheduler, resourceScheduler, type ResourceAccess } from "./resource-scheduler.ts";
 export {
   EDIT_EXECUTION_TIMEOUT_MS,
@@ -10,8 +6,6 @@ export {
   reportToolEffect,
   runWithToolDeadline,
   runWithinToolDeadline,
-  snapshotOnToolDeadline,
-  toolDeadlineFailure,
   trackToolCleanup,
   type DeadlineEffect,
   ToolDeadlineError,
@@ -22,30 +16,10 @@ export {
   fileTextKeys,
   FILE_TEXT_READ_EVENT,
   type FileTextRead,
-  FILE_TEXT_VISIBLE_EVENT,
-  type FileTextVisible,
-  type FileTextWindow,
-  attachFileTextWindows,
-  takeFileTextWindows,
-  retainFileTextWindows,
 } from "./file-text-read.ts";
-export { TempResourceStore, type TempResourceStoreOptions } from "./temp-resource-store.ts";
-export {
-  assertJsonData,
-  MAX_STRUCTURED_BYTES,
-  resultError,
-  resultErrorSchema,
-  structuredResultSchema,
-  withStructuredResult,
-  type ResultError,
-  type StructuredResult,
-} from "./tool-result.ts";
-export { trackScriptCalls } from "./script-calls.ts";
 export { ResourceError } from "./resource-error.ts";
 export {
   resourceErrorMetadata,
-  resourceErrorMetadataOf,
-  resourceErrorMetadataSchema,
   withProviderReason,
   type ResourceErrorMetadata,
   type ResourceRateLimit,
@@ -74,6 +48,7 @@ export type {
 
 export { CONTENT_FILE_HEAD_BYTES } from "./content-conversion/content-converter.ts";
 
+export { scriptResult } from "./script-result.ts";
 export { renderContentDescription } from "./content-conversion/content-description.ts";
 
 export { type ContentHost, createContentHost } from "./content-conversion/content-host.ts";
@@ -133,35 +108,9 @@ export {
   isResourceResolutionAttempt,
   isResourceResolver,
 } from "./validation.ts";
-
-export {
-  connectResultTargets,
-  verifyResultTargets,
-  currentResultTargets,
-  resultTargetsInText,
-  describeAdjustedRanges,
-  ResultTargetStore,
-  resultInputSchema,
-  resultSourceSchema,
-  resultValueSchema,
-  resultValueId,
-  resultValueReference,
-  type ResultRange,
-  type ResultSourceTarget,
-  type ResolvedResultTargets,
-} from "./result-targets.ts";
-export { connectResultImages, ResultImageStore } from "./result-images.ts";
 export {
   readUnchanged,
   type FileGeneration,
   type FileGenerationReader,
   type UnchangedRead,
 } from "./unchanged-read.ts";
-export {
-  createLineMap,
-  createRangeTracker,
-  describeLostRange,
-  rangesInText,
-  rebaseOrRelocateRange,
-  type LineMap,
-} from "./line-map.ts";

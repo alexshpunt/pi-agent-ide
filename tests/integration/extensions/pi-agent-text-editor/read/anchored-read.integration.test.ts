@@ -14,7 +14,7 @@ import {
 import { afterAll, expect, test } from "vitest";
 
 import { recoveryReadArguments } from "#integration/support/recovery-read.ts";
-import type { ReadResultDetails } from "pi-agent-read/api/tools/read";
+import type { ReadResultDetails } from "pi-agent-read/api/read-plugin";
 import { generateReadExtensions } from "pi-agent-read/testing";
 import { formatLineHashAnchor } from "pi-agent-text-anchor-line-hash/api/anchor";
 

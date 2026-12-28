@@ -28,21 +28,9 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
   ),
   builtin("read.ssh", () => import("#src/backend/index.ts"), ["read.filesystem"]),
   builtin(
-    "read.filesystem.jq",
-    () =>
-      import("#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-jq/index.ts"),
-    ["read.filesystem", "ide.documentation", "ide.doctor"],
-  ),
-  builtin(
     "read.filesystem.image",
     () =>
       import("#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-image/index.ts"),
-    ["read.filesystem"],
-  ),
-  builtin(
-    "read.filesystem.pdf",
-    () =>
-      import("#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-pdf/index.ts"),
     ["read.filesystem"],
   ),
   builtin(
@@ -64,12 +52,6 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     "read.web.image",
     () =>
       import("#src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-image/index.ts"),
-    ["read.web"],
-  ),
-  builtin(
-    "read.web.pdf",
-    () =>
-      import("#src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-pdf/index.ts"),
     ["read.web"],
   ),
   builtin(
