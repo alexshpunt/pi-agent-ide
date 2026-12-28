@@ -6,6 +6,8 @@ Status: proposal of 2026-12-28. No step has started. The other documents in this
 
 The model gets five tools: `read`, `edit`, `bash`, `tmux` and `lsp`. A user with a Windows machine also gets `powershell`. All other work uses commands in `bash`.
 
+**Decided**: our tools exist only in Codemode. We write no second form for direct calls. If Codemode is off, the user has only the tools of Pi itself, and the extension says at the start that it needs Codemode.
+
 ## State of the branch
 
 | Part              | State                                                                                                      |
@@ -116,12 +118,11 @@ Proof: a clean container without these programs. Pi starts at once, the programs
 
 ## Decisions that remain
 
-| Question                       | Proposal                                                                                                                                                                                 | Step |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| `diff`, `undo`, `index_change` | Remove. 2 calls of `diff` and none of the others in 7 days. `git` does most of this work                                                                                                 | 5    |
-| `debug`                        | Remove. 8 calls in 7 days. Console debuggers work in a terminal, also on Windows, see [Terminals](terminals.md#evidence). We lose the sessions of VS Code                                | 5    |
-| How other extensions connect   | A command, an address or own tools, see [Integrations](integrations.md)                                                                                                                  | 3, 4 |
-| A Pi without Codemode          | Only the tools of Pi itself: `read`, `bash`, `edit` and `write`, and those that the user enables: `powershell`, `grep`, `find` and `ls`. We add nothing to them. Our tools need Codemode | 5    |
-| Source of the programs         | One file for each program where a trusted build exists, otherwise conda-forge                                                                                                            | 6    |
-| Python with Pillow             | An own environment in our folder. The Python of the person does not change                                                                                                               | 6    |
-| Programs on a machine over SSH | We install nothing there. The error of the shell is enough                                                                                                                               | 6    |
+| Question                       | Proposal                                                                                                                                                  | Step |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `diff`, `undo`, `index_change` | Remove. 2 calls of `diff` and none of the others in 7 days. `git` does most of this work                                                                  | 5    |
+| `debug`                        | Remove. 8 calls in 7 days. Console debuggers work in a terminal, also on Windows, see [Terminals](terminals.md#evidence). We lose the sessions of VS Code | 5    |
+| How other extensions connect   | A command, an address or own tools, see [Integrations](integrations.md)                                                                                   | 3, 4 |
+| Source of the programs         | One file for each program where a trusted build exists, otherwise conda-forge                                                                             | 6    |
+| Python with Pillow             | An own environment in our folder. The Python of the person does not change                                                                                | 6    |
+| Programs on a machine over SSH | We install nothing there. The error of the shell is enough                                                                                                | 6    |
