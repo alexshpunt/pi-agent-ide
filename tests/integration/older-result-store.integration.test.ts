@@ -49,7 +49,7 @@ test("result scopes work when an extension with an older SDK created the shared 
       environment: { PI_CODING_AGENT_DIR: path.join(cwd, ".pi-agent") },
       extensions: [
         path.resolve("tests/integration/fixtures/issued-reference-provider.ts"),
-        // Loads before the IDE, like pi-agent-github with its bundled SDK 0.9.8.
+        // Loads before the IDE, like an extension with a bundled SDK 0.9.8.
         path.resolve("tests/integration/fixtures/older-result-store.ts"),
         path.resolve("src/pi-agent-ide.ts"),
       ],
