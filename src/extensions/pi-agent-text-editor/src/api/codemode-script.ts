@@ -120,8 +120,20 @@ export function registerScriptFunction(pi: ScriptHost, name: string, inputSource
   installScriptFunction(
     pi,
     name,
-    `(0,eval)(${source})("${name}",input=>tools.${name}(input),(0,eval)(${input}))`,
+    `(0,eval)(${source})("${name}",${toolRequestSource(name)},(0,eval)(${input}))`,
   );
+}
+
+/**
+ * Source text of a function that sends a request to the tool `name` and returns its reply. When
+ * another extension changes the result of a tool, Pi gives scripts the text of the result and drops
+ * the reply. The script must not take this text for its value.
+ */
+export function toolRequestSource(name: string): string {
+  const lost = JSON.stringify(
+    `Another extension changed the result of ${name}, so its value is lost. The call itself ended. Its result:\n`,
+  );
+  return `(async request=>{const reply=await tools.${name}(request);return typeof reply==="string"?{failed:${lost}+reply}:reply})`;
 }
 
 /**

@@ -68,13 +68,11 @@ const isWholeObjectCall = (input: Record<string, unknown>): boolean =>
 function failure(error: unknown, source: string): unknown {
   if (error instanceof ResourceError) return error;
   if (error instanceof Error && error.name === "AbortError") return error;
-  const result =
-    error instanceof MemoryError
-      ? new ResourceError(error.code, error.source || source, error.effect)
-      : new ResourceError("MEMORY_FAILED", source, "unknown");
-  result.message =
-    error instanceof MemoryError ? `${error.code}: ${error.message}` : `MEMORY_FAILED: ${source}`;
-  return result;
+  return error instanceof MemoryError
+    ? new ResourceError(error.code, error.source || source, error.effect, {
+        metadata: { providerReason: error.message.slice(0, 500) },
+      })
+    : new ResourceError("MEMORY_FAILED", source, "unknown");
 }
 
 function disabled(source: string): MemoryError {
@@ -217,6 +215,8 @@ export async function installMemoryResources(
     if (notes.length === 0) return undefined;
     return {
       content: [...event.content, { type: "text" as const, text: notes.join("\n") }],
+      // Pi drops the value for scripts when a hook does not return it.
+      structuredContent: event.structuredContent,
     };
   });
 

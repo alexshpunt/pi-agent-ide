@@ -19,6 +19,7 @@ import {
   type AgentContent,
   type ImageContent,
   type TextContent,
+  withProviderReason,
 } from "pi-agent-resource";
 
 export function createReadState(
@@ -275,7 +276,7 @@ export function failureResult(failure: ReadFailure): ReadToolResult {
     failure = {
       ...failure,
       source: failure.source ?? safe.source,
-      message: `${safe.code}: ${failure.source ?? safe.source}`,
+      message: withProviderReason(`${safe.code}: ${failure.source ?? safe.source}`, safe),
       cause: new ResourceError(safe.code, safe.source, safe.effect, {
         metadata: resourceErrorMetadataOf(safe),
       }),

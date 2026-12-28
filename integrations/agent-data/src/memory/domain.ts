@@ -1,3 +1,4 @@
+import { addressLines, containsWords, wordsOf } from "#agent-data/address-lines.ts";
 import { AgentDataError } from "#agent-data/errors.ts";
 import type { MemoryProvider, MemoryRef } from "#agent-data/providers.ts";
 import { SCHEME, CATALOG_NAME, MemoryError, addressOf, parseAddress } from "./address.ts";
@@ -7,6 +8,12 @@ import { RecordError, validateRecord } from "./record.ts";
 export type Target =
   | { readonly kind: "store"; readonly source: string }
   | { readonly kind: "catalog"; readonly catalog: string; readonly source: string }
+  | {
+      readonly kind: "texts";
+      readonly catalog?: string;
+      readonly query: string;
+      readonly source: string;
+    }
   | {
       readonly kind: "record";
       readonly ref: MemoryRef;
@@ -143,6 +150,7 @@ export class MemoryDomain {
   async target(source: string): Promise<Target> {
     const address = parseAddress(source);
     if (address.kind === "store") return { kind: "store", source: SCHEME };
+    if (address.kind === "texts") return { ...address, source };
     if (address.kind === "catalog") {
       return { kind: "catalog", catalog: address.catalog, source: SCHEME + address.catalog };
     }
@@ -179,7 +187,7 @@ export class MemoryDomain {
       throw new MemoryError(
         "MEMORY_NOT_A_RECORD",
         target.source,
-        target.kind === "store"
+        target.kind !== "catalog"
           ? "memory:// is the store index. Address a record such as memory://<catalog>/<name>."
           : `${target.source} lists a catalog. Edit its description at ${target.source}/_catalog or address a record in it.`,
       );
@@ -209,6 +217,7 @@ export class MemoryDomain {
   ): Promise<MemoryReadResult> {
     const target = await this.target(source);
     if (target.kind === "store") return { target, text: await this.indexText() };
+    if (target.kind === "texts") return { target, text: await this.texts(target) };
     if (target.kind === "catalog") return { target, text: await this.catalogText(target.catalog) };
     const current = await this.current(target.ref);
     if (!current) {
@@ -220,6 +229,25 @@ export class MemoryDomain {
     }
     if (options.observe) this.observed.set(target.relativePath, current.version);
     return { target, text: current.text, version: current.version };
+  }
+
+  /** The complete records with all words of the query. Each line starts with its address. */
+  private async texts(target: Extract<Target, { readonly kind: "texts" }>): Promise<string> {
+    const { catalog, source } = target;
+    if (catalog !== undefined && !(await this.catalogNames()).includes(catalog))
+      throw new MemoryError(
+        "MEMORY_NOT_FOUND",
+        source,
+        `There is no catalog ${catalog}. Read memory:// for the catalogs.`,
+      );
+    const words = wordsOf(target.query);
+    let texts = "";
+    for (const ref of await this.refsOf(target)) {
+      const address = addressOf(pathOf(ref));
+      const text = (await this.current(ref))?.text ?? "";
+      if (containsWords(`${address}\n${text}`, words)) texts += addressLines(address, text);
+    }
+    return texts;
   }
 
   private async indexText(): Promise<string> {
@@ -294,7 +322,7 @@ export class MemoryDomain {
         throw new MemoryError(
           "MEMORY_READ_FIRST",
           target.source,
-          `${target.source} exists. Read it, then write again, or edit it with replace.`,
+          `${target.source} exists. Read it, then write again, or use edit.`,
         );
       }
       if (seen !== current.version) {
@@ -363,8 +391,12 @@ export class MemoryDomain {
   /** Delete a record, or an empty catalog with its description. */
   async remove(source: string): Promise<MemorySaved> {
     let target = await this.target(source);
-    if (target.kind === "store") {
-      throw new MemoryError("MEMORY_READ_ONLY", SCHEME, "The store itself cannot be deleted.");
+    if (target.kind === "store" || target.kind === "texts") {
+      throw new MemoryError(
+        "MEMORY_READ_ONLY",
+        target.source,
+        "Only a record or an empty catalog can be deleted.",
+      );
     }
     if (target.kind === "catalog") {
       target = this.recordTarget({ catalog: target.catalog, name: CATALOG_NAME });
@@ -419,7 +451,7 @@ export class MemoryDomain {
   /** The refs of the records under a scope target. */
   private async refsOf(target: Target): Promise<MemoryRef[]> {
     if (target.kind === "record") return [target.ref];
-    if (target.kind === "catalog") {
+    if (target.kind !== "store" && target.catalog !== undefined) {
       return [
         { catalog: target.catalog, name: CATALOG_NAME },
         ...(await this.provider.listRecords(target.catalog)),

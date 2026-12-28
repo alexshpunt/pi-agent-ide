@@ -7,6 +7,7 @@ import {
   type Resource,
   type ResourceResolver,
   type ResourceResolverContext,
+  withProviderReason,
 } from "pi-agent-resource";
 import { textConvention } from "pi-agent-text";
 
@@ -79,7 +80,7 @@ export async function readValue(
 function reasonOf(error: unknown, requested: string): string {
   if (error !== null && typeof error === "object" && "code" in error && error.code === "ENOENT")
     return `${requested} does not exist.`;
-  return error instanceof Error ? error.message : String(error);
+  return withProviderReason(error instanceof Error ? error.message : String(error), error);
 }
 
 async function valueOf(

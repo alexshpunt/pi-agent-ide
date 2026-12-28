@@ -18,11 +18,15 @@ export interface ChangedText {
 /** What the `edit` tool answers to the function that runs in the Codemode sandbox. */
 export type EditReply =
   | { readonly opened: readonly OpenedText[] }
-  | { readonly saved: true }
-  | { readonly failed: { readonly code: string; readonly message: string } };
+  /** `address` is what a write to an address such as `task://new` created. */
+  | { readonly saved: true; readonly address?: string }
+  /** `stale`: the file changed after it was opened, so a new attempt can help. */
+  | { readonly failed: string; readonly stale?: boolean };
 
 export type EditRequest =
   | { readonly path: string; readonly open: readonly string[] }
+  /** The complete text for an address that saves it itself. The answer for a file is its present text. */
+  | { readonly path: string; readonly write: string }
   | { readonly path: string; readonly files: readonly ChangedText[] }
   /** Files whose text the function returned as it was. The agent gets a line for each one. */
   | { readonly path: string; readonly unchanged: readonly string[] }
@@ -40,8 +44,8 @@ export interface SandboxEdit {
     target: string | readonly string[] | UncheckedWorkspaceEdit | null,
     change?: (text: string | readonly string[]) => unknown,
   ): Promise<boolean>;
-  /** Creates a file, or replaces all of its text. */
-  write(target: string, text: string): Promise<boolean>;
+  /** Creates a file, or replaces all of its text. Returns the address if the write created one. */
+  write(target: string, text: string): Promise<boolean | string>;
 }
 
 /**
@@ -54,21 +58,22 @@ export function createSandboxEdit(
   // Many agents may write one file, and an attempt takes only a few milliseconds.
   const maxAttempts = 10;
   const ownErrors = new WeakSet<Error>();
+  const staleErrors = new WeakSet<Error>();
 
   /** An error of `edit` itself, unlike one that the script function throws. */
-  const failure = (message: string, code?: string): Error => {
-    const error = Object.assign(new Error(message), { code });
+  const failure = (message: string): Error => {
+    const error = new Error(message);
     ownErrors.add(error);
     return error;
   };
-  const isStale = (error: unknown): boolean =>
-    error instanceof Error && "code" in error && error.code === "STALE";
 
   const send = async (request: EditRequest): Promise<Exclude<EditReply, { failed: unknown }>> => {
     const reply = await call(request);
     if (reply === null) throw failure(`edit ${request.path} failed. The file may have changed.`);
-    if ("failed" in reply) throw failure(reply.failed.message, reply.failed.code);
-    return reply;
+    if (!("failed" in reply)) return reply;
+    const error = failure(reply.failed);
+    if (reply.stale === true) staleErrors.add(error);
+    throw error;
   };
 
   const open = async (paths: readonly string[], label: string): Promise<readonly OpenedText[]> => {
@@ -120,11 +125,18 @@ export function createSandboxEdit(
     return save(label, changes);
   };
 
-  const writeOnce = async (target: string, after: string): Promise<boolean> => {
-    const files = await open([target], target);
+  const writeOnce = async (target: string, after: string): Promise<boolean | string> => {
+    const reply = await send({ path: target, write: after });
+    if (!("opened" in reply)) return reply.address ?? true;
     return save(
       target,
-      files.map(({ path, text, exists }) => ({ path, before: text, after, exists, blind: true })),
+      reply.opened.map(({ path, text, exists }) => ({
+        path,
+        before: text,
+        after,
+        exists,
+        blind: true,
+      })),
     );
   };
 
@@ -145,14 +157,18 @@ export function createSandboxEdit(
   };
 
   /** Runs the work again when someone else wrote the file after it was opened. */
-  const untilSaved = async (caller: string, work: () => Promise<boolean>): Promise<boolean> => {
+  const untilSaved = async <Result>(
+    caller: string,
+    work: () => Promise<Result>,
+  ): Promise<Result> => {
     for (let attempt = 1; ; attempt += 1) {
       try {
         return await work();
       } catch (error) {
-        if (isStale(error) && attempt < maxAttempts) continue;
+        if (!(error instanceof Error) || !ownErrors.has(error)) throw error;
+        if (staleErrors.has(error) && attempt < maxAttempts) continue;
         // As in every QuickJS stack, the message is not a part of it.
-        if (error instanceof Error && ownErrors.has(error)) error.stack = caller;
+        error.stack = caller;
         throw error;
       }
     }

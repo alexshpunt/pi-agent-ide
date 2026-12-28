@@ -1,3 +1,4 @@
+import { containsWords, wordsOf } from "#agent-data/address-lines.ts";
 import { AgentDataError } from "#agent-data/errors.ts";
 import {
   checkOneLine,
@@ -87,10 +88,8 @@ function matches(task: Task, filter: TaskFilter): boolean {
     return false;
   }
   if (filter.assignee !== undefined && task.assignee !== filter.assignee) return false;
-  const words = (filter.query ?? "").toLowerCase().split(/\s+/u).filter(Boolean);
-  if (words.length === 0) return true;
-  const text = [task.id, task.title, task.description, ...task.labels].join("\n").toLowerCase();
-  return words.every((word) => text.includes(word));
+  const text = [task.id, task.title, task.description, ...task.labels].join("\n");
+  return containsWords(text, wordsOf(filter.query ?? ""));
 }
 
 /** Tasks as Markdown files with front matter: `tasks/<ID>/task.md` and `tasks/<ID>/comments/<n>.md`. */

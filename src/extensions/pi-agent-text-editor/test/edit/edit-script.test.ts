@@ -9,22 +9,26 @@ async function runScript(script: string, initial: Readonly<Record<string, string
   const files = new Map(Object.entries(initial));
   const unchanged: string[] = [];
   const tools = {
-    edit(request: EditRequest): Promise<EditReply> {
-      if ("open" in request)
-        return Promise.resolve({
-          opened: request.open.map((path) => ({
-            path,
-            text: files.get(path) ?? "",
-            exists: files.has(path),
-          })),
-        });
+    edit(request: EditRequest): Promise<EditReply | string> {
+      const open = (path: string) => ({
+        path,
+        text: files.get(path) ?? "",
+        exists: files.has(path),
+      });
+      if (request.path === "changed-by-a-hook") return Promise.resolve("Saved. And a note.");
+      if ("open" in request) return Promise.resolve({ opened: request.open.map(open) });
+      if ("write" in request) {
+        if (request.path !== "task://new") return Promise.resolve({ opened: [open(request.path)] });
+        files.set("task://T-1", request.write);
+        return Promise.resolve({ saved: true, address: "task://T-1" });
+      }
       if ("workspaceEdit" in request) throw new Error("This test has no language server.");
       if ("unchanged" in request) {
         unchanged.push(...request.unchanged);
         return Promise.resolve({ saved: true });
       }
       if (request.files.some(({ path, before }) => (files.get(path) ?? "") !== before))
-        return Promise.resolve({ failed: { code: "STALE", message: "changed" } });
+        return Promise.resolve({ failed: "changed", stale: true });
       for (const { path, after } of request.files) files.set(path, after);
       return Promise.resolve({ saved: true });
     },
@@ -69,6 +73,19 @@ describe("edit in a script", () => {
     expect(files).toEqual({ new: "x", empty: "", a: "b" });
     expect(value).toEqual([true, true, true, false]);
     expect(unchanged).toEqual(["a"]);
+  });
+
+  test("write to an address that creates something returns the new address", async () => {
+    const { files, value } = await runScript(`return write("task://new", "text");`, {});
+
+    expect(files).toEqual({ "task://T-1": "text" });
+    expect(value).toBe("task://T-1");
+  });
+
+  test("an error shows the result that another extension changed", async () => {
+    const { error } = await runScript(`await write("changed-by-a-hook", "x");`, {});
+
+    expect(error?.message).toContain("Saved. And a note.");
   });
 
   test.each([`edit("typo", text => text + "x")`, `write("a")`, `write(["a"], "x")`])(

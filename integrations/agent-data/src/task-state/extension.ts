@@ -3,7 +3,6 @@ import os from "node:os";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectAgentDocumentation } from "pi-agent-ide/api/documentation";
 import { connectReadPlugin, READ_API_VERSION, READ_PROTOCOL } from "pi-agent-ide/api/read";
-import { ResourceError } from "pi-agent-ide/api/resource";
 import {
   connectTextEditorPlugin,
   TEXT_EDITOR_API_VERSION,
@@ -11,6 +10,7 @@ import {
 } from "pi-agent-ide/api/text-editor";
 import { connectSearchPlugin, SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-ide/api/search";
 import { isTaskSource } from "./address.ts";
+import { taskError } from "./task-error.ts";
 import {
   createEditorResolver,
   createReadResolver,
@@ -91,12 +91,11 @@ export async function registerTaskState(pi: ExtensionAPI): Promise<TaskState> {
             execute(_context, value) {
               const input = inputRecord(value);
               const source = isTaskSource(input.path) ? input.path : String(input.target);
-              throw new ResourceError(
+              throw taskError(
                 tool === "delete"
                   ? "TASK_MEMORY_DELETE_UNSUPPORTED"
                   : "TASK_MEMORY_MOVE_UNSUPPORTED",
                 source,
-                "not-applied",
               );
             },
           });
