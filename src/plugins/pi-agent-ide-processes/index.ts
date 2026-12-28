@@ -5,7 +5,11 @@ import {
   resolvePiAgentIdeExtensionsConfigPaths,
 } from "#src/composite/extensions-config.ts";
 import { listenPresentationPreference } from "#src/composite/live-presentation.ts";
-import { agentIdeProcessRegistry } from "#src/plugins/pi-agent-ide-processes/src/registry.ts";
+import { helpersOf } from "#src/plugins/pi-agent-ide-processes/src/helpers.ts";
+import {
+  agentIdeProcessRegistry,
+  type RecoveryProvider,
+} from "#src/plugins/pi-agent-ide-processes/src/registry.ts";
 import {
   AgentIdeProcessesUi,
   type ProcessActivityMode,
@@ -23,6 +27,12 @@ export default async function registerAgentIdeProcesses(pi: ExtensionAPI): Promi
   listenPresentationPreference(pi, "processes.activity", (value) =>
     ui.setActivityMode(activityMode(value)),
   );
+  const terminal = process.env.HC_TERMINAL_ID;
+  if (terminal)
+    pi.events.on("agent-ide:recovery-providers", (request) => {
+      const { provide } = request as { provide: (provider: RecoveryProvider) => void };
+      provide({ id: "hc", list: () => helpersOf(terminal) });
+    });
   pi.on("session_start", (_event, context) => ui.bind(context));
   pi.on("session_shutdown", () => ui.dispose());
 }

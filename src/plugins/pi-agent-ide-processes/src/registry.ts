@@ -48,7 +48,7 @@ export interface AgentIdeProcessProvider {
 }
 
 /** External extensions contribute snapshots to the same recovery notice through the event bus. */
-interface RecoveryProvider {
+export interface RecoveryProvider {
   readonly id: string;
   list(sessionId: string | undefined): Promise<string[]>;
 }
@@ -124,9 +124,9 @@ export class AgentIdeProcessRegistry {
     if (entries.length === 0) return undefined;
     const header = "Live processes and owned agents:";
     const footer =
-      "tmux controls terminal sessions. Read other sources for their full details; read herdr: for agents.";
+      "tmux controls terminal sessions, and hc controls agents. Read other sources for their full details.";
     const max = 6000;
-    const omission = '\nMore entries omitted; tmux("list-sessions") and herdr: list them.';
+    const omission = '\nMore entries omitted; tmux("list-sessions") and hc ls list them.';
     let content = header;
     let omitted = false;
     for (const entry of entries) {
@@ -372,8 +372,8 @@ async function boundedProviderList(
 }
 
 function unavailableProvider(id: string, reason: string): string {
-  return id === "herdr"
-    ? `Owned agents unavailable (${reason}). Read herdr: to find your agents.`
+  return id === "hc"
+    ? `Your helpers are not known (${reason}). hc ls lists all agents.`
     : `Recovery provider ${oneLine(id)} unavailable (${reason}).`;
 }
 

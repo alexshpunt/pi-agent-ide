@@ -155,35 +155,10 @@ export async function piRuntime(
 
 /** Load the IDE without a prompt or model call and collect real tool structures. */
 export async function toolInventory(repository: string, command = "pi"): Promise<Inventory> {
-  return ideInventory(repository, command, "ide");
+  return ideInventory(repository, command);
 }
 
-/**
- * Load the optional Herdr integration with the IDE and inspect its registered tool schemas, as a
- * headless or a visible session registers them.
- */
-export async function herdrInventory(
-  repository: string,
-  command: string,
-  headless: boolean,
-): Promise<Inventory> {
-  // Herdr reads this when it registers its tools. The calling session must not decide the result.
-  const previous = process.env.HERDR_HEADLESS;
-  if (headless) process.env.HERDR_HEADLESS = "1";
-  else delete process.env.HERDR_HEADLESS;
-  try {
-    return await ideInventory(repository, command, "herdr");
-  } finally {
-    if (previous === undefined) delete process.env.HERDR_HEADLESS;
-    else process.env.HERDR_HEADLESS = previous;
-  }
-}
-
-async function ideInventory(
-  repository: string,
-  command: string,
-  integration: "ide" | "herdr",
-): Promise<Inventory> {
+async function ideInventory(repository: string, command: string): Promise<Inventory> {
   const runtime = await piRuntime(command);
   const sdk = (await import(pathToFileURL(runtime.sdk).href)) as typeof PiSdk;
   const { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } = sdk;
@@ -213,12 +188,7 @@ async function ideInventory(
       noPromptTemplates: true,
       noThemes: true,
       noContextFiles: true,
-      additionalExtensionPaths: [
-        path.join(repository, "src/pi-agent-ide.ts"),
-        ...(integration === "herdr"
-          ? [path.join(repository, "integrations/herdr/src/index.ts")]
-          : []),
-      ],
+      additionalExtensionPaths: [path.join(repository, "src/pi-agent-ide.ts")],
       extensionFactories: [
         (pi) => {
           api = pi;
@@ -241,13 +211,7 @@ async function ideInventory(
       pi: runtime.version,
       tools: api
         .getAllTools()
-        .filter((tool) =>
-          integration === "herdr"
-            ? ["park", "replicate", "restore", "subagent", "tame", "wait_for_agents"].includes(
-                tool.name,
-              )
-            : tool.namespace?.name.startsWith("ide_") && tool.exposure !== "hidden",
-        )
+        .filter((tool) => tool.namespace?.name.startsWith("ide_") && tool.exposure !== "hidden")
         .map((tool) => ({
           name: tool.name,
           namespace: tool.namespace?.name ?? "",

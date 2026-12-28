@@ -9,7 +9,6 @@ import { parseArguments } from "./options.ts";
 import { capabilityCases } from "./cases.ts";
 import { capabilityPrompt } from "./prompts.ts";
 import { capabilityMatrix } from "./matrix.ts";
-import { checkHerdrContracts } from "./herdr-contract.ts";
 import {
   connectorCatalog,
   connectorEnvironment,
@@ -26,13 +25,7 @@ import {
   type CapabilityCase,
   type RunEvent,
 } from "./validation.ts";
-import {
-  herdrInventory,
-  piRuntime,
-  toolInventory,
-  unityInventory,
-  type Inventory,
-} from "./inventory.ts";
+import { piRuntime, toolInventory, unityInventory, type Inventory } from "./inventory.ts";
 import {
   assertTuiInvocation,
   assertTuiHistoryInvocation,
@@ -126,12 +119,6 @@ async function coverage(command: string): Promise<Inventory> {
       "Live tool schemas changed. Review matrix/cases and explicitly record the reviewed contracts.",
     );
   if (problems.length) throw Error(problems.join("\n"));
-  const herdrTools = await checkHerdrContracts((headless) =>
-    herdrInventory(repository, command, headless),
-  );
-  console.log(
-    `Herdr inventory: ${herdrTools} tools, visible and headless sessions. No model calls.`,
-  );
   const unity = await unityInventory(repository, command);
   const byName = new Map(unity.tools.map((tool) => [tool.name, tool]));
   const requiredFields: Record<string, string[]> = {
@@ -384,9 +371,7 @@ async function attempt(
         ["semantic-code-search", "semantic-script-files"].includes(task.id) ||
           task.setup === "semantic-vera"
           ? ["semantic_search"]
-          : task.setup === "herdr"
-            ? ["park", "replicate", "restore", "subagent"]
-            : [],
+          : [],
       ),
     );
     const taskPrompt = capabilityPrompt(task, mode);
@@ -395,11 +380,7 @@ async function attempt(
     const piArgs = [
       "--approve",
       "--offline",
-      ...(inspectHistory
-        ? ["--session", TUI_HISTORY_SESSION]
-        : task.setup === "herdr"
-          ? ["--session", "/state/herdr-capability.jsonl"]
-          : ["--no-session"]),
+      ...(inspectHistory ? ["--session", TUI_HISTORY_SESSION] : ["--no-session"]),
       ...(terminal ? [] : ["--mode", "json"]),
       "--no-extensions",
       "--no-skills",
@@ -431,13 +412,6 @@ async function attempt(
       piArgs.push("-e", "/source/benchmarks/tool-capabilities/semantic-write-fixture.ts");
     if (task.setup === "parallel-provider-writes")
       piArgs.push("-e", "/source/tests/integration/fixtures/slow-provider-writes.ts");
-    if (task.setup === "herdr")
-      piArgs.push(
-        "-e",
-        "/source/integrations/herdr/src/index.ts",
-        "-e",
-        "/source/benchmarks/tool-capabilities/herdr-fixture.ts",
-      );
     if (task.setup === "write-effects")
       piArgs.push("-e", "/source/tests/integration/support/write-saved-mismatch-resource.ts");
     if (task.setup === "write-hook")

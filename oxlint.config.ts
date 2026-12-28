@@ -95,7 +95,6 @@ export default defineConfig({
         "**/*.test.ts",
         // Command-line programs.
         "integrations/agent-data/bin/**",
-        "integrations/herdr/src/reload-all-cli.ts",
         // Standalone services and protocol workers.
         "src/backend/web-browser-worker.mjs",
         "src/plugins/pi-agent-ide-ast/src/ast/isolated-overflow.ts",

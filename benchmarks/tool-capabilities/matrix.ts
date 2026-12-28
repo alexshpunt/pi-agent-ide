@@ -15,29 +15,6 @@ import type { Capability } from "./validation.ts";
 // Batch/line-shift setup Inserts leave selector spelling free; outcomes establish their placement.
 const groups: [string[], string[]][] = [
   [["read.resource-truncation-recovery"], ["read-resource-truncation-recovery"]],
-  // Interrupted delivery is covered by recovered-helper.integration.test.ts, not these paid routes.
-  [["herdr.read-message"], ["herdr-message"]],
-  [["herdr.uncertain-message"], ["herdr-uncertain-message"]],
-  [["herdr.owner-message"], ["herdr-owner-message"]],
-  [["herdr.broadcast"], ["herdr-broadcast"]],
-  // Follow one fixture assignment through claim/release or launch/result check/close.
-  // The bridge does not simulate a standing assignment or the timing of idle reminders.
-  // It returns no migrated ownership route; Teleport follows are checked separately.
-  // The launch/close cases require a successful close. provider.integration.test.ts
-  // checks deadline and size refusals in both native and Codemode deletes.
-  [["herdr.helper-broadcast"], ["herdr-helper-broadcast"]],
-  // The fixture requires an explicit askUser boolean; headless inheritance needs a separate check.
-  [["herdr.profile-subagent"], ["herdr-subagent"]],
-  [["herdr.replicate-message"], ["herdr-replica"]],
-  [["herdr.wait-agents"], ["herdr-wait"]],
-  [["herdr.read-wait-exit"], ["herdr-read-wait-exit"]],
-  [["herdr.sleep-read-wait-message"], ["herdr-sleep-message"]],
-  // The refusal of a delete that has live children is checked by provider.integration.test.ts.
-  [["herdr.subtree-close"], ["herdr-subtree-close"]],
-  // Park and restore run against the fixture bridge, which keeps one bookmark and one refusal.
-  // The App's own checks (ownership, descendants, working state) are not simulated.
-  [["herdr.park-restore"], ["herdr-park-restore"]],
-  [["herdr.park-refusal"], ["herdr-park-refusal"]],
   [["codemode.provider-tool-names"], ["codemode-tool-names"]],
   [["discovery.ast-search", "discovery.diff", "discovery.undo"], ["deferred-navigation-recovery"]],
   [

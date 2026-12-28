@@ -591,8 +591,6 @@ describe("mutation renderer lifecycle", () => {
         "Effects unknown · delete failed; read the source before retrying · connection lost",
     },
     { effect: "applied", code: "CONNECTION_LOST", expected: "✓ Applied · connection lost" },
-    { kind: "herdr-message", effect: "not-applied", code: "HERDR_WAKE_FAILED" },
-    { kind: "herdr-message", effect: "unknown", code: "HERDR_OUTCOME_UNKNOWN" },
     {
       kind: "text-mutation",
       effect: "not-applied",
@@ -636,8 +634,7 @@ describe("mutation renderer lifecycle", () => {
       const api = Object.assign(Object.create(null) as TextEditorPluginApi, {
         onMutationTool(listener: (registration: unknown) => void): void {
           listener({
-            name:
-              kind === "direct-mutation" ? "undo" : kind === "herdr-message" ? "write" : "delete",
+            name: kind === "direct-mutation" ? "undo" : "delete",
             source: { field: "path" },
           });
         },
@@ -648,7 +645,7 @@ describe("mutation renderer lifecycle", () => {
       registerMutationRenderers(api);
       if (renderer?.renderResult === undefined) throw new Error("Missing delete renderer");
       const args = {
-        path: kind === "herdr-message" ? "herdr:t7" : "ssh://sandbox/file",
+        path: "ssh://sandbox/file",
         ...(kind === "direct-mutation" ? { transaction: "APPLY#000000000000" } : {}),
       };
       const renderResult = renderer.renderResult;
@@ -718,11 +715,7 @@ describe("mutation renderer lifecycle", () => {
           },
         );
       const output = render(code).render(100).join("\n");
-      if (expected !== undefined) expect(output).toContain(expected);
-      else {
-        const genericFailure = render("UNRECOGNIZED_FAILURE").render(100).join("\n");
-        expect(output).not.toBe(genericFailure);
-      }
+      expect(output).toContain(expected);
       expect(output).not.toContain("private transport diagnostic");
       expect(output).not.toContain("stack trace");
     },

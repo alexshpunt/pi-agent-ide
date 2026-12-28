@@ -12,6 +12,7 @@ import {
   toolCall,
 } from "pi-coding-agent-test/base";
 import { expect, test } from "vitest";
+import { FAKE_HC } from "#agent-data-tests/fake-hc.ts";
 import { createLocalProviders } from "#agent-data/local/index.ts";
 import { currentIde } from "./fixtures/current-ide.ts";
 
@@ -163,7 +164,7 @@ test("binding labels and clears a terminal and records its session in task memor
   try {
     const bin = path.dirname(kit.file);
     const log = path.join(bin, "hc-calls");
-    await writeFile(path.join(bin, "hc"), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n', {
+    await writeFile(path.join(bin, "hc"), FAKE_HC, {
       mode: 0o755,
     });
     const ide = await currentIde();
@@ -178,11 +179,7 @@ test("binding labels and clears a terminal and records its session in task memor
         HC_TEST_LOG: log,
         PATH: `${bin}:${process.env.PATH ?? ""}`,
       },
-      extensions: [
-        ide.extension,
-        path.join(root, "src/index.ts"),
-        path.join(import.meta.dirname, "fixtures/binding-origin.ts"),
-      ],
+      extensions: [ide.extension, path.join(root, "src/index.ts")],
       tools: ["bind_task"],
       timeoutMs: 120_000,
       conversation: [
@@ -210,7 +207,7 @@ test("binding labels and clears a terminal and records its session in task memor
       `label t42 herdr.task=${kit.id}\nlabel t42 herdr.task=\n`,
     );
     expect((await kit.stored.state.readSection(kit.id, "agents"))?.body).toContain(
-      "herdr:workstation/t42",
+      "terminal: t42 | machine: workstation",
     );
   } finally {
     await kit.dispose();
@@ -225,18 +222,13 @@ test.each([false, true])(
       const bin = path.dirname(kit.file);
       const log = path.join(bin, "hc-restore-calls");
       const session = path.join(bin, "bound-session.jsonl");
-      await writeFile(
-        path.join(bin, "hc"),
-        '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
-        {
-          mode: 0o755,
-        },
-      );
+      await writeFile(path.join(bin, "hc"), FAKE_HC, {
+        mode: 0o755,
+      });
       const ide = await currentIde();
       const extensions = [
         ide.extension,
         path.join(root, "src/index.ts"),
-        path.join(import.meta.dirname, "fixtures/binding-origin.ts"),
         path.join(import.meta.dirname, "fixtures/restore-binding.ts"),
       ];
       const environment = {
@@ -307,9 +299,9 @@ test.each([false, true])(
       expect(restored.state?.sessionId).toBe(first.state?.sessionId);
       const agents = (await kit.stored.state.readSection(kit.id, "agents"))?.body ?? "";
       expect(agents).toContain(
-        `session ${first.state?.sessionId} | terminal: herdr:workstation/t43`,
+        `session ${first.state?.sessionId} | terminal: t43 | machine: workstation`,
       );
-      expect(agents).not.toContain("herdr:workstation/t42");
+      expect(agents).not.toContain("terminal: t42 ");
     } finally {
       await kit.dispose();
     }
