@@ -10,7 +10,7 @@ export const CODEMODE = "codemode";
 /** Scripts change files with `edit`. These remain for terminals, debuggers and other resources. */
 const RESOURCE_EDITORS = ["write", "replace", "insert", "delete", "copy", "move"];
 /** Each script function describes itself in the prompt. */
-const NOT_DECLARED = new Set([...RESOURCE_EDITORS, "bash", "powershell", "tmux"]);
+const NOT_DECLARED = new Set([...RESOURCE_EDITORS, "read", "bash", "powershell", "tmux"]);
 
 export function isIdeTool(tool: Pick<ToolInfo, "namespace">): boolean {
   return tool.namespace?.name.startsWith("ide_") === true;

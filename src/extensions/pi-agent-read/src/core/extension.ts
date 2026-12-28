@@ -107,6 +107,15 @@ export default async function registerReadCore(
     const block = content.length === 1 ? content[0] : undefined;
     if (block?.type === "text") attachFileTextWindows(block, windows);
   });
+  core.read.setTextObserver(async (source, stored, cwd) => {
+    const keys = await fileTextKeys(source, cwd);
+    if (keys.length === 0) return;
+    pi.events.emit(FILE_TEXT_READ_EVENT, {
+      keys,
+      digest: fileTextDigest(stored),
+      complete: true,
+    } satisfies FileTextRead);
+  });
   await core.registerPlugin({
     protocol: READ_PROTOCOL,
     apiVersion: READ_API_VERSION,

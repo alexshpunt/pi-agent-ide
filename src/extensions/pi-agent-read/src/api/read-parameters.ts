@@ -54,6 +54,15 @@ export const readToolParameters = Type.Object({
       description: toolSourceDescription,
     }),
   ),
+  value: Type.Optional(
+    Type.Object(
+      { filter: Type.Optional(Type.String()), map: Type.Optional(Type.String()) },
+      {
+        additionalProperties: false,
+        description: "What the script function read(source, { filter, map }) asks for.",
+      },
+    ),
+  ),
 });
 
 export type ReadToolParameters = Static<typeof readToolParameters>;
@@ -93,6 +102,7 @@ export function describeReadParameters(descriptions: ReadParameterText): typeof 
   return {
     ...readToolParameters,
     properties: {
+      ...readToolParameters.properties,
       path: describe(readToolParameters.properties.path, "path"),
       offset: describe(readToolParameters.properties.offset, "offset"),
       limit: describe(readToolParameters.properties.limit, "limit"),

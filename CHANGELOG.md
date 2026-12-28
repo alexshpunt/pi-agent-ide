@@ -4,6 +4,7 @@
 
 ### Added
 
+- `read(source)` in Codemode scripts returns the whole value: a string for text, an array of names for a folder, an image for `image()` and a `Uint8Array` for any other file. `read(source, { filter, map })` goes through the lines of a file, also of several million lines. A source that cannot be read throws. `tools.read({ ... })` still works as before.
 - `edit(path, text => newText)` in Codemode scripts changes a file with a JavaScript function. A list of paths changes all its files or none, and `edit(change)` applies the `WorkspaceEdit` of a language server. It changes only files that exist. If the function throws, or if a file cannot be saved, no file changes.
 - `write(path, text)` in Codemode scripts creates a file with its folders, or replaces all of its text. It refuses if the file changed after the agent read it.
 - `lsp(method, params)` in Codemode scripts sends any standard request to the language server of a file, for example `textDocument/references`, `textDocument/rename` or `textDocument/codeAction`, and returns its answer. The server and the open documents are managed for you.

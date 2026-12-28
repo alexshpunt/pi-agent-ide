@@ -71,6 +71,7 @@ export {
   type TextEditRun,
 } from "./text-target.ts";
 
+export { textConvention, type TextConvention } from "./text-convention.ts";
 export { storeText, restoreText, type StoredText } from "./stored-text.ts";
 
 export { endsWithNoFinalLineBreakMarker, NO_FINAL_LINE_BREAK } from "./no-final-line-break.ts";

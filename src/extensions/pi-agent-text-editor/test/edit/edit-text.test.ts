@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 
-import { textChangesBetween, textConvention } from "#src/edit/edit-text.ts";
+import { textConvention } from "pi-agent-text";
+
+import { textChangesBetween } from "#src/edit/edit-text.ts";
 
 /** Every text of up to three lines from a small alphabet, with and without a last line break. */
 const texts = (() => {

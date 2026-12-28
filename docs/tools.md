@@ -63,6 +63,28 @@ Outline parses the whole file on each call and accepts up to 4 MiB of normalized
 
 ## Read
 
+In Codemode scripts, `read(source)` returns the whole value of a source:
+
+| Source                                      | Value                                         |
+| ------------------------------------------- | --------------------------------------------- |
+| Text file, web page or another text address | string, without a BOM and with `\n` line ends |
+| Directory                                   | array of names                                |
+| Image                                       | an image for `image()`                        |
+| Any other file                              | `Uint8Array`                                  |
+
+`read(source, { filter, map })` goes through the lines of a text or the names of a directory and returns an array. Both functions get `(element, index)`, and the index counts from 0 in the source:
+
+```js
+const errors = await read("big.log", {
+  filter: (line) => line.includes("ERROR"),
+  map: (line, index) => `${index + 1}: ${line}`,
+});
+```
+
+Reading shows nothing by itself. An image shows itself once when the script returns or prints it. A source that does not exist throws. A file over 32 MB throws too, but `filter` and `map` work with it if they use no variables of the script.
+
+The rest of this section describes the older form `tools.read({ path, offset, limit, views })`, and `read` as a direct call.
+
 `read` resolves a source and returns agent-ready content. Built-in resolvers currently cover:
 
 - local and configured SSH text files and directories;

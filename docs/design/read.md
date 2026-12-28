@@ -1,6 +1,6 @@
 # Read: give the data, not instructions
 
-Status: the contract is decided. Nothing here is implemented.
+Status: implemented for scripts as `read(source, { filter, map })` on 2026-12-28. The old form `tools.read({ ... })` with `views`, `offset` and `limit` stays until step 5 of the [plan](plan.md).
 
 ## Principle
 
@@ -33,10 +33,12 @@ const errors = await read("big.log", {
 
 **Decided** on 2026-12-27: `filter` and `map` are fields of one object.
 
-- For text, an element is a line without its line break. For a directory it is a name.
+- For text, an element is a line without its line break. A line break at the end of the text starts no further element. For a directory an element is a name.
 - Both functions get `(element, index)`. The index counts from 0 in the source, also in `map`, so `map` can show the real line number.
 - The functions run next to the data, and only the result comes into the script. Lines 100 to 150 are `filter: (line, i) => i >= 99 && i < 150`.
-- A function that runs next to the data cannot see the variables of the script. `read` then runs it in the sandbox, over the same elements. The result is the same, and only large files are slower. This path is not tested.
+- "Next to the data" is a worker thread of Pi, for local files and over SSH. We install nothing on the other machine. The thread runs the functions in an empty context without access to Node, and an endless loop ends with the call.
+- A function that runs there cannot see the variables of the script. `read` then runs it in the sandbox, over the same elements. The result is the same, and only large files are slower. For a file over 32 MB this is an error that names the variable.
+- A text up to 128 KB goes into the sandbox directly, because that is faster than a thread.
 - `filter` sees one element. For the lines around a match, use the whole text or read again by index.
 
 ## Values
@@ -94,7 +96,7 @@ const code = await read("src/nope.ts"); // Error: src/nope.ts does not exist
 - The script stops, or it catches the error with `try`.
 - A call never returns `null` in place of an error, and the reason does not come after the script.
 - The message has no content of the file.
-- **Decided** on 2026-12-28: a file that is too large for a script gives such an error at once. The error has the size and names `filter` and `rg`. No agent needs such a file as a whole: 44 MB of text are about 11 million tokens.
+- **Decided** on 2026-12-28: a file that is too large for a script gives such an error at once. The error has the size and names `filter` and `rg`. The limit is 32 MB. No agent needs such a file as a whole: 44 MB of text are about 11 million tokens.
 
 ## What this replaces
 
@@ -107,6 +109,21 @@ const code = await read("src/nope.ts"); // Error: src/nope.ts does not exist
 `search` and `file_search` go away. `rg` in `bash` finds text without moving every file into the sandbox, see [Search](search.md).
 
 ## Measured
+
+**The new `read`** on 2026-12-28, one run for each case on a laptop:
+
+| Case                                               | Time         |
+| -------------------------------------------------- | ------------ |
+| Whole text of 2 MB                                 | 0.1 s        |
+| Whole text of 8 MB                                 | 0.4 s        |
+| Whole text of 20 to 32 MB                          | 1 to 2 s     |
+| `filter` over 68 MB with 3 million lines           | 0.8 s        |
+| `filter` with a variable of the script, over 20 MB | 3.6 s        |
+| Small file over SSH, on Linux and on Windows       | 20 to 40 ms  |
+| Whole text of 2.3 MB over SSH                      | 2 s          |
+| `filter` over 2.3 MB over SSH                      | 1.1 to 1.4 s |
+
+The measurements below are older than the implementation.
 
 **Parts of a file.** Three models wrote scripts for a file of 400 lines, three times for each task. We ran the scripts and compared the lines that they showed.
 
@@ -132,7 +149,7 @@ const code = await read("src/nope.ts"); // Error: src/nope.ts does not exist
 | 20 MB  | 25 s, one run             |
 | 44 MB  | fails after 30 s, one run |
 
-Splitting 20 MB into lines inside the sandbox takes 0.2 s, so the time goes to the way into the sandbox. The current `read` also prepares data for the old editing tools. We did not measure how much of the time this takes. Files over SSH are not measured.
+Splitting 20 MB into lines inside the sandbox takes 0.2 s, so the time goes to the way into the sandbox. The current `read` also prepares data for the old editing tools. We did not measure how much of the time this takes. Files over SSH were not measured then.
 
 **Filter and map.** A prototype sent the source of the functions to a Node process next to the file. The file was a log of 44 MB with 14 matching lines, three runs for each case.
 

@@ -1,5 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import type { JsonValue } from "@earendil-works/pi-ai";
+import { replyOf } from "./sandbox-reply.ts";
 import { resultReference } from "./result-reference.ts";
 import type { ScriptValue, ScriptValueInput } from "./types.ts";
 
@@ -71,12 +72,15 @@ export const readValue: ScriptValue = {
     ],
   },
   project(input): JsonValue {
+    const reply = replyOf(input.outcome);
+    if (reply !== undefined) return reply;
     const images = imageBlocks(input.content);
     if (input.script !== true) return imageValue(images) ?? input.shown;
     const data = successData(input.outcome);
     if (record(data) && data.kind === "list") return listValue(data, input, images);
     return sourceValue(data, resultReference(input.shown), images) ?? input.shown;
   },
+  succeeded: ({ outcome }) => replyOf(outcome) !== undefined,
   failed(input) {
     // A Read of several paths keeps the value of each path that succeeded.
     const data = record(input.outcome) ? input.outcome.data : undefined;

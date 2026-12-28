@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { textConvention } from "pi-agent-text";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 
@@ -17,7 +18,7 @@ import {
   type FileWriteObservations,
 } from "#src/core/file-write-observations.ts";
 import type { TextEditorCore } from "#src/core/text-editor-core.ts";
-import { textChangesBetween, textConvention } from "./edit-text.ts";
+import { textChangesBetween } from "./edit-text.ts";
 import type { ChangedText, EditReply, OpenedText } from "./sandbox-edit.ts";
 
 /** The requests that the sandbox function sends; scripts call `edit(path, text => newText)`. */

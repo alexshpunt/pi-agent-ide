@@ -65,6 +65,8 @@ import {
   type ReadParameterText,
   readRequestsOf,
 } from "#src/api/read-parameters.ts";
+import { readValue } from "#src/core/value/read-value.ts";
+import { valueResult } from "#src/core/value/value-result.ts";
 import { readRaw } from "#src/core/tools/read/raw-read.ts";
 import { readOutputSchema, structuredRead } from "./read/structured-result.ts";
 import { listReadResult } from "./read/list-result.ts";
@@ -128,6 +130,8 @@ export interface ReadTool {
   setOutputSaver(saver: (text: string) => Promise<string>): void;
   /** Observe only tool calls, never internal rereads. */
   setReadObserver(observer: ReadObserver): void;
+  /** Runs after a script got the complete text of a source. */
+  setTextObserver(observer: TextObserver): void;
   readonly tool: ToolDefinition<typeof readToolParameters, ReadResultDetails>;
   execute(
     request: ReadPipelineContext["request"],
@@ -144,6 +148,9 @@ export interface ReadTool {
   dispose(): Promise<void>;
 }
 
+/** `stored` is the text as the file has it, with its line endings. */
+type TextObserver = (source: string, stored: string, cwd: string) => Promise<void>;
+
 /** Creates a read pipeline whose prompt contributions reflect the currently installed plugins. */
 export function createReadTool(
   pluginPromptGuidelines?: () => readonly string[],
@@ -159,6 +166,7 @@ export function createReadTool(
   const temporaryResources = new TempResourceStore();
   let outputSaver: ((text: string) => Promise<string>) | undefined;
   let readObserver: ReadObserver | undefined;
+  let textObserver: TextObserver | undefined;
   const readListeners: ReadCompletionListener[] = [];
   const resolvers: RegisteredResolver[] = [
     {
@@ -187,6 +195,9 @@ export function createReadTool(
     setReadObserver(observer) {
       readObserver = observer;
     },
+    setTextObserver(observer) {
+      textObserver = observer;
+    },
     tool: {
       name: toolId,
       exposure: "direct",
@@ -201,7 +212,8 @@ export function createReadTool(
       label: toolId,
 
       promptSnippet: "Read supported sources as text or bytes, with optional views",
-      description: "Use read to inspect files and other supported resources.",
+      description:
+        'Global function read(source): returns the whole value of a file, a folder, a web page or another address, also over SSH: text as a string, a folder as an array of names, an image for image(), any other file as a Uint8Array. read(source, { filter, map }) goes through the lines of a large file and returns an array. Example: await read("big.log", { filter: line => line.includes("ERROR"), map: (line, index) => `${index + 1}: ${line}` }).',
       get promptGuidelines(): string[] {
         return [...(pluginPromptGuidelines?.() ?? [])];
       },
@@ -291,6 +303,26 @@ export function createReadTool(
             );
           }
         };
+        if (parameters.value !== undefined && typeof parameters.path === "string") {
+          const request = { path: parameters.path, value: parameters.value };
+          const answer = await readValue(
+            request,
+            { ...resolverContext, audience: "script" },
+            resolvers
+              .toSorted((left, right) => left.priority - right.priority || left.order - right.order)
+              .map(({ resolver }) => resolver),
+            resourceGuards.map(({ registration }) => registration),
+          );
+          if (answer.source !== undefined && answer.stored !== undefined)
+            await textObserver?.(answer.source, answer.stored, context.cwd);
+          const result = valueResult(answer);
+          if (readListeners.length > 0)
+            await notifyReadListeners(
+              [...readListeners],
+              readCompletionEvents(result, { toolCallId, cwd: context.cwd, nested, request }),
+            );
+          return result;
+        }
         const requests = readRequestsOf(parameters);
         if (!Array.isArray(parameters.path)) return readOne(requests[0] ?? {});
         return listReadResult(
