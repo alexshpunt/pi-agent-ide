@@ -8,13 +8,7 @@ import {
   TEXT_EDITOR_PROTOCOL,
 } from "#src/api/plugin-protocol.ts";
 
-import type {
-  DiagnosticHint,
-  MutationFormatting,
-  MutationDiffStatus,
-  SyntaxErrorSummary,
-  Warning,
-} from "#src/api/mutation-result.ts";
+import type { MutationFormatting, MutationDiffStatus } from "#src/api/mutation-result.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { TextDocument } from "pi-agent-text";
 
@@ -34,13 +28,6 @@ export interface TextPostEditTransaction {
 export interface TextPostEditContribution {
   readonly id: string;
   readonly data: unknown;
-}
-
-export interface TextMutationResultContributionData {
-  readonly hints: DiagnosticHint[];
-  readonly scopeMarkers: Record<string, string[]>;
-  readonly warnings: Warning[];
-  readonly syntaxErrorSummary?: SyntaxErrorSummary;
 }
 
 /** Validates formatter metadata supplied by a post-edit integration. */
@@ -136,23 +123,6 @@ export function isTextPostEditHandlerRegistrationRequest(
   value: unknown,
 ): value is TextPostEditHandlerRegistrationRequest {
   return Value.Check(registrationRequestSchema, value);
-}
-
-export function isTextMutationResultContributionData(
-  value: unknown,
-): value is TextMutationResultContributionData {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-
-  const data = value as Record<PropertyKey, unknown>;
-
-  return (
-    Array.isArray(data.hints) &&
-    typeof data.scopeMarkers === "object" &&
-    data.scopeMarkers !== null &&
-    Array.isArray(data.warnings)
-  );
 }
 
 /**

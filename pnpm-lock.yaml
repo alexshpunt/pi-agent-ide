@@ -29,9 +29,6 @@ importers:
       diff:
         specifier: ^9.0.0
         version: 9.0.0
-      fast-fuzzy:
-        specifier: 1.12.0
-        version: 1.12.0
       node-pty:
         specifier: 1.2.0-beta.18
         version: 1.2.0-beta.18
@@ -41,18 +38,12 @@ importers:
       pi-agent-documentation:
         specifier: workspace:^
         version: link:packages/pi-agent-documentation
-      pi-agent-filesystem-jq:
-        specifier: workspace:^
-        version: link:src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-jq
       pi-agent-image:
         specifier: workspace:^
         version: link:packages/pi-agent-image
       pi-agent-invariant:
         specifier: workspace:^
         version: link:packages/pi-agent-invariant
-      pi-agent-pdf:
-        specifier: workspace:^
-        version: link:packages/pi-agent-pdf
       pi-agent-read:
         specifier: workspace:^
         version: link:src/extensions/pi-agent-read
@@ -65,9 +56,6 @@ importers:
       pi-agent-text-editor:
         specifier: workspace:^
         version: link:src/extensions/pi-agent-text-editor
-      pi-agent-tool-call-interception:
-        specifier: workspace:^
-        version: link:packages/pi-agent-tool-call-interception
       pi-agent-tool-ui:
         specifier: workspace:^
         version: link:packages/pi-agent-tool-ui
@@ -126,12 +114,6 @@ importers:
       oxnode:
         specifier: ^0.0.34
         version: 0.0.34(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)
-      pi-agent-text-anchor-exact:
-        specifier: workspace:^
-        version: link:src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-exact
-      pi-agent-text-anchor-line-hash:
-        specifier: workspace:^
-        version: link:src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-line-hash
       pi-coding-agent-test:
         specifier: 0.1.8
         version: 0.1.8(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
@@ -163,9 +145,6 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 1.5.2
         version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      '@earendil-works/pi-tui':
-        specifier: 1.5.2
-        version: 1.5.2
       '@types/node':
         specifier: ^24.0.0
         version: 24.13.3
@@ -265,19 +244,6 @@ importers:
 
   packages/pi-agent-invariant: {}
 
-  packages/pi-agent-pdf:
-    dependencies:
-      pdfjs-dist:
-        specifier: ^6.2.108
-        version: 6.2.108
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../pi-agent-resource
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
   packages/pi-agent-resource:
     dependencies:
       '@earendil-works/pi-ai':
@@ -286,9 +252,6 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 1.5.2
         version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      diff:
-        specifier: ^9.0.0
-        version: 9.0.0
       typebox:
         specifier: ^1.3.27
         version: 1.3.27
@@ -309,21 +272,6 @@ importers:
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  packages/pi-agent-tool-call-interception:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      '@earendil-works/pi-tui':
-        specifier: 1.5.2
-        version: 1.5.2
-      pi-agent-tool-ui:
-        specifier: workspace:^
-        version: link:../pi-agent-tool-ui
-      typebox:
-        specifier: ^1.3.27
-        version: 1.3.27
 
   packages/pi-agent-tool-ui:
     dependencies:
@@ -359,24 +307,15 @@ importers:
       '@earendil-works/pi-tui':
         specifier: 1.5.2
         version: 1.5.2
-      pi-agent-documentation:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-documentation
       pi-agent-image:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-image
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-invariant
       pi-agent-resource:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-resource
       pi-agent-text:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-text
-      pi-agent-tool-call-interception:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-tool-call-interception
       pi-agent-tool-ui:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-tool-ui
@@ -396,12 +335,6 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 1.5.2
         version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-image:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-image
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-invariant
       pi-agent-read:
         specifier: workspace:^
         version: link:../..
@@ -415,9 +348,6 @@ importers:
         specifier: workspace:^
         version: link:../../../pi-agent-text-editor
     devDependencies:
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
@@ -434,59 +364,6 @@ importers:
         specifier: workspace:^
         version: link:../../../../../../../packages/pi-agent-resource
     devDependencies:
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../../../..
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-jq:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      cross-spawn:
-        specifier: ^7.0.6
-        version: 7.0.6
-      pi-agent-doctor:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-doctor
-      pi-agent-documentation:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-documentation
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../../../..
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-text
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-pdf:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-pdf:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-pdf
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-resource
-    devDependencies:
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../../../..
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
@@ -503,12 +380,6 @@ importers:
         specifier: workspace:^
         version: link:../../../../../../../packages/pi-agent-text
     devDependencies:
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../../../..
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
@@ -518,18 +389,9 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 1.5.2
         version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      defuddle:
-        specifier: ^0.19.1
-        version: 0.19.2
-      linkedom:
-        specifier: ^0.18.12
-        version: 0.18.13
       pi-agent-doctor:
         specifier: workspace:^
         version: link:../../../../../packages/pi-agent-doctor
-      pi-agent-image:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-image
       pi-agent-read:
         specifier: workspace:^
         version: link:../..
@@ -543,9 +405,6 @@ importers:
         specifier: ^1.62.1
         version: 1.62.1
     devDependencies:
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
@@ -581,18 +440,6 @@ importers:
         specifier: workspace:^
         version: link:../../../../../../../packages/pi-agent-resource
 
-  src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-pdf:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-pdf:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-pdf
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-resource
-
   src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-text:
     dependencies:
       '@earendil-works/pi-coding-agent':
@@ -607,123 +454,33 @@ importers:
 
   src/extensions/pi-agent-text-editor:
     dependencies:
-      '@earendil-works/pi-ai':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
       '@earendil-works/pi-coding-agent':
         specifier: 1.5.2
         version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
       '@earendil-works/pi-tui':
         specifier: 1.5.2
         version: 1.5.2
-      '@lezer/common':
-        specifier: ^1.5.2
-        version: 1.5.2
-      '@lezer/javascript':
-        specifier: ^1.5.4
-        version: 1.5.4
-      '@types/fs-extra':
-        specifier: ^11.0.4
-        version: 11.0.4
       acorn:
         specifier: ^8.19.0
         version: 8.19.0
       diff:
         specifier: ^9.0.0
         version: 9.0.0
-      fs-extra:
-        specifier: ^11.4.0
-        version: 11.4.0
-      oxfmt:
-        specifier: 0.75.0
-        version: 0.75.0
       pi-agent-invariant:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-invariant
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../pi-agent-read
       pi-agent-resource:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-resource
       pi-agent-text:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-text
-      pi-agent-tool-call-interception:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-tool-call-interception
       pi-agent-tool-ui:
         specifier: workspace:*
         version: link:../../../packages/pi-agent-tool-ui
-      pi-problem-report:
-        specifier: workspace:^
-        version: link:../../../packages/pi-problem-report
       typebox:
         specifier: ^1.3.27
         version: 1.3.27
-      typebox-guard:
-        specifier: npm:typebox@^1.3.27
-        version: typebox@1.3.27
-    devDependencies:
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-constant:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-text
-      pi-agent-text-editor:
-        specifier: workspace:^
-        version: link:../..
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-exact:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      fast-fuzzy:
-        specifier: 1.12.0
-        version: 1.12.0
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-text
-      pi-agent-text-editor:
-        specifier: workspace:^
-        version: link:../..
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-line-hash:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-invariant
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../../../pi-agent-read
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-text
-      pi-agent-text-editor:
-        specifier: workspace:^
-        version: link:../..
     devDependencies:
       vitest:
         specifier: ^4.1.10
@@ -746,9 +503,6 @@ importers:
       pi-agent-text-editor:
         specifier: workspace:^
         version: link:../..
-      pi-agent-tool-call-interception:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-tool-call-interception
       pi-agent-tool-ui:
         specifier: workspace:^
         version: link:../../../../../packages/pi-agent-tool-ui
@@ -765,9 +519,6 @@ importers:
         specifier: workspace:^
         version: link:../../..
     devDependencies:
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
@@ -795,19 +546,7 @@ importers:
       pi-agent-invariant:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-invariant
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../../extensions/pi-agent-read
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-resource
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-text
     devDependencies:
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
@@ -820,24 +559,15 @@ importers:
       cross-spawn:
         specifier: ^7.0.6
         version: 7.0.6
-      diff:
-        specifier: ^9.0.0
-        version: 9.0.0
       pi-agent-doctor:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-doctor
-      pi-agent-documentation:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-documentation
       pi-agent-ide:
         specifier: workspace:^
         version: link:../../..
       pi-agent-invariant:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-invariant
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../../extensions/pi-agent-read
       pi-agent-resource:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-resource
@@ -847,9 +577,6 @@ importers:
       pi-agent-text-editor:
         specifier: workspace:^
         version: link:../../extensions/pi-agent-text-editor
-      pi-agent-tool-call-interception:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-tool-call-interception
       pi-agent-tool-ui:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-tool-ui
@@ -866,9 +593,6 @@ importers:
       '@types/cross-spawn':
         specifier: ^6.0.6
         version: 6.0.6
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
@@ -1274,18 +998,6 @@ packages:
 
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
-
-  '@lezer/common@1.5.2':
-    resolution: {integrity: sha512-sxQE460fPZyU3sdc8lafxiPwJHBzZRy/udNFynGQky1SePYBdhkBl1kOagA9uT3pxR8K09bOrmTUqA9wb/PjSQ==}
-
-  '@lezer/highlight@1.2.3':
-    resolution: {integrity: sha512-qXdH7UqTvGfdVBINrgKhDsVTJTxactNNxLk7+UMwZhU13lMHaOBlJe9Vqp907ya56Y3+ed2tlqzys7jDkTmW0g==}
-
-  '@lezer/javascript@1.5.4':
-    resolution: {integrity: sha512-vvYx3MhWqeZtGPwDStM2dwgljd5smolYD2lR2UyFcHfxbBQebqx8yjmFmxtJ/E6nN6u1D9srOiVWm3Rb4tmcUA==}
-
-  '@lezer/lr@1.4.10':
-    resolution: {integrity: sha512-rnCpTIBafOx4mRp43xOxDJbFipJm/c0cia/V5TiGlhmMa+wsSdoGmUN3w5Bqrks/09Q/D4tNAmWaT8p6NRi77A==}
 
   '@mixmark-io/domino@2.2.0':
     resolution: {integrity: sha512-Y28PR25bHXUg88kCV7nivXrP2Nj2RueZ3/l/jdx6J9f8J4nsEGcgX0Qe6lt7Pa+J79+kPiJU3LguR6O/6zrLOw==}
@@ -1943,14 +1655,8 @@ packages:
   '@types/estree@1.0.9':
     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
 
-  '@types/fs-extra@11.0.4':
-    resolution: {integrity: sha512-yTbItCNreRooED33qjunPthRcSjERP1r4MqCZc7wv0u2sUkzTFp45tgUfS5+r7FrZPdmCCNflLhVSP/o+SemsQ==}
-
   '@types/json-schema@7.0.15':
     resolution: {integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==}
-
-  '@types/jsonfile@6.1.4':
-    resolution: {integrity: sha512-D5qGUYwjvnNNextdU59/+fI+spnwtTFmyQP0h+PfIOSkNfpU6AOICUOkm4i0OnSk+NyjdPJrxCDro0sJsWlRpQ==}
 
   '@types/node@24.13.3':
     resolution: {integrity: sha512-Dh8vAsV36ig5wa9OX4pXvMc9D3Veibfw2wix0CUwYODLD8nkj9UsLjASr49nPg+2eKzxhBV+v7L8pXvT4e639Q==}
@@ -2565,9 +2271,6 @@ packages:
   fast-deep-equal@3.1.3:
     resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
 
-  fast-fuzzy@1.12.0:
-    resolution: {integrity: sha512-sXxGgHS+ubYpsdLnvOvJ9w5GYYZrtL9mkosG3nfuD446ahvoWEsSKBP7ieGmWIKVLnaxRDgUJkZMdxRgA2Ni+Q==}
-
   fast-json-stable-stringify@2.1.0:
     resolution: {integrity: sha512-lhd/wF+Lk98HZoTCtlVraHtfh5XYijIjalXck7saUtuanSDyLMxnHhSXEDJqHxD7msR8D0uCmqlkwjCV8xvwHw==}
 
@@ -2622,10 +2325,6 @@ packages:
     resolution: {integrity: sha512-Rx/WycZ60HOaqLKAi6cHRKKI7zxWbJ31MhntmtwMoaTeF7XFH9hhBp8vITaMidfljRQ6eYWCKkaTK+ykVJHP2A==}
     engines: {node: '>= 0.8'}
 
-  fs-extra@11.4.0:
-    resolution: {integrity: sha512-EQsFzMUJkCKGr1ePqlYADkIUmHW1s3ZXr5Yqy6wbGrfUCphpl2maM/kyOIRA2HpP3AaFQTZXD4ldjek+nccddA==}
-    engines: {node: '>=14.14'}
-
   fsevents@2.3.2:
     resolution: {integrity: sha512-xiqMQR4xAeHTuB9uWm+fFRcIOgKBMiOBP+eXiyT7jsgVCq1bkVygt00oASowB7EdtpOHaaPgKt812P9ab+DDKA==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
@@ -2677,9 +2376,6 @@ packages:
 
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
-
-  graphemesplit@2.6.0:
-    resolution: {integrity: sha512-rG9w2wAfkpg0DILa1pjnjNfucng3usON360shisqIMUBw/87pojcBSrHmeE4UwryAuBih7g8m1oilf5/u8EWdQ==}
 
   has-symbols@1.1.0:
     resolution: {integrity: sha512-1cDNdwJ2Jaohmb3sg4OmKaMBwuC48sYni5HUw2DvsC8LjGTLK9h+eb1X6RyuOHe4hT0ULCW68iomhjUoKUqlPQ==}
@@ -2785,9 +2481,6 @@ packages:
   jose@6.2.18:
     resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
 
-  js-base64@3.9.3:
-    resolution: {integrity: sha512-uwYQp+VJ38FVvtim6qNbit6e9uT6dwWQ4Y1+H9TxhW5hcHjpHwoxlR0nMpqUmIFOmu4VqMxwdJA88gIVuZJQ/g==}
-
   json-bigint@1.0.0:
     resolution: {integrity: sha512-SiPv/8VpZuWbvLSMtTDU8hEfrZWg/mH/nV/b4o0CYbSxu1UIQPLdwKOCIyLQX+VIPO5vrLX3i8qtqFyhdPSUSQ==}
 
@@ -2806,9 +2499,6 @@ packages:
 
   json-stable-stringify-without-jsonify@1.0.1:
     resolution: {integrity: sha512-Bdboy+l7tA3OGW6FjyFHWkP5LuByj1Tk33Ljyq0axyzdk9//JSi2u3fP1QSmd1KNwq6VOKYGlAu87CisVir6Pw==}
-
-  jsonfile@6.2.1:
-    resolution: {integrity: sha512-zwOTdL3rFQ/lRdBnntKVOX6k5cKJwEc1HdilT71BWEu7J41gXIB2MRp+vxduPSwZJPWBxEzv4yH1wYLJGUHX4Q==}
 
   jwa@2.0.1:
     resolution: {integrity: sha512-hRF04fqJIP8Abbkq5NKGN0Bbr3JxlQ+qhZufXVr0DvujKy93ZCbXZMHDL4EOtodSbCWxOqR8MS1tXA5hwqCXDg==}
@@ -3099,9 +2789,6 @@ packages:
     resolution: {integrity: sha512-312Id396EbJdvRONlngUx0NydfrIQ5lsYu0znKVUzVvArzEIt08V1qhtyESbGVd1FGX7UKtiFp5uwKZdM8wIuQ==}
     engines: {node: '>=8'}
 
-  pako@0.2.9:
-    resolution: {integrity: sha512-NUcwaKxUxWrZLpDG+z/xZaCgQITkA/Dv4V/T6bw7VON6l1Xz/VnrBqrYjZQ12TamKHzITTfOEIYUj48y2KXImA==}
-
   parseurl@1.3.3:
     resolution: {integrity: sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==}
     engines: {node: '>= 0.8'}
@@ -3122,10 +2809,6 @@ packages:
 
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
-
-  pdfjs-dist@6.2.108:
-    resolution: {integrity: sha512-YxFb+SQcodN2rnX9Tn3dHYlqfb7NjlzzfONPpJd+AKoKtUjEdevTfbC07d5TcczzOK6261auRkP/M8OBHs9vFQ==}
-    engines: {node: '>=22.13.0 || >=24'}
 
   pi-coding-agent-test@0.1.5:
     resolution: {integrity: sha512-GYf1mHl/h28BKPHMrsas+1aYGYT2OafrTihQ0zE9WG+JEoP8Cffd79A0mj+9A5EakhqwyoXjlzb9EpzGy4OGyA==}
@@ -3319,9 +3002,6 @@ packages:
     resolution: {integrity: sha512-k1yolMBswx34Jw9hZn5Xh2/GBlwqlW+wiN7QaUYUMhSa1ypfti6rlCfSmCxWyooxH1G32C/Z+qVvgAsBOELZBQ==}
     engines: {node: '>=18.13.0'}
 
-  tiny-inflate@1.0.3:
-    resolution: {integrity: sha512-pkY1fj1cKHb2seWDy0B16HeWyczlJA9/WW3u3c4z/NiWDsO3DOU5D7nhTLE9CF0yXv/QZFY7sEJmj24dK+Rrqw==}
-
   tinybench@2.9.0:
     resolution: {integrity: sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg==}
 
@@ -3399,13 +3079,6 @@ packages:
   undici@8.12.3:
     resolution: {integrity: sha512-+fdndUTwBP86cVjihTp21hZHo7d6oj1c/47XPA3lL8mM0XHs+C4EkcjmgRsFnFk2f/UONGDy9ItBItmXsLOQHw==}
     engines: {node: '>=22.19.0'}
-
-  unicode-trie@2.0.0:
-    resolution: {integrity: sha512-x7bc76x0bm4prf1VLg79uhAzKw8DVboClSN5VxJuQ+LKDOVEW9CdH+VY7SP+vX7xCYQqzzgQpFqz15zeLvAtZQ==}
-
-  universalify@2.0.1:
-    resolution: {integrity: sha512-gptHNQghINnc/vTGIk0SOFGFNXw7JVrlRUtConJRlvaw6DuX0wO5Jeko9sWrMBhh+PsYAZ7oXAiOnf/UKogyiw==}
-    engines: {node: '>= 10.0.0'}
 
   unpipe@1.0.0:
     resolution: {integrity: sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==}
@@ -4058,22 +3731,6 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@lezer/common@1.5.2': {}
-
-  '@lezer/highlight@1.2.3':
-    dependencies:
-      '@lezer/common': 1.5.2
-
-  '@lezer/javascript@1.5.4':
-    dependencies:
-      '@lezer/common': 1.5.2
-      '@lezer/highlight': 1.2.3
-      '@lezer/lr': 1.4.10
-
-  '@lezer/lr@1.4.10':
-    dependencies:
-      '@lezer/common': 1.5.2
-
   '@mixmark-io/domino@2.2.0':
     optional: true
 
@@ -4505,16 +4162,7 @@ snapshots:
 
   '@types/estree@1.0.9': {}
 
-  '@types/fs-extra@11.0.4':
-    dependencies:
-      '@types/jsonfile': 6.1.4
-      '@types/node': 24.13.3
-
   '@types/json-schema@7.0.15': {}
-
-  '@types/jsonfile@6.1.4':
-    dependencies:
-      '@types/node': 24.13.3
 
   '@types/node@24.13.3':
     dependencies:
@@ -5140,10 +4788,6 @@ snapshots:
 
   fast-deep-equal@3.1.3: {}
 
-  fast-fuzzy@1.12.0:
-    dependencies:
-      graphemesplit: 2.6.0
-
   fast-json-stable-stringify@2.1.0: {}
 
   fast-levenshtein@2.0.6: {}
@@ -5196,12 +4840,6 @@ snapshots:
   forwarded@0.2.0: {}
 
   fresh@2.0.0: {}
-
-  fs-extra@11.4.0:
-    dependencies:
-      graceful-fs: 4.2.11
-      jsonfile: 6.2.1
-      universalify: 2.0.1
 
   fsevents@2.3.2:
     optional: true
@@ -5267,11 +4905,6 @@ snapshots:
   gopd@1.2.0: {}
 
   graceful-fs@4.2.11: {}
-
-  graphemesplit@2.6.0:
-    dependencies:
-      js-base64: 3.9.3
-      unicode-trie: 2.0.0
 
   has-symbols@1.1.0: {}
 
@@ -5369,8 +5002,6 @@ snapshots:
 
   jose@6.2.18: {}
 
-  js-base64@3.9.3: {}
-
   json-bigint@1.0.0:
     dependencies:
       bignumber.js: 9.3.1
@@ -5387,12 +5018,6 @@ snapshots:
   json-schema-typed@8.0.2: {}
 
   json-stable-stringify-without-jsonify@1.0.1: {}
-
-  jsonfile@6.2.1:
-    dependencies:
-      universalify: 2.0.1
-    optionalDependencies:
-      graceful-fs: 4.2.11
 
   jwa@2.0.1:
     dependencies:
@@ -5657,8 +5282,6 @@ snapshots:
       '@types/retry': 0.12.0
       retry: 0.13.1
 
-  pako@0.2.9: {}
-
   parseurl@1.3.3: {}
 
   partial-json@0.1.7: {}
@@ -5670,10 +5293,6 @@ snapshots:
   path-to-regexp@8.4.2: {}
 
   pathe@2.0.3: {}
-
-  pdfjs-dist@6.2.108:
-    optionalDependencies:
-      '@napi-rs/canvas': 1.0.9
 
   pi-coding-agent-test@0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7):
     dependencies:
@@ -5917,8 +5536,6 @@ snapshots:
   temml@0.13.4:
     optional: true
 
-  tiny-inflate@1.0.3: {}
-
   tinybench@2.9.0: {}
 
   tinyexec@1.3.0: {}
@@ -5997,13 +5614,6 @@ snapshots:
   undici-types@7.18.2: {}
 
   undici@8.12.3: {}
-
-  unicode-trie@2.0.0:
-    dependencies:
-      pako: 0.2.9
-      tiny-inflate: 1.0.3
-
-  universalify@2.0.1: {}
 
   unpipe@1.0.0: {}
 

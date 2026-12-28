@@ -11,8 +11,6 @@
     "pi-agent-resource": "workspace:^"
   },
   "devDependencies": {
-    "pi-agent-read": "workspace:^",
-    "pi-coding-agent-test": "^0.1.1",
     "vitest": "^4.1.10"
   },
   "pi": {

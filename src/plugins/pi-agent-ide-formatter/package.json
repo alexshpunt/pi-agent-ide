@@ -9,7 +9,6 @@
     "pi-agent-ide": "workspace:^"
   },
   "devDependencies": {
-    "pi-coding-agent-test": "^0.1.1",
     "vitest": "^4.1.10"
   },
   "pi": {

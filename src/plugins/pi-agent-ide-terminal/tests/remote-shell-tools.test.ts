@@ -59,8 +59,8 @@ function register(platform: NodeJS.Platform, targets: readonly SshTarget[]) {
       undefined,
       { cwd: "/workspace" } as ExtensionToolContext & ExtensionContext,
     );
-    const { reply } = (structuredContent as { data: { reply: { failed?: string } } }).data;
-    if (reply.failed !== undefined) throw new Error(reply.failed);
+    const { failed } = structuredContent as { failed?: string };
+    if (failed !== undefined) throw new Error(failed);
   };
   return { tools, hidden, startRemote, start, run };
 }

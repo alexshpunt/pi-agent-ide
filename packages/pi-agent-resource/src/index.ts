@@ -18,12 +18,7 @@ export {
   type FileTextRead,
 } from "./file-text-read.ts";
 export { ResourceError } from "./resource-error.ts";
-export {
-  resourceErrorMetadata,
-  withProviderReason,
-  type ResourceErrorMetadata,
-  type ResourceRateLimit,
-} from "./resource-error-metadata.ts";
+export { withProviderReason, type ResourceErrorMetadata } from "./provider-reason.ts";
 export type {
   AgentContent,
   AgentContentBlock,
@@ -49,7 +44,6 @@ export type {
 export { CONTENT_FILE_HEAD_BYTES } from "./content-conversion/content-converter.ts";
 
 export { scriptResult } from "./script-result.ts";
-export { renderContentDescription } from "./content-conversion/content-description.ts";
 
 export { type ContentHost, createContentHost } from "./content-conversion/content-host.ts";
 

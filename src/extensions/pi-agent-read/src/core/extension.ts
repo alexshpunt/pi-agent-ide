@@ -5,10 +5,6 @@ import {
   fileTextDigest,
   fileTextKeys,
 } from "pi-agent-resource";
-import {
-  ToolCallInterceptionRenderStore,
-  withToolCallInterceptionRendering,
-} from "pi-agent-tool-call-interception";
 
 import {
   isReadPluginRegistrationRequest,
@@ -38,12 +34,11 @@ export default async function registerReadCore(pi: ExtensionAPI): Promise<void> 
   });
   pi.on("session_shutdown", unsubscribe);
 
-  const definition = withToolCallInterceptionRendering(tool, new ToolCallInterceptionRenderStore());
-  pi.registerTool(definition);
+  pi.registerTool(tool);
   pi.on("before_agent_start", async () => {
     await plugins.waitForPending();
     // Pi copies the description when it registers a tool, and plugins add addresses to it.
-    if (pi.getActiveTools().includes("read")) pi.registerTool(definition);
+    if (pi.getActiveTools().includes("read")) pi.registerTool(tool);
   });
   pi.events.emit(READ_CORE_READY_EVENT, { protocol: READ_PROTOCOL, apiVersion: READ_API_VERSION });
   await plugins.waitForPending();

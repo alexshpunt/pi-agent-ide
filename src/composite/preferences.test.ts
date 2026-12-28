@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { AGENT_IDE_PREFERENCES } from "./preferences.ts";
 import { effectiveToolPresentation, toolPresentation } from "./presentation.ts";
 
-const presentationIds = ["ui.diffs", "ui.read", "ui.terminal"];
+const presentationIds = ["ui.diffs", "ui.terminal"];
 
 test("semantic engine setting offers ColGREP and Vera with the existing engine as default", () => {
   const preference = AGENT_IDE_PREFERENCES.find((item) => item.id === "search.semantic.engine");
@@ -22,7 +22,7 @@ test("tool presentation choices are available in UI settings with compact defaul
     AGENT_IDE_PREFERENCES.find((preference) => preference.id === id),
   );
 
-  expect(preferences).toHaveLength(3);
+  expect(preferences).toHaveLength(2);
   for (const preference of preferences) {
     expect(preference).toMatchObject({ kind: "choice", group: "ui", default: "compact" });
     if (preference?.kind === "choice")

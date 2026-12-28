@@ -43,7 +43,16 @@ function readerOf(files: Readonly<Record<string, Stored>>, signal?: AbortSignal)
   };
   const read = createSandboxRead(
     async (request) =>
-      (await readValue(request, { cwd: "/", ...(signal && { signal }) }, [resolver], [])).reply,
+      (
+        await readValue(
+          request,
+          { cwd: "/", ...(signal && { signal }) },
+          {
+            resolvers: [{ resolver }],
+            guards: [],
+          },
+        )
+      ).reply,
     (image) => shown.push(image),
     () => ["watch"],
     (base64) => Uint8Array.from(Buffer.from(base64, "base64")),
@@ -170,7 +179,7 @@ test("a call that cannot work throws", async () => {
   const missing = read("none.txt");
   await expect(missing).rejects.toThrow("none.txt");
   await expect(missing).rejects.not.toThrow("internal detail");
-  await expect(read({ path: "a.txt" } as never)).rejects.toThrow(TypeError);
+  await expect(read(null as never)).rejects.toThrow(TypeError);
   await expect(read("a.txt", { offset: 2 } as never)).rejects.toThrow("offset");
   await expect(read("a.txt", { filter: "one" } as never)).rejects.toThrow(TypeError);
 });

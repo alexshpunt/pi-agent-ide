@@ -1,12 +1,12 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 
-import type { FileMutationBatchResult } from "./mutation-result.ts";
+import type { MutationDetails } from "./mutation-result.ts";
 
 /** The final state of one `edit` call of a script, after the formatter and the checks. */
 export interface ScriptEditEvent {
   readonly parentToolCallId: string;
   readonly toolCallId: string;
-  readonly result: AgentToolResult<FileMutationBatchResult>;
+  readonly result: AgentToolResult<MutationDetails>;
 }
 
 /** Listeners must compact the result before they keep it in the history. */

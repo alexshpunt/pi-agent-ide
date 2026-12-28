@@ -13,7 +13,7 @@ import {
   documentVersion,
   workspaceEditSchema,
 } from "#src/api/workspace-edit.ts";
-import type { FileMutationBatchResult, FileMutationResult } from "#src/api/mutation-result.ts";
+import type { MutationDetails, SavedChange } from "#src/api/mutation-result.ts";
 import type { TextEditorCore } from "#src/core/text-editor-core.ts";
 import { saveFiles } from "./save-files.ts";
 import { savedReport } from "./saved-report.ts";
@@ -60,7 +60,7 @@ export function createEditTool(
   core: TextEditorCore,
   scripts: ScriptEdits,
   seen: SeenFiles,
-): ToolDefinition<TSchema, FileMutationBatchResult> {
+): ToolDefinition<TSchema, MutationDetails> {
   return {
     name: "edit",
     label: "Edit",
@@ -205,11 +205,11 @@ function replyWith(
     text = "opened" in reply ? "Opened." : "Saved.",
     changed = !("opened" in reply),
   }: {
-    readonly results?: readonly FileMutationResult[];
+    readonly results?: readonly SavedChange[];
     readonly text?: string;
     readonly changed?: boolean;
   } = {},
-): AgentToolResult<FileMutationBatchResult> {
+): AgentToolResult<MutationDetails> {
   // The person sees only the requests that changed something.
   return scriptResult({ ...reply }, text, {
     results: [...results],

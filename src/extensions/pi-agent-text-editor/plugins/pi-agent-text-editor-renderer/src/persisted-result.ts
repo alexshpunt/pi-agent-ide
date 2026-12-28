@@ -1,8 +1,4 @@
-import {
-  compactMutationReceipt,
-  type CompactMutationReceipt,
-  type FileMutationBatchResult,
-} from "pi-agent-text-editor/api/mutation-result";
+import type { MutationDetails } from "pi-agent-text-editor/api/mutation-result";
 import { mutationResources } from "./mutation-result.ts";
 import type { DiffRow } from "./diff-model.ts";
 import type { MutationRenderResource } from "./render-resource.ts";
@@ -10,8 +6,9 @@ import type { MutationRenderResource } from "./render-resource.ts";
 const WINDOW_BYTES = 16 * 1024;
 
 /** Completed history owns diff fragments, not the engine's document snapshots. */
-export interface PersistedMutationDetails extends CompactMutationReceipt {
-  readonly mutationRender?: readonly MutationRenderResource[];
+export interface PersistedMutationDetails extends Pick<MutationDetails, "effect"> {
+  readonly mutationRender: readonly MutationRenderResource[];
+  readonly mutationDetailsTruncated?: true;
 }
 
 function jsonBytes(value: unknown): number {
@@ -19,13 +16,12 @@ function jsonBytes(value: unknown): number {
 }
 
 /** Projects a finished result after its model-facing answer has been prepared. */
-export function compactMutationDetails(details: FileMutationBatchResult): PersistedMutationDetails {
+export function compactMutationDetails(details: MutationDetails): PersistedMutationDetails {
   const resources = mutationResources(details);
-  const receipt = compactMutationReceipt(details);
   // Share one budget across the entire result. Charge for escaped JSON, not string length.
   const mutationRender: MutationRenderResource[] = [];
   let remaining = WINDOW_BYTES;
-  let truncated = receipt.mutationDetailsTruncated === true;
+  let truncated = false;
   for (const { path, model, diffStatuses } of resources) {
     const rows: DiffRow[] = [];
     const window = {
@@ -52,8 +48,8 @@ export function compactMutationDetails(details: FileMutationBatchResult): Persis
     mutationRender.push(window);
   }
   return {
-    ...receipt,
+    ...(details.effect !== undefined && { effect: details.effect }),
     mutationRender,
-    ...(truncated ? { mutationDetailsTruncated: true } : {}),
+    ...(truncated && { mutationDetailsTruncated: true }),
   };
 }

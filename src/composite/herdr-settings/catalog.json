@@ -115,22 +115,6 @@
       }
     },
     {
-      "id": "ui.read",
-      "name": "Read",
-      "description": "Choose how Read calls and results are displayed.",
-      "default": "compact",
-      "group": "ui",
-      "reload": "live",
-      "control": {
-        "type": "enum",
-        "choices": [
-          { "value": "full", "label": "Full" },
-          { "value": "compact", "label": "Compact" },
-          { "value": "disabled", "label": "Disabled" }
-        ]
-      }
-    },
-    {
       "id": "ui.terminal",
       "name": "Terminal",
       "description": "Choose how shell commands and terminal output are displayed.",
@@ -249,7 +233,7 @@
     {
       "id": "read.core",
       "name": "Read tools",
-      "description": "Read sources through the configured readers and views.",
+      "description": "Read files, folders and addresses in scripts.",
       "dependencies": [],
       "defaultEnabled": true
     },
@@ -275,23 +259,9 @@
       "defaultEnabled": true
     },
     {
-      "id": "read.filesystem.jq",
-      "name": "JSON queries",
-      "description": "Query local JSON files through jq read views.",
-      "dependencies": ["read.filesystem", "ide.documentation", "ide.doctor"],
-      "defaultEnabled": true
-    },
-    {
       "id": "read.filesystem.image",
       "name": "Local images",
       "description": "Read local images as visual content.",
-      "dependencies": ["read.filesystem"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "read.filesystem.pdf",
-      "name": "Local PDFs",
-      "description": "Extract readable content from local PDF documents.",
       "dependencies": ["read.filesystem"],
       "defaultEnabled": true
     },
@@ -334,13 +304,6 @@
       "id": "read.web.image",
       "name": "Web images",
       "description": "Read remote images as visual content.",
-      "dependencies": ["read.web"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "read.web.pdf",
-      "name": "Web PDFs",
-      "description": "Extract text from remote PDF documents.",
       "dependencies": ["read.web"],
       "defaultEnabled": true
     },
@@ -424,15 +387,12 @@
         "ide.languages",
         "ide.documentation",
         "read.ssh",
-        "read.filesystem.jq",
         "read.filesystem.image",
-        "read.filesystem.pdf",
         "ide.github",
         "ide.linear",
         "read.web",
         "read.web.html",
         "read.web.image",
-        "read.web.pdf",
         "read.web.text",
         "ide.formatter",
         "ide.lint",

@@ -1,11 +1,7 @@
 import { ResourceError, withProviderReason } from "pi-agent-resource";
 import { textConvention } from "pi-agent-text";
 
-import {
-  type FileMutationData,
-  FileMutationResult,
-  type MutationFormatting,
-} from "#src/api/mutation-result.ts";
+import type { MutationFormatting, SavedChange } from "#src/api/mutation-result.ts";
 import { isDiffStatusContribution, isFormattingContribution } from "#src/api/post-edit.ts";
 import { changesBetween } from "#src/core/changes-between.ts";
 import type {
@@ -89,33 +85,35 @@ function effectOf(error: unknown): unknown {
 }
 
 /** What the person sees of one saved file. */
-export function resultOf(resource: SavedTextResource): FileMutationResult {
-  const path = resource.after.source;
+export function resultOf(resource: SavedTextResource): SavedChange {
   const before = resource.before.content;
-  return new FileMutationResult({
-    ok: true,
-    path,
-    files: [{ path, action: resource.existed ? "edited" : "created" }],
-    operations: [{ operation: "edit", changes: 1 }],
-    beforeContentMap: { [path]: before },
-    rawChanges: changesBetween(before, resource.after.content),
+  return {
+    path: resource.after.source,
+    created: !resource.existed,
+    before,
+    changes: changesBetween(before, resource.after.content),
     ...finalTextOf(resource),
-  });
+  };
 }
 
 /** The text after the formatter, and what the checks reported. */
-export function finalTextOf({ after, postEditContributions }: SavedTextResource): FileMutationData {
+export function finalTextOf({
+  after,
+  postEditContributions,
+}: SavedTextResource): Pick<SavedChange, "after" | "formatting" | "diffStatuses"> {
   const reported = postEditContributions.map(({ data }) => data);
   const formatting: MutationFormatting = reported.findLast(isFormattingContribution)
-    ?.formatting ?? {
-    status: "not-reported",
-  };
-  return {
-    afterContent: after.content,
-    afterDocument: after,
-    formatting,
-    diffStatuses: reported
-      .filter(isDiffStatusContribution)
-      .flatMap(({ diffStatuses }) => diffStatuses),
-  };
+    ?.formatting ?? { status: "not-reported" };
+  const diffStatuses = reported
+    .filter(isDiffStatusContribution)
+    .flatMap((contribution) => contribution.diffStatuses)
+    .map((status) =>
+      status.formattingStatus === undefined &&
+      status.formatter !== undefined &&
+      status.formatter === formatting.formatter &&
+      (status.tone === "success" || status.tone === "error")
+        ? { ...status, formattingStatus: formatting.status }
+        : status,
+    );
+  return { after: after.content, formatting, diffStatuses };
 }

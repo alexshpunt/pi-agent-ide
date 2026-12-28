@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { ExtensionAPI, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 
-import { FileMutationResult } from "#src/api/mutation-result.ts";
+import type { SavedChange } from "#src/api/mutation-result.ts";
 import { SCRIPT_EDIT_EVENT, type ScriptEditEvent } from "#src/api/script-edit-event.ts";
 import { createPostEditScope } from "#src/core/post-edit-scope.ts";
 import { withTextEditOrigin } from "#src/core/text-edit-origin.ts";
@@ -13,7 +13,7 @@ import { savedReport } from "./saved-report.ts";
 /** One file that a call saved. Later calls of the script can save it again. */
 interface SavedFileOfCall {
   readonly callId: string;
-  result: FileMutationResult;
+  result: SavedChange;
 }
 
 interface RunningCall {
@@ -32,9 +32,7 @@ interface RunningScript {
 }
 
 /** What one `edit` call did, for the script and for the person. */
-export type CallOutcome =
-  | { readonly saved: readonly FileMutationResult[] }
-  | { readonly failed: string };
+export type CallOutcome = { readonly saved: readonly SavedChange[] } | { readonly failed: string };
 
 /**
  * Each edit of a script writes at once. The formatter, the checks and the report for the agent
@@ -144,7 +142,7 @@ export class ScriptEdits {
           (resource) => {
             const last = saved.findLast(({ result }) => result.path === resource.after.source);
             if (last === undefined) return;
-            last.result = new FileMutationResult({ ...last.result.data, ...finalTextOf(resource) });
+            last.result = { ...last.result, ...finalTextOf(resource) };
           },
           (source, error) => {
             problems.push(
@@ -201,7 +199,7 @@ function unchangedLines({ cwd, saved, unchanged }: RunningScript): string[] {
     .map((file) => `${file}: nothing changed`);
 }
 
-function isFile({ path = "" }: FileMutationResult): boolean {
+function isFile({ path }: SavedChange): boolean {
   return path.startsWith("ssh://") || !/^[a-z][a-z\d+.-]+:\/\//iu.test(path);
 }
 
