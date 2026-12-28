@@ -105,6 +105,10 @@
     "#scripts/*": "./scripts/*"
   },
   "exports": {
+    "./api/source": {
+      "types": "./src/api/source.ts",
+      "default": "./src/api/source.ts"
+    },
     "./api/linear-project": {
       "types": "./src/api/linear-project.ts",
       "default": "./src/api/linear-project.ts"

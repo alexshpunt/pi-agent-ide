@@ -358,7 +358,8 @@ export interface TextResourceEditRequest {
   ) => Promise<string | undefined>;
   readonly source: string;
   readonly read: boolean;
-  readonly allowReadFailure?: boolean;
+  /** `missing` accepts only a text that does not exist, and no other failure. */
+  readonly allowReadFailure?: boolean | "missing";
   /** Allow an anchored semantic action to use a read-only resource. */
   readonly requireWrite?: boolean;
 }
@@ -1948,7 +1949,7 @@ async function readFileGuardSnapshot(
 async function prepareTextResource(
   source: string,
   read: boolean,
-  allowReadFailure: boolean,
+  allowReadFailure: boolean | "missing",
   requireWrite: boolean,
   context: ResourceResolverContext,
   resolvers: readonly RegisteredResolver[],
@@ -2026,7 +2027,7 @@ async function prepareTextResource(
         const file = resolver.id === "filesystem" || resolver.id === "ssh";
         // Only absence authorizes creating a file. Permission or transport errors are not absence.
         const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
-        if (!allowReadFailure || (file && !missing)) {
+        if (!allowReadFailure || ((file || allowReadFailure === "missing") && !missing)) {
           return {
             failure: {
               code: "READ_FAILED",

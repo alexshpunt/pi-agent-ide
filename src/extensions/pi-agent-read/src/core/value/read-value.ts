@@ -100,7 +100,8 @@ async function valueOf(
     if (byElement) throw new Error(noLines(request.path, image.image.mimeType));
     return { reply: image };
   }
-  const text = textOf(content);
+  const stored = textOf(content);
+  const text = textConvention(stored).open(stored);
   if (!byElement) return { reply: { text } };
   return { reply: await elementsOf(bytesInMemory(Buffer.from(text)), request, context.signal) };
 }

@@ -20,6 +20,7 @@ A connector still owns authentication and model transport. Keeping Pi tools work
 
 | You want to add                                          | Umbrella API                                                                                         |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Texts of a service that scripts read, edit and create    | `pi-agent-ide/api/source`                                                                            |
 | A readable source or read presentation                   | `pi-agent-ide/api/read`, `pi-agent-ide/api/resource`                                                 |
 | Isolated resource tools without the full IDE             | `pi-agent-ide/api/standalone`                                                                        |
 | A search backend                                         | `pi-agent-ide/api/search`                                                                            |
@@ -212,6 +213,39 @@ Your extension still owns risk classification, authorization, technical guards a
 The service marks Herdr as waiting only while a terminal dialog is open and clears that state when it closes. RPC dialogs do not claim terminal waiting. Refusal, dismissal, cancellation, dialog/policy failure and missing approval service return `false`. Without UI, only a matching session grant or configured YOLO can grant permission. Session shutdown cancels active and queued requests. Pass the operation's actual abort signal; a `tool_call` hook receives the turn signal, not a nested `executeTool` child's signal.
 
 Do not emit Herdr waiting events or implement another approval popup in your provider. Only call this API for operations that already require permission; it does not add gates to auto-allowed calls.
+
+## Texts behind addresses
+
+Use `registerSource` from `pi-agent-ide/api/source` when your extension has texts, such as tasks, notes or comments. Codemode scripts then work with them as with files: `read(address)`, `edit(address, text => newText)` and `write(address, text)`.
+
+```ts
+import { registerSource, SourceError } from "pi-agent-ide/api/source";
+
+export default (pi: ExtensionAPI) =>
+  registerSource(pi, {
+    scheme: "note:",
+    example: "note:shopping",
+    async read(address, { signal }) {
+      if (address === "note:") return "note:NAME gives one note. note:new creates one.\n";
+      return notes.get(address, signal);
+    },
+    async write(address, text, before) {
+      if (address === "note:new") return `note:${await notes.create(text)}`;
+      if (before !== undefined && (await notes.get(address)) !== before)
+        throw new SourceError(`${address} changed after it was read.`, "changed");
+      await notes.save(address, text);
+    },
+  });
+```
+
+- `read` returns the complete text. Return a short help for the scheme alone, because the description of `read` sends the model there. If you support a search, use `?query=words` and start each line of the result with its address.
+- `before` is the text that the change of `edit` started from. After a `SourceError` with `changed`, `edit` reads the text again and runs its function on it. `before` is undefined for `write`.
+- Return an address from `write` when it created a text. The script gets this address.
+- A `SourceError` tells the agent that nothing was written. Throw an ordinary error if you do not know this, for example after a lost connection.
+- An error message reaches the agent. Begin it with the address and show the correct form.
+- Without `write`, the texts are read-only.
+
+`src/github/source.ts` is a complete example.
 
 ## Search plugin
 

@@ -19,18 +19,29 @@ export interface ResourceErrorMetadata {
   readonly rateLimit?: ResourceRateLimit;
   /**
    * Why this failure happened, shown to the agent and user beside its code. Set it only to a
-   * sentence that the provider's extension wrote itself, never to text of a remote service.
+   * sentence of the provider's extension or to the error message of its service, never to content
+   * that other people wrote.
    */
   readonly providerReason?: string;
 }
 
 const MAX_PROVIDER_REASON = 500;
 
-/** A failure's own reason followed by the provider's sentence, when it has one. */
+/**
+ * A failure's own reason followed by the provider's sentence, when it has one. A sentence that begins
+ * with the address says everything, unless the reader must know that the effect is unknown.
+ */
 export function withProviderReason(reason: string, error: unknown): string {
   const sentence = resourceErrorMetadataOf(error)?.providerReason;
   if (sentence === undefined) return reason;
   const ended = (text: string) => `${text.replace(/[.!?]+$/u, "")}.`;
+  const source = own(error, "source");
+  if (
+    typeof source === "string" &&
+    sentence.startsWith(source) &&
+    own(error, "effect") === "not-applied"
+  )
+    return ended(sentence);
   return `${ended(reason)} ${ended(sentence)}`;
 }
 

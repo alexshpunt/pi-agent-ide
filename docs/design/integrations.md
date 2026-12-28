@@ -91,7 +91,22 @@ Open for the implementation:
 
 - `gh` does not check the version of the text. The extension reads the text again directly before it writes. A small gap remains.
 - The prototype takes the text of Linear from the output for people. `linear-axi` needs an output for programs.
-- Not tested: comments, documents, pull requests, a real change of a text in GitHub, and models with these addresses.
+
+`github:` exists since 2026-12-28 (`src/github`), the first source of `registerSource`:
+
+| Address                                    | What it is                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------- |
+| `github:owner/repo/issues/12`              | The description. `/pull/12` and `#12` are the same                        |
+| `github:owner/repo/issues/12/title`        | The title                                                                 |
+| `github:owner/repo/issues/12/comments`     | All comments and reviews in one read-only text, each with its own address |
+| `github:owner/repo/issues/12/comments/new` | `write` creates a comment and returns its address                         |
+| `github:owner/repo?query=words`            | The texts of all issues and pull requests with the words                  |
+
+Checks on 2026-12-28:
+
+- With the real GitHub: a read takes 0.6 to 0.9 seconds. A search that found 290 issues and pull requests, 527,000 characters, took 4.9 seconds. A change of a pull request description and the change back took 3.5 and 4.1 seconds.
+- With a `gh` that answers from a file: three models got only the address in the request. sol, Haiku and DeepSeek solved four tasks each, 12 of 12 correct: correct a description, find a word, write a comment, and correct one comment of a pull request. No model used `gh` or a guide.
+- Not tested: the creation and the change of a comment with the real GitHub, and GitHub Enterprise.
 
 ## Search in services
 
@@ -120,7 +135,7 @@ Checks on 2026-12-28 with prototypes on real data:
 | Linear, `timeout`, `linear-axi issues list --query --full` | Not usable: each description was cut to 500 characters, and only 18 of the first 50 issues showed the word                   |
 | GitHub, `timeout`, `gh search issues`                      | The first 50 issues and pull requests with complete texts, all with the word, 1.3 seconds                                    |
 
-`linear-axi api graphql` can do the search for Linear already. The search of GitHub finds words and not parts of words, and gives 1,000 results at most. Not tested: comments, documents and more than one page in GitHub.
+`linear-axi api graphql` can do the search for Linear already. The search of GitHub finds words and not parts of words, and gives 1,000 results at most. Documents are not tested. `github:` reads all pages. GitHub also finds words in comments, but the result holds only titles and descriptions: 9 of 290 results had the word only in a comment.
 
 ## Memory
 
@@ -188,6 +203,7 @@ One interface replaces the three of today:
 ```ts
 registerSource({
   scheme: "task:",
+  example: "task:ABC-1",
   read: (address) => Promise<string | AsyncIterable<string>>,
   write: (address, text, before) => Promise<string | void>, // optional
 });
@@ -199,6 +215,9 @@ registerSource({
 - `read` can also give the text in parts. The largest of 1,621 sessions on this machine has 550 MB in its file, and one JavaScript string cannot hold that. `filter` then works without the complete text in memory.
 - A source that throws gives an ordinary error in the script.
 - Without `write`, the address is read-only.
+- `example` is the address that the description of `read` shows to the model.
+
+It exists since 2026-12-28 in `src/api/source.ts`. A text in parts comes with its first user, `session:`, in step 5.
 
 ## Evidence
 
