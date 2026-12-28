@@ -125,6 +125,8 @@ Proof: a clean container without these programs. Pi starts at once, the programs
 
 ## Decisions that remain
 
+- Where the new `edit` is worse than the old tools, and what to do: see [Risks of edit](edit-risks.md).
+
 | Question                     | Proposal                                                                      | Step |
 | ---------------------------- | ----------------------------------------------------------------------------- | ---- |
 | How other extensions connect | A command, an address or own tools, see [Integrations](integrations.md)       | 3, 4 |
