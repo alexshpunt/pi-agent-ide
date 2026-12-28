@@ -36,18 +36,18 @@ To configure it yourself, read the [short settings guide](./docs/settings-help.m
 
 Pi Agent IDE gives the [Pi coding agent](https://pi.dev/) a small set of development tools for understanding, changing, running, debugging, and observing software. The same tools work with local resources and configured Linux SSH targets.
 
-| Work                               | Interfaces                                                    |
-| ---------------------------------- | ------------------------------------------------------------- |
-| Inspect content and state          | `read` with source-specific views                             |
-| Find text and terminal output      | `search`                                                      |
-| Find files by path                 | `file_search`                                                 |
-| Find code by syntax structure      | `ast_search`                                                  |
-| Find symbols, references and calls | `lsp`                                                         |
-| Change text and filesystem objects | `write`, `replace`, `insert`, `delete`, `copy`, `move`        |
-| Compare, stage and restore changes | `diff`, `stage`, `unstage`, `undo`                            |
-| Run and interact with commands     | `bash` or `powershell`, then `shell:` resources               |
-| Debug programs                     | `debug`, then `debug:` resources                              |
-| Work remotely                      | The same supported tools with `ssh://` paths and remote `cwd` |
+| Work                               | Interfaces                                                     |
+| ---------------------------------- | -------------------------------------------------------------- |
+| Inspect content and state          | `read` with source-specific views                              |
+| Find text and terminal output      | `search`                                                       |
+| Find files by path                 | `file_search`                                                  |
+| Find code by syntax structure      | `ast_search`                                                   |
+| Find symbols, references and calls | `lsp`                                                          |
+| Change text and filesystem objects | `write`, `replace`, `insert`, `delete`, `copy`, `move`         |
+| Compare, stage and restore changes | `diff`, `stage`, `unstage`, `undo`                             |
+| Run and interact with commands     | `bash` or `powershell`, and `tmux` for their terminal sessions |
+| Debug programs                     | `debug`, then `debug:` resources                               |
+| Work remotely                      | The same supported tools with `ssh://` paths and remote `cwd`  |
 
 ### Combine tools through direct calls or native Codemode
 

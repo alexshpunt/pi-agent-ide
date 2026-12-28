@@ -106,7 +106,7 @@ Other push-only servers return a `snapshot`: the latest publication, with no pro
 
 ## Terminal sessions
 
-In Codemode scripts, `bash(command, options)` runs a command in a terminal session and returns `{ output, exit_code, session }`. `powershell` does the same in PowerShell. The options are `cwd`, `stdin`, `timeoutSeconds`, `background` and `name`. `output` is the complete output, and its lines end with LF as in the output of the program. A command that still runs after `timeoutSeconds`, 60 by default, or with `background: true` has no `exit_code` yet and goes on in the session. A nonzero exit code is a value. A command that cannot start throws, and so does an output over 1 MiB: the error then gives the exit code and the path of the complete log. `session` is the `shell:<session>` source, which stays readable after the command ends.
+In Codemode scripts, `bash(command, options)` runs a command in a terminal session and returns `{ output, exit_code, session }`. `powershell` does the same in PowerShell. The options are `cwd`, `stdin`, `timeoutSeconds`, `background` and `name`. `output` is the complete output, and its lines end with LF as in the output of the program. A command that still runs after `timeoutSeconds`, 60 by default, or with `background: true` has no `exit_code` yet and goes on in the session. A nonzero exit code is a value. A command that cannot start throws, and so does an output over 1 MiB: the error then gives the exit code and the path of the complete log. `session` is the number or the name of the session for `tmux`.
 
 `stdin` is the text for the standard input of the complete command line. The terminal keeps the output, so a program still sees a terminal there. In PowerShell the text is also in `$input`.
 
@@ -116,20 +116,24 @@ On the local machine, `rg` and `ast-grep` work in these commands without an inst
 const { output, exit_code } = await bash("npm test", { cwd: "packages/app" });
 if (exit_code !== 0) text(output);
 const { session } = await bash("npm run dev", { background: true });
-text((await tools.read({ path: session })).text);
+text(await tmux(`wait-for-text -t ${session} -E 'ready|Error'`));
+await tmux(`send-keys -t ${session} C-c`);
+text(await tmux(`wait-for-exit -t ${session}`));
 ```
 
 `bash` (Linux/WSL) or `powershell` (Windows) starts a command in the user's configured system shell. Its description names that shell at runtime, so the agent writes Bash, zsh, PowerShell, or Command Prompt syntax as appropriate. Commands are not translated between shell languages.
 A native Windows session offers only `powershell` for local commands; Pi's built-in `bash` (Git Bash) is withdrawn, also after a Teleport from Linux, a reload or a resume.
 
-Every run returns a stable `shell:<session>` source. Synchronous runs wait for the real exit status. Background runs return immediately, remain visible below the editor, and send one completion message that wakes the agent; nearby completions are combined without losing individual results. `/terminals` opens the active and recent session overlay.
+Every run has a session number, and a `name` works too. A new session takes over the name of a command that ended. Synchronous runs wait for the real exit status. Background runs return immediately, remain visible below the editor, and send one completion message that wakes the agent; nearby completions are combined without losing individual results. `/terminals` opens the active and recent session overlay.
 The UI tab in `/agent-ide-settings` controls persistent active-terminal presentation: Detailed cards (default), Compact count, or Off. Detailed cards replace the separate active count instead of showing both. This setting does not hide ordinary run results or completion messages.
 
-Use `read` on the returned source for status and bounded output. Compact cards show the latest 12 output rows and count omitted earlier rows; expanded cards show all retained rows. Add `views: ["image"]` to receive a PNG of the ANSI-aware virtual terminal screen. Use `write` to send exact text without Enter. Use `insert` for named keys and chords such as `Enter`, `Ctrl+C`, `Ctrl+Shift+Left`, or Unix caret controls such as `^U`; separate multiple keys with spaces or commas. A native Codemode script can send several terminal inputs without file formatting or diagnostics. Use `search` with the `shell:<session>` path to search retained output, including rows outside the current screen; the query is literal text, or a regular expression when it starts with `regex:`. `delete` terminates the owned process tree when needed, disposes the virtual screen, and removes the session. `replace` does not apply to terminal sessions.
+`tmux(command)` controls the sessions and returns text. It takes one command of tmux as a string: `send-keys`, `capture-pane`, `kill-session` or `list-sessions`. `capture-pane -p` returns the screen, and `-S -` returns all output. `-t` can be missing when only one session runs. A failed command throws.
 
-For a bounded terminal sequence, use `views: ["sequence:duration=2,interval=0.5,scale=1"]`. This returns five PNG frames over two seconds. Duration is capped at 10 seconds and each sequence at 20 frames. Terminal images and sequences support scale from greater than 0 through 1; they do not support region or grid-cell selection.
+Three commands are not in tmux. `wait-for-text TEXT` waits for exact text, or for a regular expression with `-E`, and returns the new output. `wait-for-silence SECONDS` waits until the output stops. `wait-for-exit` waits for the end of the command and returns its exit code. New output starts at the last `send-keys` or after the last text that a wait found. The typed text itself does not count. `-T SECONDS` sets the limit, 60 by default.
 
-Deleting an active session first requests graceful termination, then forcefully terminates its process tree after the grace period. Deletion does not undo file or network effects. Sessions survive extension reloads in the current Pi process. Shutdown stops live processes; sessions are not reattached after restart.
+The tool runs inside Pi and needs no tmux on the machine, so it also works for PowerShell and for sessions over SSH. Compact cards show the latest 12 output rows and count omitted earlier rows. Expanded cards show all retained rows.
+
+`kill-session` first requests graceful termination, then forcefully terminates the process tree after the grace period. It does not undo file or network effects. Sessions survive extension reloads in the current Pi process. Shutdown stops live processes; sessions are not reattached after restart.
 
 ## Search
 

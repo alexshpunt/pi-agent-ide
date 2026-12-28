@@ -48,7 +48,7 @@ async function runStress(cwd: string, name: string, code: string) {
     timeoutMs: 110_000,
     traceToolDetails: false,
     extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-    tools: ["ast_search", "replace", "bash", "delete", "codemode"],
+    tools: ["ast_search", "replace", "bash", "tmux", "codemode"],
     conversation: [
       assistantMessage(
         [
@@ -138,7 +138,7 @@ for (let round = 1; round <= ${String(editRounds)}; round += 1) {
   await tools.bash({command:'n=$(cat ${editPeerScript}.writes 2>/dev/null || echo 0); for i in $(seq 100); do [ "$(cat ${editPeerScript}.writes 2>/dev/null || echo 0)" -gt "$n" ] && break; sleep 0.05; done'});
 }
 for (const session of ${JSON.stringify([peers.searched.session, peers.edited.session])})
-  await tools.delete({path:"shell:" + session});
+  await tmux("kill-session -t " + session);
 text("searches " + searches);`,
     );
 

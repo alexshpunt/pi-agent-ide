@@ -139,7 +139,7 @@ describe.each(selectedDirections())("terminal bridge over SSH, %s", (direction) 
         background: true,
       });
       expect(h.lastItem(session.id).cwd.startsWith(`ssh://${fixture.target.id}`)).toBe(true);
-      expect(h.lastItem(session.id).source).toBe(`shell:${session.id}`);
+      expect(h.lastItem(session.id).source).toBe(String(session.number));
       await finish(h, session.id);
     } finally {
       await close();

@@ -39,7 +39,7 @@ Keep machine-specific targets out of shared Git history unless the user asks.
 
 - Use the ordinary tools with `ssh://<target>/<absolute path>`: read, write and edit tools, search, file_search, outline, ast_search, lsp, copy, move, delete, undo. Copy and move also work between local and remote paths. The calling IDE tool's deadline applies to the whole transfer. The transfer can also stop when no data moves for 30 s (`TRANSFER_STALLED`). If the tool cannot confirm the effect of a failed write, check the target before retrying.
 - In a Pi session running natively on Windows, local paths in copy and move are Windows paths (`C:\work\file.bin` or `C:/work/file.bin`), and both directions work against a Linux target. A `file:` URL as a copy target is rejected.
-- Run commands with an SSH `cwd`: `bash` for Linux targets and `powershell` for Windows targets. Debug with `debug` and an SSH `cwd`. Read `docs:terminal` or `docs:debugger` first.
+- Run commands with an SSH `cwd`: `bash` for Linux targets and `powershell` for Windows targets. `tmux` controls their sessions too. Debug with `debug` and an SSH `cwd`. Read `docs:debugger` first.
 - `raw:ssh://…` reads original bytes. `web:ssh://<target>/https://…` fetches a page from the target; plain URLs are still fetched locally.
 - The workspace is only the base for relative paths, not a sandbox.
 - The target needs its own tools: Git for `changes` and `undo`, `ast-grep` for ast_search, the language servers for lsp (plus `rg` for C and C++ renames), and Node, `playwright-core` and Chromium for rendered web pages. Nothing is installed automatically.

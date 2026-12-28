@@ -435,61 +435,6 @@ test("stresses write-result scopes, verified anchors and annotation views withou
     await rm(cwd, { recursive: true, force: true });
   }
 }, 120000);
-test("bounds terminal images and maximum-length sequences even with non-cropping offsets", async () => {
-  const cwd = await workspace();
-  const scripts = [
-    'const launched = await tools.bash({command:"printf budget-frame; sleep 60",background:true,cols:300,rows:120}); const source=launched.session; if (!source) throw new Error("Missing terminal source"); store("terminal",source); text(source);',
-    'text(await tools.read({path:load("terminal"),views:["image:scale=1"],offset:0,limit:1}));',
-    'text(await tools.read({path:load("terminal"),views:["sequence:duration=0.019,interval=0.001,scale=1"],offset:0,limit:1}));',
-    'text(await tools.delete({path:load("terminal")}));',
-  ];
-  try {
-    const result = await new PiIntegrationTest({
-      testName: "terminal-media-budgets",
-      cwd,
-      artifactsDir: testArtifactsDir(import.meta.filename, path.join(root, ".tmp/test-runs")),
-      extensions: [extension, "builtin:codemode"],
-      transport: "rpc",
-      isolateUserResources: true,
-      tools: ["bash", "read", "delete", "codemode"],
-      systemPrompt: "Execute the tool checks.",
-      conversation: [
-        ...scripts.map((code, index) =>
-          assistantMessage(
-            [toolCall({ id: `terminal-${index}`, name: "codemode", arguments: { code } })],
-            { stopReason: "toolUse" },
-          ),
-        ),
-        assistantMessage([text("Done", { delayMs: 0 })]),
-      ],
-      timeoutMs: 60000,
-    }).run("Read large native terminal frames through the shared barrier");
-    await expectProviderBudgets(result);
-    for (const index of scripts.keys())
-      expect(getToolResultMessage(result, `terminal-${index}`).isError).toBe(false);
-    for (const index of [1, 2]) {
-      const images = getToolResultMessage(result, `terminal-${index}`).content.filter(
-        (block) => block.type === "image",
-      );
-      expect(images).toHaveLength(index === 1 ? 1 : 20);
-      const pixels = await Promise.all(
-        images.map(async (block) => {
-          const image = await loadImage(Buffer.from(block.data, "base64"));
-          expect(image.width).toBeGreaterThan(1);
-          expect(image.height).toBeGreaterThan(1);
-          return image.width * image.height;
-        }),
-      );
-      expect(pixels.reduce((sum, value) => sum + value, 0)).toBeLessThanOrEqual(4_000_000);
-      expect(
-        images.reduce((sum, block) => sum + Buffer.byteLength(block.data, "base64"), 0),
-      ).toBeLessThanOrEqual(20 * 1024 * 1024);
-      expectBounded(getToolResultText(result, `terminal-${index}`));
-    }
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
-  }
-}, 90000);
 test("bounds Git change views and keeps large stage, unstage and undo effects complete", async () => {
   const cwd = await workspace();
   const git = (args: string[]) => promisify(execFile)("git", args, { cwd });

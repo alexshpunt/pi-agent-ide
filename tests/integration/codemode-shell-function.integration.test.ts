@@ -27,7 +27,7 @@ async function runScript(script: string, environment: Record<string, string> = {
       rawMode: false,
       timeoutMs: 50_000,
       extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-      tools: ["codemode", "bash", "read"],
+      tools: ["codemode", "bash", "tmux", "read"],
       environment: { SHELL: "/bin/bash", HC_TERMINAL_ID: "", ...environment },
       conversation: [
         assistantMessage(
@@ -78,6 +78,31 @@ text("RESULT=" + JSON.stringify({
       sessions: ["string", "string"],
     });
     expect(resultOf(output)).not.toHaveProperty("running.exit_code");
+  },
+  60_000,
+);
+
+test.runIf(process.platform !== "win32")(
+  "a script controls a running command with tmux",
+  async () => {
+    const { output } = await runScript(`
+const { session } = await bash("while printf 'name? '; read -r name; do echo hello $name; done; exit 3", { background: true });
+const prompt = await tmux(\`wait-for-text -t \${session} name?\`);
+await tmux(\`send-keys -t \${session} 'Ada Lovelace' Enter\`);
+const answer = await tmux(\`wait-for-text -t \${session} -E '^hello .*'\`);
+let reason;
+try { await tmux(\`wait-for-text -t \${session} -T 0.2 absent\`); } catch (error) { reason = error.message; }
+await tmux(\`send-keys -t \${session} C-d\`);
+const code = await tmux(\`wait-for-exit -t \${session}\`);
+const screen = await tmux(\`capture-pane -p -t \${session}\`);
+const same = await tools.tmux({ command: \`capture-pane -p -t \${session}\` });
+text("RESULT=" + JSON.stringify({ prompt, answer, reason, code, screen, same: same === screen }));`);
+
+    const result = resultOf(output) as Record<string, unknown>;
+    expect(result).toMatchObject({ prompt: "name?", code: "3", same: true });
+    expect(result.answer).toContain("hello Ada Lovelace");
+    expect(result.reason).toContain("absent");
+    expect(result.screen).toContain("hello Ada Lovelace");
   },
   60_000,
 );

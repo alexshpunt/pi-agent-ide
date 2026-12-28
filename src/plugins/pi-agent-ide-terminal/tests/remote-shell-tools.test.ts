@@ -161,10 +161,7 @@ test("the remote shell follows the target OS", () => {
   expect(remoteShellProfile("linux")).toMatchObject({ executable: "/bin/bash", family: "posix" });
   const powershell = remoteShellProfile("windows");
   expect(powershell).toMatchObject({ executable: "powershell.exe", family: "powershell" });
-  expect(powershell.commandArgs("Get-Date")).toEqual([
-    "-NoLogo",
-    "-NoProfile",
-    "-Command",
-    "Get-Date",
-  ]);
+  expect(powershell.commandArgs("Get-Date").at(-1)).toMatch(/GIT_PAGER='cat'.*Get-Date$/u);
+  // PowerShell accepts `using` only at the start.
+  expect(powershell.commandArgs("using namespace System").at(-1)).toBe("using namespace System");
 });

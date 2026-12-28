@@ -15,8 +15,8 @@ The model gets six tools: `read`, `write`, `edit`, `bash`, `tmux` and `lsp`. A u
 | Codemode only     | Done. The first request has 13,400 characters. On `develop` it has 31,500                                  |
 | `edit`            | Done for files. It uses the same core as the old tools, which also knows addresses. No proof for these yet |
 | `lsp`             | Done                                                                                                       |
-| `bash`            | Done, also `powershell`. The session still is an address such as `shell:3f2a`                              |
-| `tmux`            | Does not exist. The session manager of the terminals stays and gets a new front                            |
+| `bash`            | Done, also `powershell`                                                                                    |
+| `tmux`            | Done. The picture of a terminal waits for a decision of the user                                           |
 | `read`            | Old form, with `views`, `offset`, `limit` and anchors                                                      |
 | Old tools         | Still registered. Old editing tools are hidden from the catalog, but they serve all addresses              |
 | `pi-agent-doctor` | Checks programs and gives instructions. It cannot install                                                  |

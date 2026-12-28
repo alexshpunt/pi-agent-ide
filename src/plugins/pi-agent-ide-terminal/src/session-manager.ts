@@ -8,7 +8,10 @@ import { StringDecoder } from "node:string_decoder";
 import type { ResolvedSshSource } from "#src/backend/registry.ts";
 import { targetOs } from "#src/backend/ssh-transport.ts";
 import { sshNativePath } from "#src/backend/native-path.ts";
-import { remoteShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
+import {
+  remoteShellProfile,
+  WITHOUT_PAGER,
+} from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
 import { resolveHerdrMachine } from "#src/plugins/pi-agent-ide-terminal/src/herdr-machine.ts";
 import { CoreRpcError } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
 import {
@@ -1125,10 +1128,7 @@ function cleanEnvironment(environment: Record<string, string | undefined>): Reco
         (entry): entry is [string, string] => entry[1] !== undefined,
       ),
     ),
-    PAGER: "cat",
-    GIT_PAGER: "cat",
-    SYSTEMD_PAGER: "cat",
-    GH_PAGER: "cat",
+    ...WITHOUT_PAGER,
   };
 }
 

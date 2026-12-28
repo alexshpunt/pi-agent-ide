@@ -27,7 +27,6 @@ export function registerTmuxTool(
   pi.registerTool({
     name: "tmux",
     label: "tmux",
-    exposure: "codemode",
     namespace: {
       name: "ide_terminal",
       description: "Run shell commands in persistent terminal sessions.",

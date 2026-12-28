@@ -6,7 +6,7 @@ import { Text, type Component, type TUI } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { TerminalSessionSnapshot } from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
 
-/** Real terminal jobs are released through their public shell resources, after unrelated work. */
+/** Real terminal jobs are released through tmux, after unrelated work. */
 export default function linkedTerminal(pi: ExtensionAPI): void {
   const sessions: TerminalSessionSnapshot[] = [];
   pi.on("tool_result", (event) => {
@@ -24,9 +24,9 @@ export default function linkedTerminal(pi: ExtensionAPI): void {
     async execute(_id, _args, _signal, _update, ctx) {
       if (sessions.length !== 2) throw new Error(`Expected two launches, got ${sessions.length}`);
       for (const session of [...sessions].reverse()) {
-        const inspected = await ctx.executeTool("read", { path: session.source });
+        const inspected = await ctx.executeTool("tmux", { command: `capture-pane -p -t ${session.source}` });
         if (inspected.isError) throw new Error("Session inspection failed");
-        const input = await ctx.executeTool("write", { path: session.source, content: "accepted\n" });
+        const input = await ctx.executeTool("tmux", { command: `send-keys -t ${session.source} accepted Enter` });
         if (input.isError) throw new Error("Session input failed");
       }
       const delivered = () => ctx.sessionManager.getBranch().filter(entry => entry.type === "custom" && entry.customType === "terminal-completion-display");

@@ -15,36 +15,33 @@ import { createTextEditorCore } from "#src/core/text-editor-core.ts";
 import { FileMutationResult } from "#src/api/mutation-result.ts";
 import { wholeFileResultSource } from "#src/core/result-input.ts";
 
-test.each([
-  ["shell:owned", "terminal-input"],
-  ["debug:owned", "debugger-input"],
-])("writing %s never tries to publish a file snapshot", async (source, resolvedBy) => {
-  const store = new ResultTargetStore();
-  const core = createTextEditorCore();
-  const reader = vi.fn(async () => {
-    throw Error("This action is not a file read");
-  });
-  setMutationSnapshotReader(core, reader);
-  const receipt = {
-    content: [{ type: "text" as const, text: "Input sent." }],
-    details: {
-      effect: "applied" as const,
-      results: [new FileMutationResult({ ok: true, path: source, afterContent: "input" })],
-    },
-  };
-  const result = await attachWriteTarget(receipt, core, store, "/workspace", undefined, [
-    { ...completion("", "input", resolvedBy), source, resourceSource: source },
-  ]);
-  expect(result).toBe(receipt);
-  expect(reader).not.toHaveBeenCalled();
-  expect(result.details.metadata?.resultTarget).toBeUndefined();
-  expect(result.details.metadata?.targetUnavailable).toBeUndefined();
-});
+test.each([["debug:owned", "debugger-input"]])(
+  "writing %s never tries to publish a file snapshot",
+  async (source, resolvedBy) => {
+    const store = new ResultTargetStore();
+    const core = createTextEditorCore();
+    const reader = vi.fn(async () => {
+      throw Error("This action is not a file read");
+    });
+    setMutationSnapshotReader(core, reader);
+    const receipt = {
+      content: [{ type: "text" as const, text: "Input sent." }],
+      details: {
+        effect: "applied" as const,
+        results: [new FileMutationResult({ ok: true, path: source, afterContent: "input" })],
+      },
+    };
+    const result = await attachWriteTarget(receipt, core, store, "/workspace", undefined, [
+      { ...completion("", "input", resolvedBy), source, resourceSource: source },
+    ]);
+    expect(result).toBe(receipt);
+    expect(reader).not.toHaveBeenCalled();
+    expect(result.details.metadata?.resultTarget).toBeUndefined();
+    expect(result.details.metadata?.targetUnavailable).toBeUndefined();
+  },
+);
 
-test.each([
-  ["shell:owned", "terminal-input"],
-  ["debug:owned", "debugger-input"],
-])(
+test.each([["debug:owned", "debugger-input"]])(
   "key input to %s never publishes file authority or a missing-file notice",
   async (source, resolvedBy) => {
     const store = new ResultTargetStore();

@@ -157,11 +157,7 @@ const surfaces: readonly (readonly [string, string, string])[] = [
     "src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-jq/index.ts",
   ],
   ["anchors, ast, breakpoints views", "M06 M14 M21", "src/composite/builtin-extensions.ts"],
-  [
-    "shell image/sequence: scale, duration and interval",
-    "M19",
-    "src/plugins/pi-agent-ide-terminal/src/resources.ts",
-  ],
+  ["tmux commands and waits", "M19", "src/plugins/pi-agent-ide-terminal/src/tmux/run.ts"],
   ["BeforeRead, BeforeEdit, AfterEdit", "M18", "src/api/hooks.ts"],
   [
     "Read resolver/guard/processor/converter registrations",

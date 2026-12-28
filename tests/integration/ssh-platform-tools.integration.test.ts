@@ -124,6 +124,7 @@ describe.each(selectedDirections())("IDE tools over SSH, %s", (direction) => {
           "undo",
           "stage",
           shell,
+          "tmux",
           "codemode",
         ],
         // Each tool call costs several SSH round trips; a Windows login adds seconds to each.
@@ -168,10 +169,9 @@ const started = await ${shell}({ command: ${JSON.stringify(commands.greet)}, cwd
 const session = started?.session;
 if (!session) throw Error("No terminal session: " + JSON.stringify(started));
 await ${shell}({ command: ${JSON.stringify(commands.pause)}, cwd: ${JSON.stringify(root)} });
-await tools.write({ path: session, content: "verifier" });
-await tools.insert({ path: session, text: "Enter" });
-await ${shell}({ command: ${JSON.stringify(commands.pause)}, cwd: ${JSON.stringify(root)} });
-text((await tools.read({ path: session })).text);
+await tmux("send-keys -t " + session + " verifier Enter");
+text(await tmux("wait-for-text -t " + session + " hello-verifier"));
+if ((await tmux("wait-for-exit -t " + session)) !== "0") throw Error("The command failed");
 `,
           }),
           call("git", "codemode", {
@@ -211,7 +211,7 @@ text("STATUS:" + JSON.stringify((await ${shell}({ command: "git -C repo status -
         "",
         "four",
       ]);
-      expect(outputLines(getToolResultText(run, "terminal"))).toContain("hello-verifier");
+      expect(getToolResultText(run, "terminal")).toContain("hello-verifier");
 
       expect((await fixture.get("note.txt")).toString("latin1")).toBe("alpha\r\ngamma\r\n");
       expect((await fixture.get("moved.txt")).toString("latin1")).toBe("alpha\r\ngamma\r\n");
