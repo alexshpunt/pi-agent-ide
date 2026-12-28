@@ -1,6 +1,6 @@
 # Where the new edit is worse
 
-Measured on 2026-12-28. Open: E7, E8 and E9. The user decided the other parts on the same day.
+Measured on 2026-12-28. All proposals are open. We discuss them one by one.
 
 The question: the old tools contained many protections against mistakes of agents. Which of them do we lose with `edit(path, text => newText)`?
 
@@ -10,7 +10,18 @@ The question: the old tools contained many protections against mistakes of agent
 - Two things are really worse: code inside a JavaScript string (E1), and the long output after a change of many files (E2).
 - Four mistakes pass without an error (E3 to E6). Models rarely make them.
 - **Decided (2026-12-28):** we add nothing to the JavaScript language. No heredoc, and `replace`, `indexOf` and other standard functions work as in any JavaScript. `edit` and `read` are ordinary functions, as each other tool.
-- **Decided (2026-12-28):** after an edit, the agent gets one line for each file and only new errors.
+
+| Problem                        | Proposal, not decided                                                     |
+| ------------------------------ | ------------------------------------------------------------------------- |
+| E1. Code inside a string       | Leave it                                                                  |
+| E2. Long output                | One line for each file with the changed lines: `src/a.ts:12 saved, +1 -1` |
+| E3 to E6. Silent mistakes      | The same line shows a wrong place or a missing change                     |
+| E7. Special spaces             | Leave it                                                                  |
+| E8. A new file is refused      | Repair the bug                                                            |
+| E9. Commands that change files | Leave it                                                                  |
+
+The line numbers come only from the old and the new text. We have not tested them with models. They help only if the agent knows the line that it wanted to change.
+
 - One old bug refuses a new file by mistake (E8).
 
 ## What an agent needs after an edit
@@ -38,7 +49,7 @@ The question of the user: does an agent need the changed text after an edit, or 
 | 1. Our `edit`, as now                                                | The changed parts of the files | 36 of 39 | $0.41             |
 | 2. Our `edit`                                                        | `src/a.ts: saved, +1 -1`       | 37 of 39 | $0.42             |
 | 3. Our `edit`                                                        | Empty                          | 37 of 39 | $0.39             |
-| 4. Our `edit` without the checks in `replace` (**decided**)          | `src/a.ts: saved, +1 -1`       | 37 of 39 | $0.34             |
+| 4. Our `edit` without the checks in `replace` (**proposal**)         | `src/a.ts: saved, +1 -1`       | 37 of 39 | $0.34             |
 | 5. Pi without our extension: its own `bash`, `read`, `edit`, `write` | The own answer of Pi           | 37 of 39 | $0.22             |
 
 - The form of the output does not change the result. The differences between the first four rows are noise.
@@ -48,18 +59,18 @@ The question of the user: does an agent need the changed text after an edit, or 
 
 **Messages about problems.** The agents got 72 of them. 9 had an error. 40 said that the language server had no free slot, because our tests ran at the same time. 23 had only hints. In two tasks, sol gave a correct answer, then got the message about the slot, and its last answer was only about the slot.
 
-**Decided (2026-12-28)**
+**Proposal, not decided**
 
 | Moment                       | What the agent gets                                                                               |
 | ---------------------------- | ------------------------------------------------------------------------------------------------- |
 | `edit` could not write       | An exception with one reason. The script stops, the file stays as it was                          |
-| `edit` wrote                 | One line for each file: `src/a.ts: saved, +1 -1`                                                  |
+| `edit` wrote                 | One line for each file: `src/a.ts:12 saved, +1 -1`                                                |
 | The function changed nothing | One line: `src/a.ts: nothing changed`. Not an exception, because a loop over many files is normal |
 | The edit caused new errors   | The errors. No hints, no message about a server that did not start                                |
 
 The person still sees the diff.
 
-Today we also put our own check around each `replace` in the script. We remove it, because it changes how standard JavaScript works. Without it the result was the same: 37 of 39. In the benchmark, the check for a text that occurs several times never fired.
+Today we also put our own check around each `replace` in the script. The agent that wrote the prototype added it on 2026-12-27 without an answer of the user to the question W1. Proposal: remove it, because it changes how standard JavaScript works. Without it the result was the same: 37 of 39. In the benchmark, the check for a text that occurs several times never fired.
 
 The cost: `replace` with a text that occurs several times changes the first place without a message, as in all JavaScript.
 
@@ -80,17 +91,17 @@ Three models created a file, and replaced a function, with 7 lines of difficult 
 - 15 of the 18 runs with the heredoc used it.
 - In 7 days, 2,107 of 20,098 direct calls of `write`, `replace` and `insert` had a text with a backtick together with `${` or a backslash.
 
-**Decided (2026-12-28):** no change. We tried a heredoc, as in Bash (`<<'EOF'`). It helps, but it is not JavaScript, and we do not add our own syntax to the language.
+**Proposal, not decided:** no change. We tried a heredoc, as in Bash (`<<'EOF'`). It helps, but it is not JavaScript, and we do not add our own syntax to the language.
 
 ## E2. A change of many files prints a part of each file
 
 In a project with 67 files, the text after the edits was 22,000 to 51,000 characters for one task. This was 35% to 82% of all that the model read. If a script changes one file three times, all three states are printed.
 
-**Decided:** one line for each file, also when there is only one, see [What an agent needs after an edit](#what-an-agent-needs-after-an-edit). The numbers also show a large deletion by mistake: a greedy regular expression that removes 180 lines gives no sign today.
+**Proposal, not decided:** one line for each file, also when there is only one, see [What an agent needs after an edit](#what-an-agent-needs-after-an-edit). The numbers also show a large deletion by mistake: a greedy regular expression that removes 180 lines gives no sign today.
 
 ## E3 to E6. Mistakes without an error
 
-**Decided (2026-12-28):** we do not build checks for them, because they change how standard JavaScript works.
+**Proposal, not decided:** no checks inside `replace` and `indexOf`, because they change how standard JavaScript works. The answer of `edit` shows the changed lines, so the agent can see a wrong place.
 
 | Case                                                  | Now                     | Rejected idea                                                     |
 | ----------------------------------------------------- | ----------------------- | ----------------------------------------------------------------- |
