@@ -7,7 +7,7 @@
 3. Check access with local bash: `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 HOST 'pwd; python3 --version'` (add `-F <config>` for a custom config). For a native Windows host, run `py -3 --version` instead; the `python3` command there is often the Microsoft Store alias, not Python. The target needs Python 3. If this fails, fix SSH access first: a target record can't fix authentication.
 4. Add a record with a short unique `id` (such as `vps`), the OpenSSH `host` alias (optionally `user@alias`) and an absolute `workspace`. For a native Windows host, add `"os": "windows"` and give the workspace with its drive, such as `C:/Users/name`; Linux is the default. A host reached through WSL is a Linux target. Optional `configFile` points to an OpenSSH config, relative to `ssh.json`.
 5. Reload Pi extensions (the reload tool, or ask the user for `/reload`). Then read `docs:ssh` again to see the configured workspaces.
-6. Verify with `read` on the `ssh://` workspace. Also run a command with that SSH `cwd`: `hostname; pwd` with `bash` on a Linux target, or `hostname` with `remote_powershell` on a Windows target. A plain `ssh` command succeeding does not prove IDE access.
+6. Verify with `read` on the `ssh://` workspace. Also run a command with that SSH `cwd`: `hostname; pwd` with `bash` on a Linux target, or `hostname` with `powershell` on a Windows target. A plain `ssh` command succeeding does not prove IDE access.
 
 ```json
 {
@@ -26,7 +26,7 @@ Keep machine-specific targets out of shared Git history unless the user asks.
 - Windows targets run AST, outline, LSP and diagnostics helpers on the target. Install each helper on Windows. LSP dynamic workspace file watching is unavailable; some servers may not notice changes made outside Pi until the file is reopened.
 - Fetch raw pages with `web:ssh://win/https://example.com`. Rendered reads resolve `playwright-core` from the configured target workspace and launch Chromium on Windows. Install Node on the target's SSH PATH. Set `PI_AGENT_IDE_BROWSER_PATH` in the target environment only to override browser discovery.
 - Use `/agent-ide-doctor ssh://win/C:/path/to/project` to inspect Windows project dependencies and test browser startup without page navigation. A missing tool is reported on that project; the check does not install it.
-- `remote_powershell` runs Windows PowerShell in a terminal session with resize, control keys such as Ctrl+C, background sessions and `shell:` references. Stopping a session ends everything it started.
+- `powershell` runs Windows PowerShell in a terminal session with resize, control keys such as Ctrl+C, background sessions and `shell:` references. Stopping a session ends everything it started.
 - `search` and `file_search` need ripgrep (`rg`) and `ast_search` needs `ast-grep` on the target's PATH for SSH sessions; for example `winget install BurntSushi.ripgrep.MSVC` and `npm install --global @ast-grep/cli`. A missing tool is reported by name with this hint. An npm `.cmd` shim works.
 - The `changes` view, `stage` and `unstage` use the target's Git. With `core.autocrlf` or an `eol` attribute, a CRLF file is compared to Git's LF blobs. `undo` with a `CHANGE#` anchor rewrites the file, so it needs file writes on the target; it restores CRLF only in a file that is uniformly CRLF.
 - Line endings are written exactly as given. Replacing a file keeps its attributes and permissions (ACL).
@@ -39,7 +39,7 @@ Keep machine-specific targets out of shared Git history unless the user asks.
 
 - Use the ordinary tools with `ssh://<target>/<absolute path>`: read, write and edit tools, search, file_search, outline, ast_search, lsp, copy, move, delete, undo. Copy and move also work between local and remote paths. The calling IDE tool's deadline applies to the whole transfer. The transfer can also stop when no data moves for 30 s (`TRANSFER_STALLED`). If the tool cannot confirm the effect of a failed write, check the target before retrying.
 - In a Pi session running natively on Windows, local paths in copy and move are Windows paths (`C:\work\file.bin` or `C:/work/file.bin`), and both directions work against a Linux target. A `file:` URL as a copy target is rejected.
-- Run commands with an SSH `cwd`: `bash` for Linux targets and `remote_powershell` for Windows targets. On a Windows host, `powershell` runs on Windows targets and `remote_bash` on Linux targets. `remote_powershell` and `remote_bash` appear only when a target of that OS is configured and need an `ssh://` `cwd`. Debug with `debug` and an SSH `cwd`. Read `docs:terminal` or `docs:debugger` first.
+- Run commands with an SSH `cwd`: `bash` for Linux targets and `powershell` for Windows targets. Debug with `debug` and an SSH `cwd`. Read `docs:terminal` or `docs:debugger` first.
 - `raw:ssh://…` reads original bytes. `web:ssh://<target>/https://…` fetches a page from the target; plain URLs are still fetched locally.
 - The workspace is only the base for relative paths, not a sandbox.
 - The target needs its own tools: Git for `changes` and `undo`, `ast-grep` for ast_search, the language servers for lsp (plus `rg` for C and C++ renames), and Node, `playwright-core` and Chromium for rendered web pages. Nothing is installed automatically.

@@ -4707,18 +4707,27 @@ add(
 
 add(
   "shell-script-value",
-  ["shell.script-value"],
-  "Use native Codemode. Run the Bash command printf partial; exit 3 and take its exit code and output from the returned object, not from display text. A non-zero exit code is a value, not a failure; do not catch errors. Then run Bash with command printf READY; sleep 30 and background true, and delete its session using the session field of its returned object. Report the exit code and output of the first command. Do not edit files.",
+  ["shell.script-value", "shell.stdin"],
+  "Use native Codemode. Run the Bash command printf partial; exit 3 and take its exit code and output from the returned object, not from display text. A non-zero exit code is a value, not a failure; do not catch errors. Then run the Bash command rg -c timeout with the two lines first timeout and second timeout as its standard input, not as a part of the command. Then run Bash with command printf READY; sleep 30 and background true, and delete its session using the session field of its returned object. Report the exit code and output of the first command and the count. Do not edit files.",
   [
     {
       tool: "bash",
       args: { command: /exit 3/ },
       // A direct call still reports the non-zero exit as an error.
       error: true,
-      scriptResult: { exit_code: 3, output: /partial/, truncated: false },
+      scriptResult: { result: { exit_code: 3, output: "partial" } },
     },
-    { tool: "bash", args: { background: true }, scriptResult: { session: /^shell:/ } },
-    { tool: "delete", reuse: reuse(1, "path", "shell") },
+    {
+      tool: "bash",
+      args: { command: /^rg /, stdin: /first timeout\nsecond timeout/ },
+      scriptResult: { result: { exit_code: 0, output: "2\n" } },
+    },
+    {
+      tool: "bash",
+      args: { background: true },
+      scriptResult: { result: { session: /^shell:/ } },
+    },
+    { tool: "delete", reuse: reuse(2, "path", "shell") },
   ],
   { modes: ["codemode"], expected: textFile, answer: "partial" },
 );

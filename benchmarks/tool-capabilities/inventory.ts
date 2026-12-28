@@ -203,7 +203,7 @@ async function ideInventory(
   let session: AgentSession | undefined;
   // The IDE reads its global and project settings, including `ssh.json`, from the environment
   // and the process directory, not from the session options. Point both at the empty root so a
-  // developer's configured SSH targets cannot add tools such as `remote_powershell`.
+  // developer's configured SSH targets cannot add a tool such as `powershell`.
   const previousAgentDirectory = process.env.PI_CODING_AGENT_DIR;
   const previousDirectory = process.cwd();
   process.env.PI_CODING_AGENT_DIR = root;
