@@ -50,7 +50,12 @@ export interface TerminalSession {
   rows: number;
   readonly fullOutputPath: string;
   readonly process?: IPty;
-  readonly core?: { readonly process: CoreProcess; label: HerdrShellLabel };
+  readonly core?: {
+    process: CoreProcess;
+    label: HerdrShellLabel;
+    /** Set while the connection to Core is away; settles when the terminal is back or lost. */
+    reconnecting?: Promise<void>;
+  };
   readonly herdrTerminal?: string;
   /** Remote channels never populate the native local process field. */
   readonly remote?: { readonly target: string; readonly process: SshProcessChannel };

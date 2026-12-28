@@ -24,7 +24,14 @@ export class TerminalTextStream {
   #pendingSpaces = 0;
   #partial = "";
 
-  constructor(private readonly size: () => TerminalSize) {}
+  /** `start` is the position of the cursor when the stream begins on a screen with content. */
+  constructor(
+    private readonly size: () => TerminalSize,
+    start: { readonly row: number; readonly col: number } = { row: 0, col: 0 },
+  ) {
+    this.#row = start.row;
+    this.#col = start.col;
+  }
 
   write(data: string): string {
     const input = this.#partial + data;
