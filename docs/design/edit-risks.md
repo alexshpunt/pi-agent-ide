@@ -1,6 +1,6 @@
 # Where the new edit is worse
 
-Measured on 2026-12-28. Two points are decided: the answer after an edit, and a separate `write`. The other proposals are open. We discuss them one by one.
+Measured on 2026-12-28. The user decided all points on the same day.
 
 The question: the old tools contained many protections against mistakes of agents. Which of them do we lose with `edit(path, text => newText)`?
 
@@ -14,16 +14,16 @@ The question: the old tools contained many protections against mistakes of agent
 - **Decided (2026-12-28):** after an edit, the agent gets the file, the changed lines and the counts: `src/a.ts:12 saved, +1 -1`.
 - **Decided (2026-12-28):** a separate `write` stays, see [A separate write](#a-separate-write).
 
-| Problem                                   | Answer                                                | State                 |
-| ----------------------------------------- | ----------------------------------------------------- | --------------------- |
-| E1. Code inside a string                  | Leave it                                              | Proposal, not decided |
-| E2. Long output                           | One line for each file with the changed lines         | **Decided**           |
-| E3 to E5. Silent mistakes                 | The same line shows a wrong place or a missing change | **Decided**           |
-| E6. `replace` before `edit` finds nothing | `src/a.ts: nothing changed`                           | Proposal, not decided |
-| E3 to E6. Our checks around `replace`     | Remove them                                           | Proposal, not decided |
-| E7. Special spaces                        | Leave it                                              | Proposal, not decided |
-| E8. A new file is refused                 | Repair the bug                                        | Proposal, not decided |
-| E9. Commands that change files            | Leave it                                              | Proposal, not decided |
+| Problem                                   | Answer                                                | State       |
+| ----------------------------------------- | ----------------------------------------------------- | ----------- |
+| E1. Code inside a string                  | Leave it                                              | **Decided** |
+| E2. Long output                           | One line for each file with the changed lines         | **Decided** |
+| E3 to E5. Silent mistakes                 | The same line shows a wrong place or a missing change | **Decided** |
+| E6. `replace` before `edit` finds nothing | `src/a.ts: nothing changed`                           | **Decided** |
+| E3 to E6. Our checks around `replace`     | Remove them                                           | **Decided** |
+| E7. Special spaces                        | Leave it                                              | **Decided** |
+| E8. A new file is refused                 | Repair the bug                                        | **Decided** |
+| E9. Commands that change files            | Leave it                                              | **Decided** |
 
 - One old bug refuses a new file by mistake (E8).
 
@@ -52,7 +52,7 @@ The question of the user: does an agent need the changed text after an edit, or 
 | 1. Our `edit`, as now                                                | The changed parts of the files | 36 of 39 | $0.41             |
 | 2. Our `edit`                                                        | `src/a.ts: saved, +1 -1`       | 37 of 39 | $0.42             |
 | 3. Our `edit`                                                        | Empty                          | 37 of 39 | $0.39             |
-| 4. Our `edit` without the checks in `replace` (**proposal**)         | `src/a.ts: saved, +1 -1`       | 37 of 39 | $0.34             |
+| 4. Our `edit` without the checks in `replace` (**decided**)          | `src/a.ts: saved, +1 -1`       | 37 of 39 | $0.34             |
 | 5. Pi without our extension: its own `bash`, `read`, `edit`, `write` | The own answer of Pi           | 37 of 39 | $0.22             |
 
 - The form of the output does not change the result. The differences between the first four rows are noise.
@@ -76,7 +76,7 @@ The question of the user: does an agent need the changed text after an edit, or 
 - Six ordinary tasks with the line numbers: 18 of 18 correct.
 - The lines must come from the text before this edit and not from the last commit. Our first prototype compared with the commit, and after a second edit it showed the lines of both.
 
-**What the agent gets.** The line for a saved edit is **decided (2026-12-28)**. The other rows are proposals.
+**What the agent gets.** **Decided (2026-12-28).**
 
 | Moment                       | What the agent gets                                                                               |
 | ---------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -87,7 +87,7 @@ The question of the user: does an agent need the changed text after an edit, or 
 
 The person still sees the diff.
 
-Today we also put our own check around each `replace` in the script. The agent that wrote the prototype added it on 2026-12-27 without an answer of the user to the question W1. Proposal: remove it, because it changes how standard JavaScript works. Without it the result was the same: 37 of 39. In the benchmark, the check for a text that occurs several times never fired.
+Today we also put our own check around each `replace` in the script. The agent that wrote the prototype added it on 2026-12-27 without an answer of the user to the question W1. **Decided (2026-12-28):** we remove it, because it changes how standard JavaScript works. Without it the result was the same: 37 of 39. In the benchmark, the check for a text that occurs several times never fired.
 
 The cost: `replace` with a text that occurs several times changes the first place without a message, as in all JavaScript.
 
@@ -101,7 +101,7 @@ await write("src/new.ts", code); // src/new.ts saved, +40
 
 Why: today `edit` also creates files. We ran `edit("src/typo.txt", (text) => text.replace("a", "b"))` with a path that does not exist. It created an empty file and said "saved".
 
-Proposal, not decided:
+The rules, also **decided (2026-12-28)**:
 
 - `write` creates missing folders and gives the same short answer as `edit`.
 - `write` can replace an existing file. It refuses if the file changed after the agent read it. The `write` of today does this already, and it protects the work of other agents.
@@ -127,7 +127,7 @@ Three models created a file, and replaced a function, with 7 lines of difficult 
 - 15 of the 18 runs with the heredoc used it.
 - In 7 days, 2,107 of 20,098 direct calls of `write`, `replace` and `insert` had a text with a backtick together with `${` or a backslash.
 
-**Proposal, not decided:** no change. We tried a heredoc, as in Bash (`<<'EOF'`). It helps, but it is not JavaScript, and we do not add our own syntax to the language.
+**Decided (2026-12-28):** no change. We tried a heredoc, as in Bash (`<<'EOF'`). It helps, but it is not JavaScript, and we do not add our own syntax to the language.
 
 ## E2. A change of many files prints a part of each file
 
@@ -139,7 +139,7 @@ In a project with 67 files, the text after the edits was 22,000 to 51,000 charac
 
 **Decided (2026-12-28):** the answer of `edit` shows the changed lines, so the agent can see a wrong place.
 
-**Proposal, not decided:** no checks inside `replace` and `indexOf`, because they change how standard JavaScript works.
+**Decided (2026-12-28):** no checks inside `replace` and `indexOf`, because they change how standard JavaScript works.
 
 | Case                                                  | Now                     | Rejected idea                                                     |
 | ----------------------------------------------------- | ----------------------- | ----------------------------------------------------------------- |
@@ -158,13 +158,19 @@ How often:
 
 ## E7. Special spaces and quotes
 
+**Decided (2026-12-28):** no change. The agent sees `nothing changed` and looks at the file.
+
 The old tools found a text also when the file had a special space or typographic quotes. The new `edit` only says that nothing changed. Three models changed a Russian text with such characters and CRLF. Sol and DeepSeek were exact in all 5 runs. Haiku lost some of the characters in 3 of 5 runs, in 2 of them although it got a hint about the difference. With the own `edit` of Pi, it lost them in 2 of 2 runs.
 
 ## E8. A new file is refused by mistake
 
+**Decided (2026-12-28):** we repair this bug in step 3 of the [plan](plan.md). A file is recognized by its path and its inode.
+
 `edit(path, () => text)` can answer "The file changed after you read it" for a file that nobody read. Linux gives the inode of a replaced file to the next new file, and our memory of read files uses the inode as a key. Reproduced with 40 new files: the one with the old inode was refused, another one was saved. `write` in `develop` uses the same check.
 
 ## E9. Commands that change files
+
+**Decided (2026-12-28):** no change.
 
 `sed`, `python` and `ast-grep -U` change files without a format, without new problems and without a list of changes. This is the same today. In 24 tasks with the new tools, no run changed a file in this way.
 

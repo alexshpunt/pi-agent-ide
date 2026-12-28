@@ -72,8 +72,9 @@ Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/
 - One interface, `registerSource`, replaces the three interfaces for other extensions, see [Integrations](integrations.md#what-an-address-needs).
 - `?query=` in an address gives the complete texts that the source selected, and too many results throw, see [Integrations](integrations.md#search-in-services). Each line starts with its address. Linear and GitHub get this in step 4.
 - No guide comes by itself. The description of `read` lists the addresses, an address without a target gives a short help, and errors show the correct form, see [Integrations](integrations.md#help-in-place-of-guides).
-- **Decided** on 2026-12-28: after an edit, the agent gets one line for each file with the changed lines and the counts, such as `src/a.ts:12 saved, +1 -1`. Proposal, not decided: only new errors after it, no hints, no message about a server that did not start, and no checks around `replace`, see [Risks of edit](edit-risks.md#what-an-agent-needs-after-an-edit).
-- **Decided** on 2026-12-28: `write(path, text)` stays as a function in Codemode. Proposal, not decided: `edit` with a path that does not exist is an error, see [A separate write](edit-risks.md#a-separate-write).
+- **Decided** on 2026-12-28: after an edit, the agent gets one line for each file with the changed lines and the counts, such as `src/a.ts:12 saved, +1 -1`. If nothing changed, the line is `src/a.ts: nothing changed`. After it come only new errors: no hints, and no message about a server that did not start. The checks around `replace` go, see [Risks of edit](edit-risks.md#what-an-agent-needs-after-an-edit).
+- **Decided** on 2026-12-28: `write(path, text)` stays as a function in Codemode. It creates a file or replaces all of its text. `edit` changes only files that exist, and another path is an error, see [A separate write](edit-risks.md#a-separate-write).
+- The bug that refuses a new file by mistake is repaired, see [E8](edit-risks.md#e8-a-new-file-is-refused-by-mistake).
 - In a loop over files, "nothing changed" is a note and not a failure.
 - A file that the same script edits and then deletes is not a failure. Today the script ends with `POST_EDIT_FAILED`, because the check after the edit does not find the file. We saw this over SSH on 2026-12-28.
 
