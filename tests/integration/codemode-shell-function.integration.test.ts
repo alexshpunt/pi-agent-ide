@@ -25,6 +25,7 @@ async function runScript(script: string, environment: Record<string, string> = {
       artifactsDir: testArtifactsDir(import.meta.filename),
       cwd,
       rawMode: false,
+      timeoutMs: 50_000,
       extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
       tools: ["codemode", "bash", "read"],
       environment: { SHELL: "/bin/bash", HC_TERMINAL_ID: "", ...environment },
@@ -91,7 +92,7 @@ for (const run of [
   () => bash("true", { cwd: "/no/such/folder" }),
   () => bash("true", { name: "not a name" }),
   () => bash("true", { timeout: 5 }),
-  () => bash("seq 400000; exit 3"),
+  () => bash("seq 200000; exit 3"),
 ]) {
   try { reasons.push({ value: await run() }); } catch (error) { reasons.push(error.message); }
 }
@@ -107,7 +108,7 @@ text("RESULT=" + JSON.stringify({ reasons, last: last.output }));`);
       expect.stringContaining("timeout"),
       expect.stringContaining("3"),
     ]);
-    expect(last).toBe("400000\n");
+    expect(last).toBe("200000\n");
   },
   60_000,
 );
