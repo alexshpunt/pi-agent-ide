@@ -205,6 +205,8 @@ Search inside a returned Read, Search or edit result to narrow it before editing
 
 ## Editing
 
+In Codemode scripts, `edit(path, text => newText)` changes a file with a JavaScript function, and `write(path, text)` creates a file or replaces all of its text. `edit([a, b], ([a, b]) => [newA, newB])` changes several files together or not at all. The agent gets one line for each file, such as `src/a.ts:12 saved, +1 -1`. The rest of this section describes the older editing tools.
+
 Pi's built-in `edit` tool identifies a replacement with `oldText` and `newText`. Pi Agent IDE uses explicit mutation operations that can target snapshot, search, structural, and other registered anchors.
 
 The text editor currently provides these mutation tools:

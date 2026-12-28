@@ -162,11 +162,10 @@ test("real Pi receives immediate findings during edits while empty and stale rep
       .split("\n")
       .map((line) => JSON.parse(line) as { type: string; customType?: string; display?: boolean })
       .filter((entry) => entry.type === "custom_message" && entry.customType === "ide-diagnostics");
-    // Buffered findings share one delivery; pending, unavailable, repeated and cleared reports stay silent.
-    expect(notifications).toHaveLength(1);
-    expect(notifications.every((entry) => entry.display === false)).toBe(true);
+    // A warning goes only to the chat of the user.
+    expect(notifications).toEqual([]);
     const lastMessages = result.providerRequests.at(-1)?.messages as { role: string }[];
-    expect(lastMessages.filter((message) => message.role === "user")).toHaveLength(2);
+    expect(lastMessages.filter((message) => message.role === "user")).toHaveLength(1);
     const summaries = captured.session
       .trim()
       .split("\n")

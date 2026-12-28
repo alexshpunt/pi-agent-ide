@@ -24,7 +24,7 @@ const errors = await read("big.log", {
 - `read(source, { filter, map })` goes through the elements of the source and returns an array. `filter` selects elements and `map` makes the result from each selected element. Both are optional.
 - For a text file, the value is the exact text that `edit` gives to its function. `text(change(await read(path)))` therefore previews what `edit(path, change)` writes.
 - Reading shows nothing by itself. Only what the script returns or passes to `text()` or `image()` enters the context of the model.
-- A source that does not exist is an error, see [Errors](#errors). `edit` gives an empty text there, because that is how a file is created. For `read`, an empty text would hide a wrong path.
+- A source that does not exist is an error, see [Errors](#errors). The same holds for `edit`. Only `write` creates a file.
 - The value is complete. If it cannot be, `read` fails and says why. It never shortens the data silently.
 
 **Decided** on 2026-12-27: `read(path)` returns the whole text. It has no `offset` and no `limit`. A part of a file is ordinary JavaScript.
@@ -166,4 +166,4 @@ The PDF tasks took 3 to 17 seconds with the commands and 7 to 30 seconds without
 1. **Pictures.** The picture of a terminal (126 calls in 7 days) comes from a command of `tmux`, see [Terminals](terminals.md). For browser pages (141 calls) we propose a command, see [Browser](browser.md). Windows of other programs stay with the computer use extension.
 2. **`budget` of a `herdr:` timeline** (66 calls). Find out whether it only cuts the text or selects the important parts. `slice` replaces only a cut.
 
-**Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`. Memory keeps its address `memory://` (**Decided** on 2026-12-28).
+**Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub keep their addresses for text, and their actions are commands for `bash`. Memory keeps its address `memory://` (**Decided** on 2026-12-28).

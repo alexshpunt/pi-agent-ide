@@ -97,7 +97,14 @@ export function parseTmuxCommand(command: string): TmuxCommand {
       const { values, positionals } = options(name, rest, { ...target, ...limit });
       if (positionals.length !== 1) throw usage(name, "It needs the number of seconds.");
       const silenceMs = seconds(name, positionals[0]);
-      return { name, ...at(values.t), silenceMs, limitMs: limitMs(name, values.T) };
+      const limitTime = limitMs(name, values.T);
+      // Models that know sleep() of a language write milliseconds here.
+      if (silenceMs >= limitTime)
+        throw usage(
+          name,
+          `${silenceMs / 1_000} seconds of silence cannot fit into the limit of ${limitTime / 1_000} seconds. The time is in seconds, not in milliseconds. -T sets a longer limit.`,
+        );
+      return { name, ...at(values.t), silenceMs, limitMs: limitTime };
     }
     case "wait-for-exit": {
       const { values, positionals } = options(name, rest, { ...target, ...limit });

@@ -21,8 +21,8 @@ export interface IdeDiagnosticReport {
   readonly diagnostics: readonly Diagnostic[];
   readonly reason?: string;
   /**
-   * An unavailable check for a passing reason, such as no free language server: the agent hears
-   * the reason after its edit, and the next read checks again.
+   * An unavailable check for a passing reason, such as no free language server: the next read
+   * checks again.
    */
   readonly transient?: boolean;
 }

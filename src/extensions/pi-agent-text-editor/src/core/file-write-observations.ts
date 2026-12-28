@@ -266,8 +266,9 @@ export class FileWriteObservations {
     );
   }
 
-  matches(keys: readonly string[], digest: string | undefined): boolean {
-    return keys.every((key) => !this.#digests.has(key) || this.#digests.get(key) === digest);
+  /** The first key is the path. Linux gives the inode of a replaced file to the next new file. */
+  matches([path = ""]: readonly string[], digest: string | undefined): boolean {
+    return !this.#digests.has(path) || this.#digests.get(path) === digest;
   }
 
   async presented(content: readonly { type: string }[], cwd: string): Promise<void> {

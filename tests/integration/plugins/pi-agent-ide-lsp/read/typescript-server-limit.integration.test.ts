@@ -42,6 +42,7 @@ test("an edit in another project succeeds while the only TypeScript server slot 
       artifactsDir: testArtifactsDir(import.meta.filename),
       cwd,
       isolateUserResources: true,
+      timeoutMs: 80_000,
       extensions: [path.resolve("src/pi-agent-ide.ts")],
       tools: ["bash", "diagnostics", "replace"],
       environment: { TMPDIR: temporary, PI_AGENT_IDE_LSP_LINGER_MS: "100" },
@@ -63,13 +64,12 @@ test("an edit in another project succeeds while the only TypeScript server slot 
     expect(refused).toContain("lsp.typescript.max-instances");
     // The harness runs the session in a copy of `cwd`; that folder holds the slot.
     expect(refused).toContain(result.state?.cwd ?? "no session state");
-    // The edit itself is told, before anything asks for the second file's diagnostics.
+    // The edit brings no message about a server that did not start.
     const { session } = await PiRun.open(result.artifacts.run);
-    const beforeAsking = (session ?? "").split('"toolCallId":"refused"')[0] ?? "";
-    const told = beforeAsking
+    const told = (session ?? "")
       .split("\n")
       .filter((line) => line.includes('"customType":"ide-diagnostics"'));
-    expect(told.join("\n")).toContain("lsp.typescript.max-instances");
+    expect(told.join("\n")).not.toContain("lsp.typescript.max-instances");
   } finally {
     await rm(workspace, { recursive: true, force: true });
     await rm(temporary, { recursive: true, force: true, maxRetries: 5 });

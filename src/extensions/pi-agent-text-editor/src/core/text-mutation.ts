@@ -1703,7 +1703,9 @@ export async function executeTextMutationPipeline<TParameters extends TSchema>(
                     new Error("A planned file changed before the semantic edit wrote it."),
                     { code: SOURCE_CHANGED },
                   );
-                return [file.source, { changes, action: "edited" as const }] as const;
+                const action =
+                  file.mayBeMissing === true ? ("created" as const) : ("edited" as const);
+                return [file.source, { changes, action }] as const;
               }),
             );
             return Promise.resolve({

@@ -2100,7 +2100,7 @@ interface FinalizeTextResourceRequest<Result> {
 async function readSavedText(
   resource: Resource,
   context: ResourceResolverContext,
-): Promise<string> {
+): Promise<string | undefined> {
   try {
     const content = await requiredValue(resource.read)(
       context.signal === undefined ? {} : { signal: context.signal },
@@ -2109,6 +2109,7 @@ async function readSavedText(
       return content[0].text;
     throw new ResourceError("INVALID_RESOURCE_READBACK", resource.source, "applied");
   } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
     if (error instanceof ResourceError) {
       if (error.effect === "applied") throw error;
       throw new ResourceError(error.code, resource.source, "applied", { cause: error });
@@ -2120,10 +2121,13 @@ async function finalizeTextResource<Result>(
   request: FinalizeTextResourceRequest<Result>,
 ): Promise<Exclude<TextResourceEditOutcome<Result>, { readonly kind: "failed" }>> {
   const skipPostEdit = request.resource.skipPostEdit === true;
-  const savedText =
+  const currentText =
     !skipPostEdit && request.resource.read
       ? await readSavedText(request.resource, request.context)
       : request.requestedText;
+  // A later command can remove the file. The edit was saved, and there is nothing to format.
+  const removed = currentText === undefined;
+  const savedText = currentText ?? request.savedText ?? request.requestedText;
   // Another process wrote the file after this edit and before its deferred post-processing.
   // The edit is saved and that writer saw it; formatting the newer text is not this edit's job.
   const overwritten =
@@ -2171,6 +2175,7 @@ async function finalizeTextResource<Result>(
   for (const registration of skipPostEdit ||
   deferred ||
   overwritten ||
+  removed ||
   request.context.signal?.aborted
     ? []
     : request.postEditHandlers) {
@@ -2212,7 +2217,7 @@ async function finalizeTextResource<Result>(
     });
   const finalText =
     !skipPostEdit && !deferred && request.resource.read
-      ? await readSavedText(request.resource, request.context)
+      ? ((await readSavedText(request.resource, request.context)) ?? savedText)
       : savedText;
 
   const finalAfter = createTextDocument(request.resource.source, finalText);

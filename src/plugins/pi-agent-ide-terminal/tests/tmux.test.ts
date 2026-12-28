@@ -85,6 +85,13 @@ describe.runIf(process.platform !== "win32")("tmux", () => {
     expect(await tmux("wait-for-silence 0.7")).toBe("step 1\nstep 2\nstep 3");
   });
 
+  test("a silence that is longer than the limit fails at once", async () => {
+    const { tmux } = terminal("sleep 30");
+
+    await expect(tmux("wait-for-silence 200")).rejects.toThrow("milliseconds");
+    await expect(tmux("wait-for-silence -T 1 1")).rejects.toThrow("-T");
+  });
+
   test("the message of the user ends a wait", async () => {
     const { tmux, controller } = terminal("echo here; sleep 30");
     const wait = tmux("wait-for-exit");

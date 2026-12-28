@@ -128,6 +128,7 @@ Each other command is an error that lists the available commands. Windows, panes
 - **The text is exact by default.** Prompts are full of special characters: as a regular expression, `[y/N]` matches one letter, and `app.py(5)` does not match itself. `-E` selects a regular expression, as in `grep`. `^` and `$` match at each line.
 - If an exact text did not appear but matches as a regular expression, the error tells the agent to add `-E`.
 - **The wait for text ends when the command ends.** If the text did not appear, the error contains the exit code and the last lines.
+- All times are in seconds. `wait-for-silence` with a time that does not fit into the limit is an error at once, because models sometimes write milliseconds.
 - `-T SECONDS` sets the limit. The default is the same as in `bash`. After the limit, the error contains the current screen.
 
 ## What stays
@@ -165,7 +166,17 @@ No script invented a session, wrote its own wait loop or used `sleep`. In the on
 
 Not tested: Delve, cdb, a Pi that runs on Windows itself, and a connection to a running program such as Unity.
 
-Limits of the test with models: one task, similar to the example in the description. Servers, full-screen programs, SSH and Windows were not tested. The additions after this test were not tested: `-E`, the two other waits, the returned output and the echo rule.
+**The real tool.** On 2026-12-28 the same three models did three tasks in a real Pi with the finished `tmux`. All 9 results were correct. Each cell shows the number of calls that the model made.
+
+| Task                                                          | Sol | Haiku | DeepSeek |
+| ------------------------------------------------------------- | --- | ----- | -------- |
+| Stop in pdb and report two variables                          | 2   | 9     | 3        |
+| Stop in `node inspect` and report a variable                  | 3   | 10    | 8        |
+| Start a server, wait for it, request a page, stop it with C-c | 3   | 2     | 2        |
+
+The many calls for `node inspect` have two causes. The models ran at the same time and used the same debugger port, which is a fault of the test. The first attempt also gave the debugger a prepared input, and `node inspect` does not end when its input ends. DeepSeek wrote the time for `wait-for-silence` in milliseconds. This is an error now.
+
+Limits of the tests with models: full-screen programs, SSH and Windows were not tested. Each task ran once for each model.
 
 ## Open questions
 

@@ -83,7 +83,9 @@ We checked this on 2026-12-28 with a prototype of about 60 lines for the descrip
 | Write to Linear with an old version of the text | Refused by `linear-axi`, nothing saved     |
 | Write the same text to Linear                   | 1.8 seconds, the text is the same after it |
 
-Today `integrations/linear/src` and `integrations/github/src` have about 27,000 lines. Most of this code can go. The notices, such as the end of CI, stay.
+The own code for Linear and GitHub had about 27,000 lines. The integration for GitHub is already gone (LPT-3278), and `gh-axi` replaces its actions.
+
+**Confirmed** on 2026-12-28: the address `github:` comes back for text. It is a small new source that calls `gh`, and not the old integration. Most of the code for Linear can go. The notices, such as the end of CI, stay.
 
 Open for the implementation:
 

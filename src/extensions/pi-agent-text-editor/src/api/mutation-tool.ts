@@ -21,7 +21,7 @@ export interface TextMutationChange extends TextChange {
 
 export interface TextMutationEdit {
   readonly changes: readonly TextMutationChange[];
-  readonly action: "edited" | "overwritten";
+  readonly action: "created" | "edited" | "overwritten";
   /** Notices from the selectors that produced this edit. */
   readonly selectorStatuses?: readonly MutationDiffStatus[];
   /** Indices of changes that produce live output targets; omit to select all, or use [] for removals. */

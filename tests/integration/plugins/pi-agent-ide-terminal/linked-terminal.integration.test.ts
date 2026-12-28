@@ -111,9 +111,10 @@ test.runIf(process.platform !== "win32").each(layouts)(
         (entry) => entry.type === "custom" && entry.customType === "terminal-completion-display",
       );
       expect(displays).toHaveLength(2);
-      expect(displays.map((entry) => entry.data?.parentToolCallId)).toEqual([
-        "outer-launch",
+      // The two commands end at the same time, in any order.
+      expect(displays.map((entry) => entry.data?.parentToolCallId).toSorted()).toEqual([
         "direct-launch",
+        "outer-launch",
       ]);
       for (const entry of displays) {
         const snapshot = entry.data?.sessions[0];

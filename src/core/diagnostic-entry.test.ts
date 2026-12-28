@@ -38,34 +38,38 @@ test("one buffered delivery keeps separate tool owners and leaves unowned findin
   expect(groups[2]).not.toHaveProperty("parentToolCallId");
 });
 
-test("a finding wakes an idle agent; a failed check alone waits for the next turn", async () => {
+test("new errors wake the agent, and other findings go only to the chat", async () => {
   const { sendDiagnostics } = await import("./diagnostic-entry.ts");
-  const file = (filePath: string, status: "ready" | "unavailable") => ({
+  const file = (filePath: string, text: string) => ({
     filePath,
-    text: filePath,
+    text,
     results: [
       {
         source: "checker",
-        status,
-        diagnostics:
-          status === "ready"
-            ? [{ line: 1, column: 1, severity: "error" as const, code: "fixture", message: "x" }]
-            : [],
+        status: "ready" as const,
+        diagnostics: [
+          { line: 1, column: 1, severity: "warning" as const, code: "fixture", message: "x" },
+        ],
       },
     ],
   });
   const sent = (...files: Parameters<typeof sendDiagnostics>[1]) => {
-    const calls: unknown[] = [];
+    const messages: unknown[] = [];
+    let entries = 0;
     sendDiagnostics(
-      { sendMessage: (_message, options) => calls.push(options), appendEntry: () => {} },
+      {
+        sendMessage: (message, options) => messages.push([message.content, options]),
+        appendEntry: () => entries++,
+      },
       files,
     );
-    return calls;
+    return { messages, entries };
   };
-  // Without the key, Pi steers the message into a running turn and starts none when idle.
-  expect(sent(file("refused.ts", "unavailable"))).toStrictEqual([{ deliverAs: "steer" }]);
-  expect(sent(file("refused.ts", "unavailable"), file("bad.ts", "ready"))).toStrictEqual([
-    { triggerTurn: true, deliverAs: "steer" },
+  expect(sent(file("untidy.ts", ""))).toEqual({ messages: [], entries: 1 });
+  const { messages, entries } = sent(file("untidy.ts", ""), file("bad.ts", "bad.ts:1 broken"));
+  expect(entries).toBe(1);
+  expect(messages).toEqual([
+    [expect.stringMatching(/\nbad\.ts:1 broken$/u), { triggerTurn: true, deliverAs: "steer" }],
   ]);
 });
 
