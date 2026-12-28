@@ -1,4 +1,4 @@
-import { addressLines } from "#agent-data/address-lines.ts";
+import { addressLines } from "pi-agent-ide/api/address-lines";
 import { AgentDataError } from "#agent-data/errors.ts";
 import type {
   NewTask,
@@ -244,12 +244,7 @@ export class TaskCards {
     return page.tasks
       .flatMap((task) =>
         (["title", "description"] as const).map((field) =>
-          addressLines(
-            `${issueSource(task.id)}/${field}`,
-            field === "description" && task.descriptionCut
-              ? `${task.description}… (cut, read ${issueSource(task.id)}/description)`
-              : task[field],
-          ),
+          addressLines(`${issueSource(task.id)}/${field}`, task[field]),
         ),
       )
       .join("");

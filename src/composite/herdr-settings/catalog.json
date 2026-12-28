@@ -326,6 +326,13 @@
       "defaultEnabled": true
     },
     {
+      "id": "ide.linear",
+      "name": "Linear texts",
+      "description": "Read, search and edit issues, comments and documents at linear: addresses with linear-axi.",
+      "dependencies": ["read.core", "editor.core"],
+      "defaultEnabled": true
+    },
+    {
       "id": "read.web",
       "name": "Web sources",
       "description": "Read remote sources over HTTP and HTTPS.",
@@ -506,6 +513,7 @@
         "read.filesystem.image",
         "read.filesystem.pdf",
         "ide.github",
+        "ide.linear",
         "read.web",
         "read.web.html",
         "read.web.image",

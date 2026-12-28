@@ -13,18 +13,18 @@ import {
   type TaskUpdate,
 } from "#agent-data/providers.ts";
 
-/** What one backend operation of pi-agent-linear answered; `data` is its parsed JSON. */
+/** What one operation of `linear-axi` answered; `data` is its parsed JSON. */
 export interface LinearReceipt {
   readonly effect: AgentDataEffect;
   readonly data?: unknown;
-  /** A pi-agent-linear failure code such as `LINEAR_NOT_FOUND`. */
+  /** A failure code such as `LINEAR_NOT_FOUND`. */
   readonly error?: string;
 }
 
 /**
- * The narrow port to pi-agent-linear: its closed catalog of backend operations (`get_issue`,
- * `list_issues`, `save_issue`, `list_comments`, `save_comment`). The provider owns no API code of
- * its own.
+ * The narrow port to `linear-axi`: its operations (`get_issue`, `save_issue`, `list_comments`,
+ * `save_comment`, `get_project`), and a list of issues with their complete descriptions, which
+ * these operations cut.
  */
 export interface LinearOperations {
   invoke(
@@ -32,6 +32,22 @@ export interface LinearOperations {
     input: Readonly<Record<string, unknown>>,
     signal?: AbortSignal,
   ): Promise<LinearReceipt>;
+  /** Answers with `issues`, `hasNextPage` and `cursor`, newest first. */
+  issues(
+    filter: LinearIssueFilter,
+    page: { readonly limit: number; readonly cursor?: string },
+    signal?: AbortSignal,
+  ): Promise<LinearReceipt>;
+}
+
+export interface LinearIssueFilter {
+  readonly team: string;
+  readonly project?: string;
+  readonly status?: string;
+  readonly label?: string;
+  readonly assignee?: string;
+  /** Each of these words must be in the title or in the description. */
+  readonly query?: string;
 }
 
 export interface LinearTaskOptions {
@@ -45,17 +61,6 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 250;
 const MAX_LABELS = 50;
 const COMMENT_PAGES = 20;
-const FIELDS = [
-  "id",
-  "title",
-  "description",
-  "status",
-  "labels",
-  "assignee",
-  "createdAt",
-  "updatedAt",
-  "url",
-];
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -80,9 +85,6 @@ function labelsOf(value: readonly string[] | undefined): string[] {
   for (const label of labels) checkOneLine("A label", label, 100);
   return [...new Set(labels)];
 }
-
-/** Linear's lists end a long description with this note after 500 characters. */
-const CUT_NOTE = /… \(truncated, use `get_issue` for full description\)$/u;
 
 function toTask(value: unknown): Task {
   const issue = object(value);
@@ -110,8 +112,7 @@ function toTask(value: unknown): Task {
     title: issue.title,
     status: issue.status,
     ...(statusType !== undefined && isStatusType(statusType) ? { statusType } : {}),
-    description: description.replace(CUT_NOTE, ""),
-    ...(CUT_NOTE.test(description) ? { descriptionCut: true as const } : {}),
+    description,
     labels,
     ...(typeof issue.assignee === "string" && issue.assignee ? { assignee: issue.assignee } : {}),
     createdAt: issue.createdAt,
@@ -140,14 +141,13 @@ function toComment(value: unknown): TaskComment {
 }
 
 /**
- * Tasks as Linear issues, through pi-agent-linear's operation backend. The task identifier is the
+ * Tasks as Linear issues, through the program `linear-axi`. The task identifier is the
  * issue identifier (`LPT-12`). Differences from a local provider:
  *
  * - Linear assigns identifiers, so `create` needs the team from the config.
  * - `version` is the issue's update time in milliseconds. Linear has no atomic compare-and-swap:
  *   `expectedVersion` is checked against a read just before the save.
  * - A comment is posted as the connection's Linear user; its `author` argument is ignored.
- * - `query` searches Linear's own issue search (title and description).
  */
 export class LinearTaskProvider implements TaskProvider {
   private readonly operations: LinearOperations;
@@ -166,13 +166,16 @@ export class LinearTaskProvider implements TaskProvider {
     input: Record<string, unknown>,
     subject?: string,
   ): Promise<unknown> {
-    const receipt = await this.operations.invoke(operation, input);
+    return this.dataOf(operation, await this.operations.invoke(operation, input), subject);
+  }
+
+  private dataOf(operation: string, receipt: LinearReceipt, subject?: string): unknown {
     if (receipt.effect === "applied" && !receipt.error) return receipt.data;
     const code = receipt.error ?? "";
     if (
       subject !== undefined &&
       receipt.effect === "not-applied" &&
-      (!code || code === "LINEAR_NOT_FOUND")
+      (!code || /^LINEAR_(?:OPERATION_ISSUE_)?NOT_FOUND$/u.test(code))
     )
       throw new AgentDataError("AGENT_DATA_TASK_NOT_FOUND", `Task ${subject} does not exist.`);
     if (/AUTH|PERMISSION/u.test(code))
@@ -181,7 +184,7 @@ export class LinearTaskProvider implements TaskProvider {
         `Linear refused: ${code}.`,
         receipt.effect,
       );
-    if (/NOT_CONFIGURED|AXI_NOT_FOUND/u.test(code))
+    if (/NOT_CONFIGURED/u.test(code))
       throw new AgentDataError("AGENT_DATA_NOT_CONFIGURED", `Linear is not set up: ${code}.`);
     if (
       receipt.effect === "unknown" ||
@@ -286,18 +289,20 @@ export class LinearTaskProvider implements TaskProvider {
   async list(filter: TaskFilter = {}): Promise<TaskPage> {
     const limit = Math.min(Math.max(Math.trunc(filter.limit ?? DEFAULT_LIMIT), 1), MAX_LIMIT);
     const data = object(
-      await this.call("list_issues", {
-        team: this.team,
-        ...(this.project ? { project: this.project } : {}),
-        limit,
-        orderBy: "createdAt",
-        fields: FIELDS,
-        ...(filter.status === undefined ? {} : { state: filter.status }),
-        ...(filter.label === undefined ? {} : { label: filter.label }),
-        ...(filter.assignee === undefined ? {} : { assignee: filter.assignee }),
-        ...(filter.query?.trim() ? { query: filter.query.trim() } : {}),
-        ...(filter.cursor === undefined ? {} : { cursor: filter.cursor }),
-      }),
+      this.dataOf(
+        "the list of issues",
+        await this.operations.issues(
+          {
+            team: this.team,
+            ...(this.project ? { project: this.project } : {}),
+            ...(filter.status === undefined ? {} : { status: filter.status }),
+            ...(filter.label === undefined ? {} : { label: filter.label }),
+            ...(filter.assignee === undefined ? {} : { assignee: filter.assignee }),
+            ...(filter.query === undefined ? {} : { query: filter.query }),
+          },
+          { limit, ...(filter.cursor === undefined ? {} : { cursor: filter.cursor }) },
+        ),
+      ),
     );
     if (!data || !Array.isArray(data.issues)) throw malformed();
     const tasks = data.issues.map(toTask);

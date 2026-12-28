@@ -19,6 +19,7 @@ const builtinRows: Readonly<Record<string, string>> = {
   "read.filesystem.pdf": "M04",
   "read.filesystem.text": "M02 M04",
   "ide.github": "M23",
+  "ide.linear": "M23",
   "read.web": "M23",
   "read.web.html": "M23",
   "read.web.image": "M23",

@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { SourceError, type SourceContext, type TextSource } from "#src/api/source.ts";
+import { addressLines, SourceError, type SourceContext, type TextSource } from "#src/api/source.ts";
 import { parseGitHubAddress, type GitHubText, type Repository } from "./address.ts";
 import { GhError, runGh, type RunGh } from "./gh.ts";
 
@@ -154,13 +154,7 @@ export function createGitHubSource(gh: RunGh = runGh): TextSource {
       pages = Math.ceil(found.total / PAGE);
       for (const { repository, number, title, body, pull } of found.items) {
         const address = `github:${repository}/${pull ? "pull" : "issues"}/${number}`;
-        lines.push(`${address}/title:1:${title}\n`);
-        if (body)
-          for (const [index, line] of body
-            .replace(/\r?\n$/u, "")
-            .split(/\r?\n/u)
-            .entries())
-            lines.push(`${address}:${index + 1}:${line}\n`);
+        lines.push(addressLines(`${address}/title`, title), addressLines(address, body ?? ""));
       }
     }
     return lines.join("");

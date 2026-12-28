@@ -74,7 +74,7 @@ This step has three pull requests: the answers of `edit` and `write` (done), `re
 - All tools throw. No tool returns `null` in place of an error.
 - `edit` changes the text of an address, such as `task://`. An address that cannot be written gives a short error.
 - One interface, `registerSource`, replaces the three interfaces for other extensions, see [Integrations](integrations.md#what-an-address-needs). It has no user yet, so we build it in step 4 with its first source, `github:`. `task://` and `memory://` move to it in step 5.
-- `?query=` in an address gives the complete texts that the source selected, and too many results throw, see [Integrations](integrations.md#search-in-services). Each line starts with its address. `task://` and `memory://` have it. Linear and GitHub get it in step 4.
+- `?query=` in an address gives the complete texts that the source selected, and too many results throw, see [Integrations](integrations.md#search-in-services). Each line starts with its address. `task://`, `memory://`, `github:` and `linear:` have it.
 - No guide comes by itself. The description of `read` lists the addresses, an address without a target gives a short help, and errors show the correct form, see [Integrations](integrations.md#help-in-place-of-guides).
 - **Decided** on 2026-12-28: after an edit, the agent gets one line for each file with the changed lines and the counts, such as `src/a.ts:12 saved, +1 -1`. If nothing changed, the line is `src/a.ts: nothing changed`. After it come only new errors: no hints, and no message about a server that did not start. The checks around `replace` go, see [Risks of edit](edit-risks.md#what-an-agent-needs-after-an-edit).
 - **Decided** on 2026-12-28: `write(path, text)` stays as a function in Codemode. It creates a file or replaces all of its text. `edit` changes only files that exist, and another path is an error, see [A separate write](edit-risks.md#a-separate-write).
@@ -89,7 +89,7 @@ Result for the addresses on 2026-12-28: done. A script reads, edits and creates 
 ### 4. Services as commands
 
 - Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use. Their addresses stay for text and call these programs, see [Integrations](integrations.md#text-of-services). The own API clients, logins and tools go away. The old integration for GitHub is removed already, so `github:` is a small new source (**Confirmed** on 2026-12-28).
-- State on 2026-12-28: `registerSource` and `github:` are done. Next is `linear:`.
+- State on 2026-12-28: `registerSource`, `github:` and `linear:` are done, and the package `pi-agent-linear` is removed. Next is the command for web search.
 - Memory keeps its address. It moves to step 3 and needs an address that gives all records, see [Integrations](integrations.md#memory).
 - `herdr:`, `replicate`, `subagent`, `tame`, `park` and `restore`: we remove the complete integration, `hc` replaces it. See [Integrations](integrations.md#agents-of-herdr). A separate task adds the profiles of the user to `hc` first.
 - Web search: a new command in its own repository, see [Integrations](integrations.md#web-search).

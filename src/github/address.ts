@@ -1,4 +1,4 @@
-import { SourceError } from "#src/api/source.ts";
+import { queryOf, SourceError } from "#src/api/source.ts";
 
 export interface Repository {
   readonly owner: string;
@@ -30,12 +30,14 @@ const reviewForm = /^\/(?:pull|pulls)\/(\d+)\/reviews\/(\d+)$/u;
 export function parseGitHubAddress(address: string): GitHubAddress {
   if (address === "github:") return { kind: "help" };
   const everywhere = queryOf(address.slice("github:".length));
+  if (everywhere === "") throw emptyQuery();
   if (everywhere !== undefined) return { kind: "search", query: everywhere };
 
   const [, owner = "", repo = "", rest = ""] = repositoryForm.exec(address) ?? [];
   if (owner === "")
     throw new SourceError(`${address} is not an address of GitHub. ${FORMS}`, "refused");
   const query = queryOf(rest);
+  if (query === "") throw emptyQuery();
   if (query !== undefined) return { kind: "search", query: `${query} repo:${owner}/${repo}` };
 
   const root = `repos/${owner}/${repo}`;
@@ -61,15 +63,6 @@ export function parseGitHubAddress(address: string): GitHubAddress {
   throw new SourceError(`${address} is not an address of GitHub. ${FORMS}`, "refused");
 }
 
-function queryOf(rest: string): string | undefined {
-  if (!rest.startsWith("?query=")) return undefined;
-  const written = rest.slice("?query=".length);
-  let query = written;
-  try {
-    query = decodeURIComponent(written);
-  } catch {
-    // Ordinary text with a percent sign.
-  }
-  if (query.trim() === "") throw new SourceError(`The query is empty. ${FORMS}`, "refused");
-  return query.trim();
+function emptyQuery(): SourceError {
+  return new SourceError(`The query is empty. ${FORMS}`, "refused");
 }

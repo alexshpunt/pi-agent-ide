@@ -1,4 +1,5 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { deflateSync } from "node:zlib";
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import path from "node:path";
@@ -96,7 +97,8 @@ export function checkPush(
     runChecks(paths);
   } else {
     const runner = path.join(homedir(), "dev/native-runner/scripts/route-check.mjs");
-    const encodedPaths = Buffer.from(JSON.stringify(paths)).toString("base64url");
+    // The list travels as one argument, and a system limits its size.
+    const encodedPaths = deflateSync(JSON.stringify(paths)).toString("base64url");
     const runRemote = () => {
       if (!existsSync(runner)) return "unavailable";
       const result = spawnSync(

@@ -12,6 +12,7 @@ import {
   toolCall,
 } from "pi-coding-agent-test/base";
 import { expect, test } from "vitest";
+import { queryLinear } from "pi-agent-ide/api/linear-axi";
 import { createLinearOperations } from "#agent-data/linear/operations.ts";
 import { createLocalProviders } from "#agent-data/local/index.ts";
 import { currentIde } from "./fixtures/current-ide.ts";
@@ -188,24 +189,15 @@ async function deleteProbeIssue(id: string, marker: string): Promise<void> {
   ) {
     throw new Error(`Cannot verify created issue ${id}; leaving it untouched`);
   }
-  // Named by a variable so that the Linear sources stay out of this package's typecheck.
-  const module = "pi-agent-linear/src/api-backend.ts";
-  const { createLinearApiExecutor } = (await import(module)) as {
-    createLinearApiExecutor: () => (
-      workspace: string,
-      input: Record<string, unknown>,
-      cwd: string,
-    ) => Promise<unknown>;
-  };
-  const deleted = (await createLinearApiExecutor()(
+  const parse = (data: unknown) => data as { issueDelete?: { success?: boolean } };
+  const { issueDelete } = await queryLinear(
+    parse,
+    "mutation($id: String!) { issueDelete(id: $id) { success } }",
+    { id: issue.uuid },
+    { cwd: root },
     WORKSPACE,
-    {
-      query: "mutation($id: String!) { issueDelete(id: $id) { success } }",
-      variables: { id: issue.uuid },
-    },
-    root,
-  )) as { outcome?: string; data?: { issueDelete?: { success?: boolean } } };
-  if (deleted.outcome !== "success" || deleted.data?.issueDelete?.success !== true) {
+  );
+  if (issueDelete?.success !== true) {
     throw new Error(`Deletion of ${id} was not confirmed; inspect the issue before retrying`);
   }
 }

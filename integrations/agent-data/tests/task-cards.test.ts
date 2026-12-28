@@ -240,30 +240,6 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
   });
 });
 
-it("says that a text is cut when Linear gives only its start", async () => {
-  const linear = new FakeLinear("FAKE");
-  const kit = await openKit("failing", linear);
-  try {
-    await executeWrite(kit.state, call, {
-      path: "task://new",
-      content: JSON.stringify({ title: "Long", description: "Start and end" }),
-    });
-    const invoke = linear.invoke.bind(linear);
-    linear.invoke = async (operation, input) => {
-      const receipt = await invoke(operation, input);
-      if (operation !== "list_issues") return receipt;
-      const { issues } = receipt.data as { issues: Record<string, unknown>[] };
-      const description = "Start… (truncated, use `get_issue` for full description)";
-      return { ...receipt, data: { issues: issues.map((issue) => ({ ...issue, description })) } };
-    };
-    const texts = await kit.state.cards.list(call, parseList("task://?query=long"));
-    expect(texts).toMatch(/^task:\/\/FAKE-1\/description:1:Start….*task:\/\/FAKE-1\/description/mu);
-    expect(texts).not.toContain("get_issue");
-  } finally {
-    await kit.dispose();
-  }
-});
-
 function prefixed(kit: Kit, number: number): string {
   return `${kit.prefix}-${number}`;
 }
