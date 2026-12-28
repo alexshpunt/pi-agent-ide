@@ -1,6 +1,7 @@
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 
+const REPOSITORY = "https://github.com/alexshpunt/pi-agent-ide.git";
 const API = "https://api.github.com/repos/alexshpunt/pi-agent-ide";
 const ATTEMPTS = 61;
 const INTERVAL_MS = 10_000;
@@ -77,33 +78,23 @@ export async function publishGateStatus(
   if (!response.ok) throw new Error(`Status publication failed: HTTP ${response.status}`);
 }
 
+/** The token that Git uses to push to this repository. */
+function pushToken(): string {
+  const answer = execFileSync("git", ["credential", "fill"], {
+    input: `url=${REPOSITORY}\n\n`,
+    encoding: "utf8",
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const token = /^password=(.+)$/m.exec(answer)?.[1];
+  if (!token) throw new Error(`Git has no credentials for ${REPOSITORY}`);
+  return token;
+}
+
 async function main(): Promise<void> {
   const revision = process.argv[2] ?? "";
-  const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-  const { GithubAppAuth } = (await import(
-    pathToFileURL(path.join(root, "integrations/github/src/auth.ts")).href
-  )) as {
-    GithubAppAuth: new (config: {
-      appId: number;
-      installationId: number;
-      privateKeyPath: string;
-    }) => { getToken(): Promise<{ token: string }>; clear(): void };
-  };
-  const { loadGithubConfig } = (await import(
-    pathToFileURL(path.join(root, "integrations/github/src/config.ts")).href
-  )) as {
-    loadGithubConfig(
-      cwd: string,
-    ): Promise<{ appId: number; installationId: number; privateKeyPath: string }>;
-  };
-  const auth = new GithubAppAuth(await loadGithubConfig(process.cwd()));
-  try {
-    const { token } = await auth.getToken();
-    await publishGateStatus(revision, token);
-    console.error(`pre-push: recorded pre-push-gate for ${revision}`);
-  } finally {
-    auth.clear();
-  }
+  await publishGateStatus(revision, pushToken());
+  console.error(`pre-push: recorded pre-push-gate for ${revision}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
