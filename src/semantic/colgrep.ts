@@ -13,6 +13,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
+import { ideDataFolder } from "#src/programs/data-folder.ts";
 import { delimiter, join, resolve } from "node:path";
 
 const VERSION = "1.8.5";
@@ -59,10 +60,7 @@ function localProject(cwd: string): string {
 }
 
 function managedDirectory(env: NodeJS.ProcessEnv): string {
-  const home = env.HOME || env.USERPROFILE || homedir();
-  return process.platform === "win32"
-    ? join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "pi-agent-ide", "bin")
-    : join(env.XDG_DATA_HOME || join(home, ".local", "share"), "pi-agent-ide", "bin");
+  return join(ideDataFolder(env), "bin");
 }
 
 function binaryName(): string {

@@ -12,7 +12,24 @@ export function setSemanticSearchDirectory(directory: string | undefined): void 
   semanticSearchDirectory = directory;
 }
 
-/** `environment` with the `rg` and `ast-grep` of this package in front of all others. */
+export interface InstalledProgramFolders {
+  /** For programs that the machine only offers to install. */
+  readonly first: readonly string[];
+  /** For programs that the machine can get later. Its own programs then have priority. */
+  readonly last: readonly string[];
+}
+
+let installedPrograms: InstalledProgramFolders = { first: [], last: [] };
+
+/** The folders of the programs that the IDE installs. They do not need to exist yet. */
+export function setInstalledProgramFolders(folders: InstalledProgramFolders): void {
+  installedPrograms = folders;
+}
+
+/**
+ * `environment` with the `rg` and `ast-grep` of this package in front of all others, and with the
+ * programs that the IDE installed.
+ */
 export function withSearchPrograms(environment: Record<string, string>): Record<string, string> {
   const programs = [bundledRipgrepPath(), bundledAstGrepPath()].filter(
     (program): program is string => program !== undefined,
@@ -29,7 +46,9 @@ export function withSearchPrograms(environment: Record<string, string>): Record<
     directories.push(semanticSearchDirectory);
   return {
     ...environment,
-    [name]: [...directories, inherited].filter(Boolean).join(path.delimiter),
+    [name]: [...directories, ...installedPrograms.first, inherited, ...installedPrograms.last]
+      .filter(Boolean)
+      .join(path.delimiter),
   };
 }
 

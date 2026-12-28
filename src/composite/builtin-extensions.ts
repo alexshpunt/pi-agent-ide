@@ -67,6 +67,7 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     ["editor.core"],
   ),
   builtin("editor.core", () => import("#src/extensions/pi-agent-text-editor/index.ts")),
+  builtin("ide.programs", () => import("#src/programs/index.ts")),
   builtin("search.semantic", () => import("#src/semantic/index.ts")),
   builtin("ide.formatter", () => import("#src/backend/formatter-registration.ts"), ["ide.core"]),
   builtin("ide.lint", () => import("#src/backend/lint-registration.ts"), ["ide.core"]),
