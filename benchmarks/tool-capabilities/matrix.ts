@@ -409,29 +409,19 @@ const groups: [string[], string[]][] = [
   ],
   [
     [
-      // Fresh-session follow-up operations exercise metadata activated by the first Bash call.
-      // Schema publication and delayed-card ownership have deterministic integration coverage.
-      // The shell Read verifies the final marker; deterministic tests cover exit-drain timing.
-      // External Herdr input and user stops need an independent observer; focused Core and bridge
-      // tests cover their structured completion facts, not the paid shell-roundtrip routes.
+      // The integration tests check the waits, the echo of typed text and the messages after an end.
       "shell.execute",
-      "shell.read",
-      "shell.search",
-      "shell.input",
-      "compose.shell-first-use-input",
-      "compose.shell-input-read",
-      "compose.shell-keys-read",
-      "shell.keys",
-      "compose.shell-reference-after-input",
-      "shell.file-authority-refusal",
-      "shell.delete",
+      "shell.name",
+      "tmux.wait-for-text",
+      "tmux.send-keys",
+      "tmux.wait-for-exit",
+      "tmux.capture-pane",
+      "tmux.list-sessions",
+      "tmux.kill-session",
+      "tmux.unknown-command",
     ],
-    ["shell-roundtrip"],
+    ["shell-session"],
   ],
-  // Real-Pi regression coverage also checks completed local/SSH shells without ignored-view metadata.
-  [["shell.image", "shell.sequence"], ["shell-screen"]],
-  // The process list sent after compaction has deterministic registry and live checks.
-  [["shell.name", "shell.list", "shell.search-all", "shell.rename"], ["shell-catalog"]],
   // A non-zero exit is a value, so the Codemode result lists no failure.
   [["shell.script-value", "shell.stdin"], ["shell-script-value"]],
   [

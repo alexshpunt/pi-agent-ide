@@ -428,13 +428,11 @@ function reuses(
           ...output.matchAll(
             kind === "breakpoint"
               ? /debug:[a-z0-9-]+\/breakpoint\/[a-z0-9-]+/gi
-              : kind === "shell"
-                ? /shell:[a-z0-9-]+/gi
-                : kind === "debug"
-                  ? /debug:[a-z0-9-]+/gi
-                  : kind === "change"
-                    ? /CHANGE#[A-F0-9]+/g
-                    : /(?:SEARCH|RESULT)#[A-F0-9]+(?::[a-z0-9:]+)?|[0-9A-HJKMNP-TV-Z]{7}(?=\|)|scope-(?:begin|end)-[0-9A-HJKMNP-TV-Z]{7}/g,
+              : kind === "debug"
+                ? /debug:[a-z0-9-]+/gi
+                : kind === "change"
+                  ? /CHANGE#[A-F0-9]+/g
+                  : /(?:SEARCH|RESULT)#[A-F0-9]+(?::[a-z0-9:]+)?|[0-9A-HJKMNP-TV-Z]{7}(?=\|)|scope-(?:begin|end)-[0-9A-HJKMNP-TV-Z]{7}/g,
           ),
         ].map((match) => match[0]);
   return values(value).some((raw) => {
@@ -871,7 +869,6 @@ export function validateRoute(
       const source = normalized.path;
       if (normalized.limit === undefined && typeof source === "string") {
         if (/^(?:docs:|https?:)/u.test(source)) normalized.limit = 50;
-        else if (source.startsWith("shell:")) normalized.limit = 100;
         else if (!/^[a-z][a-z0-9+.-]*:|^(?:RESULT|SEARCH)#/iu.test(source))
           normalized.limit =
             searchCallPolicy(undefined, mode === "codemode", "matches").limit ?? 50;

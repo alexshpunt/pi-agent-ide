@@ -104,9 +104,6 @@ export function renderReadCall(
       nativeReadContext(context, nativeArgs),
     );
   }
-  if (typeof arguments_.path === "string" && arguments_.path.startsWith("shell:")) {
-    return new Container();
-  }
   // A Read of several paths names them all; each gets the same window.
   const listed = Array.isArray(arguments_.path)
     ? arguments_.path.filter((source): source is string => typeof source === "string")

@@ -6,27 +6,31 @@
 
 - `edit(path, text => newText)` in Codemode scripts changes a file with a JavaScript function. A list of paths changes all its files or none, and `edit(change)` applies the `WorkspaceEdit` of a language server. If the function throws, or if a file cannot be saved, no file changes.
 - `lsp(method, params)` in Codemode scripts sends any standard request to the language server of a file, for example `textDocument/references`, `textDocument/rename` or `textDocument/codeAction`, and returns its answer. The server and the open documents are managed for you.
+- `tmux(command)` in Codemode scripts controls the sessions that `bash` and `powershell` started, with the commands of tmux: `send-keys`, `capture-pane`, `kill-session` and `list-sessions`. `wait-for-text`, `wait-for-silence` and `wait-for-exit` wait for a program without a loop or `sleep`. It needs no tmux on the machine and also works over SSH and in PowerShell.
 - `bash` and `powershell` take `stdin`, a text for the standard input of the command.
 - `rg` and `ast-grep` work in local commands without an installed copy.
 
 ### Changed
 
 - In Codemode scripts, `bash(command, options)` returns `{ output, exit_code, session }` with the complete output. A command that cannot start and an output over 1 MiB throw. Before, the script got `null` or a shortened output. The fields `truncated`, `full_output_path` and `wall_time_seconds` are gone.
+- `session` of a command is now a number, or the name that you gave. A new command can take the name of a command that ended.
 - `remote_bash` and `remote_powershell` are gone. `bash` runs on Linux and macOS machines and `powershell` on Windows machines, local or over SSH.
 - `bash` and `powershell` no longer take `cols` and `rows`.
 - The model now uses the IDE tools only from Codemode scripts, and Pi Agent IDE activates Codemode at the start of a session. The tools of other extensions stay direct. To use the IDE tools as direct calls, add `-codemode` to `defaultTools` in the Pi settings.
 - Descriptions of `write`, `replace`, `insert`, `delete`, `copy` and `move` are no longer sent to the model. Scripts can still call them.
-- The system prompt is shorter. The model is no longer told to read a guide before it uses a feature, and the terminal guide now arrives with the first background command or `shell:` resource instead of the first command.
+- The system prompt is shorter. The model is no longer told to read a guide before it uses a feature, and the terminal guide no longer arrives by itself.
 - When Pi runs in a terminal of Herdr Core without Herdr App, the Herdr tools now tell the agent to use `hc` instead of asking for Herdr App.
 
 ### Removed
 
+- The `shell:` addresses in `read`, `search`, `write`, `insert`, `delete` and `move`. Use `tmux` instead. Images and frame sequences of a terminal are gone with them.
 - `lsp_search`. Use `lsp` instead. Its answers are the plain answers of the server: they have no selection ids for edits, no overload selectors, and no notes about C and C++ references that clangd can miss. A C or C++ rename still fails when clangd cannot see all uses of the name.
 - Pi Agent IDE no longer wraps the response stream of the model provider. The wrapper stopped a direct edit call early when its line anchor was outdated. Such a call is now refused when it runs, and it still changes nothing. The module `editor.stale-anchor` is gone; settings that name it in `disabled` stay valid.
 
 ### Fixed
 
 - The output of `bash` and `powershell` no longer has a CR at the end of each line.
+- `git`, `gh` and `systemctl` no longer start a pager in commands on another machine. A long output could wait there for a key.
 - Starting a debug session no longer fails and ends the program when the program runs for more than 30 seconds before it stops. The session stays `running`, and reading it again shows the stop once the program reaches it. `continue` and the step commands no longer report an error in the same situation.
 - Reading a running debug session whose debug adapter has ended now shows it as `terminated` and says why, instead of `running`.
 

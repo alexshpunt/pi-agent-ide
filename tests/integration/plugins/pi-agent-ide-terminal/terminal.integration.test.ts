@@ -207,7 +207,7 @@ test("delivers a background completion into a new agent turn", async () => {
     artifactsDir: testArtifactsDir(import.meta.filename, path.join(root, ".agents/tmp/test-runs")),
     cwd: workspace,
     extensions: [extension],
-    tools: [tool, "read"],
+    tools: [tool, "tmux"],
     rawMode: false,
     transport: "tui",
     environment: { SHELL: windows ? "powershell.exe" : "/bin/bash" },
@@ -235,8 +235,8 @@ test("delivers a background completion into a new agent turn", async () => {
         [
           toolCall({
             id: "read-background",
-            name: "read",
-            arguments: { path: "shell:tail-worker", offset: -5 },
+            name: "tmux",
+            arguments: { command: "capture-pane -p -t tail-worker" },
           }),
         ],
         { stopReason: "toolUse" },
@@ -249,7 +249,7 @@ test("delivers a background completion into a new agent turn", async () => {
     readonly fullOutputPath: string;
   };
   expect(started).toMatchObject({ status: "running", background: true });
-  expect(getToolCallNames(result)).toEqual([tool, "read"]);
+  expect(getToolCallNames(result)).toEqual([tool, "tmux"]);
   const settled = result.traceEvents.findIndex((event) => event.type === "agent_settled");
   const completion = result.traceEvents.findIndex((event) =>
     JSON.stringify(event).includes('"customType":"terminal-completion"'),

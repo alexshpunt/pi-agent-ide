@@ -31,7 +31,7 @@ describe("terminal completion UI", () => {
       const make = (id: string, owner?: string) => ({
         ...backgroundSession(),
         id,
-        source: `shell:${id}`,
+        source: id,
         ...(owner
           ? {
               origin: {
@@ -322,7 +322,7 @@ describe("terminal completion UI", () => {
         expect(appendEntry).not.toHaveBeenCalled();
         expect(ended.completionDelivered).toBe(false);
 
-        const natural = { ...owned(), id: "natural", source: "shell:natural" };
+        const natural = { ...owned(), id: "natural", source: "natural" };
         manager.change(natural);
         manager.complete(natural);
         vi.advanceTimersByTime(120);
@@ -433,7 +433,7 @@ describe("terminal completion UI", () => {
       ui.onAgentSettled({ isIdle: () => true } as ExtensionContext);
       expect(sendMessage).toHaveBeenCalledTimes(1);
 
-      const another = { ...backgroundSession(), id: "second", source: "shell:second" };
+      const another = { ...backgroundSession(), id: "second", source: "second" };
       manager.change(another);
       vi.advanceTimersByTime(120_000);
       expect(sendMessage).toHaveBeenCalledTimes(2);
@@ -513,7 +513,8 @@ describe("terminal completion UI", () => {
 function backgroundSession(): TerminalSession {
   return {
     id: "abcdef123456",
-    source: "shell:abcdef123456",
+    number: 3,
+    source: "3",
     command: "sleep 600",
     background: true,
     cwd: "/workspace",

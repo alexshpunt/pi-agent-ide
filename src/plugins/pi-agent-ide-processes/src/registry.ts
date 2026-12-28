@@ -124,9 +124,9 @@ export class AgentIdeProcessRegistry {
     if (entries.length === 0) return undefined;
     const header = "Live processes and owned agents:";
     const footer =
-      "Read each source for its full details. Read shell: for all terminal sessions; read herdr: for agents.";
+      "tmux controls terminal sessions. Read other sources for their full details; read herdr: for agents.";
     const max = 6000;
-    const omission = "\nMore entries omitted; read shell: and herdr: to list them.";
+    const omission = '\nMore entries omitted; tmux("list-sessions") and herdr: list them.';
     let content = header;
     let omitted = false;
     for (const entry of entries) {
@@ -227,7 +227,7 @@ const MAX_PUBLISHED_TEXT = 300;
 
 /** One process in the `agent-ide:processes` payload. */
 export interface PublishedProcess {
-  /** Resource address, such as `shell:<name>` or `debug:<id>`. */
+  /** Terminal session or resource address, such as `7` or `debug:<id>`. */
   readonly address: string;
   readonly kind: string;
   readonly title: string;
@@ -291,7 +291,7 @@ export const KILL_RESULT_EVENT = "agent-ide:kill-result";
 /** Payload of the `agent-ide:kill` event. */
 export interface KillRequest {
   readonly version: 1;
-  /** Resource address of the process, such as `shell:<name>` or `debug:<id>`. */
+  /** Terminal session or resource address of the process, such as `7` or `debug:<id>`. */
   readonly address: string;
 }
 

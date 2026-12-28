@@ -261,7 +261,7 @@ describe.runIf(process.platform !== "win32")("terminal session manager", () => {
     expect(manager.snapshot(session)).toMatchObject({ status: "running", background: true });
     expect(manager.snapshot(session)).not.toHaveProperty("waitReason");
     await manager.write(session.source, "hello");
-    await manager.sendKeys(session.source, "Enter");
+    await manager.write(session.source, "\r");
     await manager.wait(session.source);
     expect(manager.snapshot(session).output).toContain("received:hello");
     expect(completions).toBe(1);
@@ -284,11 +284,11 @@ describe.runIf(process.platform !== "win32")("terminal session manager", () => {
     expect(outcome.reason).toBe("interactive");
     expect(manager.snapshot(session)).toMatchObject({ status: "running", background: true });
     await manager.write(session.source, "y");
-    await manager.sendKeys(session.source, "Enter");
+    await manager.write(session.source, "\r");
     await manager.wait(session.source);
     expect(manager.snapshot(session).output).toContain("choice:y");
   });
-  test("sends text and named keys to an interactive command", async () => {
+  test("sends text to an interactive command", async () => {
     const manager = createManager();
     const session = manager.start({
       command: "IFS= read -r answer; printf 'received:%s' \"$answer\"",
@@ -298,30 +298,12 @@ describe.runIf(process.platform !== "win32")("terminal session manager", () => {
     });
 
     await manager.write(session.source, "hello");
-    await manager.sendKeys(session.source, "Enter");
+    await manager.write(session.source, "\r");
     await manager.wait(session.source);
 
     expect(manager.snapshot(session).output).toContain("received:hello");
   });
 
-  test("centers action previews on the current cursor", async () => {
-    const manager = createManager();
-    const session = manager.start({
-      command: "sleep 30",
-      background: true,
-      cwd: process.cwd(),
-      shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
-    });
-    const previousEnd = session.outputStart + session.output.length;
-    const before = manager.screenRows(session);
-
-    await manager.write(session.source, "cursor text");
-    await manager.waitForOutputAfter(session, previousEnd);
-
-    const preview = manager.screenChangeWindow(session, before, 6).join("\n");
-    expect(preview).toContain("cursor text");
-    expect(preview).toContain("▌");
-  });
   test("renders the virtual terminal screen as a PNG", async () => {
     const manager = createManager();
     const session = manager.start({
@@ -380,58 +362,47 @@ describe.runIf(process.platform !== "win32")("terminal session names", () => {
       shell,
     });
 
-  test("a named session answers only to its name", () => {
+  test("sessions have numbers, and a named one answers to both", () => {
     const manager = createManager();
-    const session = start(manager, "dev-server");
+    const first = start(manager);
+    const named = start(manager, "dev-server");
 
-    expect(session.source).toBe("shell:dev-server");
-    expect(manager.get("shell:dev-server")).toBe(session);
-    expect(manager.get(`shell:${session.id}`)).toBeUndefined();
+    expect(manager.get(first.source)).toBe(first);
+    expect(named.source).toBe("dev-server");
+    expect(manager.get("dev-server")).toBe(named);
+    expect(manager.get(String(named.number))).toBe(named);
+    expect(named.number).toBe(first.number + 1);
   });
 
-  test("a taken or invalid name leaves the session on a generated address", () => {
+  test("a taken or invalid name leaves the session with its number", () => {
     const manager = createManager();
     start(manager, "dev-server");
 
-    for (const name of ["dev-server", "has space", "abcdef123456", ""]) {
+    for (const name of ["dev-server", "has space", "abcdef123456", "7", ""]) {
       expect(manager.nameProblem(name)).toBeDefined();
       const session = start(manager, name);
       expect(session.name).toBeUndefined();
-      expect(session.source).toBe(`shell:${session.id}`);
+      expect(session.source).toBe(String(session.number));
     }
   });
 
-  test("renaming moves the address and frees the old name", () => {
+  test("a new session takes the name of a command that ended", async () => {
     const manager = createManager();
-    const unnamed = start(manager);
-    const generated = unnamed.source;
+    const first = start(manager, "worker");
+    await manager.stop("worker");
+    expect(manager.get("worker")).toBe(first);
 
-    manager.rename(generated, "api");
-    expect(manager.get("shell:api")).toBe(unnamed);
-    expect(manager.get(generated)).toBeUndefined();
+    const second = start(manager, "worker");
 
-    manager.rename("shell:api", "web");
-    expect(manager.get("shell:api")).toBeUndefined();
-    expect(start(manager, "api").source).toBe("shell:api");
+    expect(manager.get("worker")).toBe(second);
+    expect(manager.get(first.source)).toBe(first);
+    expect(first.source).toBe(String(first.number));
   });
 
-  test("renaming to a used or invalid name changes nothing", () => {
+  test("the numbers of an earlier Pi process are not used again", () => {
     const manager = createManager();
-    const first = start(manager, "one");
-    start(manager, "two");
-
-    expect(() => manager.rename("shell:one", "two")).toThrow(Error);
-    expect(() => manager.rename("shell:one", "bad name")).toThrow(Error);
-    expect(first.source).toBe("shell:one");
-    expect(manager.get("shell:one")).toBe(first);
-  });
-
-  test("deleting a named session frees its name", async () => {
-    const manager = createManager();
-    await manager.delete(start(manager, "worker").source);
-
-    expect(manager.get("shell:worker")).toBeUndefined();
-    expect(start(manager, "worker").source).toBe("shell:worker");
+    manager.reserveNumbers(40);
+    expect(start(manager).number).toBe(41);
   });
 
   test("lists the sessions of one Pi session and sessions without a known owner", () => {
@@ -443,10 +414,10 @@ describe.runIf(process.platform !== "win32")("terminal session names", () => {
     other.origin = { toolCallId: "b", parentToolCallId: "b", sessionId: "previous" };
 
     expect(manager.listOwnedBy("current").map((snapshot) => snapshot.source)).toEqual(
-      expect.arrayContaining(["shell:own", "shell:unknown"]),
+      expect.arrayContaining(["own", "unknown"]),
     );
     expect(manager.listOwnedBy("current").map((snapshot) => snapshot.source)).not.toContain(
-      "shell:other",
+      "other",
     );
   });
 });

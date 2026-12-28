@@ -40,7 +40,7 @@ export const scriptMatchSchema = {
 
 /**
  * A matched path as a direct call shows it: a local file inside the session directory `cwd`
- * relative to it, any other source unchanged, such as an `ssh://` URL, a `shell:` session or a file
+ * relative to it, any other source unchanged, such as an `ssh://` URL, a `task://` address or a file
  * outside the workspace.
  */
 export function scriptMatchPath(source: string, cwd: string | undefined): string {

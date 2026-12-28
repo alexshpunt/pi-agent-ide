@@ -57,7 +57,7 @@ export function formatAgentTerminalSnapshot(snapshot: TerminalSessionSnapshot): 
       ? undefined
       : `completionReason: ${snapshot.completionReason}`,
     snapshot.status === "running" && snapshot.background
-      ? `next: Continue independent work or finish your turn; completion or a one-time idle inspection notice will wake the agent. Read ${snapshot.source} to inspect output; use write or insert when input is needed.`
+      ? `next: Continue independent work or finish your turn; completion or a one-time idle inspection notice will wake the agent. In a script, tmux controls session ${snapshot.source}.`
       : undefined,
     `outputRange: ${snapshot.outputStart}-${snapshot.outputEnd}`,
     snapshot.truncated ? "retainedOutput: earlier data omitted from memory" : undefined,

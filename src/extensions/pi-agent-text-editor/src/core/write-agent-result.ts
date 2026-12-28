@@ -37,10 +37,9 @@ export function writeAgentResult(
   requestedPath: unknown,
 ): AgentToolResult<FileMutationBatchResult> {
   // Semantic providers own their action receipts and need not emit file completions.
-  // Terminal input and other live resources also keep their own action receipts.
+  // Live resources also keep their own action receipts.
   if (
     result.details.metadata?.semanticAction !== undefined ||
-    (typeof requestedPath === "string" && requestedPath.startsWith("shell:")) ||
     completions.some((completion) => completion.resolvedBy !== "filesystem")
   )
     return result;

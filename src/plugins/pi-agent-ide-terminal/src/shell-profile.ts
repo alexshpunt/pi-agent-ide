@@ -4,12 +4,34 @@ import path from "node:path";
 import type { SshTargetOs } from "#src/backend/identity.ts";
 import type { ShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
 
+/** A pager would wait for a key in the terminal of an agent. */
+export const WITHOUT_PAGER = {
+  PAGER: "cat",
+  GIT_PAGER: "cat",
+  SYSTEMD_PAGER: "cat",
+  GH_PAGER: "cat",
+} as const;
+
+// Another machine does not get the environment of this process, and its login files can set a pager.
+const POSIX_WITHOUT_PAGER = `export ${assignments((name) => `${name}=cat`).join(" ")}; `;
+const POWERSHELL_WITHOUT_PAGER = assignments((name) => `$env:${name}='cat'; `).join("");
+
+function assignments(assign: (name: string) => string): string[] {
+  return Object.keys(WITHOUT_PAGER).map((name) => assign(name));
+}
+
 /** Windows SSH sessions use Windows PowerShell, which every supported Windows target has. */
 export const remotePowershellProfile: ShellProfile = {
   executable: "powershell.exe",
   displayName: "Windows PowerShell over SSH",
   family: "powershell",
-  commandArgs: (command) => ["-NoLogo", "-NoProfile", "-Command", command],
+  commandArgs: (command) => [
+    "-NoLogo",
+    "-NoProfile",
+    "-Command",
+    // PowerShell accepts these two words only at the start of a script.
+    /^\s*(?:using|param)\b/iu.test(command) ? command : POWERSHELL_WITHOUT_PAGER + command,
+  ],
 };
 
 /** The shell a target runs, chosen by its declared OS and not by the local platform. */
@@ -22,7 +44,7 @@ export const remoteBashProfile: ShellProfile = {
   executable: "/bin/bash",
   displayName: "Bash over SSH",
   family: "posix",
-  commandArgs: (command) => ["-lc", command],
+  commandArgs: (command) => ["-lc", POSIX_WITHOUT_PAGER + command],
 };
 /** Resolve the shell configured for the current user and describe its command syntax. */
 export function resolveShellProfile(

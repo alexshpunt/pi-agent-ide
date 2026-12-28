@@ -469,7 +469,7 @@ test("nested terminal and debugger calls retain their custom panels and a child 
       cwd,
       isolateUserResources: true,
       extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-      tools: ["codemode", "bash", "read", "debug"],
+      tools: ["codemode", "bash", "tmux", "read", "debug"],
       environment: { SHELL: "/bin/bash" },
       conversation: [
         assistantMessage(
@@ -478,7 +478,7 @@ test("nested terminal and debugger calls retain their custom panels and a child 
               id: "parent",
               name: "codemode",
               arguments: {
-                code: 'const background = await tools.bash({command:"sleep 0.2; printf nested-background",background:true}); await tools.bash({command:"sleep 0.3; printf nested-terminal"}); await tools.read({path:background.session}); await tools.debug({adapter:"debugpy",program:"example.py"}); const missing = await tools.read({path:"missing.txt"}); if (missing !== null) throw Error("Missing Read succeeded: " + JSON.stringify(missing));',
+                code: 'const background = await tools.bash({command:"sleep 0.2; printf nested-background",background:true}); await tools.bash({command:"sleep 0.3; printf nested-terminal"}); await tmux("capture-pane -p -t " + background.session); await tools.debug({adapter:"debugpy",program:"example.py"}); const missing = await tools.read({path:"missing.txt"}); if (missing !== null) throw Error("Missing Read succeeded: " + JSON.stringify(missing));',
               },
             }),
           ],

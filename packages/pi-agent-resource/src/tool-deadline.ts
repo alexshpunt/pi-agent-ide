@@ -28,8 +28,8 @@ const toolBudgets = new Map<string, number>([
   ["edit", EDIT_EXECUTION_TIMEOUT_MS],
 ]);
 
-/** Shell tools have their own foreground-to-background transition, not a cancellation deadline. */
-const shells = new Set(["bash", "powershell"]);
+/** Shell tools and the waits of tmux have their own limits, not a cancellation deadline. */
+const shells = new Set(["bash", "powershell", "tmux"]);
 
 export function ideToolTimeoutMs(tool: string): number | undefined {
   return shells.has(tool) ? undefined : (toolBudgets.get(tool) ?? DEFAULT_TIMEOUT_MS);

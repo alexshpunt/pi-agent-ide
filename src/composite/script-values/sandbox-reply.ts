@@ -10,6 +10,7 @@ const sandboxReply: Omit<ScriptValue, "schema"> = {
 
 // The schemas tell what the sandbox function returns to the script, not the reply that it gets.
 export const editValue: ScriptValue = { ...sandboxReply, schema: { type: "boolean" } };
+export const tmuxValue: ScriptValue = { ...sandboxReply, schema: { type: "string" } };
 export const lspValue: ScriptValue = { ...sandboxReply, schema: {} };
 export const shellValue: ScriptValue = {
   ...sandboxReply,

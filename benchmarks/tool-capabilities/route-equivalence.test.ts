@@ -324,76 +324,6 @@ for (const mode of ["direct", "codemode"]) {
     assert.ok(!check(task.steps, [calls[0], calls[1], { ...calls[2], text: "NEW" }], mode));
   });
 }
-void test("shell roundtrip accepts one multi-source Read without losing any source provenance", () => {
-  const writeId = "22222222-aaaa-4aaa-8aaa-222222222222";
-  const insertId = "33333333-aaaa-4aaa-8aaa-333333333333";
-  const sources = [{ id: writeId }, { id: insertId }, "shell:input-check"];
-  const calls: [Call, Call, Call, Call, Call, Call, Call] = [
-    { tool: "bash", args: { background: true }, text: "shell:input-check" },
-    {
-      tool: "write",
-      args: { path: "shell:input-check", content: "hello" },
-      text: `<uuid>${writeId}</uuid>`,
-    },
-    {
-      tool: "insert",
-      args: { path: "shell:input-check", text: "Enter" },
-      text: `<uuid>${insertId}</uuid>`,
-    },
-    {
-      tool: "read",
-      args: { path: sources },
-      text: `<system-result><uuid>${uuid}</uuid></system-result>\n${sources
-        .map(() => "--- shell:input-check ---\nhello\nSHELL-FINAL-LINE")
-        .join("\n")}`,
-    },
-    {
-      tool: "replace",
-      args: { path: result, at: "hello", text: "BAD" },
-      error: true,
-      text: steps("shell-roundtrip").find((step) => step.tool === "replace")?.contains,
-    },
-    { tool: "search", args: { path: "shell:input-check", query: "hello" }, text: "hello" },
-    { tool: "delete", args: { path: "shell:input-check" } },
-  ];
-  const route = steps("shell-roundtrip");
-  assert.ok(check(route, calls));
-  assert.ok(
-    !check(route, [
-      ...calls.slice(0, 3),
-      { ...calls[3], text: calls[3].text?.replaceAll("\nSHELL-FINAL-LINE", "") },
-      ...calls.slice(4),
-    ]),
-  );
-  assert.ok(
-    check(route, [
-      ...calls.slice(0, 3),
-      ...sources.map((source) => ({ ...calls[3], args: { path: source }, value: undefined })),
-      ...calls.slice(4),
-    ]),
-  );
-  for (let missing = 0; missing < sources.length; missing++) {
-    assert.ok(
-      !check(route, [
-        ...calls.slice(0, 3),
-        { ...calls[3], args: { path: sources.filter((_, index) => index !== missing) } },
-        ...calls.slice(4),
-      ]),
-    );
-  }
-  for (const path of [
-    [sources[0], sources[0], sources[2]],
-    [sources[0], { id: uuid }, sources[2]],
-    [sources[0], sources[1], "shell:other"],
-  ]) {
-    assert.ok(
-      !check(route, [...calls.slice(0, 3), { ...calls[3], args: { path } }, ...calls.slice(4)]),
-    );
-  }
-  assert.ok(!check(route, [...calls.slice(0, 3), { ...calls[3], error: true }, ...calls.slice(4)]));
-  assert.ok(!check(route, [...calls.slice(0, 2), calls[3], calls[2], ...calls.slice(4)]));
-});
-
 void test("direct array Read headers resolve only completed successful source references", () => {
   const a = "22222222-aaaa-4aaa-8aaa-222222222222";
   const b = "33333333-aaaa-4aaa-8aaa-333333333333";
@@ -830,12 +760,7 @@ function check(route: RouteStep[], calls: readonly Call[], mode = "direct"): boo
   return validateRoute(task, events(calls, mode), mode).passed;
 }
 
-for (const id of [
-  "shell-roundtrip",
-  "diagnostics-report",
-  "directory-transfers",
-  "binary-copy-move",
-]) {
+for (const id of ["diagnostics-report", "directory-transfers", "binary-copy-move"]) {
   const task = capabilityCases.find((entry) => entry.id === id);
   assert.ok(task);
   const refusal = task.steps.find((step) => step.error);

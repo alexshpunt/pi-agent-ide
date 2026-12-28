@@ -99,7 +99,6 @@ for (const mode of ["direct", "codemode"]) {
   void test(`${mode}: Search defaults keep resolver limits distinct`, () => {
     for (const [path, limit] of [
       ["docs:guide", 50],
-      ["shell:session", 100],
       ["task.txt", mode === "codemode" ? Number.MAX_SAFE_INTEGER : 50],
     ] as const) {
       const task = { steps: [{ tool: "search", args: { path, query: "value", limit } }] };

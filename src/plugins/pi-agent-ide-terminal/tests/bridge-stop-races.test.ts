@@ -158,7 +158,7 @@ describe.runIf(process.platform !== "win32")("terminal bridge: stop races", () =
     expect(manager(session.id).exitCode).toBe(0);
   });
 
-  test("a named terminal is stopped by id although the manager resolves only shell:<name>", async () => {
+  test("a named terminal is stopped by id although the manager resolves only its name", async () => {
     const session = start("echo started; sleep 60", "watcher");
     await harness.until(
       () => harness.hasItem(session.id, (item) => item.tail.includes("started")),
@@ -166,65 +166,13 @@ describe.runIf(process.platform !== "win32")("terminal bridge: stop races", () =
     );
     // The manager's own address rules, which the bridge works around by passing `source`.
     expect(harness.manager.get(session.id)).toBeUndefined();
-    expect(harness.manager.get("shell:watcher")?.id).toBe(session.id);
+    expect(harness.manager.get("watcher")?.id).toBe(session.id);
     expect(await harness.ask("stop", { id: session.id })).toMatchObject({
       ok: true,
       result: { status: "stopped" },
     });
     expect(manager(session.id).name).toBe("watcher");
   });
-
-  test("a rename before the request is handled does not break stop, input or read, which all go by id", async () => {
-    const session = start("IFS= read -r line; echo got:$line; sleep 60", "first-name");
-    await harness.until(() => harness.hasItem(session.id), "the item");
-
-    // The rename happens in the same tick the request is written; the request arrives after it.
-    const input = harness.send("input", { id: session.id, data: "one\r" });
-    harness.manager.rename("shell:first-name", "second-name");
-    expect((await harness.response(input)).ok).toBe(true);
-    await harness.until(
-      () =>
-        harness.hasItem(
-          session.id,
-          (item) => item.name === "second-name" && item.tail.some((l) => l.includes("got:one")),
-        ),
-      "the renamed item with the answer",
-    );
-    const renamed = harness.lastItem(session.id);
-    expect(renamed.source).toBe("shell:second-name");
-    expect(harness.manager.get("shell:first-name")).toBeUndefined();
-
-    const stop = harness.send("stop", { id: session.id });
-    harness.manager.rename("shell:second-name", "third-name");
-    expect(await harness.response(stop, 15_000)).toMatchObject({
-      ok: true,
-      result: { status: "stopped" },
-    });
-    expect((await harness.ask("read", { id: session.id })).result?.text).toContain("got:one");
-  }, 30_000);
-
-  test("a rename while the stop is waiting for the process keeps the same terminal, id and log", async () => {
-    const session = start(STUBBORN, "before");
-    await harness.until(
-      () => harness.hasItem(session.id, (item) => item.tail.includes("ready")),
-      "the first output",
-    );
-    const stop = harness.send("stop", { id: session.id });
-    await harness.until(
-      () => harness.hasItem(session.id, (item) => item.status === "stopping"),
-      "the stopping item",
-    );
-    harness.manager.rename("shell:before", "after");
-    const reply = await harness.response(stop, 15_000);
-    expect(reply).toMatchObject({ ok: true, result: { status: "stopped" } });
-    await harness.until(
-      () =>
-        harness.hasItem(session.id, (item) => item.status === "stopped" && item.name === "after"),
-      "the stopped item under its new name",
-    );
-    expect(harness.pushes("removed")).toEqual([]);
-    expect((await harness.ask("stop", { id: session.id })).ok).toBe(true);
-  }, 30_000);
 
   test("a request about a terminal of another Pi session or an unknown id is refused, never acted on", async () => {
     const other = harness.manager.start({

@@ -80,7 +80,7 @@ export class TerminalUi {
       {
         customType: "terminal-wait-transition",
         display: false,
-        content: `Terminal wait ended; ${snapshot.source} is still running in background. Read it to inspect output, then use write or insert to send input.`,
+        content: `Terminal wait ended; ${snapshot.source} is still running in background. In a script, tmux("capture-pane -t ${snapshot.source}") shows its screen.`,
         details: snapshot,
       },
       { triggerTurn: true, deliverAs: "steer" },
@@ -271,7 +271,7 @@ function formatCompletionMessage(sessions: readonly TerminalSessionSnapshot[]): 
 }
 function formatStaleMessage(session: TerminalSessionSnapshot): string {
   const excerpt = session.output.trimEnd().slice(-NOTICE_OUTPUT_CHARS);
-  return `Background terminal ${session.source} has produced no output for ${formatElapsed(session.idleMs)}. Inspect it with read. If it is healthy, keep waiting; otherwise send input or stop it.\n${excerpt || "(no output)"}`;
+  return `Background terminal ${session.source} has produced no output for ${formatElapsed(session.idleMs)}. Look at its screen with tmux("capture-pane -t ${session.source}"). If it is healthy, keep waiting; otherwise send input or stop it.\n${excerpt || "(no output)"}`;
 }
 
 function formatElapsed(milliseconds: number): string {

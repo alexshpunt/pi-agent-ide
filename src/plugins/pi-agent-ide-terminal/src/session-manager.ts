@@ -8,7 +8,10 @@ import { StringDecoder } from "node:string_decoder";
 import type { ResolvedSshSource } from "#src/backend/registry.ts";
 import { targetOs } from "#src/backend/ssh-transport.ts";
 import { sshNativePath } from "#src/backend/native-path.ts";
-import { remoteShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
+import {
+  remoteShellProfile,
+  WITHOUT_PAGER,
+} from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
 import { resolveHerdrMachine } from "#src/plugins/pi-agent-ide-terminal/src/herdr-machine.ts";
 import { CoreRpcError } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
 import {
@@ -16,6 +19,7 @@ import {
   listAdoptionCandidates,
   readFinished,
 } from "#src/plugins/pi-agent-ide-terminal/src/core-adoption.ts";
+import { newOutputOf } from "#src/plugins/pi-agent-ide-terminal/src/tmux/new-output.ts";
 import { withSearchPrograms } from "#src/plugins/pi-agent-ide-terminal/src/search-programs.ts";
 import { TerminalTextStream } from "#src/plugins/pi-agent-ide-terminal/src/terminal-text.ts";
 import { preserveUnixPtyOutput } from "#src/plugins/pi-agent-ide-terminal/src/unix-pty-output.ts";
@@ -49,23 +53,21 @@ const MAX_FINISHED_SESSIONS = 50;
 const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/u;
 const GENERATED_ID = /^[a-f0-9]{12}$/u;
 
-/** Address part after `shell:`: a session name or a generated ID. */
-export function isTerminalAddress(value: string): boolean {
-  return SESSION_NAME.test(value);
-}
-
 /** Explain why a session name cannot be used, or return undefined for a valid name. */
-export function terminalNameSyntaxProblem(name: string): string | undefined {
+function nameSyntaxProblem(name: string): string | undefined {
   if (!SESSION_NAME.test(name))
     return "Use 1 to 48 letters, digits, '.', '_' or '-', starting with a letter or digit.";
   if (GENERATED_ID.test(name))
-    return "Twelve lowercase hexadecimal characters are reserved for generated addresses.";
+    return "Twelve lowercase hexadecimal characters are reserved for generated IDs.";
+  if (/^\d+$/u.test(name)) return "A number is reserved for sessions without a name.";
   return undefined;
 }
 
 /** Drop inaccessible scrollback only after all queued screen writes have been parsed. */
 export function compactFinishedScreen(session: TerminalSession): void {
   session.screenReady = session.screenReady.then(() => {
+    // The output of a foreground command is already in the result of the command.
+    if (session.background) newOutputOf(session).finish();
     session.screen.options.scrollback = 0;
   });
 }
@@ -98,6 +100,7 @@ export class TerminalSessionManager {
   >();
   readonly #remoteCoreDisabled = new Set<string>();
   readonly #remoteCoreNoticed = new Set<string>();
+  #lastNumber = 0;
   #disposed = false;
 
   public constructor(
@@ -140,13 +143,11 @@ export class TerminalSessionManager {
     );
   }
 
-  /** Find a session by its current address, with or without the `shell:` prefix. */
-  public get(source: string): TerminalSession | undefined {
-    const address = normalizeSessionId(source);
+  /** Find a session by its name or its number. */
+  public get(address: string): TerminalSession | undefined {
     const named = this.#names.get(address);
     if (named !== undefined) return this.#sessions.get(named);
-    const session = this.#sessions.get(address);
-    return session?.name === undefined ? session : undefined;
+    return [...this.#sessions.values()].find((session) => String(session.number) === address);
   }
 
   /** Find a session by its generated ID, regardless of its current address. */
@@ -156,25 +157,14 @@ export class TerminalSessionManager {
 
   /** Explain why a name cannot be given to a session, or return undefined when it is free. */
   public nameProblem(name: string): string | undefined {
-    const syntax = terminalNameSyntaxProblem(name);
+    const syntax = nameSyntaxProblem(name);
     if (syntax !== undefined) return syntax;
-    if (this.#names.has(name)) return `shell:${name} is already used by another session.`;
+    const holder = this.#names.get(name);
+    const session = holder === undefined ? undefined : this.#sessions.get(holder);
+    // A command that ended leaves its name to the next one.
+    if (holder !== undefined && (session === undefined || !isTerminalStatus(session.status)))
+      return "A session with this name is running.";
     return undefined;
-  }
-
-  /** Give a session a new name; its previous address stops resolving. */
-  public rename(source: string, name: string): TerminalSession {
-    const session = this.required(source);
-    if (session.name === name) return session;
-    const problem = this.nameProblem(name);
-    if (problem !== undefined) throw new Error(`Cannot rename ${session.source}: ${problem}`);
-    if (session.name !== undefined) this.#names.delete(session.name);
-    this.#names.set(name, session.id);
-    session.name = name;
-    session.source = `shell:${name}`;
-    this.#updateCoreLabel(session);
-    this.#emitChanged(session);
-    return session;
   }
 
   public snapshot(session: TerminalSession, now = Date.now()): TerminalSessionSnapshot {
@@ -406,6 +396,7 @@ export class TerminalSessionManager {
         agent: options.origin.sessionId,
         tool: options.tool,
         background: base.background,
+        number: base.number,
         started: new Date(base.startedAt).toISOString(),
         command: options.command.slice(0, 200),
         name: base.name ?? null,
@@ -497,6 +488,7 @@ export class TerminalSessionManager {
             id: label.session,
             origin,
             command: label.command,
+            ...(label.number === undefined ? {} : { number: label.number }),
             ...(label.name === null ? {} : { name: label.name }),
             background: label.background,
             cwd: record.cwd,
@@ -644,6 +636,7 @@ export class TerminalSessionManager {
     readonly cols?: number;
     readonly rows?: number;
     readonly id?: string;
+    readonly number?: number;
     readonly startedAt?: number;
   }): TerminalSession {
     if (this.#disposed) throw new Error("Terminal session manager is closed");
@@ -654,7 +647,9 @@ export class TerminalSessionManager {
       options.name !== undefined && this.nameProblem(options.name) === undefined
         ? options.name
         : undefined;
-    if (name !== undefined) this.#names.set(name, id);
+    if (name !== undefined) this.#takeName(name, id);
+    const number = options.number ?? this.#lastNumber + 1;
+    this.reserveNumbers(number);
     const fullOutputPath = createOutputLog(id);
     this.#outputLogs.set(id, openSync(fullOutputPath, "a", 0o600));
     const cols = options.cols ?? DEFAULT_COLS;
@@ -667,7 +662,8 @@ export class TerminalSessionManager {
     return {
       id,
       ...(name === undefined ? {} : { name }),
-      source: `shell:${name ?? id}`,
+      number,
+      source: name ?? String(number),
       ...(options.origin === undefined ? {} : { origin: options.origin }),
       command: options.command,
       background: options.background,
@@ -840,73 +836,6 @@ export class TerminalSessionManager {
     });
   }
 
-  /** Wait for PTY output triggered by input to settle before capturing the screen. */
-  public async waitForOutputAfter(session: TerminalSession, previousEnd: number): Promise<void> {
-    const deadline = Date.now() + 300;
-    let lastEnd = previousEnd;
-    let changedAt: number | undefined;
-    while (Date.now() < deadline) {
-      const currentEnd = session.outputStart + session.output.length;
-      if (currentEnd !== lastEnd) {
-        lastEnd = currentEnd;
-        changedAt = Date.now();
-        await session.screenReady;
-      } else if (changedAt !== undefined && Date.now() - changedAt >= 40) {
-        return;
-      }
-      await delay(10);
-    }
-    await session.screenReady;
-  }
-  /** Capture the current virtual terminal viewport as plain text rows. */
-  public screenRows(session: TerminalSession): readonly string[] {
-    const buffer = session.screen.buffer.active;
-    return Array.from({ length: session.rows }, (_, row) =>
-      (buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? "").trimEnd(),
-    );
-  }
-
-  /** Return the densest changed screen region, marking the cursor when it is inside. */
-  public screenChangeRegion(
-    session: TerminalSession,
-    before: readonly string[],
-    count = 6,
-  ): { readonly lines: readonly string[]; readonly startRow: number } {
-    const after = this.screenRows(session);
-    const size = Math.max(1, Math.min(session.rows, count));
-    let bestStart = Math.max(0, session.screen.buffer.active.cursorY - Math.floor(size / 2));
-    let bestScore = -1;
-    for (let start = 0; start <= session.rows - size; start += 1) {
-      let score = 0;
-      for (let row = start; row < start + size; row += 1) {
-        const previous = before[row] ?? "";
-        const current = after[row] ?? "";
-        const introduced = current.length > 0 && !before.includes(current);
-        const removed = previous.length > 0 && current.length === 0;
-        if (previous !== current && (introduced || removed)) score += 1;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        bestStart = start;
-      }
-    }
-    const cursor = session.screen.buffer.active;
-    const lines = after.slice(bestStart, bestStart + size).map((text, index) => {
-      const row = bestStart + index;
-      if (row !== cursor.cursorY) return text;
-      const padded = text.padEnd(cursor.cursorX, " ");
-      return `${padded.slice(0, cursor.cursorX)}▌${padded.slice(cursor.cursorX)}`;
-    });
-    return { lines, startRow: bestStart };
-  }
-
-  public screenChangeWindow(
-    session: TerminalSession,
-    before: readonly string[],
-    count = 6,
-  ): readonly string[] {
-    return this.screenChangeRegion(session, before, count).lines;
-  }
   /** Return the latest meaningful rows from the current virtual terminal screen. */
   public screenTail(session: TerminalSession, count = session.rows): readonly string[] {
     const buffer = session.screen.buffer.active;
@@ -941,10 +870,6 @@ export class TerminalSessionManager {
       });
     }
     session.process?.write(data);
-  }
-
-  public sendKeys(sourceOrId: string, keys: string): void | Promise<void> {
-    return this.write(sourceOrId, encodeTerminalKeys(keys));
   }
 
   public async stop(
@@ -1022,11 +947,6 @@ export class TerminalSessionManager {
     return lines;
   }
 
-  public cursor(sourceOrId: string): { readonly x: number; readonly y: number } {
-    const session = this.required(sourceOrId);
-    return { x: session.screen.buffer.active.cursorX, y: session.screen.buffer.active.cursorY };
-  }
-
   public async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
@@ -1060,6 +980,21 @@ export class TerminalSessionManager {
       );
     }
     return session;
+  }
+
+  /** The numbers up to this one belong to earlier sessions. */
+  public reserveNumbers(last: number): void {
+    this.#lastNumber = Math.max(this.#lastNumber, last);
+  }
+
+  #takeName(name: string, id: string): void {
+    const earlier = this.#sessions.get(this.#names.get(name) ?? "");
+    if (earlier !== undefined) {
+      delete earlier.name;
+      earlier.source = String(earlier.number);
+      this.#emitChanged(earlier);
+    }
+    this.#names.set(name, id);
   }
 
   #writeScreen(session: TerminalSession, data: string | Uint8Array): void {
@@ -1177,9 +1112,6 @@ function createScreen(cols: number, rows: number): XtermTerminal {
 function defaultSessionId(): string {
   return randomUUID().replaceAll("-", "").slice(0, 12);
 }
-function normalizeSessionId(sourceOrId: string): string {
-  return sourceOrId.startsWith("shell:") ? sourceOrId.slice("shell:".length) : sourceOrId;
-}
 
 function isTerminalStatus(status: TerminalSession["status"]): boolean {
   return status !== "running" && status !== "stopping";
@@ -1196,10 +1128,7 @@ function cleanEnvironment(environment: Record<string, string | undefined>): Reco
         (entry): entry is [string, string] => entry[1] !== undefined,
       ),
     ),
-    PAGER: "cat",
-    GIT_PAGER: "cat",
-    SYSTEMD_PAGER: "cat",
-    GH_PAGER: "cat",
+    ...WITHOUT_PAGER,
   };
 }
 

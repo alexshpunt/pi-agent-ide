@@ -49,7 +49,7 @@ async function runStress(cwd: string, name: string, code: string) {
     timeoutMs: 110_000,
     traceToolDetails: false,
     extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-    tools: ["read", "search", "replace", "bash", "delete", "codemode"],
+    tools: ["read", "search", "replace", "bash", "tmux", "codemode"],
     conversation: [
       assistantMessage(
         [
@@ -87,7 +87,7 @@ async function runDirect(
     timeoutMs: 110_000,
     traceToolDetails: false,
     extensions: [path.resolve("src/pi-agent-ide.ts")],
-    tools: ["search", "bash", "delete"],
+    tools: ["search", "bash", "tmux"],
     conversation: [
       ...calls.map((call) =>
         assistantMessage([toolCall({ ...call, delayMs: 0 })], { stopReason: "toolUse" }),
@@ -186,7 +186,7 @@ for (let round = 1; round <= ${String(editRounds)}; round += 1) {
 }
 } finally {
   for (const session of ${JSON.stringify([peers.searched.session, peers.edited.session])})
-    await tools.delete({path:"shell:" + session});
+    await tmux("kill-session -t " + session);
 }
 text("searches " + searches);`,
     );
@@ -248,7 +248,7 @@ try {
     rounds += 1;
   }
 } finally {
-  await tools.delete({path:"shell:" + ${JSON.stringify(peer.session)}});
+  await tmux("kill-session -t " + ${JSON.stringify(peer.session)});
 }
 text("read rounds " + rounds);`,
     );
@@ -295,7 +295,7 @@ test("every possible-name candidate keeps its anchors while another session writ
         name: "search",
         arguments: { path: "names.cpp", query: "alphaTokenValues" },
       })),
-      { id: "stop", name: "delete", arguments: { path: `shell:${peer.session}` } },
+      { id: "stop", name: "tmux", arguments: { command: `kill-session -t ${peer.session}` } },
     ]);
 
     for (const id of ["peer", ...rounds, "stop"])

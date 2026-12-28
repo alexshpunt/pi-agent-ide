@@ -101,13 +101,10 @@ test.each([0, 124, 137])(
     expect(manager.screenTail(session).join(" ")).toContain("new");
     await manager.write(session.source, "input");
     expect(writes).toEqual(["input"]);
-    manager.rename(session.source, "renamed");
-    await Promise.resolve();
-    expect(labels.at(-1)).toMatchObject({ name: "renamed" });
     const foreground = await manager.waitForForeground(session.source, { timeoutMs: 1 });
     expect(foreground.reason).toBe("timeout");
     await Promise.resolve();
-    expect(labels.at(-1)).toMatchObject({ name: "renamed", background: true });
+    expect(labels.at(-1)).toMatchObject({ number: session.number, background: true });
     const lengthBeforeLoss = session.output.length;
     stream.outputLost();
     expect(session.output.length).toBeGreaterThan(lengthBeforeLoss);

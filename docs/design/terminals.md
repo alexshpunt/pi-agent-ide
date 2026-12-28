@@ -1,6 +1,6 @@
 # Terminals: bash starts, tmux controls
 
-Status: **Decided** on 2026-12-27 for the interface and the commands. `bash` and `powershell` have this form since 2026-12-28. `tmux` does not exist yet, so `session` still is an address such as `shell:3f2a` for the old tools.
+Status: **Decided** on 2026-12-27 for the interface and the commands. `bash` and `powershell` have this form since 2026-12-28, and `tmux` too.
 
 ## Principle
 
@@ -91,7 +91,7 @@ Check on 2026-12-28:
 - claude-haiku-5-5 created, changed and read a file with `edit` and `read` on Linux and on Windows, and found its text with `rg` there. It did this with one script for each machine. The branch still has the old form of `read` and `bash`.
 - On one Windows machine, `edit` wrote into a folder for administrators, but PowerShell in our terminal could not delete the file. The cause: `edit` goes through SSH, which gives administrator rights there. The terminal goes through Herdr Core, which runs on that machine with ordinary rights. This is a property of that installation of Core. Without Core, both go through SSH and have the same rights. We change nothing for it. Text for `stdin` is written so that a command with ordinary rights can read it.
 
-Not checked: `lsp` and `scp` from the new form, and `tmux`, which does not exist yet.
+`tmux` works over SSH: a script typed text into a command on another Linux machine, waited for the answer and took the exit code. Git and other programs start no pager there. Not checked: `lsp` and `scp` from the new form, and `tmux` on a Windows machine.
 
 ## Form of tmux
 
@@ -115,7 +115,9 @@ Not checked: `lsp` and `scp` from the new form, and `tmux`, which does not exist
 | `list-sessions`                 | Shows each session, its command, its state, its exit code and the time without output |
 | `help`                          | Shows these commands                                                                  |
 
-`-t` accepts the number or the name of a session. If `-t` is missing and only one session exists, the tool uses that session. If there are more, the error lists them.
+`-t` accepts the number or the name of a session. If `-t` is missing and only one session runs, the tool uses that session. If there are more, the error lists them.
+
+A session is a number, such as `7`. The numbers continue after a restart of Pi, so an old number never means a new session. A new command can take the name of a command that ended. The old session then answers to its number.
 
 Each other command is an error that lists the available commands. Windows, panes, layouts, buffers and settings of tmux are not supported. `new-session` is not necessary, because `bash` starts all sessions.
 
@@ -169,4 +171,4 @@ Limits of the test with models: one task, similar to the example in the descript
 
 1. **The screen as an image.** Agents used it in 29 of 1,380 direct reads. Proposal: `capture-pane` saves a PNG and returns its path. The agent opens it with `read`. This is our addition, because tmux has only text. The agent needs it for colors and borders of a program with a terminal interface.
 2. **Debug sessions.** A console debugger, such as pdb, gdb or lldb, works in a terminal. It also works on Windows, see [Evidence](#evidence). We would lose the sessions of VS Code and the languages without a console debugger.
-3. **Echo.** A program can change the echo, for example with syntax colors or completion. Test the rule on real shells and REPLs.
+3. **Echo in zsh.** The rule works in Bash, Python, pdb and `node inspect`, also for a line that is longer than the terminal and for keys that arrive before the prompt. The test for zsh exists, but zsh was not installed on the machine of the test.

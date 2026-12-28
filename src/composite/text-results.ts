@@ -70,6 +70,7 @@ const sourceFields: Record<string, readonly string[]> = {
 const labelFields: Record<string, readonly string[]> = {
   bash: ["command"],
   powershell: ["command"],
+  tmux: ["command"],
   debug: ["program"],
   stage: ["file"],
   unstage: ["file"],
@@ -126,7 +127,7 @@ async function boundEditorBatchReceipts(details: unknown, save: (text: string) =
 const DIRECT_RESULTS = "The system-result reference of a result is its id and not file content.";
 /** What the declared types of the tools do not tell. */
 const SCRIPT_RESULTS =
-  "In scripts, a failed call of edit, lsp, bash or powershell throws. Any other failed IDE call returns null and the script goes on; the result of the script lists the reason. With complete: false, an empty list proves nothing.";
+  "In scripts, a failed call of edit, lsp, bash, powershell or tmux throws. Any other failed IDE call returns null and the script goes on; the result of the script lists the reason. With complete: false, an empty list proves nothing.";
 
 /** Keep tool records private while strings carry registered composition references. */
 export function createIdeTextResults(

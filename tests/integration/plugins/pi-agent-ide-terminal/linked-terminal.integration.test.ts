@@ -78,7 +78,7 @@ test.runIf(process.platform !== "win32").each(layouts)(
           ...(stereo ? [stereo] : []),
           path.resolve("tests/integration/fixtures/linked-terminal.ts"),
         ],
-        tools: ["codemode", "bash", "read", "write", "nested_terminal", "release_terminals"],
+        tools: ["codemode", "bash", "read", "tmux", "nested_terminal", "release_terminals"],
         conversation: [
           call("direct-launch", "bash", {
             command: "IFS= read -r answer; printf 'ALPHA-LATE:%s' \"$answer\"",

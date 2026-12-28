@@ -7,7 +7,7 @@ import { insertValue } from "./insert.ts";
 import { moveValue } from "./move.ts";
 import { readValue, textReadValue } from "./read.ts";
 import { replaceValue } from "./replace.ts";
-import { editValue, lspValue, shellValue } from "./sandbox-reply.ts";
+import { editValue, lspValue, shellValue, tmuxValue } from "./sandbox-reply.ts";
 import { searchValue } from "./search.ts";
 import { semanticSearchValue } from "./semantic-search.ts";
 import { textValue } from "./text.ts";
@@ -38,6 +38,7 @@ const values: Readonly<Record<string, ScriptValue>> = {
   lsp: lspValue,
   bash: shellValue,
   powershell: shellValue,
+  tmux: tmuxValue,
 };
 
 /** The Codemode value of an IDE tool: its own module's value, or its readable string. */

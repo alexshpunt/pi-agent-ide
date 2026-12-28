@@ -1383,6 +1383,22 @@
       }
     },
     {
+      "name": "tmux",
+      "namespace": "ide_terminal",
+      "exposure": "direct",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["command"],
+        "type": "object"
+      }
+    },
+    {
       "name": "undo",
       "namespace": "ide_edit",
       "exposure": "deferred",

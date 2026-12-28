@@ -46,7 +46,7 @@ test("remote shell sessions reuse output, screens and input without claiming a l
     expect(processEntry?.owned).toBe(true);
     expect(processEntry?.remote).toEqual(snapshot.remote);
     await manager.write(session.source, "hello");
-    await manager.sendKeys(session.source, "Enter");
+    await manager.write(session.source, "\r");
     const completed = await manager.wait(session.source);
     expect(completed.status).toBe("completed");
     expect(completed.output).toContain("answer=hello");
@@ -74,7 +74,7 @@ test("foreground turn abort keeps a remote shell available for later input", asy
     expect(outcome.session.status).toBe("running");
     expect(outcome.session.background).toBe(true);
     await manager.write(session.source, "café");
-    await manager.sendKeys(session.source, "Enter");
+    await manager.write(session.source, "\r");
     expect((await manager.wait(session.source)).output).toContain("answer=café");
   } finally {
     await manager.delete(session.source);

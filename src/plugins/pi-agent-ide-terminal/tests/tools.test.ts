@@ -234,7 +234,7 @@ test.runIf(process.platform !== "win32")(
         { kind: "shell", state: "running" },
       ]);
       await manager.write(source, "hello");
-      await manager.sendKeys(source, "Enter");
+      await manager.write(source, "\r");
       const completed = await manager.wait(source);
       expect(completed.output).toContain("received:hello");
       expect(manager.snapshot(completed).origin).toEqual({

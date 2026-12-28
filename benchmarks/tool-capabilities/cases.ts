@@ -765,7 +765,7 @@ add(
     "search.docs-readonly",
     "search.docs-literal-colon",
   ],
-  "Read docs:terminal. Search docs:terminal with query terminal, caseSensitive true, wholeWord true and limit 10. The result must contain guide-body locations under docs:terminal, not editable Search references. Search docs:terminal again with the literal query shell: and confirm a match under docs:terminal. Then Search path docs:all with query regex:^# and limit 1000. Confirm it finds docs:terminal body headings rather than just the guide listing. Do not change files.",
+  "Read docs:terminal. Search docs:terminal with query terminal, caseSensitive true, wholeWord true and limit 10. The result must contain guide-body locations under docs:terminal, not editable Search references. Search docs:terminal again with the literal query session: and confirm a match under docs:terminal. Then Search path docs:all with query regex:^# and limit 1000. Confirm it finds docs:terminal body headings rather than just the guide listing. Do not change files.",
   [
     { tool: "read", args: { path: "docs:terminal" } },
     {
@@ -782,7 +782,7 @@ add(
     },
     {
       tool: "search",
-      args: { path: "docs:terminal", query: "shell:" },
+      args: { path: "docs:terminal", query: "session:" },
       contains: "docs:terminal:",
       excludes: "SEARCH#",
     },
@@ -4615,100 +4615,37 @@ add(
 );
 
 add(
-  // The first Bash call activates terminal guidance before shared-tool follow-up operations.
-  // Schema publication and owner delivery are checked without inference in integration tests.
-  "shell-roundtrip",
+  "shell-session",
   [
     "shell.execute",
-    "shell.read",
-    "shell.search",
-    "shell.input",
-    "compose.shell-first-use-input",
-    "compose.shell-input-read",
-    "compose.shell-keys-read",
-    "shell.keys",
-    "compose.shell-reference-after-input",
-    "shell.file-authority-refusal",
-    "shell.delete",
+    "shell.name",
+    "tmux.wait-for-text",
+    "tmux.send-keys",
+    "tmux.wait-for-exit",
+    "tmux.capture-pane",
+    "tmux.list-sessions",
+    "tmux.kill-session",
+    "tmux.unknown-command",
   ],
-  'Start Bash with command IFS= read -r line; printf \'%s\\nSHELL-FINAL-LINE\\n\' "$line" and background true; it waits for one input line, prints that line and then SHELL-FINAL-LINE before exiting. Wait for that first Bash result before choosing the shared-tool follow-up arguments from the available terminal guidance. Use its returned shell resource: write the text hello without Enter and wait for the Write result before inserting the Enter key. Wait for the Insert result before reading the unchanged Write and Insert results to inspect that same shell. In Codemode, Write and Insert to a shell resolve to null because they select no text; skip those two Reads. Also read the completed shell using its original resource and check that it includes SHELL-FINAL-LINE. The direct route may read all three sources together in one Read path array; preserve each actual result reference. Next attempt to replace hello with BAD through that terminal Read result and confirm the no-reusable-text-selection refusal: terminal output grants no file-edit authority. The streaming guard may refuse after path/at, before the text payload arrives; that early refusal is valid. After the refusal, search the shell\'s retained output with query "hello", and wait for the Search result before deleting the shell session. Report the echoed input line, hello. Do not edit files.',
+  `Use native Codemode. Run the Bash command sleep 30 with background true and name spare. Then start the Bash command printf 'READY? '; IFS= read -r line; seq 1 200; printf '%s-DONE\\n' "$line" with background true. Control both sessions with tmux. Wait for the text READY? of the second session, type hello and press Enter, and wait until that command ends. Take the exit code from this wait. Then get all output of that session, also the lines above the screen. List the sessions, and stop the session spare. At the end call tmux new-window one time and take the reason from the error. Report the last line of the output and the exit code. Do not edit files.`,
   [
-    { tool: "bash", args: { background: true } },
-    { tool: "write", args: { content: "hello" }, reuse: reuse(0, "path", "shell") },
-    { tool: "insert", args: { text: "Enter" }, reuse: reuse(0, "path", "shell"), after: [1] },
-    // A Codemode script gets null for terminal input, so only a direct route can read its result.
-    { tool: "read", reuse: reuse(1), contains: "hello", modes: ["direct"] },
-    { tool: "read", reuse: reuse(2), contains: "hello", modes: ["direct"] },
-    { tool: "read", reuse: reuse(0, "path", "shell"), contains: "SHELL-FINAL-LINE", after: [2] },
-    {
-      tool: "replace",
-      // Authority checks may refuse before either the selector or the payload arrives.
-      reuse: reuse(5),
-      error: true,
-      contains: "no reusable text selection",
-    },
-    {
-      tool: "search",
-      args: { query: "hello" },
-      after: [6],
-      reuse: reuse(0, "path", "shell"),
-      contains: "hello",
-    },
-    { tool: "delete", reuse: reuse(0, "path", "shell"), after: [7] },
+    { tool: "bash", args: { name: "spare", background: true } },
+    { tool: "bash", args: { command: /READY\?/, background: true } },
+    { tool: "tmux", args: { command: /^wait-for-text .*READY/ }, contains: "READY?", after: [1] },
+    { tool: "tmux", args: { command: /^send-keys .*hello.* Enter$/ }, after: [2] },
+    { tool: "tmux", args: { command: /^wait-for-exit / }, contains: "0", after: [3] },
+    { tool: "tmux", args: { command: /^capture-pane .*-S/ }, contains: "hello-DONE", after: [4] },
+    { tool: "tmux", args: { command: "list-sessions" }, contains: "spare", after: [0] },
+    { tool: "tmux", args: { command: /^kill-session -t spare$/ }, after: [0] },
+    { tool: "tmux", args: { command: /^new-window/ }, error: true, contains: "send-keys" },
   ],
-  { expected: textFile, answer: "hello" },
-);
-
-add(
-  "shell-screen",
-  ["shell.image", "shell.sequence"],
-  'Run Bash with command printf "SCROLLBACK-MARKER\\n"; seq 1 200; printf SCREEN-MARKER and background false. Read its returned shell resource with views ["image"], then with views ["sequence:duration=1,interval=0.25"]. The sequence must contain at least two frames. Search the same finished session for SCROLLBACK-MARKER. Report both markers. Do not edit files.',
-  [
-    { tool: "bash", args: { command: /SCREEN-MARKER/ } },
-    {
-      tool: "read",
-      args: { views: ["image"] },
-      reuse: reuse(0, "path", "shell"),
-      image: true,
-      scriptResult: { type: "image", mimeType: "image/png" },
-    },
-    {
-      tool: "read",
-      args: { views: [/^sequence(?::|$)/] },
-      reuse: reuse(0, "path", "shell"),
-      image: 2,
-      scriptResult: { type: "images" },
-    },
-    {
-      tool: "search",
-      args: { query: "SCROLLBACK-MARKER" },
-      reuse: reuse(0, "path", "shell"),
-      contains: "SCROLLBACK-MARKER",
-    },
-  ],
-  { answer: "SCREEN-MARKER" },
-);
-
-add(
-  "shell-catalog",
-  ["shell.name", "shell.list", "shell.search-all", "shell.rename"],
-  "Run Bash with command printf CATALOG-ONE; sleep 30, name catalog-worker and background true. Then run Bash with command printf CATALOG-TWO, background false and no name. Read the list of your terminal sessions, then search all of them at once for CATALOG. Rename catalog-worker to catalog-renamed, read the renamed session at its new address, and delete it. Report the marker the renamed session printed. Do not edit files.",
-  [
-    { tool: "bash", args: { name: "catalog-worker", background: true } },
-    { tool: "bash", args: { command: /CATALOG-TWO/ } },
-    { tool: "read", args: { path: "shell:" }, contains: "shell:catalog-worker" },
-    { tool: "search", args: { path: "shell:", query: /CATALOG/ }, contains: "CATALOG-TWO" },
-    { tool: "move", args: { path: "shell:catalog-worker", target: "shell:catalog-renamed" } },
-    { tool: "read", args: { path: "shell:catalog-renamed" }, contains: "CATALOG-ONE" },
-    { tool: "delete", args: { path: "shell:catalog-renamed" } },
-  ],
-  { expected: textFile, answer: "CATALOG-ONE" },
+  { modes: ["codemode"], expected: textFile, answer: "hello-DONE" },
 );
 
 add(
   "shell-script-value",
   ["shell.script-value", "shell.stdin"],
-  "Use native Codemode. Run the Bash command printf partial; exit 3 and take its exit code and output from the returned object, not from display text. A non-zero exit code is a value, not a failure; do not catch errors. Then run the Bash command rg -c timeout with the two lines first timeout and second timeout as its standard input, not as a part of the command. Then run Bash with command printf READY; sleep 30 and background true, and delete its session using the session field of its returned object. Report the exit code and output of the first command and the count. Do not edit files.",
+  "Use native Codemode. Run the Bash command printf partial; exit 3 and take its exit code and output from the returned object, not from display text. A non-zero exit code is a value, not a failure; do not catch errors. Then run the Bash command rg -c timeout with the two lines first timeout and second timeout as its standard input, not as a part of the command. Then run Bash with command printf READY; sleep 30 and background true, and stop it with tmux kill-session and the session field of its returned object. Report the exit code and output of the first command and the count. Do not edit files.",
   [
     {
       tool: "bash",
@@ -4725,9 +4662,9 @@ add(
     {
       tool: "bash",
       args: { background: true },
-      scriptResult: { result: { session: /^shell:/ } },
+      scriptResult: { result: { session: /^\d+$/ } },
     },
-    { tool: "delete", reuse: reuse(2, "path", "shell") },
+    { tool: "tmux", args: { command: /^kill-session -t \d+$/ }, after: [2] },
   ],
   { modes: ["codemode"], expected: textFile, answer: "partial" },
 );

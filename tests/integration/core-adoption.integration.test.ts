@@ -42,9 +42,9 @@ export default function fixture(pi) {
         ? { type: "toolCall", id: "launch", name: "bash", arguments: {
             name: "adoption-test", background: true,
             command: "printf 'ADOPTION-BEFORE\\\\n'; printf 'start\\\\n' >> starts; while [ ! -f gate ]; do sleep 0.05; done; if [ -f input-required ]; then IFS= read -r value; printf 'ADOPTION-INPUT:%s\\\\n' $value; fi; printf 'ADOPTION-AFTER\\\\n'" } }
-        : { type: "toolCall", id: "inspect", name: "read", arguments: { path: "shell:adoption-test" } })
+        : { type: "toolCall", id: "inspect", name: "tmux", arguments: { command: "capture-pane -p -S - -t adoption-test" } })
         : current === 1 && process.env.ADOPTION_INPUT === "1"
-          ? { type: "toolCall", id: "send-input", name: "write", arguments: { path: "shell:adoption-test", content: "accepted\\n" } }
+          ? { type: "toolCall", id: "send-input", name: "tmux", arguments: { command: "send-keys -t adoption-test accepted Enter" } }
           : undefined;
       const content = call ? [call] : [{ type: "text", text: "Done" }];
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
@@ -126,7 +126,7 @@ class RpcPi {
       "--model",
       "adoption-fixture/model",
       "--tools",
-      "bash,read,write",
+      "bash,tmux",
       ...(session ? ["--session", session] : ["--session-dir", path.join(root, "sessions")]),
     ];
     this.process = spawn(process.env.PI_COMMAND ?? "pi", args, { cwd: root, env, stdio: "pipe" });
@@ -405,7 +405,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
         "--model",
         "adoption-fixture/model",
         "--tools",
-        "bash,read,write",
+        "bash,tmux",
         "--session-id",
         "bb8c31b7-e52b-4bb5-b245-7279bf1f6b3f",
         "--session-dir",

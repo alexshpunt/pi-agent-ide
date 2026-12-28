@@ -239,10 +239,10 @@ test("disabled debugger modules cannot activate contributed schemas", async () =
   expect(JSON.stringify(read(result, "after"))).not.toContain("fixture-capability-debug");
 });
 
-test("terminal first use supports its shell Read and Delete through Codemode", async () => {
+test("a script can read and end the first terminal session", async () => {
   const result = await run("capabilities-terminal-smoke", "on", false, [
     call("terminal", "codemode", {
-      code: 'const terminal = await tools.bash({command: "printf deferred-terminal-smoke"}); text(terminal.output); const source = terminal.session; if (!source) throw new Error("Missing terminal source"); text(await tools.read({path: source})); text(await tools.delete({path: source}));',
+      code: 'const terminal = await tools.bash({command: "printf deferred-terminal-smoke"}); text(terminal.output); text(await tmux("capture-pane -p -t " + terminal.session)); await tmux("kill-session -t " + terminal.session);',
     }),
   ]);
   expect(getToolExecution(result, "terminal").isError).toBe(false);
