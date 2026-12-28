@@ -1,3 +1,4 @@
+import type { NewOutput } from "#src/plugins/pi-agent-ide-terminal/src/tmux/new-output.ts";
 import type { IPty } from "node-pty";
 import type { Terminal } from "@xterm/headless";
 import type { SshProcessChannel } from "#src/backend/ssh-channel.ts";
@@ -35,11 +36,13 @@ export interface TerminalExecutionOrigin {
 export interface TerminalSession {
   /** Assigned once by the launching tool; retained with the process across reload. */
   origin?: TerminalExecutionOrigin;
-  /** Generated key for logs and internal bookkeeping; addresses the session only while unnamed. */
+  /** Generated key for logs and internal bookkeeping. The agent never sees it. */
   readonly id: string;
-  /** Agent-chosen address; `shell:<name>` replaces `shell:<id>` while it is set. */
+  /** The number that the agent uses for a session without a name. */
+  readonly number: number;
+  /** The name that the agent chose. A later session can take it when this command ended. */
   name?: string;
-  /** Current `shell:` address; changes when the session is renamed. */
+  /** The name or the number. */
   source: string;
   readonly command: string;
   background: boolean;
@@ -75,6 +78,8 @@ export interface TerminalSession {
   waitReason?: TerminalWaitReason;
   completionReason?: TerminalCompletionReason;
   lastActivityAt: number;
+  /** The text that the agent did not wait for yet. */
+  newOutput?: NewOutput;
 }
 
 export interface TerminalSessionSnapshot {

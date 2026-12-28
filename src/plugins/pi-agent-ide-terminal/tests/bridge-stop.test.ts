@@ -146,7 +146,7 @@ describe.runIf(process.platform !== "win32")(
         "terminal-completion-display",
         {
           parentToolCallId: "root-call",
-          sessions: [{ id: session.id, status: "stopped", source: "shell:watcher" }],
+          sessions: [{ id: session.id, status: "stopped", source: "watcher" }],
         },
       ]);
       const read = await ask("read", { id: session.id });

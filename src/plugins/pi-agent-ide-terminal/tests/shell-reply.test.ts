@@ -82,7 +82,7 @@ test.runIf(process.platform !== "win32")(
     });
 
     await manager.write(session.source, "y");
-    await manager.sendKeys(session.source, "Enter");
+    await manager.write(session.source, "\r");
     await manager.wait(session.source);
 
     const reply = await shellReply(manager.snapshot(session));

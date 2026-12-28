@@ -31,21 +31,31 @@ export async function shellReply(snapshot: TerminalSessionSnapshot): Promise<She
     };
   if (snapshot.outputLost === true)
     return { failed: `A part of the output was lost. ${end}\nThe rest: ${fullOutputPath}` };
-  const { size } = await stat(fullOutputPath);
-  if (size > MAX_OUTPUT_BYTES)
-    return {
-      failed: `The output has ${(size / MAX_OUTPUT_BYTES).toFixed(1)} MiB, and the limit is 1 MiB. ${end}\nComplete output: ${fullOutputPath}`,
-    };
+  const output = await outputOf(fullOutputPath, end);
+  if (typeof output !== "string") return output;
   return {
     result: {
-      output: await readFile(fullOutputPath, "utf8"),
+      output,
       ...(exitCode === undefined ? {} : { exit_code: exitCode }),
       session,
     },
   };
 }
 
+/** The complete output, or why it is too large for a script. */
+export async function outputOf(
+  file: string,
+  state: string,
+): Promise<string | { readonly failed: string }> {
+  const { size } = await stat(file);
+  return size <= MAX_OUTPUT_BYTES
+    ? await readFile(file, "utf8")
+    : {
+        failed: `The output has ${(size / MAX_OUTPUT_BYTES).toFixed(1)} MiB, and the limit is 1 MiB. ${state}\nComplete output: ${file}`,
+      };
+}
+
 /** As shells do, a command that a signal ended has 128 plus the number of the signal. */
-function exitCodeOf({ exitCode, signal }: TerminalSessionSnapshot): number | undefined {
+export function exitCodeOf({ exitCode, signal }: TerminalSessionSnapshot): number | undefined {
   return signal === undefined ? exitCode : 128 + signal;
 }

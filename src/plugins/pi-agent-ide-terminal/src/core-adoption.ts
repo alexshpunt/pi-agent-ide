@@ -18,6 +18,7 @@ const Label = Type.Object({
     Type.Literal("remote_powershell"),
   ]),
   background: Type.Boolean(),
+  number: Type.Optional(Type.Integer({ minimum: 1 })),
   started: Type.String(),
   command: Type.String(),
   name: Type.Union([Type.String(), Type.Null()]),

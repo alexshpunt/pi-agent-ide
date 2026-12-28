@@ -18,7 +18,7 @@ const theme = { fg: (_color: never, text: string) => text } as never;
 function snapshot(overrides: Partial<TerminalSessionSnapshot> = {}): TerminalSessionSnapshot {
   return {
     id: "abcdef123456",
-    source: "shell:abcdef123456",
+    source: "abcdef123456",
     command: "pnpm dev",
     cwd: "/workspace/project",
     shell: "Bash",
@@ -140,9 +140,7 @@ describe("terminal renderer", () => {
 
   test("a completed terminal keeps its historical wait reason without suggesting more input", () => {
     const running = snapshot({ waitReason: "timeout" });
-    expect(formatAgentTerminalSnapshot(running)).toContain(
-      "use write or insert when input is needed",
-    );
+    expect(formatAgentTerminalSnapshot(running)).toContain("next:");
     const completed = formatAgentTerminalSnapshot({ ...running, status: "completed", exitCode: 0 });
     expect(completed).toContain("reason: timeout");
     expect(completed).toContain("exitCode: 0");

@@ -1,10 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
-import { Text, type Component } from "@earendil-works/pi-tui";
-
 import type { TerminalSessionSnapshot } from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
-
-const LIST_HINT =
-  "Read shell:<session> for its status and output. Search with path shell: to search all listed sessions.";
 
 /** List terminal sessions for the agent: running sessions first, then the most recent. */
 export function formatTerminalList(
@@ -20,29 +14,7 @@ export function formatTerminalList(
   return [
     `Terminal sessions of this Pi session: ${ordered.length} (${running} running)`,
     ...ordered.map((snapshot) => formatEntry(snapshot, now)),
-    LIST_HINT,
   ].join("\n");
-}
-
-/** Render a listing from its agent text, so a past result keeps showing the state it reported. */
-export function renderTerminalList(
-  result: { readonly content: readonly { readonly type: string; readonly text?: string }[] },
-  theme: Pick<Theme, "fg">,
-): Component {
-  const text = result.content.find((block) => block.type === "text")?.text ?? "";
-  const [heading = "", ...rest] = text.split("\n");
-  const lines = [
-    theme.fg("toolTitle", "terminal sessions"),
-    theme.fg("muted", heading),
-    ...rest
-      .filter((line) => line !== LIST_HINT)
-      .map((line) =>
-        line.includes(" · running · ") || line.includes(" · stopping · ")
-          ? `  ${theme.fg("accent", line)}`
-          : `  ${theme.fg("dim", line)}`,
-      ),
-  ];
-  return new Text(lines.join("\n"), 0, 0);
 }
 
 function formatEntry(snapshot: TerminalSessionSnapshot, now: number): string {

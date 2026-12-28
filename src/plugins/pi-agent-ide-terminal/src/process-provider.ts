@@ -12,7 +12,7 @@ export function terminalProcessProvider(manager: TerminalSessionManager): AgentI
   return {
     id: "terminal",
     compactionGuidance:
-      "Read shell: to list every terminal session of this Pi session, including finished ones.",
+      'tmux("list-sessions") in a script lists every terminal session, including finished ones.',
     onDidChange: (listener) => manager.onDidChange(listener),
     list: () =>
       manager

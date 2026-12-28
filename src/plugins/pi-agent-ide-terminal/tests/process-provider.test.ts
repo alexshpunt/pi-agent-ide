@@ -88,7 +88,7 @@ test.runIf(process.platform !== "win32")(
 
 test("includes elapsed time and latest output for a running session", () => {
   const snapshot = {
-    source: "shell:watch",
+    source: "watch",
     command: "make watch",
     shell: "bash",
     status: "running",

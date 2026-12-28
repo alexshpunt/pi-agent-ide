@@ -43,6 +43,8 @@ export interface HerdrShellLabel {
   agent: string;
   tool: "bash" | "powershell";
   background: boolean;
+  /** The number that the agent uses for the terminal. */
+  number?: number;
   started: string;
   command: string;
   name: string | null;

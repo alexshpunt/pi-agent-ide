@@ -199,7 +199,7 @@ describe.runIf(process.platform !== "win32")("terminal bridge v1: the plugin's s
     const first = must(items[0], "first item");
     expect(first).toMatchObject({
       id: session.id,
-      source: "shell:build",
+      source: "build",
       name: "build",
       background: true,
       cwd: process.cwd(),

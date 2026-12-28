@@ -74,7 +74,7 @@ const createRunParameters = (profile: ShellProfile, scope: ShellToolScope) =>
       name: Type.Optional(
         Type.String({
           description:
-            "Session name that becomes its address: dev-server gives shell:dev-server. Use 1 to 48 letters, digits, '.', '_' or '-', starting with a letter or digit, and a name no other session uses. Defaults to a generated ID.",
+            "Name of the session: 1 to 48 letters, digits, '.', '_' or '-', starting with a letter or digit. By default, the session has a number.",
         }),
       ),
       background: Type.Optional(
@@ -336,7 +336,7 @@ function shellDescription(scope: ShellToolScope, profile: ShellProfile): string 
     scope.targetOs === "windows"
       ? `await powershell("Get-Process | Select -First 5", { cwd: "${scope.remoteOnly ? "ssh://machine/" : ""}C:/app" })`
       : 'await bash("rg -n timeout | head -20", { cwd: "src" })';
-  return `Global function ${tool}(command, { cwd, stdin, timeoutSeconds, background, name }): runs a command in ${profile.displayName}${where}. Example: const { output, exit_code } = ${example}. The text stdin goes to the command. After timeoutSeconds, 60 by default, or with background: true, the command goes on in the terminal session, and exit_code is missing.`;
+  return `Global function ${tool}(command, { cwd, stdin, timeoutSeconds, background, name }): runs a command in ${profile.displayName}${where}. Example: const { output, exit_code } = ${example}. The text stdin goes to the command. After timeoutSeconds, 60 by default, or with background: true, the command goes on, exit_code is missing, and tmux controls the returned session.`;
 }
 
 function terminalPreview(snapshot: TerminalSessionSnapshot) {
