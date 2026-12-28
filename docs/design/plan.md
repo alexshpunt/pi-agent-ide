@@ -65,6 +65,7 @@ Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/
 ### 3. `read`, and `edit` for addresses
 
 - `read` returns the value itself and accepts `filter` and `map`. `views`, `offset`, `limit`, anchors and PDF go.
+- An image that a script returns or gives to `text()` is shown as an image. Its base64 never reaches the model, see [Coverage](coverage.md#images-need-one-more-rule).
 - All tools throw. No tool returns `null` in place of an error.
 - `edit` changes the text of an address, such as `task://`. An address that cannot be written gives a short error.
 - One interface, `registerSource`, replaces the three interfaces for other extensions, see [Integrations](integrations.md#what-an-address-needs).
@@ -90,6 +91,7 @@ Proof: each command does the work of the ten most frequent calls of the last 7 d
 - `search`, `file_search`, `ast_search`, `outline`, `diagnostics` and `semantic_search`.
 - `write`, `replace`, `insert`, `delete`, `copy` and `move`.
 - `debug`, `diff`, `undo` and `index_change` (**Decided** on 2026-12-28). 8 calls of `debug`, 2 of `diff` and none of the others in 7 days. Console debuggers work in a terminal, also on Windows, see [Terminals](terminals.md#evidence). `git` does most of the other work. We lose the sessions of VS Code.
+- The hooks before and after a delete, because they cannot see `rm`, see [Coverage](coverage.md#weaker-than-today).
 - `pi-agent-ide/api/standalone`, a copy of the old tools for GitHub and Unity. Unity first gets its own small tools.
 - Their code, settings, guides and views in the terminal interface. `edit` and the problems after an edit keep the parts that they use.
 - `/semantic-index` puts `colgrep` or the wrapper of `vera` into `PATH`, see [Search](search.md#search-by-meaning).
