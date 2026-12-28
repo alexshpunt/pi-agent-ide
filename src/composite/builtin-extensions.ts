@@ -85,24 +85,6 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     ["editor.core"],
   ),
   builtin("editor.core", () => import("#src/extensions/pi-agent-text-editor/index.ts")),
-  builtin(
-    "editor.anchor.constant",
-    () =>
-      import("#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-constant/index.ts"),
-    ["read.core", "editor.core"],
-  ),
-  builtin(
-    "editor.anchor.line-hash",
-    () =>
-      import("#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-line-hash/index.ts"),
-    ["read.core", "editor.core"],
-  ),
-  builtin(
-    "editor.anchor.exact",
-    () =>
-      import("#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-exact/index.ts"),
-    ["editor.core"],
-  ),
   builtin("search.semantic", () => import("#src/semantic/index.ts")),
   builtin("ide.formatter", () => import("#src/backend/formatter-registration.ts"), ["ide.core"]),
   builtin("ide.lint", () => import("#src/backend/lint-registration.ts"), ["ide.core"]),
@@ -112,7 +94,6 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     "ide.processes",
     "read.core",
     "editor.core",
-    "editor.anchor.constant",
   ]),
 ];
 

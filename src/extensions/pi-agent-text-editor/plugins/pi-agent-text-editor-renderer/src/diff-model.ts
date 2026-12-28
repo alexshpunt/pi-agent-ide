@@ -1,8 +1,6 @@
 import { requiredValue } from "pi-agent-invariant";
 import { diffArrays, diffChars } from "diff";
 
-import type { TextMutationPreviewRange } from "pi-agent-text-editor/api/mutation-preview";
-
 export const DIFF_CONTEXT_LINES = 2;
 
 export type DiffRowKind = "context" | "modified" | "added" | "removed" | "omitted";
@@ -103,7 +101,7 @@ export interface DiffModelOptions {
 export function createDiffModel(
   beforeContent: string,
   afterContent: string,
-  ranges: readonly TextMutationPreviewRange[] = [],
+  ranges: readonly DiffTextRange[] = [],
   options: DiffModelOptions = {},
 ): DiffModel {
   const fullRows = createSemanticRows(

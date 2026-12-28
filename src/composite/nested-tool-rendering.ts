@@ -9,13 +9,11 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Container, Spacer, Text, type Component, type TUI } from "@earendil-works/pi-tui";
 import {
-  NATIVE_EDIT_BATCH_EVENT,
-  type NativeEditBatchEvent,
-} from "#src/extensions/pi-agent-text-editor/src/api/native-edit-batch-event.ts";
+  SCRIPT_EDIT_EVENT,
+  type ScriptEditEvent,
+} from "pi-agent-text-editor/api/script-edit-event";
 import { compactMutationDetails } from "#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/src/persisted-result.ts";
-import type { FileMutationBatchResult } from "pi-agent-text-editor/api/mutation-result";
 import { registerIdeAliasCompatibility } from "./ide-alias-rendering.ts";
-import { ALREADY_DONE_TEXT } from "#src/extensions/pi-agent-text-editor/src/core/already-done.ts";
 
 const ENTRY_TYPE = "ide-nested-results";
 const MAX_CALLS = 256;
@@ -27,24 +25,13 @@ interface ChildPanel {
   id: string;
   name: string;
   args: unknown;
-  renderArgs?: unknown;
   argumentsTruncated?: boolean;
   resultOmitted?: boolean;
   // Older sessions only recorded whether a result display was omitted.
   omitted?: boolean;
-  batched?: boolean;
-  rollback?: boolean;
-  postWriteFailure?: boolean;
-  unchanged?: boolean;
-  copyRollback?: "restored" | "failed";
   /** The call's host-recorded execution time; absent in older history or when it did not run. */
   durationMs?: number;
-  /** This call's panel shows the combined diff of several calls, so no single time applies. */
-  groupedResult?: boolean;
   result?: { content: AgentToolResult<unknown>["content"]; details: unknown; isError: boolean };
-}
-interface BatchReport {
-  data?: { operations?: { id: string; effect: string; errors: { message: string }[] }[] };
 }
 interface PanelGroup {
   parentToolCallId: string;
@@ -317,7 +304,7 @@ export function createNestedIdeRendering(
     groups.delete(event.message.toolCallId);
     for (const [child, root] of parents) if (root === group.parentToolCallId) parents.delete(child);
     // Serializing once strips runtime classes and prevents later hooks from mutating history.
-    const calls = group.calls.filter((call) => !call.batched);
+    const { calls } = group;
     const saved: PanelGroup = {
       ...group,
       parentToolName: event.message.toolName,
@@ -377,7 +364,7 @@ export function createNestedIdeRendering(
           const component = new ToolExecutionComponent(
             call.name,
             call.id,
-            call.renderArgs ?? call.args,
+            call.args,
             { showImages: true },
             call.resultOmitted || call.omitted || !call.result
               ? undefined
@@ -388,9 +375,7 @@ export function createNestedIdeRendering(
           if (call.result)
             component.updateResult({
               ...call.result,
-              ...(call.durationMs === undefined || call.groupedResult === true
-                ? {}
-                : { durationMs: call.durationMs }),
+              ...(call.durationMs === undefined ? {} : { durationMs: call.durationMs }),
             });
           else
             component.updateResult({
@@ -410,137 +395,21 @@ export function createNestedIdeRendering(
       return panel;
     },
   );
-  const finalize = () => {
-    pi.events.on(NATIVE_EDIT_BATCH_EVENT, (value) => {
-      const batch = value as NativeEditBatchEvent;
-      const group = groups.get(batch.parentToolCallId);
-      if (!group) return;
-      const details = compactMutationDetails(batch.result.details);
-      const lastChangedCall = batch.calls.findLast((id) => !batch.unchangedCalls?.includes(id));
-      const callIdsByResult: readonly unknown[] =
-        "callIdsByResult" in batch.result.details &&
-        Array.isArray(batch.result.details.callIdsByResult)
-          ? batch.result.details.callIdsByResult
-          : [];
-      for (const id of batch.calls) {
-        const call = group.calls.find((call) => call.id === id);
-        if (!call) continue;
-        const postWriteResults =
-          batch.result.details.results?.filter(
-            (result, index) =>
-              (callIdsByResult[index] === id ||
-                (callIdsByResult.length === 0 && batch.calls.length === 1)) &&
-              result.data.errors?.some(
-                (error) => error.code === "POST_WRITE_FAILED" || error.code === "POST_EDIT_FAILED",
-              ),
-          ) ?? [];
-        call.postWriteFailure = postWriteResults.length > 0;
-        if (call.postWriteFailure) {
-          call.batched = false;
-          delete call.renderArgs;
-          retainResult(group, call, {
-            content: batch.result.content,
-            details: compactMutationDetails({ results: postWriteResults, effect: "applied" }),
-            isError: true,
-          });
-          continue;
-        }
-        const copyResult = batch.mutationResults?.get(id);
-        const rollback = copyResult?.details.metadata?.copyRollback;
-        if (
-          call.name === "copy" &&
-          copyResult &&
-          (rollback === "restored" || rollback === "failed")
-        ) {
-          call.copyRollback = rollback;
-          call.batched = false;
-          retainResult(group, call, {
-            content: copyResult.content,
-            details: compactMutationDetails(copyResult.details),
-            isError: true,
-          });
-          continue;
-        }
-        // Keep outcomes of calls that changed nothing; changed peers share the final batch diff.
-        call.unchanged = batch.unchangedCalls?.includes(id) === true;
-        call.batched = !call.unchanged && id !== lastChangedCall;
-        call.groupedResult =
-          !call.batched &&
-          !call.unchanged &&
-          batch.calls.filter((other) => !batch.unchangedCalls?.includes(other)).length > 1;
-        if (call.unchanged) {
-          retainResult(group, call, {
-            content: batch.mutationResults?.get(id)?.content ?? [
-              { type: "text", text: ALREADY_DONE_TEXT },
-            ],
-            details: {},
-            isError: false,
-          });
-        } else if (call.batched) call.result = undefined;
-        else {
-          // A multi-file batch has no single source: let the existing renderer label each file.
-          if (new Set(details.mutationRender?.map((resource) => resource.path)).size > 1)
-            call.renderArgs = {};
-          call.rollback =
-            batch.result.details.results?.some((result) => result.data.rollback !== undefined) ===
-            true;
-          const targetUnavailable = (call.result?.details as FileMutationBatchResult | undefined)
-            ?.metadata?.targetUnavailable;
-          retainResult(group, call, {
-            content: batch.result.content,
-            details:
-              typeof targetUnavailable === "string"
-                ? {
-                    ...details,
-                    metadata: { ...details.metadata, targetUnavailable },
-                  }
-                : details,
-            isError: batch.result.isError === true || call.rollback,
-          });
-        }
-      }
-    });
-    pi.on("tool_result", (event) => {
-      const details = event.details;
-      const group = groups.get(event.toolCallId);
-      if (
-        group &&
-        details &&
-        typeof details === "object" &&
-        "editorBatchResults" in details &&
-        Array.isArray(details.editorBatchResults)
-      ) {
-        for (const report of details.editorBatchResults as BatchReport[]) {
-          for (const operation of report.data?.operations ?? []) {
-            const call = group.calls.find((call) => call.id === operation.id);
-            if (!call) continue;
-            const errors = operation.errors.map((error) => error.message);
-            // Keep precise failure effects and their custom error panels.
-            if (call.rollback || call.postWriteFailure || call.copyRollback !== undefined) continue;
-            if (call.unchanged && errors.length === 0 && operation.effect === "not-applied")
-              continue;
-            if (errors.length > 0 || operation.effect !== "applied") {
-              call.batched = false;
-              delete call.renderArgs;
-              retainResult(group, call, {
-                content: [
-                  {
-                    type: "text",
-                    text: `${call.name}: ${operation.effect}.\n${errors.join("\n")}`,
-                  },
-                ],
-                details: undefined,
-                isError: errors.length > 0 || operation.effect === "unknown",
-              });
-            }
-          }
-        }
-      }
-    });
-  };
+  // The formatter can change a file after the call ended, so the panel shows the final diff.
+  pi.events.on(SCRIPT_EDIT_EVENT, (value) => {
+    const { parentToolCallId, toolCallId, result } = value as ScriptEditEvent;
+    const group = groups.get(parentToolCallId);
+    const call = group?.calls.find(({ id }) => id === toolCallId);
+    if (group && call)
+      retainResult(group, call, {
+        content: result.content,
+        details: compactMutationDetails(result.details),
+        isError: false,
+      });
+  });
   const registerTool: ExtensionAPI["registerTool"] = (definition) => {
     definitions.set(definition.name, definition as ToolDefinition);
     pi.registerTool(definition);
   };
-  return { api: { ...pi, registerTool }, finalize };
+  return { api: { ...pi, registerTool } };
 }

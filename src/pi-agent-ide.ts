@@ -210,7 +210,6 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
     problems,
   );
   capabilities.finalize(() => availability.reconcile(true, [], true));
-  nestedRendering.finalize();
   pi.on("tool_result", explainCodemodeDiscoveryError);
   textResults.finalize();
   registerDetachedResults(pi);

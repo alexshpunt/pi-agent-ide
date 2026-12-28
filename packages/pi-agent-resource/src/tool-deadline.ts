@@ -10,12 +10,6 @@ const CANCELLATION_CLEANUP_MS = 5_000;
 const toolBudgets = new Map<string, number>([
   // A rename of a whole project waits until a cold server has loaded it.
   ["lsp", 120_000],
-  ["write", EDIT_EXECUTION_TIMEOUT_MS],
-  ["replace", EDIT_EXECUTION_TIMEOUT_MS],
-  ["insert", EDIT_EXECUTION_TIMEOUT_MS],
-  ["delete", EDIT_EXECUTION_TIMEOUT_MS],
-  ["copy", EDIT_EXECUTION_TIMEOUT_MS],
-  ["move", EDIT_EXECUTION_TIMEOUT_MS],
   ["edit", EDIT_EXECUTION_TIMEOUT_MS],
 ]);
 

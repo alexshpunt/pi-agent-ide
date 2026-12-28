@@ -1,5 +1,4 @@
 import { ResourceError } from "pi-agent-resource";
-import type { FileObjectSnapshot } from "pi-agent-text-editor/api/plugin-protocol";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 
@@ -10,9 +9,8 @@ import { sshNativePath } from "./native-path.ts";
 import { runOwnedSshCommand } from "./owned-command.ts";
 import { startSshProcess, type SshProcessChannel, type SshProcessContext } from "./ssh-channel.ts";
 import { describeSshConnectionLoss, type SshConnectionLoss } from "./ssh-connection-loss.ts";
-import { readSshFileStream } from "./ssh-file-stream.ts";
-import { WindowsDeleteWorker } from "./ssh-windows-delete.ts";
 import { SshFileWorkerPool } from "./ssh-file-worker.ts";
+import { readSshFileStream } from "./ssh-file-stream.ts";
 import { neutralDirectory, targetOs, validateSshTarget, type SshCommand } from "./ssh-transport.ts";
 
 /** One explicitly configured host alias. Authentication stays in the user's OpenSSH environment. */
@@ -74,13 +72,6 @@ const rangeSchema = Type.Union([
     revision: Type.String({ pattern: "^[a-f0-9]{64}$" }),
   }),
 ]);
-const journalSchema = Type.Object({
-  directory: Type.String(),
-  path: Type.String(),
-  revision: Type.String({ pattern: "^[a-f0-9]{64}$" }),
-  sourceRevision: Type.String({ pattern: "^[a-f0-9]{64}$" }),
-  sha256: Type.String({ pattern: "^[a-f0-9]{64}$" }),
-});
 const entriesSchema = Type.Array(
   Type.Object({
     name: Type.String(),
@@ -114,23 +105,6 @@ const lstatSchema = Type.Object({
   }),
   revision: Type.String({ pattern: "^[a-f0-9]{64}$" }),
 });
-const objectSnapshotSchema = Type.Object({
-  path: Type.String({ minLength: 1 }),
-  entries: Type.Array(
-    Type.Object({
-      relativePath: Type.String(),
-      kind: lstatSchema.properties.kind,
-      revision: lstatSchema.properties.revision,
-      identity: lstatSchema.properties.identity,
-      mode: Type.Integer({ minimum: 0 }),
-      link: Type.Optional(Type.String()),
-    }),
-  ),
-});
-const deleteTimeoutSchema = Type.Object({
-  removed: Type.Array(Type.String({ minLength: 1 })),
-  next: Type.String({ minLength: 1 }),
-});
 const replySchema = Type.Union([
   Type.Object({ ok: Type.Literal(true), data: Type.Unknown() }),
   Type.Object({
@@ -160,7 +134,6 @@ function parseReply(output: string, source: string, mutation: boolean): Reply {
 /** Short SSH operations with explicit snapshots; long-lived service channels are separate. */
 export class SshBackend {
   readonly target: SshTarget;
-  #deleteWorker?: WindowsDeleteWorker;
   readonly #fileWorkers: SshFileWorkerPool;
 
   constructor(target: SshTarget, options: { readonly directFileWorker?: boolean } = {}) {
@@ -174,27 +147,6 @@ export class SshBackend {
   /** Retain the target's file worker for a bounded operation; release it when the operation ends. */
   retainFileWorker(timeoutMs: number, signal?: AbortSignal): () => void {
     return this.#fileWorkers.retain(timeoutMs, signal);
-  }
-
-  /** Keep one Windows SSH process open across this delete's policy checks and mutation. */
-  async withDeleteWorker<T>(
-    path: string,
-    context: BackendOperationContext,
-    use: (backend: SshBackend) => Promise<T>,
-  ): Promise<T> {
-    if (targetOs(this.target) !== "windows") return use(this);
-    const backend = new SshBackend(this.target);
-    const worker = await WindowsDeleteWorker.start(
-      this.target,
-      remoteLocation(this.target.id, path).source,
-      context,
-    );
-    backend.#deleteWorker = worker;
-    try {
-      return await use(backend);
-    } finally {
-      await worker.close();
-    }
   }
 
   /** Inspect remote type and permissions without downloading content.
@@ -223,130 +175,6 @@ export class SshBackend {
     this.checked(lstatSchema, data, filePath, false);
     return data;
   }
-  /** Read this account's native home, system temp and configured Pi directory.
-   * Controller environment and configuration never become target cleanup permissions.
-   */
-  async temporaryEnvironment(context: BackendOperationContext = {}) {
-    const data = await this.request(
-      { operation: "temporary-environment", path: this.target.workspace },
-      false,
-      context,
-    );
-    this.checked(
-      Type.Object({
-        home: Type.String({ minLength: 1, pattern: "^/" }),
-        temporary: Type.String({ minLength: 1, pattern: "^/" }),
-        agentDirectory: Type.Optional(Type.String({ minLength: 1, pattern: "^/" })),
-      }),
-      data,
-      this.target.workspace,
-      false,
-    );
-    return data;
-  }
-  /** Snapshot a tree without following source links or downloading file contents. */
-  async objectSnapshot(filePath: string, context: BackendOperationContext = {}) {
-    const data = await this.request(
-      { operation: "object-snapshot", path: filePath },
-      false,
-      context,
-    );
-    this.checked(objectSnapshotSchema, data, filePath, false);
-    return data;
-  }
-
-  /** Create a missing directory, or verify an existing native directory, after host transfer policy.
-   * Returns the directory's identity, read right after creation.
-   */
-  async ensureObjectDirectory(
-    filePath: string,
-    mode: number,
-    revision: string | null,
-    context: BackendOperationContext = {},
-  ): Promise<{ readonly device: string; readonly inode: string }> {
-    const data = await this.request(
-      { operation: "mkdir-object", path: filePath, mode, revision },
-      true,
-      context,
-    );
-    this.checked(
-      Type.Object({ device: Type.String(), inode: Type.String() }),
-      data,
-      filePath,
-      true,
-    );
-    return data;
-  }
-
-  /** Create a missing link with its original native bytes; never follow or replace a destination link. */
-  async createObjectLink(
-    filePath: string,
-    link: string,
-    context: BackendOperationContext = {},
-  ): Promise<void> {
-    const data = await this.request(
-      { operation: "symlink-object", path: filePath, link, revision: null },
-      true,
-      context,
-    );
-    this.checked(Type.Null(), data, filePath, true);
-  }
-
-  /** Publish a new directory's source mode after children are copied, with a fresh identity check. */
-  async setObjectMode(
-    filePath: string,
-    mode: number,
-    revision: string,
-    context: BackendOperationContext = {},
-  ): Promise<void> {
-    const data = await this.request(
-      { operation: "chmod-object", path: filePath, mode, revision },
-      true,
-      context,
-    );
-    this.checked(Type.Null(), data, filePath, true);
-  }
-  /** Try a same-device object rename after rechecking both approved trees.
-   * False means a cross-device copy is needed; no endpoint object was changed.
-   */
-  async moveObject(
-    source: FileObjectSnapshot,
-    target: FileObjectSnapshot,
-    context: BackendOperationContext = {},
-  ): Promise<boolean> {
-    const data = await this.request(
-      {
-        operation: "move-object",
-        path: source.path,
-        destination: target.path,
-        sourceSnapshot: source,
-        targetSnapshot: target,
-      },
-      true,
-      context,
-    );
-    this.checked(Type.Boolean(), data, source.path, true);
-    return data;
-  }
-
-  /** Capture a guarded, disk-backed regular-file journal on this target.
-   * Copies and hashes bounded chunks; file bytes never enter the JSON transport.
-   * The caller owns the returned directory and must release it after use.
-   */
-  async captureJournal(filePath: string, context: BackendOperationContext = {}) {
-    const data = await this.request({ operation: "journal", path: filePath }, false, context);
-    this.checked(journalSchema, data, filePath, false);
-    return data;
-  }
-  /** Remove only the snapshot and empty directory created by captureJournal. */
-  async releaseJournal(directory: string, context: BackendOperationContext = {}): Promise<void> {
-    const data = await this.request(
-      { operation: "journal-release", path: directory },
-      false,
-      context,
-    );
-    this.checked(Type.Null(), data, directory, false);
-  }
   /** Read bytes and a version covering content, file identity and metadata in one snapshot. */
   async read(filePath: string, context: BackendOperationContext = {}) {
     const data = await this.request({ operation: "read", path: filePath }, false, context);
@@ -374,7 +202,7 @@ export class SshBackend {
     const deadline = performance.now() + (context.timeoutMs ?? 30_000);
     let fallbackRevision: string | undefined;
     let streamContext = context;
-    if (!this.#deleteWorker && limit !== undefined) {
+    if (limit !== undefined) {
       const data = await this.request(
         { operation: "read-range", path: filePath, offset, limit },
         false,
@@ -453,20 +281,6 @@ export class SshBackend {
     };
   }
 
-  /** Stream a whole regular file through one channel while it keeps an lstat `revision`.
-   * `consume` gets ordered chunks and paces the stream. Only startup has a deadline; callers
-   * that need to detect a stalled transfer abort through `context.signal`.
-   */
-  async readStream(
-    filePath: string,
-    revision: string,
-    consume: (bytes: Buffer) => Promise<void>,
-    context: BackendOperationContext = {},
-  ): Promise<{ readonly totalBytes: number; readonly sha256: string }> {
-    const sent = await readSshFileStream(this.target, filePath, { revision }, consume, context);
-    return { totalBytes: sent.length, sha256: sent.sha256 };
-  }
-
   /** List directory entries without following symlinks or losing their names. */
   async list(directory: string, context: BackendOperationContext = {}) {
     const data = await this.request({ operation: "list", path: directory }, false, context);
@@ -507,40 +321,9 @@ export class SshBackend {
     targetRevision: string | null,
     context: BackendOperationContext = {},
   ): Promise<void> {
-    return this.copyEntry("copy", filePath, destination, sourceRevision, targetRevision, context);
-  }
-
-  /** Restore journal bytes while keeping an existing hard-linked destination inode.
-   * Linked restoration is in-place, not atomic, and interruption can have an unknown effect.
-   */
-  async restoreJournal(
-    filePath: string,
-    destination: string,
-    sourceRevision: string,
-    targetRevision: string | null,
-    context: BackendOperationContext = {},
-  ): Promise<void> {
-    return this.copyEntry(
-      "restore",
-      filePath,
-      destination,
-      sourceRevision,
-      targetRevision,
-      context,
-    );
-  }
-
-  private async copyEntry(
-    operation: "copy" | "restore",
-    filePath: string,
-    destination: string,
-    sourceRevision: string,
-    targetRevision: string | null,
-    context: BackendOperationContext,
-  ): Promise<void> {
     const data = await this.request(
       {
-        operation,
+        operation: "copy",
         path: filePath,
         destination,
         sourceRevision,
@@ -551,31 +334,6 @@ export class SshBackend {
     );
     this.checked(Type.Null(), data, filePath, true);
   }
-  /** Move a regular entry after metadata checks. Same-filesystem moves keep its inode.
-   * Cross-filesystem moves copy then unlink; interruption can leave an unknown partial effect.
-   * Missing destination parents are created after preflight. The final check is not external-writer CAS.
-   */
-  async move(
-    filePath: string,
-    destination: string,
-    sourceRevision: string,
-    targetRevision: string | null,
-    context: BackendOperationContext = {},
-  ): Promise<void> {
-    const data = await this.request(
-      {
-        operation: "move",
-        path: filePath,
-        destination,
-        sourceRevision,
-        targetRevision,
-      },
-      true,
-      context,
-    );
-    this.checked(Type.Null(), data, filePath, true);
-  }
-
   /** Resolve a target-native path, requiring each followed entry to exist. */
   async realpath(filePath: string, context: BackendOperationContext = {}): Promise<string> {
     const data = await this.request({ operation: "realpath", path: filePath }, false, context);
@@ -583,76 +341,6 @@ export class SshBackend {
     if (!data.startsWith("/"))
       throw new SshBackendError("INVALID_RESPONSE", filePath, "not-applied");
     return data;
-  }
-
-  /** Query target Git with inherited Git overrides removed and optional locks disabled. */
-  async queryGit(
-    cwd: string,
-    args: string[],
-    context: BackendOperationContext = {},
-  ): Promise<string> {
-    const data = await this.request({ operation: "git-query", path: cwd, args }, false, {
-      ...context,
-      timeoutMs: 5000,
-    });
-    this.checked(Type.String(), data, cwd, false);
-    return data;
-  }
-
-  /** Remove one policy-approved object after its final identity check.
-   * Recursive deletion never follows symlink entries. It has no rollback; failures
-   * after removal starts have unknown effects. Call only after host deletion policy.
-   */
-  async removeObject(
-    filePath: string,
-    revision: string,
-    context: BackendOperationContext = {},
-  ): Promise<void> {
-    const data = await this.request(
-      { operation: "delete-object", path: filePath, revision },
-      true,
-      context,
-    );
-    if (this.#deleteWorker && Value.Check(deleteTimeoutSchema, data)) {
-      const source = remoteLocation(this.target.id, filePath).source;
-      const error = new SshBackendError(
-        "DELETE_TIMEOUT",
-        source,
-        data.removed.length === 0 ? "not-applied" : "unknown",
-      );
-      error.message +=
-        data.removed.length === 0
-          ? "; nothing was removed."
-          : `; removed relative paths: ${data.removed.map((name) => JSON.stringify(name)).join(", ")}. The root remains; this delete left all other entries untouched, starting at ${JSON.stringify(data.next)}.`;
-      throw error;
-    }
-    this.checked(Type.Null(), data, filePath, true);
-  }
-  /** Remove the regular entry after an lstat metadata check, without downloading content. */
-  async removeEntry(
-    filePath: string,
-    revision: string,
-    context: BackendOperationContext = {},
-  ): Promise<void> {
-    const data = await this.request(
-      { operation: "unlink", path: filePath, revision },
-      true,
-      context,
-    );
-    this.checked(Type.Null(), data, filePath, true);
-  }
-  /** Remove one regular file only when its current content still matches the snapshot. */
-  async remove(
-    filePath: string,
-    expected: string,
-    context: BackendOperationContext = {},
-  ): Promise<void> {
-    const data = await this.request(
-      { operation: "remove", path: filePath, expected },
-      true,
-      context,
-    );
-    this.checked(Type.Null(), data, filePath, true);
   }
 
   /** Execute exact argv in remote cwd and await owned native cleanup before returning.
@@ -761,11 +449,16 @@ export class SshBackend {
     if (!Number.isFinite(deadline) || deadline <= 0)
       throw new TypeError("SSH operation deadline must be positive");
     context.signal?.throwIfAborted();
-    const output = this.#deleteWorker
-      ? await this.#deleteWorker.request(input, source, mutation, deadline)
-      : await this.#fileWorkers.request(input, source, mutation, context, deadline, (reply) => {
-          parseReply(reply, source, mutation);
-        });
+    const output = await this.#fileWorkers.request(
+      input,
+      source,
+      mutation,
+      context,
+      deadline,
+      (reply) => {
+        parseReply(reply, source, mutation);
+      },
+    );
     const parsed = parseReply(output, source, mutation);
     if (!parsed.ok) throw new SshBackendError(parsed.code, source, parsed.effect);
     return parsed.data;

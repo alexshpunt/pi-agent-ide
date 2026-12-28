@@ -2,23 +2,16 @@ import {
   compactMutationReceipt,
   type CompactMutationReceipt,
   type FileMutationBatchResult,
-  type MutationDiffStatus,
 } from "pi-agent-text-editor/api/mutation-result";
-import { resolveMutationResultResources } from "./mutation-result.ts";
-import type { DiffModel, DiffRow } from "./diff-model.ts";
+import { mutationResources } from "./mutation-result.ts";
+import type { DiffRow } from "./diff-model.ts";
+import type { MutationRenderResource } from "./render-resource.ts";
 
 const WINDOW_BYTES = 16 * 1024;
 
-/** Width- and theme-independent fragments retained in session history. */
-export interface PersistedMutationResource {
-  readonly path: string;
-  readonly model: DiffModel;
-  readonly diffStatuses?: readonly MutationDiffStatus[];
-}
-
 /** Completed history owns diff fragments, not the engine's document snapshots. */
 export interface PersistedMutationDetails extends CompactMutationReceipt {
-  readonly mutationRender?: readonly PersistedMutationResource[];
+  readonly mutationRender?: readonly MutationRenderResource[];
 }
 
 function jsonBytes(value: unknown): number {
@@ -27,14 +20,13 @@ function jsonBytes(value: unknown): number {
 
 /** Projects a finished result after its model-facing answer has been prepared. */
 export function compactMutationDetails(details: FileMutationBatchResult): PersistedMutationDetails {
-  const resources = resolveMutationResultResources(details, undefined);
+  const resources = mutationResources(details);
   const receipt = compactMutationReceipt(details);
   // Share one budget across the entire result. Charge for escaped JSON, not string length.
-  const mutationRender: PersistedMutationResource[] = [];
+  const mutationRender: MutationRenderResource[] = [];
   let remaining = WINDOW_BYTES;
   let truncated = receipt.mutationDetailsTruncated === true;
   for (const { path, model, diffStatuses } of resources) {
-    if (model === undefined) continue;
     const rows: DiffRow[] = [];
     const window = {
       path,

@@ -17,7 +17,6 @@ import {
   type TextEditorPlugin,
 } from "pi-agent-text-editor/api/plugin-protocol";
 
-import { createSshFileOperationResolver } from "./file-operation-resolver.ts";
 import { remoteLocation } from "./identity.ts";
 import { SshBackendRegistry } from "./registry.ts";
 import { createSshResourceResolver } from "./resource-resolver.ts";
@@ -64,7 +63,6 @@ export async function registerSshResources(
     apiVersion: TEXT_EDITOR_API_VERSION,
     id: "ssh",
     setup(api) {
-      api.addFileOperationResolver(createSshFileOperationResolver(editorRegistry));
       api.addResolver({
         resolver: createSshResourceResolver(editorRegistry, writeHost, "write"),
         priority: -50,

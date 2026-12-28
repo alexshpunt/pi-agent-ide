@@ -27,7 +27,6 @@ LONG_PATH = 240
 ERROR_ACCESS_DENIED = 5
 ERROR_SHARING_VIOLATION = 32
 ERROR_LOCK_VIOLATION = 33
-ERROR_FILE_EXISTS = 80
 ERROR_PRIVILEGE_NOT_HELD = 1314
 ERROR_UNABLE_TO_REMOVE_REPLACED = 1175
 ERROR_UNABLE_TO_MOVE_REPLACEMENT = 1176
@@ -112,12 +111,6 @@ def read_only(path):
         return False
 
 
-def link_text(path):
-    """The link target as text, without the extended-length prefix Windows adds."""
-    target = os.readlink(path)
-    return target[4:] if target.startswith("\\\\?\\") and not target.startswith("\\\\?\\UNC\\") else target
-
-
 def open_error(path):
     """The Windows error that opening `path` gives now, or None if it opens.
 
@@ -168,37 +161,6 @@ def discard(path):
     """Best-effort removal of a staging file."""
     with contextlib.suppress(OSError):
         force_unlink(path)
-
-
-def remove_tree(path, progress=None):
-    """Delete a directory tree without following links; each level checks the type first."""
-    if progress is not None:
-        progress.check(path)
-    info = os.lstat(path)
-    if kind_of(info) != "directory":
-        raise Failure("DELETE_TARGET_CHANGED")
-    with os.scandir(path) as entries:
-        children = [entry.path for entry in entries]
-    for child in children:
-        if progress is not None:
-            progress.check(child)
-        child_info = os.lstat(child)
-        if kind_of(child_info) == "directory":
-            remove_tree(child, progress)
-        else:
-            force_unlink(child, child_info)
-            if progress is not None:
-                progress.record(child)
-    now = os.lstat(path)
-    if kind_of(now) != "directory" or (now.st_dev, now.st_ino) != (info.st_dev, info.st_ino):
-        raise Failure("DELETE_TARGET_CHANGED")
-    if progress is not None:
-        progress.check(path)
-    if attributes(now) & FILE_ATTRIBUTE_READONLY:
-        set_attributes(path, attributes(now) & ~FILE_ATTRIBUTE_READONLY)
-    os.rmdir(path)
-    if progress is not None:
-        progress.record(path)
 
 
 def lock_key(path):

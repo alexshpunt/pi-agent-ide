@@ -30,9 +30,6 @@ const TEXT_EDITOR_EXTENSION_IDS = new Set([
   "search.semantic",
   "editor.core",
   "editor.renderer",
-  "editor.anchor.constant",
-  "editor.anchor.line-hash",
-  "editor.anchor.exact",
 ]);
 
 /** Return the built-in IDs disabled by a preset before explicit user choices are applied. */

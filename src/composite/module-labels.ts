@@ -43,20 +43,8 @@ export const moduleLabels = {
     "Optional semantic search",
     "Search indexed project code by meaning using the selected engine.",
   ],
-  "editor.core": [
-    "Editing tools",
-    "Make guarded text and whole-file changes, directly or through native Codemode.",
-  ],
-  "editor.renderer": ["Edit previews", "Display changes in the shared colored diff panels."],
-  "editor.anchor.constant": [
-    "File boundary selectors",
-    "Use begin and end to select file boundaries.",
-  ],
-  "editor.anchor.line-hash": [
-    "Line anchors",
-    "Select lines by content-derived anchors that stay valid while other lines change.",
-  ],
-  "editor.anchor.exact": ["Exact text selectors", "Locate edit ranges using unique source text."],
+  "editor.core": ["Editing tools", "Change files and other resources from scripts."],
+  "editor.renderer": ["Edit diffs", "Display changes in the shared colored diff panels."],
   "ide.formatter": ["Code formatting", "Run configured formatters after edits."],
   "ide.lint": ["Lint checks", "Run configured linters and collect their findings."],
   "ide.lsp": [

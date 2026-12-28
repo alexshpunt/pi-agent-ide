@@ -18,13 +18,6 @@ export interface IdeCall {
   readonly source?: string;
 }
 
-/** One operation of a committed editor batch, from the batch receipt of the Codemode result. */
-export interface BatchOperation extends Pick<IdeCallFailure, "changed" | "unknown"> {
-  readonly id: string;
-  readonly effect: string;
-  readonly errors: readonly { readonly message: string }[];
-}
-
 /** Counts the IDE calls of each Codemode script and keeps the ones that failed. */
 export class CodemodeCallLedger {
   readonly #scripts = new Map<
@@ -46,29 +39,6 @@ export class CodemodeCallLedger {
     if (failure !== undefined) failures?.set(call, { ...failure, reason });
   }
 
-  /**
-   * Add the edits that a script got a value for when they were accepted, and that failed or had an
-   * unknown effect when their batch was committed.
-   */
-  recordBatch(script: string, operations: readonly BatchOperation[]): void {
-    const entry = this.#scripts.get(script);
-    if (entry === undefined) return;
-    for (const operation of operations) {
-      const call = entry.calls.get(operation.id);
-      if (call === undefined || entry.failures.has(operation.id)) continue;
-      if (operation.errors.length === 0 && operation.effect !== "unknown") continue;
-      entry.failures.set(operation.id, {
-        ...identity(call),
-        reason: [
-          "The edit was accepted, then its editor batch failed when it was saved.",
-          ...operation.errors.map((error) => error.message),
-        ].join("\n"),
-        ...(operation.changed === undefined ? {} : { changed: operation.changed }),
-        ...(operation.unknown === undefined ? {} : { unknown: operation.unknown }),
-      });
-    }
-  }
-
   /** Remove the script's record. Returns its failure block, or `undefined` when no call failed. */
   take(script: string): string | undefined {
     const entry = this.#scripts.get(script);
@@ -77,7 +47,7 @@ export class CodemodeCallLedger {
       ? undefined
       : formatFailures(
           entry.calls.size,
-          // In the order the calls returned, including edits whose batch failed after later calls.
+          // In the order the calls returned.
           [...entry.calls.keys()].flatMap((id) => entry.failures.get(id) ?? []),
         );
   }
@@ -129,40 +99,6 @@ export function fileEffects(
     ...(changed.length > 0 && { changed }),
     ...(unknown.length > 0 && { unknown }),
   };
-}
-
-/** The operations of the editor batch receipts that the native batch puts on a Codemode result. */
-export function batchOperations(
-  details: unknown,
-  display: (source: string) => string = (source) => source,
-): BatchOperation[] {
-  const reports = record(details) ? details.editorBatchResults : undefined;
-  if (!Array.isArray(reports)) return [];
-  return reports.flatMap((report: unknown) => {
-    const operations: unknown[] =
-      record(report) && record(report.data) && Array.isArray(report.data.operations)
-        ? (report.data.operations as unknown[])
-        : [];
-    return operations.flatMap((operation) =>
-      record(operation) &&
-      typeof operation.id === "string" &&
-      typeof operation.effect === "string" &&
-      Array.isArray(operation.errors)
-        ? [
-            {
-              id: operation.id,
-              effect: operation.effect,
-              errors: (operation.errors as unknown[]).flatMap((error) =>
-                record(error) && typeof error.message === "string"
-                  ? [{ message: error.message }]
-                  : [],
-              ),
-              ...fileEffects({ data: { files: operation.files } }, display),
-            },
-          ]
-        : [],
-    );
-  });
 }
 
 function record(value: unknown): value is Record<string, unknown> {

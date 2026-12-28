@@ -17,37 +17,25 @@ import {
   ResourceError,
   retainFileTextWindows,
   resultValueId,
-  resultValueReference,
   TempResourceStore,
   normalizeStructuredArguments,
   ideToolTimeoutMs,
   runWithToolDeadline,
   reportToolEffect,
 } from "pi-agent-resource";
-import { editingSelectorFields } from "pi-agent-text-editor/api/text-selector-fields";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
 import { READ_PROTOCOL, READ_API_VERSION } from "pi-agent-read/api/plugin-protocol";
 import { CODEMODE } from "./codemode-only.ts";
 import { limitIdeOutput } from "./output-limits.ts";
 import { nullableValueSchema, scriptValueOf } from "./script-values/index.ts";
 import type { ImageBlock } from "./script-values/read.ts";
-import { batchOperations, CodemodeCallLedger, fileEffects } from "./script-values/failures.ts";
-import { fileReceipts } from "./script-values/file-receipts.ts";
+import { CodemodeCallLedger, fileEffects } from "./script-values/failures.ts";
 import { envelopePattern, resultReference } from "./script-values/result-reference.ts";
 
 /** Longest source label in the Codemode failure block. */
 const maxLabelLength = 200;
-const editors = new Set(["write", "replace", "insert", "delete", "copy", "move", "edit"]);
 
-const sourceFields: Record<string, readonly string[]> = {
-  read: ["path"],
-  replace: ["path"],
-  insert: ["path"],
-  delete: ["path"],
-  write: ["path"],
-  copy: ["path", "target"],
-  move: ["path", "target"],
-};
+const sourceFields: Record<string, readonly string[]> = { read: ["path"] };
 
 /** What a failed call of a tool without source fields names in the Codemode failure block. */
 const labelFields: Record<string, readonly string[]> = {
@@ -82,27 +70,6 @@ function displayPath(source: string, cwd: string): string {
   return source.startsWith(root) && source.length > root.length
     ? source.slice(root.length)
     : source;
-}
-async function boundEditorBatchReceipts(details: unknown, save: (text: string) => Promise<string>) {
-  if (
-    typeof details !== "object" ||
-    details === null ||
-    !("editorBatches" in details) ||
-    !("editorBatchResults" in details)
-  )
-    return undefined;
-  const { editorBatches, editorBatchResults, ...rest } = details;
-  const receipts = JSON.stringify({ editorBatches, editorBatchResults });
-  if (Buffer.byteLength(receipts) <= 24 * 1024) return undefined;
-  // A disk failure must not change the outcome of already committed edits.
-  const fullOutput = await save(receipts).catch(() => undefined);
-  return {
-    ...rest,
-    editorBatchReceipts: {
-      truncated: true,
-      ...(fullOutput === undefined ? {} : { fullOutput }),
-    },
-  };
 }
 const DIRECT_RESULTS = "The system-result reference of a result is its id and not file content.";
 /** What the declared types of the tools do not tell. */
@@ -226,7 +193,6 @@ export function createIdeTextResults(
     { parent: string; original: string; reason: string; filtered: boolean }
   >();
   const parents = new Map<string, string>();
-  const receipts = new Map<string, string[]>();
   const images = new Map<string, ImageBlock[]>();
   /** Forget the calls of the last agent run. */
   const clearCalls = () => {
@@ -235,7 +201,6 @@ export function createIdeTextResults(
     ledger.clear();
     nullNested.clear();
     pendingFailureText.clear();
-    receipts.clear();
   };
   const clear = () => {
     parents.clear();
@@ -321,52 +286,27 @@ export function createIdeTextResults(
       for (const field of sourceFields[event.toolName] ?? []) {
         const value = input[field];
         if (value === undefined) continue;
-        if (event.toolName === "read") {
-          // A source whose result selects several ranges reads as one selection; an array path
-          // reads each of its sources on its own.
-          const readSource = (item: unknown) => {
-            const source = store.source(item, context.cwd, true);
-            // Validate the issued value first, but let Read resolve its public ID. Replacing it
-            // with a private mutation target would attribute a later refusal to an unseen ID.
-            if (
-              Array.isArray(source) ||
-              (typeof source === "string" && source.startsWith("RESULT#"))
-            ) {
-              const value = resultValueId(item) ?? item;
-              if (typeof value === "string" && !value.startsWith("SEARCH#"))
-                return (
-                  resultReference(value) ??
-                  (value.startsWith("RESULT#") ? value : `RESULT#${value}`)
-                );
-            }
-            if (!Array.isArray(source)) return source;
-            const selected = store.resolve(source, context.cwd);
-            return store.register(selected.targets, context.cwd, selected.complete);
-          };
-          input[field] = Array.isArray(value) ? value.map(readSource) : readSource(value);
-        } else {
-          input[field] = store.source(
-            value,
-            context.cwd,
-            ["write", "insert", "delete"].includes(event.toolName) ? "live" : false,
-          );
-        }
-      }
-      for (const field of editingSelectorFields(event.toolName))
-        if (input[field] !== undefined)
-          input[field] = resultValueReference(store, input[field], context.cwd);
-      for (const field of ["text", "content"]) {
-        const value = input[field];
-        if (
-          typeof value === "string" &&
-          (value.trimStart().startsWith("<system-result") ||
-            /<system-result\b[^>]*><uuid>[a-f\d-]{36}<\/uuid><\/system-result>/iu.test(value))
-        ) {
-          return {
-            block: true,
-            reason: "A system result reference is not file content. Do not insert it into a file.",
-          };
-        }
+        // A source whose result selects several ranges reads as one selection; an array path
+        // reads each of its sources on its own.
+        const readSource = (item: unknown) => {
+          const source = store.source(item, context.cwd, true);
+          // Validate the issued value first, but let Read resolve its public ID. Replacing it
+          // with a private mutation target would attribute a later refusal to an unseen ID.
+          if (
+            Array.isArray(source) ||
+            (typeof source === "string" && source.startsWith("RESULT#"))
+          ) {
+            const value = resultValueId(item) ?? item;
+            if (typeof value === "string" && !value.startsWith("SEARCH#"))
+              return (
+                resultReference(value) ?? (value.startsWith("RESULT#") ? value : `RESULT#${value}`)
+              );
+          }
+          if (!Array.isArray(source)) return source;
+          const selected = store.resolve(source, context.cwd);
+          return store.register(selected.targets, context.cwd, selected.complete);
+        };
+        input[field] = Array.isArray(value) ? value.map(readSource) : readSource(value);
       }
       Object.assign(event.input, input);
     } catch (error) {
@@ -470,7 +410,7 @@ export function createIdeTextResults(
         target,
         budget,
         args[2],
-        editors.has(definition.name) || definition.annotations?.readOnlyHint === false
+        definition.name === "edit" || definition.annotations?.readOnlyHint === false
           ? "unknown"
           : undefined,
         run,
@@ -552,23 +492,7 @@ export function createIdeTextResults(
         images.delete(event.toolCallId);
         for (const [child, parent] of parents)
           if (parent === event.toolCallId) parents.delete(child);
-        ledger.recordBatch(
-          event.toolCallId,
-          batchOperations(event.details, (source) => displayPath(source, context.cwd)),
-        );
         const failures = ledger.take(event.toolCallId);
-        // Nested rendering and failure reporting have consumed the full edit receipts.
-        // Keep small receipts inline and retain larger ones locally instead of repeating them in RPC.
-        const details = await boundEditorBatchReceipts(event.details, saveFullOutput);
-        const confirmations = receipts.get(event.toolCallId) ?? [];
-        receipts.delete(event.toolCallId);
-        const confirmationBlock = confirmations.length
-          ? await limitIdeOutput(
-              [{ type: "text", text: confirmations.join("\n") }],
-              "",
-              saveFullOutput,
-            )
-          : undefined;
         const limited = await limitIdeOutput([...event.content, ...generated], "", saveFullOutput);
         // Whether the script completed or threw, the result ends with its failed IDE calls, within
         // its own output limit.
@@ -577,7 +501,6 @@ export function createIdeTextResults(
             ? undefined
             : await limitIdeOutput([{ type: "text", text: failures }], "", saveFullOutput);
         return {
-          ...(details === undefined ? {} : { details }),
           content: [
             ...(limited.textTruncated
               ? [{ type: "text" as const, text: limited.text }]
@@ -586,14 +509,6 @@ export function createIdeTextResults(
             ...(limited.notices.length
               ? [{ type: "text" as const, text: `\n\n${limited.notices.join("\n")}` }]
               : []),
-            ...(confirmationBlock === undefined
-              ? []
-              : [
-                  {
-                    type: "text" as const,
-                    text: `\n\n${confirmationBlock.text}${confirmationBlock.notices.length ? `\n\n${confirmationBlock.notices.join("\n")}` : ""}`,
-                  },
-                ]),
             ...(block === undefined
               ? []
               : [
@@ -615,25 +530,10 @@ export function createIdeTextResults(
         record !== null && typeof record === "object" && "data" in record
           ? record
           : { status: event.isError ? "error" : "success", data: record };
-      const data = outcome.data;
-      const targetUnavailable =
-        data !== null &&
-        typeof data === "object" &&
-        "effect" in data &&
-        data.effect === "applied" &&
-        "targetUnavailable" in data &&
-        typeof data.targetUnavailable === "string"
-          ? data.targetUnavailable
-          : undefined;
-      // A tool that already states the reason, such as Copy of a binary file, needs no second notice.
-      const readable =
-        targetUnavailable === undefined || original.includes(targetUnavailable)
-          ? original
-          : `${original}\n\nThis result has no verified text selection: ${targetUnavailable}\nRead/Search the file before the next edit; do not repeat the applied edit.`;
       const resources = resultResources(outcome);
       // An edit that changed only some files, or whose effect is unknown, failed as a whole.
       const failed = event.isError || outcome.status === "error" || outcome.status === "partial";
-      const shown = store.publish(outcome, readable, context.cwd, resources);
+      const shown = store.publish(outcome, original, context.cwd, resources);
       resultImages.keep(
         shown,
         context.cwd,
@@ -689,15 +589,8 @@ export function createIdeTextResults(
       const label = labels.get(event.toolCallId);
       labels.delete(event.toolCallId);
       // Error text carries no envelope: a failed result selects nothing to compose with.
-      const reason = readable.replace(envelopePattern, "");
+      const reason = original.replace(envelopePattern, "");
       if (parent !== undefined) {
-        if (!scriptFailed) {
-          const completed = fileReceipts(event.toolName, outcome, event.details, (source) =>
-            displayPath(source, context.cwd),
-          );
-          if (completed.length)
-            receipts.set(parent, [...(receipts.get(parent) ?? []), ...completed]);
-        }
         const generated = event.content.filter((block) => block.type === "image");
         if (generated.length) images.set(parent, [...(images.get(parent) ?? []), ...generated]);
         ledger.record(

@@ -1,25 +1,13 @@
-import { copyValue } from "./copy.ts";
-import { deleteValue } from "./delete.ts";
-import { insertValue } from "./insert.ts";
-import { moveValue } from "./move.ts";
 import { readValue } from "./read.ts";
-import { replaceValue } from "./replace.ts";
 import { editValue, lspValue, shellValue, tmuxValue } from "./sandbox-reply.ts";
 import { textValue } from "./text.ts";
 import type { ScriptValue } from "./types.ts";
-import { writeValue } from "./write.ts";
 
 export type { ScriptValue, ScriptValueInput } from "./types.ts";
 
 /** IDE tools with their own Codemode value. Every other IDE tool resolves to its result string. */
 const values: Readonly<Record<string, ScriptValue>> = {
   read: readValue,
-  replace: replaceValue,
-  insert: insertValue,
-  delete: deleteValue,
-  write: writeValue,
-  copy: copyValue,
-  move: moveValue,
   edit: editValue,
   lsp: lspValue,
   bash: shellValue,

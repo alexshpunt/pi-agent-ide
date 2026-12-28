@@ -1,29 +1,25 @@
+import type { JsonValue } from "@earendil-works/pi-ai";
 import { fileURLToPath } from "node:url";
 
-import type {
-  AgentToolResult,
-  ExtensionContext,
-  ToolDefinition,
-} from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { ResourceError, withProviderReason } from "pi-agent-resource";
 import { textConvention } from "pi-agent-text";
+import { Container } from "@earendil-works/pi-tui";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 
-import type { TextPreEditState } from "#src/api/edit-pipeline.ts";
-import type { TextMutationToolRegistration } from "#src/api/mutation-tool.ts";
 import {
   applyDocumentEdits,
   documentEdits,
   documentVersion,
   workspaceEditSchema,
 } from "#src/api/workspace-edit.ts";
-import {
-  guardWholeFileWrite,
-  type FileWriteObservations,
-} from "#src/core/file-write-observations.ts";
+import type { FileMutationBatchResult, FileMutationResult } from "#src/api/mutation-result.ts";
 import type { TextEditorCore } from "#src/core/text-editor-core.ts";
-import { textChangesBetween } from "./edit-text.ts";
+import { saveFiles } from "./save-files.ts";
+import { savedReport } from "./saved-report.ts";
+import type { ScriptEdits } from "./script-edits.ts";
+import type { SeenFiles } from "./seen-files.ts";
 import type { ChangedText, EditReply, OpenedText } from "./sandbox-edit.ts";
 
 /** The requests that the sandbox function sends; scripts call `edit(path, text => newText)`. */
@@ -54,110 +50,58 @@ export const editSchema = Type.Object(
 );
 type EditParameters = Static<typeof editSchema>;
 
-/** A failed mutation that wrote nothing. */
-const refusalSchema = Type.Object({
-  data: Type.Object({ effect: Type.Literal("not-applied") }),
-  errors: Type.Array(Type.Object({ message: Type.String() }), { minItems: 1 }),
-});
-
 /** What the model sees: the function itself is in the description, not the requests it sends. */
 const shownSchema = Type.Object({});
 
-export const editMutationTool: TextMutationToolRegistration<typeof editSchema> = {
-  name: "edit",
-  description:
-    'Global function edit(path, text => newText): changes a file with your JavaScript function. Example: await edit("src/a.ts", text => text.replace("oldName", "newName")). To create a file or replace all of its text: await write("src/new.ts", text). Pass a list of paths to change several files together or not at all: edit([a, b], ([a, b]) => [newA, newB]). It also applies the WorkspaceEdit that lsp returns: edit(change).',
-  parameters: editSchema,
-  source: { field: "path" },
-  anchors: [],
-  mutate() {
-    throw new Error("Call edit(path, text => newText) in Codemode.");
-  },
-};
+const description =
+  'Global function edit(path, text => newText): changes a file with your JavaScript function. Example: await edit("src/a.ts", text => text.replace("oldName", "newName")). To create a file or replace all of its text: await write("src/new.ts", text). Pass a list of paths to change several files together or not at all: edit([a, b], ([a, b]) => [newA, newB]). It also applies the WorkspaceEdit that lsp returns: edit(change).';
 
-/** Plans the file changes that a script function returned. */
-export function planScriptEdit(
-  state: TextPreEditState,
-  observations: FileWriteObservations,
-): TextPreEditState {
-  if (!Value.Check(editSchema, state.input) || state.input.files === undefined) return state;
-  const files = state.input.files;
-  return {
-    ...state,
-    // The sandbox runs the function again on fresh text, so waiting here cannot help.
-    sourceChangeRetry: {
-      delaysMs: [],
-      start: () => AbortSignal.timeout(0),
-      exhaustedMessage: () => "The file changed while it was being edited.",
-    },
-    planEdit: () =>
-      Promise.resolve({
-        files: files.map((file) => ({
-          source: file.path,
-          expectedContent: file.before,
-          changes: textChangesBetween(file.before, file.after),
-          rebase(current) {
-            const convention = textConvention(current);
-            return convention.open(current) === file.before
-              ? textChangesBetween(current, convention.save(file.after))
-              : undefined;
-          },
-          mayBeMissing: !file.exists,
-          ...(file.blind && { checkSnapshot: refuseUnseenChanges(observations) }),
-        })),
-      }),
-  };
-}
-
-/** A function that ignores the text may not discard changes made since the agent read the file. */
-function refuseUnseenChanges(observations: FileWriteObservations) {
-  const guard = guardWholeFileWrite(observations, undefined);
-  return async (...snapshot: Parameters<typeof guard>): Promise<string | undefined> =>
-    (await guard(...snapshot)) === undefined
-      ? undefined
-      : "The file changed after you read it, and this call replaces all of its text. Read it again, or use edit(path, text => newText).";
-}
-
-/** Adds the opening of files to the generated mutation tool and answers in the sandbox protocol. */
-export function createEditTool<TDetails>(
+/** The tool behind the script functions `edit` and `write`. It answers in the sandbox protocol. */
+export function createEditTool(
   core: TextEditorCore,
-  mutation: ToolDefinition<TSchema, TDetails>,
-): ToolDefinition<TSchema, TDetails> {
-  const execute = async (
-    ...[id, input, signal, onUpdate, context]: Parameters<typeof mutation.execute>
-  ): Promise<AgentToolResult<unknown>> => {
-    if (!Value.Check(editSchema, input)) throw new Error(editMutationTool.description);
-    const open = (paths: readonly string[]) => openTexts(core, paths, context.cwd, signal);
-    if (input.open !== undefined) return replyWith(await open(input.open));
-    if (input.write !== undefined) {
-      const written = await writeToAddress(core, input.path, input.write, signal, context);
-      return replyWith(written ?? (await open([input.path])));
-    }
-    if (input.unchanged !== undefined)
-      return replyWith({ saved: true }, undefined, input.unchanged);
-    const files =
-      input.workspaceEdit === undefined
-        ? input.files
-        : await workspaceEditFiles(input.workspaceEdit, open);
-    if (files === undefined) throw new Error(editMutationTool.description);
-    if (!Array.isArray(files)) return replyWith(files);
-    if (files.length === 0) return replyWith({ saved: true });
+  scripts: ScriptEdits,
+  seen: SeenFiles,
+): ToolDefinition<TSchema, FileMutationBatchResult> {
+  return {
+    name: "edit",
+    label: "Edit",
+    description,
+    parameters: shownSchema,
+    exposure: "codemode",
+    renderShell: "self",
+    renderCall(...call) {
+      return core.editRenderer()?.renderCall?.(...call) ?? new Container();
+    },
+    renderResult(...shown) {
+      return core.editRenderer()?.renderResult?.(...shown) ?? new Container();
+    },
+    async execute(id, input: unknown, signal, _onUpdate, { cwd }) {
+      if (!Value.Check(editSchema, input)) throw new Error(description);
+      const open = (paths: readonly string[]) => openTexts(core, paths, cwd, signal);
+      if (input.open !== undefined) return replyWith(await open(input.open));
+      if (input.write !== undefined) {
+        const written = await writeToAddress(core, input.path, input.write, signal, cwd);
+        return replyWith(written ?? (await open([input.path])));
+      }
+      if (input.unchanged !== undefined) return replyWith({ saved: true });
+      const files =
+        input.workspaceEdit === undefined
+          ? input.files
+          : await workspaceEditFiles(input.workspaceEdit, open);
+      if (files === undefined) throw new Error(description);
+      if (!Array.isArray(files)) return replyWith(files);
+      if (files.length === 0) return replyWith({ saved: true });
 
-    const request = { path: input.path, files };
-    const result = await mutation.execute(id, request, signal, onUpdate, context);
-    if (!isFailure(result)) return replyWith({ saved: true }, result);
-
-    const failed = failureOf(result);
-    const current = await open(files.map(({ path }) => path));
-    const stale = "opened" in current && differs(files, current.opened);
-    return replyWith({ failed, stale }, result);
+      const outcome = await scripts.run(id, signal, (active) =>
+        saveFiles(core, seen, files, { cwd, ...(active && { signal: active }) }),
+      );
+      if ("saved" in outcome)
+        return replyWith({ saved: true }, outcome.saved, savedReport(outcome.saved, cwd));
+      const current = await open(files.map(({ path }) => path));
+      const stale = "opened" in current && differs(files, current.opened);
+      return replyWith({ failed: outcome.failed, stale }, [], outcome.failed);
+    },
   };
-  return Object.defineProperties({} as ToolDefinition<TSchema, TDetails>, {
-    ...Object.getOwnPropertyDescriptors(mutation),
-    parameters: { value: shownSchema, enumerable: true, configurable: true, writable: true },
-    exposure: { value: "codemode", enumerable: true, configurable: true, writable: true },
-    execute: { value: execute, enumerable: true, configurable: true, writable: true },
-  });
 }
 
 /**
@@ -169,7 +113,7 @@ async function writeToAddress(
   path: string,
   text: string,
   signal: AbortSignal | undefined,
-  { cwd }: ExtensionContext,
+  cwd: string,
 ): Promise<EditReply | undefined> {
   const writer = core.addressWriterOf(path);
   if (writer === undefined) return undefined;
@@ -231,33 +175,16 @@ async function openTexts(
   cwd: string,
   signal: AbortSignal | undefined,
 ): Promise<EditReply> {
-  const existing = new Map<string, boolean>();
-  const outcome = await core.editTexts(
-    paths.map((source) => ({
-      source,
-      read: true,
-      allowReadFailure: "missing",
-      checkSnapshot: (snapshot) => {
-        existing.set(source, snapshot.existed);
-        return Promise.resolve(undefined);
-      },
-    })),
-    { cwd, intent: "edit", ...(signal !== undefined && { signal }) },
-    (texts) => ({
-      changes: new Map(),
-      result: paths.map((path): OpenedText => {
-        const text = texts.get(path) ?? "";
-        return {
-          path,
-          text: textConvention(text).open(text),
-          exists: existing.get(path) ?? true,
-        };
-      }),
-      resourceEffect: true,
-    }),
-  );
+  let opened: readonly OpenedText[] = [];
+  const outcome = await core.editTexts(paths, { cwd, ...(signal && { signal }) }, (snapshots) => {
+    opened = paths.map((path) => {
+      const { content = "", existed = true } = snapshots.get(path) ?? {};
+      return { path, text: textConvention(content).open(content), exists: existed };
+    });
+    return { texts: new Map() };
+  });
   return outcome.kind === "completed"
-    ? { opened: outcome.result }
+    ? { opened }
     : { failed: withProviderReason(outcome.failure.message, outcome.failure.cause) };
 }
 
@@ -267,33 +194,18 @@ function differs(files: NonNullable<EditParameters["files"]>, current: readonly 
 
 function replyWith(
   reply: EditReply,
-  result?: AgentToolResult<unknown>,
-  unchanged: readonly string[] = [],
-): AgentToolResult<unknown> {
+  results: readonly FileMutationResult[] = [],
+  text = "opened" in reply ? "Opened." : "Saved.",
+): AgentToolResult<FileMutationBatchResult> {
   return {
-    content: result?.content ?? [{ type: "text", text: "opened" in reply ? "Opened." : "Saved." }],
-    details: result?.details ?? {},
-    structuredContent: { status: "success", data: { reply, unchanged }, errors: [] },
-  } as AgentToolResult<unknown>;
-}
-
-function isFailure(result: AgentToolResult<unknown>): boolean {
-  const record: unknown = result.structuredContent;
-  return (
-    result.isError === true ||
-    (record !== null &&
-      typeof record === "object" &&
-      "status" in record &&
-      record.status !== "success")
-  );
-}
-
-/** The reasons alone when nothing was written, and otherwise the complete report. */
-function failureOf(result: AgentToolResult<unknown>): string {
-  const outcome: unknown = result.structuredContent;
-  if (Value.Check(refusalSchema, outcome)) {
-    const reasons = new Set(outcome.errors.map(({ message }) => message));
-    return `${[...reasons].join("\n")} Nothing was written.`;
-  }
-  return result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+    content: [{ type: "text", text }],
+    details: { results: [...results] },
+    structuredContent: {
+      status: "success",
+      data: { reply: { ...reply } as JsonValue },
+      errors: [],
+    },
+    // The sandbox function reads the reply. The person sees a failed call.
+    ...("failed" in reply && { isError: true }),
+  };
 }
