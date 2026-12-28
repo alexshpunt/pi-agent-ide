@@ -195,12 +195,18 @@ text((await bash("hc agents last t7")).output);
 
 A program that a script starts with `hc run --bg` ends together with the command of `bash`. Helpers start with `hc agents start`.
 
-Missing in `hc`:
+The integration with 10,692 lines is removed since 2026-12-28. The profiles of the user, which were missing, exist: `hc agents profiles` lists them, and `hc agents start --profile NAME` uses one.
 
-1. **Profiles of the user.** Today the user sets the model and the thinking level for each kind of task in the settings, and `subagent` takes the profile by name. `hc agents start` knows only `--model` and `--effort`. A separate task for `hc` started on 2026-12-28 and adds the profiles.
-2. **Stops that need nothing.** A helper that waits for its own helper also stops, and `hc` reports this stop. Our extension does not wake the owner for it. We propose the same rule in `hc`.
+Two parts of it stay useful and use `hc` now:
 
-We remove the integration after the task for the profiles is closed. The second point costs only some extra turns.
+- After a compaction and a reload, the list of live processes also names the agents that this agent started. It comes from `hc ls --json`.
+- The memory of a task names the terminal and the machine of each agent that is bound to it.
+
+These parts are gone:
+
+- **Stops that need nothing.** `hc` also reports the stop of a helper that only waits for its own helper. Our extension did not wake the owner for it. This costs some extra turns. We propose the same rule in `hc`.
+- **Open questions of a helper.** Our extension told the owner that a helper waits for an answer of the user.
+- **`pi-reload-all` and `pi-restart-all`**, two commands for the user that reloaded all Pi agents of one machine.
 
 ## Web search
 

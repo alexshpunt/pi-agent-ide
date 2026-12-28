@@ -1010,16 +1010,6 @@ function semanticMutationSummary(details: unknown):
     error !== null && typeof error === "object" && "code" in error && typeof error.code === "string"
       ? error.code
       : undefined;
-  if (action.kind === "herdr-message" && !action.ok) {
-    if (effect === "not-applied" && code === "HERDR_WAKE_FAILED")
-      return { text: "Message not sent · agent could not wake", diffStatuses: [], color: "error" };
-    if (effect === "unknown" && code === "HERDR_OUTCOME_UNKNOWN")
-      return {
-        text: "Message delivery unknown · check the agent before retrying",
-        diffStatuses: [],
-        color: "warning",
-      };
-  }
   if (action.kind !== "file-operation" && action.kind !== "direct-mutation") return undefined;
   const cause =
     "postProcessingError" in action

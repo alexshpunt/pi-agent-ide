@@ -118,7 +118,6 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
     restore(event, context);
     if (bound || process.env.HC_TERMINAL_ID?.trim()) {
       const notes = await publishBinding(
-        pi,
         state,
         { cwd: context.cwd },
         context.sessionManager.getSessionId(),
@@ -130,7 +129,6 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
   pi.on("session_tree", async (event, context) => {
     restore(event, context);
     const notes = await publishBinding(
-      pi,
       state,
       { cwd: context.cwd },
       context.sessionManager.getSessionId(),
@@ -184,7 +182,6 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
         summary.bind(context, undefined);
         pending.bind(undefined, context.cwd);
         const notes = await publishBinding(
-          pi,
           state,
           { cwd: context.cwd },
           context.sessionManager.getSessionId(),
@@ -229,7 +226,6 @@ export function registerTaskBinding(pi: ExtensionAPI, state: TaskState): void {
       summary.bind(context, identifier);
       pending.bind(identifier, context.cwd, { observed });
       const notes = await publishBinding(
-        pi,
         state,
         { cwd: context.cwd },
         context.sessionManager.getSessionId(),

@@ -58,7 +58,6 @@ async function fixture(
         export * from ${JSON.stringify(inventory)};
         export const piRuntime = async (...args) => ({ ...await actual.piRuntime(...args), cli: "/usr/bin/env" });
         export const toolInventory = (_, command) => actual.toolInventory(${JSON.stringify(repository)}, command);
-        export const herdrInventory = (_, command, headless) => actual.herdrInventory(${JSON.stringify(repository)}, command, headless);
         export const unityInventory = (_, command) => actual.unityInventory(${JSON.stringify(repository)}, command);`,
       ),
     };

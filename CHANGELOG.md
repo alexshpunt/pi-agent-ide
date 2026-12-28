@@ -12,6 +12,7 @@
 - The same works with the texts of Linear: `linear:ABC-1`, its `/title` and `/comments`, and `linear:document/ID`. `linear:?query=words` returns all issues and comments with the words. It uses the program `linear-axi` 0.4.2 and its login. The separate package `pi-agent-linear` and its tools are gone: every other action is a command of `linear-axi`.
 - `task://?query=words` with tasks in Linear returns only tasks that contain all words, with their complete descriptions. Tasks in Linear need the program `linear-axi`.
 - The separate package `pi-web-search` with `web_search`, `image_search`, `wait_for_web_searches` and `websearch:` is gone. The program `websearch-axi` searches the web and pictures in place of it, with the same key in `websearch.json`.
+- The separate package `pi-agent-herdr` with `herdr:`, `replicate`, `subagent`, `tame`, `park`, `restore` and `wait_for_agents` is gone. The program `hc` does this work. After a compaction, the agent still gets the list of the agents that it started.
 - Extensions can give scripts their own addresses with `registerSource` from `pi-agent-ide/api/source`.
 - `memory://?query=words` and `task://?query=words` return the complete texts that contain the words. Each line starts with its address. `memory://*` returns all records.
 - `lsp(method, params)` in Codemode scripts sends any standard request to the language server of a file, for example `textDocument/references`, `textDocument/rename` or `textDocument/codeAction`, and returns its answer. The server and the open documents are managed for you.
