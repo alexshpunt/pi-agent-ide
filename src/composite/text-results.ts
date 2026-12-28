@@ -41,10 +41,6 @@ const editors = new Set(["write", "replace", "insert", "delete", "copy", "move",
 
 const sourceFields: Record<string, readonly string[]> = {
   read: ["path"],
-  outline: ["path"],
-  search: ["path"],
-  ast_search: ["path"],
-  file_search: ["path"],
   replace: ["path"],
   insert: ["path"],
   delete: ["path"],
@@ -230,7 +226,6 @@ export function createIdeTextResults(
     { parent: string; original: string; reason: string; filtered: boolean }
   >();
   const parents = new Map<string, string>();
-  const searchWarnings = new Map<string, string[]>();
   const receipts = new Map<string, string[]>();
   const images = new Map<string, ImageBlock[]>();
   /** Forget the calls of the last agent run. */
@@ -240,7 +235,6 @@ export function createIdeTextResults(
     ledger.clear();
     nullNested.clear();
     pendingFailureText.clear();
-    searchWarnings.clear();
     receipts.clear();
   };
   const clear = () => {
@@ -558,9 +552,6 @@ export function createIdeTextResults(
         images.delete(event.toolCallId);
         for (const [child, parent] of parents)
           if (parent === event.toolCallId) parents.delete(child);
-        const metadata = event.content.filter(
-          (block) => block.type === "text" && block.text.startsWith("\n\n---\n\n# Guide:"),
-        );
         ledger.recordBatch(
           event.toolCallId,
           batchOperations(event.details, (source) => displayPath(source, context.cwd)),
@@ -569,11 +560,8 @@ export function createIdeTextResults(
         // Nested rendering and failure reporting have consumed the full edit receipts.
         // Keep small receipts inline and retain larger ones locally instead of repeating them in RPC.
         const details = await boundEditorBatchReceipts(event.details, saveFullOutput);
-        const warnings = searchWarnings.get(event.toolCallId) ?? [];
-        searchWarnings.delete(event.toolCallId);
         const confirmations = receipts.get(event.toolCallId) ?? [];
         receipts.delete(event.toolCallId);
-        const content = event.content.filter((block) => !metadata.includes(block));
         const confirmationBlock = confirmations.length
           ? await limitIdeOutput(
               [{ type: "text", text: confirmations.join("\n") }],
@@ -581,19 +569,9 @@ export function createIdeTextResults(
               saveFullOutput,
             )
           : undefined;
-        const limited = await limitIdeOutput(
-          [
-            ...content,
-            ...generated,
-            ...(warnings.length
-              ? [{ type: "text" as const, text: `\n\n${warnings.join("\n")}` }]
-              : []),
-          ],
-          "",
-          saveFullOutput,
-        );
-        // Whether the script completed or threw, the result ends with its failed IDE calls, after
-        // any guides, within its own output limit.
+        const limited = await limitIdeOutput([...event.content, ...generated], "", saveFullOutput);
+        // Whether the script completed or threw, the result ends with its failed IDE calls, within
+        // its own output limit.
         const block =
           failures === undefined
             ? undefined
@@ -603,17 +581,11 @@ export function createIdeTextResults(
           content: [
             ...(limited.textTruncated
               ? [{ type: "text" as const, text: limited.text }]
-              : [
-                  ...content.filter((block) => block.type === "text"),
-                  ...(warnings.length
-                    ? [{ type: "text" as const, text: `\n\n${warnings.join("\n")}` }]
-                    : []),
-                ]),
+              : event.content.filter((block) => block.type === "text")),
             ...limited.images,
             ...(limited.notices.length
               ? [{ type: "text" as const, text: `\n\n${limited.notices.join("\n")}` }]
               : []),
-            ...metadata,
             ...(confirmationBlock === undefined
               ? []
               : [
@@ -725,22 +697,6 @@ export function createIdeTextResults(
           );
           if (completed.length)
             receipts.set(parent, [...(receipts.get(parent) ?? []), ...completed]);
-        }
-        if (
-          event.toolName === "search" &&
-          !scriptFailed &&
-          data !== null &&
-          typeof data === "object"
-        ) {
-          const notices =
-            "notices" in data && Array.isArray(data.notices)
-              ? data.notices.filter((notice): notice is string => typeof notice === "string")
-              : [];
-          const warning =
-            "editWarning" in data && typeof data.editWarning === "string" ? [data.editWarning] : [];
-          searchWarnings.set(parent, [
-            ...new Set([...(searchWarnings.get(parent) ?? []), ...notices, ...warning]),
-          ]);
         }
         const generated = event.content.filter((block) => block.type === "image");
         if (generated.length) images.set(parent, [...(images.get(parent) ?? []), ...generated]);

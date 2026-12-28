@@ -4,20 +4,12 @@ import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 /** Reservation and file-lock acquisition is separate from executing the edit. */
 export const EDIT_WAIT_TIMEOUT_MS = 5_000;
 export const EDIT_EXECUTION_TIMEOUT_MS = 60_000;
-export const SEARCH_TIMEOUT_MS = 30_000;
-/** A configured Search may extend or disable its short budget, but not this watchdog. */
-const MAX_SEARCH_TIMEOUT_MS = 120_000;
 const DEFAULT_TIMEOUT_MS = 30_000;
 // Native SSH cancellation allows up to five seconds for the worker's exit receipt.
 const CANCELLATION_CLEANUP_MS = 5_000;
 const toolBudgets = new Map<string, number>([
-  ["search", SEARCH_TIMEOUT_MS],
-  ["file_search", SEARCH_TIMEOUT_MS],
-  ["ast_search", SEARCH_TIMEOUT_MS],
   // A rename of a whole project waits until a cold server has loaded it.
   ["lsp", 120_000],
-  ["diagnostics", 120_000],
-  ["debug", 60_000],
   ["write", EDIT_EXECUTION_TIMEOUT_MS],
   ["replace", EDIT_EXECUTION_TIMEOUT_MS],
   ["insert", EDIT_EXECUTION_TIMEOUT_MS],
@@ -85,14 +77,6 @@ export function trackToolCleanup(completion: Promise<unknown>): void {
 export function reportToolEffect(effect: DeadlineEffect): void {
   const deadline = active.getStore();
   if (deadline) deadline.effect = effect;
-}
-
-/** Apply the user's Search limit to its same end-to-end deadline, measured from tool entry. */
-export function configureSearchDeadline(timeoutMs: number | null): boolean {
-  const deadline = active.getStore();
-  if (deadline?.tool !== "search") return false;
-  deadline.configure(Math.min(timeoutMs ?? MAX_SEARCH_TIMEOUT_MS, MAX_SEARCH_TIMEOUT_MS));
-  return true;
 }
 
 /** End a tool call even when its owner fails to settle after receiving cancellation. */

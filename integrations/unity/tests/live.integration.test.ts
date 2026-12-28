@@ -168,7 +168,7 @@ test.skipIf(!sshLive)(
               id: "catalog",
               name: "unity_search",
               arguments: {
-                path: `unity://project/${encodeURIComponent(project)}/tools`,
+                project,
                 query: "scene hierarchy",
               },
             }),
@@ -291,7 +291,7 @@ test.skipIf(!live)(
               id: "tools",
               name: "unity_search",
               arguments: {
-                path: `unity://project/${encodeURIComponent(project)}/tools`,
+                project,
                 query: "scene hierarchy",
               },
             }),

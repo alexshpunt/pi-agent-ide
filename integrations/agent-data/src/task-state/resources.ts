@@ -1,8 +1,6 @@
 import type { Resource, ResourceResolver } from "pi-agent-ide/api/resource";
-import type { SearchResolver } from "pi-agent-ide/api/search";
-import type { Task } from "#agent-data/providers.ts";
-import { isTaskSource, listSource, parseTaskAddress, type TaskAddress } from "./address.ts";
-import { formatTaskList, syncSummary } from "./format.ts";
+import { isTaskSource, parseTaskAddress, type TaskAddress } from "./address.ts";
+import { syncSummary } from "./format.ts";
 import { resourceFailure, type TaskState, type TaskStateCall } from "./service.ts";
 import { NEW_TASK_FORM, taskError } from "./task-error.ts";
 
@@ -170,68 +168,6 @@ export function createEditorResolver(state: TaskState): ResourceResolver {
       } catch (error) {
         return { kind: "failed", error: resourceFailure(error, source) };
       }
-    },
-  };
-}
-
-interface TaskSearchPayload {
-  readonly source: string;
-  readonly tasks: readonly Task[];
-  readonly next?: string;
-}
-
-const SEARCH_LIMIT = 20;
-
-/**
- * Search resolver: the query's words against the tasks of the project's task provider. The path
- * `task://` searches all tasks; `task://?status=...` narrows the search.
- */
-export function createSearchResolver(state: TaskState): SearchResolver {
-  return {
-    id: "task-memory",
-    readResources: (request) => (isTaskSource(request.path) ? [request.path] : []),
-    async tryResolve(request, context) {
-      if (!isTaskSource(request.path)) return { kind: "not-handled" };
-      const address = parseTaskAddress(request.path);
-      if (address?.kind !== "list")
-        return {
-          kind: "failed",
-          error: taskError("TASK_MEMORY_INVALID_ADDRESS", request.path),
-        };
-      try {
-        const filter = {
-          ...address.filter,
-          query: request.query,
-          limit: request.limit ?? address.filter.limit ?? SEARCH_LIMIT,
-        };
-        const page = await state.cards.page(
-          { cwd: context.cwd, signal: context.signal },
-          address.source,
-          filter,
-        );
-        const payload: TaskSearchPayload = {
-          source: address.source,
-          tasks: page.tasks,
-          ...(page.nextCursor ? { next: listSource({ ...filter, cursor: page.nextCursor }) } : {}),
-        };
-        return { kind: "resolved", payload };
-      } catch (error) {
-        return { kind: "failed", error: resourceFailure(error, address.source) };
-      }
-    },
-    toScriptData: (payload) => ({
-      kind: "custom",
-      resolverId: "task-memory",
-      value: { tasks: (payload as TaskSearchPayload).tasks },
-    }),
-    format(raw) {
-      const payload = raw as TaskSearchPayload;
-      const text = formatTaskList(
-        payload.tasks,
-        payload.next ? { source: payload.next } : undefined,
-        "No tasks match.",
-      );
-      return { content: [{ type: "text", text }], details: { source: payload.source, payload } };
     },
   };
 }

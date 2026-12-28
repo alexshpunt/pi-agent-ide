@@ -6,12 +6,6 @@ import { connectBeforeDeleteHook, connectBeforeEditHook } from "pi-agent-ide/api
 import { connectReadPlugin, READ_API_VERSION, READ_PROTOCOL } from "pi-agent-ide/api/read";
 import { ResourceError, type AgentContent } from "pi-agent-ide/api/resource";
 import {
-  connectSearchPlugin,
-  SEARCH_API_VERSION,
-  SEARCH_PROTOCOL,
-  selectionData,
-} from "pi-agent-ide/api/search";
-import {
   connectTextEditorPlugin,
   TEXT_EDITOR_API_VERSION,
   TEXT_EDITOR_PROTOCOL,
@@ -22,7 +16,6 @@ import type {
   MemoryReadResult,
   MemorySaved,
   RecordTarget,
-  SearchMatch,
   Target,
 } from "./domain.ts";
 import { fileAccessDenial } from "./guard.ts";
@@ -41,12 +34,6 @@ const SELECTORS = [
 ];
 const EDIT_TOOLS = new Set(["replace", "insert", "delete"]);
 const GUIDE = "docs:memory";
-
-interface SearchPayload {
-  readonly source: string;
-  readonly matches: SearchMatch[];
-  readonly complete: boolean;
-}
 
 /** The memory of the session: its domain and the folder that holds its records. */
 export interface OpenMemory {
@@ -419,60 +406,6 @@ export async function installMemoryResources(
 
         api.describe(
           "Edit memory://<catalog>/<name> records like files; each change is checked and saved.",
-        );
-      },
-    }),
-    connectSearchPlugin(pi, {
-      protocol: SEARCH_PROTOCOL,
-      apiVersion: SEARCH_API_VERSION,
-      id: "memory",
-      setup(api) {
-        api.addResolver({
-          priority: -200,
-          resolver: {
-            id: "memory",
-            readResources: (request) => (isMemorySource(request.path) ? [request.path] : []),
-            async tryResolve(request) {
-              if (!isMemorySource(request.path)) return { kind: "not-handled" as const };
-              try {
-                if (request.multiline) {
-                  throw new MemoryError(
-                    "MEMORY_SEARCH_MULTILINE",
-                    request.path,
-                    "Memory search matches within one line; omit multiline.",
-                  );
-                }
-                const payload = await domain(request.path).search(request.path, request.query, {
-                  caseSensitive: request.caseSensitive,
-                  wholeWord: request.wholeWord,
-                  limit: Math.min(request.limit ?? 50, 200),
-                });
-                return { kind: "resolved" as const, payload };
-              } catch (error) {
-                return { kind: "failed" as const, error: failure(error, request.path) };
-              }
-            },
-            toScriptData: (payload) => {
-              const { matches, complete } = payload as SearchPayload;
-              return selectionData(matches, complete);
-            },
-            format(raw) {
-              const payload = raw as SearchPayload;
-              const lines = payload.matches.map(
-                (match) => `${match.source}:${match.lineNumber}: ${match.lineText}`,
-              );
-              if (!payload.complete) {
-                lines.push("More matches exist; narrow the query or raise limit.");
-              }
-              return {
-                content: [{ type: "text" as const, text: lines.join("\n") || "No matches." }],
-                details: { source: payload.source, payload: raw },
-              };
-            },
-          },
-        });
-        api.describe(
-          "Search memory:// for text in all records, memory://<catalog> for one catalog, or one record address.",
         );
       },
     }),

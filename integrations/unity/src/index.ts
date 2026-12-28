@@ -1,23 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Text } from "@earendil-works/pi-tui";
-import { createStandaloneResourceHost } from "pi-agent-ide/api/standalone";
-import {
-  connectReadPlugin,
-  READ_API_VERSION,
-  READ_PROTOCOL,
-  type ReadPlugin,
-} from "pi-agent-ide/api/read";
-import {
-  connectSearchPlugin,
-  SEARCH_API_VERSION,
-  SEARCH_PROTOCOL,
-  type SearchPlugin,
-} from "pi-agent-ide/api/search";
-import type { ResourceResolver } from "pi-agent-ide/api/resource";
 import { projects, editors, discoverAll, listTools, callTool } from "./backend.ts";
-import { parseCatalogAddress, readCatalogTool, type UnityTool } from "./catalog.ts";
-import { createUnitySearch } from "./search.ts";
+import { parseCatalogAddress, readCatalogTool, searchCatalog, type UnityTool } from "./catalog.ts";
 import { sshTarget } from "./remote.ts";
 import { inspectInstallation, installCli } from "./install.ts";
 
@@ -58,35 +43,7 @@ async function readUnity(source: string, signal?: AbortSignal): Promise<string> 
   return JSON.stringify(address.name ? readCatalogTool(tools, address.name) : tools, null, 2);
 }
 
-const resolver: ResourceResolver = {
-  id: "unity",
-  async tryResolve(source) {
-    if (!source.startsWith("unity:")) return { kind: "not-handled" };
-    try {
-      if (
-        source !== "unity://projects" &&
-        source !== "unity://editors" &&
-        !/^unity:\/\/(projects|editors)\/[a-z0-9][a-z0-9_-]*$/.test(source) &&
-        !parseCatalogAddress(source)
-      ) {
-        throw new Error("Unknown Unity resource. Read unity://projects or unity://editors.");
-      }
-    } catch (error) {
-      return { kind: "failed", error: error instanceof Error ? error : new Error(String(error)) };
-    }
-    return {
-      kind: "resolved",
-      resource: {
-        source,
-        async read({ signal }) {
-          return [{ type: "text", text: await readUnity(source, signal) }];
-        },
-      },
-    };
-  },
-};
-
-export default async function unityExtension(pi: ExtensionAPI): Promise<void> {
+export default function unityExtension(pi: ExtensionAPI): void {
   let guidelineRegistered = false;
   pi.on("session_start", () => {
     if (guidelineRegistered) return;
@@ -94,7 +51,7 @@ export default async function unityExtension(pi: ExtensionAPI): Promise<void> {
     // Register after other extensions' startup so existing structured rule overrides compose.
     pi.on("before_agent_start", (event) => {
       const guideline =
-        "For Unity work, read unity://editors (or unity://editors/<ssh-target-id> for a configured SSH target), search unity://project/<encoded-project-path>/tools for an operation, and read its returned tool URI for the schema. Preserve the ssh:// project path for remote operations. Discover unity_call with tool_search and specify the project. Without shared Read/Search, discover unity_read and unity_search.";
+        "For Unity work, unity_read lists projects and Editors, unity_search finds an operation of a project, and unity_call runs it. Keep the ssh:// project path for remote operations.";
       const options = event.systemPromptOptions;
       if (options.customPrompt) options.sections.unity = guideline;
       else {
@@ -134,39 +91,49 @@ export default async function unityExtension(pi: ExtensionAPI): Promise<void> {
       },
     });
   }
-  const readPlugin: ReadPlugin = {
-    protocol: READ_PROTOCOL,
-    apiVersion: READ_API_VERSION,
-    id: "unity",
-    setup(api) {
-      api.addResolver({ resolver, priority: -100 });
-      api.describe({
-        path: "Read unity://projects, unity://editors, and Unity tool resources returned by Search.",
-      });
-    },
-  };
-  const searchPlugin: SearchPlugin = {
-    protocol: SEARCH_PROTOCOL,
-    apiVersion: SEARCH_API_VERSION,
-    id: "unity",
-    setup(api) {
-      api.addResolver({
-        resolver: createUnitySearch(readUnity, catalog, registerNative),
-        priority: -100,
-      });
-      api.describe("Search Unity resource text or the tool catalog of an explicit project.");
-    },
-  };
-  await Promise.all([connectReadPlugin(pi, readPlugin), connectSearchPlugin(pi, searchPlugin)]);
-  const host = await createStandaloneResourceHost(pi, {
+  pi.registerTool({
+    name: "unity_read",
+    label: "Unity Read",
     namespace,
-    ownsSource: (value: string) => value.startsWith("unity:"),
-    tools: ["read", "search"],
+    exposure: "deferred",
+    description:
+      "Lists the Unity projects and running Editors, or returns the schema of one operation, as JSON.",
+    parameters: Type.Object({
+      path: Type.String({
+        minLength: 1,
+        description:
+          "unity://projects, unity://editors, one of them with /<ssh-target-id>, or a tool address that unity_search returned.",
+      }),
+    }),
+    async execute(_id, params, signal) {
+      return {
+        content: [{ type: "text", text: await readUnity(params.path, signal) }],
+        details: undefined,
+      };
+    },
   });
-  await Promise.all([
-    connectReadPlugin(host.api, readPlugin),
-    connectSearchPlugin(host.api, searchPlugin),
-  ]);
+  pi.registerTool({
+    name: "unity_search",
+    label: "Unity Search",
+    namespace,
+    exposure: "deferred",
+    description:
+      "Finds the operations of a Unity project whose name or description contains all words. The Editor of the project must run.",
+    parameters: Type.Object({
+      project,
+      query: Type.String({ minLength: 1, description: "Words, such as: scene hierarchy" }),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "Default: 50." })),
+    }),
+    async execute(_id, params, signal) {
+      const tools = await catalog(params.project, signal);
+      const page = searchCatalog(params.project, tools, params.query, params.limit ?? 50);
+      for (const item of page.items) {
+        const matches = tools.filter((tool) => tool.name === item.name);
+        if (matches.length === 1) registerNative(matches[0]);
+      }
+      return result(page);
+    },
+  });
   pi.registerTool({
     name: "unity_install_cli",
     label: "Unity CLI Setup",
@@ -260,7 +227,7 @@ export default async function unityExtension(pi: ExtensionAPI): Promise<void> {
     namespace,
     exposure: "deferred",
     description:
-      "Use unity_call to run a Unity MCP tool for an explicitly selected project. Search the project tool catalog and read the selected tool schema first.",
+      "Use unity_call to run a Unity MCP tool for an explicitly selected project. unity_search finds the operation, and unity_read shows its schema.",
     parameters: Type.Object({
       project,
       name: Type.String({ description: "Exact Unity MCP tool name." }),

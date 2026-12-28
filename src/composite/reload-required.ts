@@ -21,7 +21,6 @@ const LIVE_PREFERENCES = new Set([
   "ui.codemode",
   "ui.diffs",
   "ui.read",
-  "ui.search",
   "ui.terminal",
   "processes.activity",
 ]);

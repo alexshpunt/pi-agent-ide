@@ -1,14 +1,10 @@
-import { astSearchValue } from "./ast-search.ts";
 import { copyValue } from "./copy.ts";
 import { deleteValue } from "./delete.ts";
-import { fileSearchValue } from "./file-search.ts";
 import { insertValue } from "./insert.ts";
 import { moveValue } from "./move.ts";
-import { readValue, textReadValue } from "./read.ts";
+import { readValue } from "./read.ts";
 import { replaceValue } from "./replace.ts";
 import { editValue, lspValue, shellValue, tmuxValue } from "./sandbox-reply.ts";
-import { searchValue } from "./search.ts";
-import { semanticSearchValue } from "./semantic-search.ts";
 import { textValue } from "./text.ts";
 import type { ScriptValue } from "./types.ts";
 import { writeValue } from "./write.ts";
@@ -18,12 +14,6 @@ export type { ScriptValue, ScriptValueInput } from "./types.ts";
 /** IDE tools with their own Codemode value. Every other IDE tool resolves to its result string. */
 const values: Readonly<Record<string, ScriptValue>> = {
   read: readValue,
-  outline: textReadValue,
-  diagnostics: textReadValue,
-  search: searchValue,
-  ast_search: astSearchValue,
-  file_search: fileSearchValue,
-  semantic_search: semanticSearchValue,
   replace: replaceValue,
   insert: insertValue,
   delete: deleteValue,

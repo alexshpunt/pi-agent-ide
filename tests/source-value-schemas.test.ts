@@ -2,8 +2,6 @@ import { describe, expect, test } from "vitest";
 import type { TSchema } from "typebox";
 import { validateToolArguments, type JsonObject } from "@earendil-works/pi-ai";
 import { readToolParameters } from "#src/extensions/pi-agent-read/src/api/read-parameters.ts";
-import { searchSchema } from "#src/extensions/pi-agent-search/src/api/search-parameters.ts";
-import { astSearchSchema } from "#src/plugins/pi-agent-ide-ast/src/tool-ast-search.ts";
 import { replaceSchema } from "#src/extensions/pi-agent-text-editor/src/tools/tool-text-replace.ts";
 import { insertSchema } from "#src/extensions/pi-agent-text-editor/src/tools/tool-text-insert.ts";
 import { deleteSchema } from "#src/extensions/pi-agent-text-editor/src/tools/tool-text-delete.ts";
@@ -18,8 +16,6 @@ const value = { id, text: "a\n", complete: true };
 /** Tool, schema, source fields, and whether those fields take a list of sources. */
 const tools: readonly (readonly [string, TSchema, readonly string[], boolean])[] = [
   ["read", readToolParameters, ["path"], true],
-  ["search", searchSchema, ["path"], true],
-  ["ast_search", astSearchSchema, ["path"], true],
   ["replace", replaceSchema, ["path"], true],
   ["insert", insertSchema, ["path"], true],
   ["delete", deleteSchema, ["path"], true],
@@ -38,8 +34,6 @@ function validate(name: string, parameters: TSchema, input: JsonObject): unknown
 
 /** Arguments that the schema requires besides the source fields. */
 const required: Record<string, JsonObject> = {
-  search: { query: "a" },
-  ast_search: { pattern: "a" },
   replace: { text: "a" },
   insert: { text: "a" },
   write: { content: "a" },

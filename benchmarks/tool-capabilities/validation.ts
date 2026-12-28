@@ -4,7 +4,6 @@ import {
   sourceValues as values,
   toolSemantics,
 } from "./argument-equivalence.ts";
-import { searchCallPolicy } from "#src/extensions/pi-agent-search/src/api/search-call-policy.ts";
 import {
   exactSelection,
   issuedAnchor,
@@ -869,9 +868,7 @@ export function validateRoute(
       const source = normalized.path;
       if (normalized.limit === undefined && typeof source === "string") {
         if (/^(?:docs:|https?:)/u.test(source)) normalized.limit = 50;
-        else if (!/^[a-z][a-z0-9+.-]*:|^(?:RESULT|SEARCH)#/iu.test(source))
-          normalized.limit =
-            searchCallPolicy(undefined, mode === "codemode", "matches").limit ?? 50;
+        else if (!/^[a-z][a-z0-9+.-]*:|^(?:RESULT|SEARCH)#/iu.test(source)) normalized.limit = 50;
       }
     }
     // Search roots form an unordered collection. Transfer source/target arrays remain paired.

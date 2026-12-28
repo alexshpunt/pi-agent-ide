@@ -59,9 +59,6 @@ importers:
       pi-agent-resource:
         specifier: workspace:^
         version: link:packages/pi-agent-resource
-      pi-agent-search:
-        specifier: workspace:^
-        version: link:src/extensions/pi-agent-search
       pi-agent-text:
         specifier: workspace:^
         version: link:packages/pi-agent-text
@@ -129,12 +126,6 @@ importers:
       oxnode:
         specifier: ^0.0.34
         version: 0.0.34(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)
-      pi-agent-ide-changes:
-        specifier: workspace:^
-        version: link:src/plugins/pi-agent-ide-changes
-      pi-agent-search-text:
-        specifier: workspace:^
-        version: link:src/extensions/pi-agent-search/plugins/pi-agent-search-text
       pi-agent-text-anchor-exact:
         specifier: workspace:^
         version: link:src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-exact
@@ -215,9 +206,6 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
-      pi-agent-ide:
-        specifier: workspace:^1.1.0
-        version: link:../..
     devDependencies:
       '@earendil-works/pi-ai':
         specifier: 1.5.2
@@ -548,9 +536,6 @@ importers:
       pi-agent-resource:
         specifier: workspace:^
         version: link:../../../../../packages/pi-agent-resource
-      pi-agent-search:
-        specifier: workspace:^
-        version: link:../../../pi-agent-search
       pi-agent-text:
         specifier: workspace:^
         version: link:../../../../../packages/pi-agent-text
@@ -620,73 +605,6 @@ importers:
         specifier: workspace:^
         version: link:../../../../../../../packages/pi-agent-text
 
-  src/extensions/pi-agent-search:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      '@earendil-works/pi-tui':
-        specifier: 1.5.2
-        version: 1.5.2
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-resource
-      pi-agent-tool-call-interception:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-tool-call-interception
-      pi-agent-tool-ui:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-tool-ui
-      typebox:
-        specifier: ^1.3.27
-        version: 1.3.27
-    devDependencies:
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-search/plugins/pi-agent-search-text:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      '@earendil-works/pi-tui':
-        specifier: 1.5.2
-        version: 1.5.2
-      pi-agent-doctor:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-doctor
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-invariant
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../../../pi-agent-read
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-resource
-      pi-agent-search:
-        specifier: workspace:^
-        version: link:../..
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-text
-      pi-agent-text-editor:
-        specifier: workspace:^
-        version: link:../../../pi-agent-text-editor
-      pi-agent-tool-call-interception:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-tool-call-interception
-      pi-agent-tool-ui:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-tool-ui
-      typebox:
-        specifier: ^1.3.27
-        version: 1.3.27
-
   src/extensions/pi-agent-text-editor:
     dependencies:
       '@earendil-works/pi-ai':
@@ -728,9 +646,6 @@ importers:
       pi-agent-resource:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-resource
-      pi-agent-search:
-        specifier: workspace:*
-        version: link:../pi-agent-search
       pi-agent-text:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-text
@@ -838,185 +753,6 @@ importers:
         specifier: workspace:^
         version: link:../../../../../packages/pi-agent-tool-ui
 
-  src/plugins/pi-agent-ide-ast:
-    dependencies:
-      '@ast-grep/cli':
-        specifier: ^0.51.4
-        version: 0.51.4
-      '@ast-grep/lang-bash':
-        specifier: ^0.0.8
-        version: 0.0.8
-      '@ast-grep/lang-csharp':
-        specifier: ^0.0.6
-        version: 0.0.6
-      '@ast-grep/lang-dart':
-        specifier: ^0.0.7
-        version: 0.0.7
-      '@ast-grep/lang-elixir':
-        specifier: ^0.0.7
-        version: 0.0.7
-      '@ast-grep/lang-go':
-        specifier: ^0.0.6
-        version: 0.0.6
-      '@ast-grep/lang-html':
-        specifier: ^0.0.7
-        version: 0.0.7
-      '@ast-grep/lang-java':
-        specifier: ^0.0.7
-        version: 0.0.7
-      '@ast-grep/lang-kotlin':
-        specifier: ^0.0.7
-        version: 0.0.7
-      '@ast-grep/lang-lua':
-        specifier: ^0.0.7
-        version: 0.0.7
-      '@ast-grep/lang-markdown':
-        specifier: ^0.0.6
-        version: 0.0.6
-      '@ast-grep/lang-php':
-        specifier: ^0.0.7
-        version: 0.0.7
-      '@ast-grep/lang-ruby':
-        specifier: ^0.0.7
-        version: 0.0.7
-      '@ast-grep/lang-scala':
-        specifier: ^0.0.7
-        version: 0.0.7
-      '@ast-grep/lang-sql':
-        specifier: ^0.0.8
-        version: 0.0.8
-      '@ast-grep/lang-swift':
-        specifier: ^0.0.8
-        version: 0.0.8
-      '@ast-grep/napi':
-        specifier: ^0.51.4
-        version: 0.51.4
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      '@earendil-works/pi-tui':
-        specifier: 1.5.2
-        version: 1.5.2
-      '@tree-sitter-grammars/tree-sitter-toml':
-        specifier: ^0.7.0
-        version: 0.7.0
-      '@tree-sitter-grammars/tree-sitter-yaml':
-        specifier: ^0.7.1
-        version: 0.7.1
-      cross-spawn:
-        specifier: ^7.0.6
-        version: 7.0.6
-      jiti:
-        specifier: ^2.7.0
-        version: 2.7.0
-      pi-agent-doctor:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-doctor
-      pi-agent-documentation:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-documentation
-      pi-agent-ide:
-        specifier: workspace:^
-        version: link:../../..
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-invariant
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../../extensions/pi-agent-read
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-resource
-      pi-agent-search:
-        specifier: workspace:^
-        version: link:../../extensions/pi-agent-search
-      pi-agent-search-text:
-        specifier: workspace:^
-        version: link:../../extensions/pi-agent-search/plugins/pi-agent-search-text
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-text
-      pi-agent-text-editor:
-        specifier: workspace:^
-        version: link:../../extensions/pi-agent-text-editor
-      pi-agent-tool-call-interception:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-tool-call-interception
-      pi-agent-tool-ui:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-tool-ui
-      tree-sitter-cpp:
-        specifier: ^0.23.4
-        version: 0.23.4
-      tree-sitter-javascript:
-        specifier: ^0.25.0
-        version: 0.25.0
-      tree-sitter-json:
-        specifier: ^0.24.8
-        version: 0.24.8
-      tree-sitter-python:
-        specifier: ^0.25.0
-        version: 0.25.0
-      tree-sitter-rust:
-        specifier: ^0.24.0
-        version: 0.24.0
-      tree-sitter-typescript:
-        specifier: ^0.23.2
-        version: 0.23.2
-      typebox:
-        specifier: ^1.3.27
-        version: 1.3.27
-      web-tree-sitter:
-        specifier: ^0.26.11
-        version: 0.26.12
-    devDependencies:
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/plugins/pi-agent-ide-changes:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      '@earendil-works/pi-tui':
-        specifier: 1.5.2
-        version: 1.5.2
-      diff:
-        specifier: ^9.0.0
-        version: 9.0.0
-      pi-agent-doctor:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-doctor
-      pi-agent-documentation:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-documentation
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-invariant
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../../extensions/pi-agent-read
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-resource
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-text
-      pi-agent-text-editor:
-        specifier: workspace:^
-        version: link:../../extensions/pi-agent-text-editor
-      typebox:
-        specifier: ^1.3.27
-        version: 1.3.27
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
   src/plugins/pi-agent-ide-formatter:
     dependencies:
       '@earendil-works/pi-coding-agent':
@@ -1105,9 +841,6 @@ importers:
       pi-agent-resource:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-resource
-      pi-agent-search:
-        specifier: workspace:^
-        version: link:../../extensions/pi-agent-search
       pi-agent-text:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-text
@@ -1133,9 +866,6 @@ importers:
       '@types/cross-spawn':
         specifier: ^6.0.6
         version: 6.0.6
-      pi-agent-search-text:
-        specifier: workspace:^
-        version: link:../../extensions/pi-agent-search/plugins/pi-agent-search-text
       pi-coding-agent-test:
         specifier: ^0.1.1
         version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
@@ -1162,254 +892,6 @@ packages:
     peerDependenciesMeta:
       zod:
         optional: true
-
-  '@ast-grep/cli-darwin-arm64@0.51.4':
-    resolution: {integrity: sha512-/klHzn3HzYzMj0bNNbSeeWpb9smLIrUnFY2BP6nZ3hxqIqYE49MxYmoGy4u7uB0DLQuT0Yx0pcf0spbVTGQMfg==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@ast-grep/cli-darwin-x64@0.51.4':
-    resolution: {integrity: sha512-Yczr579jltRSIKEs0oyFdgYQH5bFARc+GXuYCmGcWEy9Se5Oze1PoLC7ala7YQSEdZryTXuN9NyA0YgNL6LG4w==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [x64]
-    os: [darwin]
-
-  '@ast-grep/cli-linux-arm64-gnu@0.51.4':
-    resolution: {integrity: sha512-uH7zbywaP/r9/LtDLvvEJHz1oxZcBroUbfVxF3+SNvBekDreaph8huPzabUCbwumzkc5DALOa9dEY7ojVDp61Q==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
-  '@ast-grep/cli-linux-arm64-musl@0.51.4':
-    resolution: {integrity: sha512-pqBQoFpwTx86l03pdX1Jv1QoiXrgNeDk7t260IpQc+oxipcCriBI61wmNdo0dXa/yZQEEbVeEFM2gtM5n1uZMQ==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [musl]
-
-  '@ast-grep/cli-linux-x64-gnu@0.51.4':
-    resolution: {integrity: sha512-dWRpL4D0prxUsI8EeIl6UhycdooMkOybGPkOU2FjzSkWBWAJzUwM8zMM4j0HxaJSjsnjDQZpB5yhC2/s++eZZw==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
-  '@ast-grep/cli-linux-x64-musl@0.51.4':
-    resolution: {integrity: sha512-OuXd7XRgRJO0D4UEjQehDvcINVDTufpzzcl31V8xuyFJIMSWDOom8wChSjKMhiJ1QhKVSGYSKdhIfbLmVC66sg==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [x64]
-    os: [linux]
-    libc: [musl]
-
-  '@ast-grep/cli-win32-arm64-msvc@0.51.4':
-    resolution: {integrity: sha512-kLgkUItG7dnF224qaMfdQgYhv7Vb8EZbmVNNY/NzYm683ZlznQyrI9vPZRPiYNrzP4gt8rGYTxuOC+DZW2QNSA==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [arm64]
-    os: [win32]
-
-  '@ast-grep/cli-win32-ia32-msvc@0.51.4':
-    resolution: {integrity: sha512-mrAgQBsvxDY2hv+OT9aSgqVs62QbFnrfX9WU6riBaLydVLaoOEpOtiINL1UVwmQYUJdCK+XhSl8Th38g59lfkw==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [ia32]
-    os: [win32]
-
-  '@ast-grep/cli-win32-x64-msvc@0.51.4':
-    resolution: {integrity: sha512-knC9sUiwNvWTRNCGuJUMN0Is4Yr2c8r5nysV7T+2epex6GQFI0Bmpm/7p8N05LbzIYmkfby/DP05QdzyqCkaYA==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [x64]
-    os: [win32]
-
-  '@ast-grep/cli@0.51.4':
-    resolution: {integrity: sha512-Jnqs7W9VJ/XjlVD5lyYdRY8hM/MwSVh4Fyq42IljTnnKdFOaadrWn4LrqnfUhwMEzgX+eOV29Yf1qHZFCSsJWg==}
-    engines: {node: '>= 20.0.0'}
-    hasBin: true
-
-  '@ast-grep/lang-bash@0.0.8':
-    resolution: {integrity: sha512-qFykSsOdBv35I1rtt2PstJ4luzV9J1YCiFZBgySI8UPOh+TFnmpdlq9CrryNOj0Q7f6zZhc1OIau+/mUSs6HAg==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-csharp@0.0.6':
-    resolution: {integrity: sha512-9Aq0WvJ5wRdJ+iply7H2Aq89o2BOdxFXh3H9tLvf8DryyHgWAQA/CRKUw1HjV8Q4ABUZFl1vLq9Uv3t0gQtZdQ==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-dart@0.0.7':
-    resolution: {integrity: sha512-9tTkOnw10g+/cgt8jw1XqZ0AKLDXoKYP1HoY3reZPQLhk4IWs8mNAu4Yd6E80CdQ2sJ10+L7wv1C16jTt4Yirw==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-elixir@0.0.7':
-    resolution: {integrity: sha512-oKaLIX62nMb1H/utcbRe67eHooY7tobUniuUtNb8T5B/vfaFYAec2qCJbdFEh0sng69LwmOU9ojikAMRWkVFXw==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-go@0.0.6':
-    resolution: {integrity: sha512-PZap9Rp6t+YKbLjRnFRF5aGBX3/HV9s5Rp7ZPsCM+o3tlTZDo1IqDYnFu+Oeh5Razs2U8K8ccPSJ+GBxalVhWg==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-html@0.0.7':
-    resolution: {integrity: sha512-mOv1kQJEBEfIDPQipsV25WtQF8fdzF8L+npV0qbipqxm6y033l6l9DSp60rDsVpRpGo7MpzRloVVmSBK7DIyHg==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-java@0.0.7':
-    resolution: {integrity: sha512-7muXd2MqUxJ8SrLrXU+JbvU6qSASZ5BZqH/eCDkIIjXge5wMl7kIYxKEgP375W8lnTXQYjM+VgeOkYSU9EexJg==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-kotlin@0.0.7':
-    resolution: {integrity: sha512-+rXVbmESlE5c3QQGl/si0BRj/aC/v6P8Tw//8UxojoqlfZDISG95bHeVRZxb4NuEkt0kFFRn7Lbi9DsHXn8MbA==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-lua@0.0.7':
-    resolution: {integrity: sha512-xGJpC06HTGSb2KPD5YEuzdj7wo4ZRCkMPWWUCzXUqP8stkoJYp2SW6VExeInSIMLnGyEMQAGdjCWttgyRzTGOQ==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-markdown@0.0.6':
-    resolution: {integrity: sha512-GTuYhBUXs58j+AfCOV0576GWbdBYsE1EQo6AVwIRrJDoFiDgx4nrXyjXm9jhDucVFQCV+eeQMF17MuvVb3iswA==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-php@0.0.7':
-    resolution: {integrity: sha512-cDCcgSRj4eL8QnEivUbxYVSUn4PESyLdp6RuFvYw2gMOb8qzfR1FTq503D9tZ5pqvZCALR3KrbVNzc8SHaQs7Q==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-ruby@0.0.7':
-    resolution: {integrity: sha512-tSoj96K/saNfz2wqLZPtKPhwGsRsveydv1FIce9KbXVmxmk+9cerg+LqPS9A8CO3OMQj6LFr1J2Jyr7A/KMpZQ==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-scala@0.0.7':
-    resolution: {integrity: sha512-ZORuIKsydtYB0oLaD73tjnZe7LECaam1JCqa4Mc/gzhhYA7AwCmqbPRj0S9PdSOP65orWDbwYu5wroBnGXxG1Q==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-sql@0.0.8':
-    resolution: {integrity: sha512-akMaGvhtjgQ2t1YLl4uqYfCfrYQmUS4WnqYugDHBeGOrLzSkM+aUFQ0R0fhRjY3CGsiTb8eXUtnhnxyy44l8Yw==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/lang-swift@0.0.8':
-    resolution: {integrity: sha512-v+pLafFzXQJ/yTgmOclSzBDX+actORUqrAL0+fJkHlvnbYARxXXKoo4bonuWlzLjp+gOLP/Liuvhb4FlWgPFXA==}
-    peerDependencies:
-      tree-sitter-cli: 0.25.8
-    peerDependenciesMeta:
-      tree-sitter-cli:
-        optional: true
-
-  '@ast-grep/napi-darwin-arm64@0.51.4':
-    resolution: {integrity: sha512-Zz3z0CLONPsbciTtAsmZaKl6EKQbnOX5f0qoJCwDoXNf0BsdMOKkctukJtmCB3lZZ2eE3ALDo6styqNhwedxhw==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@ast-grep/napi-darwin-x64@0.51.4':
-    resolution: {integrity: sha512-39spQn8Dnx4yJpVb2ttVixB1OJzz7Dq0jUDZOzF1ufSddCZg4Elk7hqtrrneGET/PmF8vI1EKJ2pKQPSJipbDg==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [x64]
-    os: [darwin]
-
-  '@ast-grep/napi-linux-arm64-gnu@0.51.4':
-    resolution: {integrity: sha512-qVZLvtXO6QFfqDW3YL+Ng/a0wEvK4x6MQ5PjX3LS53Rz9FUb0sx4MdkxjY7paZUAtY6igb6uEk8xe5d+2GpM5A==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
-  '@ast-grep/napi-linux-arm64-musl@0.51.4':
-    resolution: {integrity: sha512-LNsi+XnFDPL+cEtSJs2pSQ6/YWDu9xmf/FgnXIQBhhPSoCGKN4mRd+XHe1gGaO4mWZIToCG6E+o5bVevkhbOOA==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [musl]
-
-  '@ast-grep/napi-linux-x64-gnu@0.51.4':
-    resolution: {integrity: sha512-pJc1q7ZBZnvY4NWqrxI+1lsVl5B2l8UbYngw+z/wUQT60cgeCOrS3groCykAVCWkrVLTQQcs78wT2VTZaQ3tog==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
-  '@ast-grep/napi-linux-x64-musl@0.51.4':
-    resolution: {integrity: sha512-BMg5UbUOzGD3JNiRbnxaCuZMmRYiIPjH6Rhk9tlQjCGqTKTJ/EXVoHUh1ppmDnjAIdzEsiT19iAmJC7jrVCbVA==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [x64]
-    os: [linux]
-    libc: [musl]
-
-  '@ast-grep/napi-win32-arm64-msvc@0.51.4':
-    resolution: {integrity: sha512-/cfxtUe7Kt59J2pLslfuwA2Gn1K8hhbdTysZVcwfKSpnt5ERut7apby8n17w3XiG7iF5o/Jy5uWvNhi1eCFLpA==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [arm64]
-    os: [win32]
-
-  '@ast-grep/napi-win32-ia32-msvc@0.51.4':
-    resolution: {integrity: sha512-rlyjY+ITiFG93RpUSFf0yE2DWHmH4Sivu8nQSYxh8THd6+KAstTWo/Y+OsXxU6iVbuNkKi1ZntNa3s4xgR6uxA==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [ia32]
-    os: [win32]
-
-  '@ast-grep/napi-win32-x64-msvc@0.51.4':
-    resolution: {integrity: sha512-bhefejpJL9NIHNn94qTVNMVk2gDLyMDh6Rc2Ferxh/bdWkx0C6MIzNOrZ1DQotAfPh8U/BmWwnNqWqJYDQvuCQ==}
-    engines: {node: '>= 20.0.0'}
-    cpu: [x64]
-    os: [win32]
-
-  '@ast-grep/napi@0.51.4':
-    resolution: {integrity: sha512-iB9e0z0bQXIwU5yy6yBXNvWzIpY90uOE3pCGW5/gs2ycIWBevofG+dXrIAxqmzVyQ0HJr1zBcaR5/EHmA+25dA==}
-    engines: {node: '>= 20.0.0'}
-
-  '@ast-grep/setup-lang@0.0.6':
-    resolution: {integrity: sha512-aSYZNF5nGQMxnwiA3Lcc8zi0AtpGlug47ADgqCgP/2n7p922FbnW7vo1rbW4kKjW72B/3mDdN7uvYidv8JnPnw==}
 
   '@aws-sdk/client-bedrock-runtime@3.1127.0':
     resolution: {integrity: sha512-IDl/lrPb90aH+pZFHGNDmgH9nAUQj5PlZH1sJ3w7RikctyjHSnY3oNjZhrLoaBoQn/rNK0zsP6OHEqEhj2tdLA==}
@@ -2442,22 +1924,6 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
-
-  '@tree-sitter-grammars/tree-sitter-toml@0.7.0':
-    resolution: {integrity: sha512-873Kl518Qm5ghbWadISY41rwFjee0v+2bU4twwvAw2VAJcWwj2vBo3F3hOCXfbqHaFiqc4qh6eLhkMl2YZJS0g==}
-    peerDependencies:
-      tree-sitter: ^0.22.1
-    peerDependenciesMeta:
-      tree-sitter:
-        optional: true
-
-  '@tree-sitter-grammars/tree-sitter-yaml@0.7.1':
-    resolution: {integrity: sha512-AynBwkIoQCTgjDR33bDUp9Mqq+YTco0is3n5hRApMqG9of/6A4eQsfC1/uSEeHSUyMQSYawcAWamsexnVpIP4Q==}
-    peerDependencies:
-      tree-sitter: ^0.22.4
-    peerDependenciesMeta:
-      tree-sitter:
-        optional: true
 
   '@tybys/wasm-util@0.10.3':
     resolution: {integrity: sha512-F3fo1MYrRJYL3zER0OUOmkutjr1Vp23m7OsSgp7nq4SP6OqX6C/56XFIPAl5bt3zaBRjmW7SGz3u/6LwFpYcOg==}
@@ -3518,10 +2984,6 @@ packages:
   node-addon-api@7.1.1:
     resolution: {integrity: sha512-5m3bsyrjFWE1xf7nz7YXdN4udnVtXK6/Yfgn5qnahL6bCkf2yKt4k3nuTKAtT4r3IG8JNR2ncsIMdZuAzJjHQQ==}
 
-  node-addon-api@8.9.2:
-    resolution: {integrity: sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg==}
-    engines: {node: ^18 || ^20 || >= 21}
-
   node-domexception@1.0.0:
     resolution: {integrity: sha512-/jKZoMpw0F8GRwl4/eLROPA3cfcXtLApP0QzLmUT/HuPCZWyB7IY9ZrMeKw2O/nFIqPQB3PVM9aYm0F312AXDQ==}
     engines: {node: '>=10.5.0'}
@@ -3530,10 +2992,6 @@ packages:
   node-fetch@3.3.2:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
-
-  node-gyp-build@4.8.4:
-    resolution: {integrity: sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ==}
-    hasBin: true
 
   node-pty@1.1.0:
     resolution: {integrity: sha512-20JqtutY6JPXTUnL0ij1uad7Qe1baT46lyolh2sSENDd4sTzKZ4nmAFkeAARDKwmlLjPx6XKRlwRUxwjOy+lUg==}
@@ -3887,70 +3345,6 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
-  tree-sitter-c@0.23.6:
-    resolution: {integrity: sha512-0dxXKznVyUA0s6PjNolJNs2yF87O5aL538A/eR6njA5oqX3C3vH4vnx3QdOKwuUdpKEcFdHuiDpRKLLCA/tjvQ==}
-    peerDependencies:
-      tree-sitter: ^0.22.1
-    peerDependenciesMeta:
-      tree-sitter:
-        optional: true
-
-  tree-sitter-cpp@0.23.4:
-    resolution: {integrity: sha512-qR5qUDyhZ5jJ6V8/umiBxokRbe89bCGmcq/dk94wI4kN86qfdV8k0GHIUEKaqWgcu42wKal5E97LKpLeVW8sKw==}
-    peerDependencies:
-      tree-sitter: ^0.21.1
-    peerDependenciesMeta:
-      tree-sitter:
-        optional: true
-
-  tree-sitter-javascript@0.23.1:
-    resolution: {integrity: sha512-/bnhbrTD9frUYHQTiYnPcxyHORIw157ERBa6dqzaKxvR/x3PC4Yzd+D1pZIMS6zNg2v3a8BZ0oK7jHqsQo9fWA==}
-    peerDependencies:
-      tree-sitter: ^0.21.1
-    peerDependenciesMeta:
-      tree-sitter:
-        optional: true
-
-  tree-sitter-javascript@0.25.0:
-    resolution: {integrity: sha512-1fCbmzAskZkxcZzN41sFZ2br2iqTYP3tKls1b/HKGNPQUVOpsUxpmGxdN/wMqAk3jYZnYBR1dd/y/0avMeU7dw==}
-    peerDependencies:
-      tree-sitter: ^0.25.0
-    peerDependenciesMeta:
-      tree-sitter:
-        optional: true
-
-  tree-sitter-json@0.24.8:
-    resolution: {integrity: sha512-Tc9ZZYwHyWZ3Tt1VEw7Pa2scu1YO7/d2BCBbKTx5hXwig3UfdQjsOPkPyLpDJOn/m1UBEWYAtSdGAwCSyagBqQ==}
-    peerDependencies:
-      tree-sitter: ^0.21.1
-    peerDependenciesMeta:
-      tree-sitter:
-        optional: true
-
-  tree-sitter-python@0.25.0:
-    resolution: {integrity: sha512-eCmJx6zQa35GxaCtQD+wXHOhYqBxEL+bp71W/s3fcDMu06MrtzkVXR437dRrCrbrDbyLuUDJpAgycs7ncngLXw==}
-    peerDependencies:
-      tree-sitter: ^0.25.0
-    peerDependenciesMeta:
-      tree-sitter:
-        optional: true
-
-  tree-sitter-rust@0.24.0:
-    resolution: {integrity: sha512-NWemUDf629Tfc90Y0Z55zuwPCAHkLxWnMf2RznYu4iBkkrQl2o/CHGB7Cr52TyN5F1DAx8FmUnDtCy9iUkXZEQ==}
-    peerDependencies:
-      tree-sitter: ^0.22.1
-    peerDependenciesMeta:
-      tree-sitter:
-        optional: true
-
-  tree-sitter-typescript@0.23.2:
-    resolution: {integrity: sha512-e04JUUKxTT53/x3Uq1zIL45DoYKVfHH4CZqwgZhPg5qYROl5nQjV+85ruFzFGZxu+QeFVbRTPDRnqL9UbU4VeA==}
-    peerDependencies:
-      tree-sitter: ^0.21.0
-    peerDependenciesMeta:
-      tree-sitter:
-        optional: true
-
   ts-algebra@2.0.0:
     resolution: {integrity: sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw==}
 
@@ -4119,9 +3513,6 @@ packages:
     resolution: {integrity: sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==}
     engines: {node: '>= 8'}
 
-  web-tree-sitter@0.26.12:
-    resolution: {integrity: sha512-fvqTNZQBGUgUgfP0mHw+iHf9Yf6bRQrp0A3pSf2v/hSKxkT1beCoIWoLVmlPL7O6dmySfSb/t1aJoJvrgTRStw==}
-
   which@2.0.2:
     resolution: {integrity: sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==}
     engines: {node: '>= 8'}
@@ -4176,148 +3567,6 @@ snapshots:
       standardwebhooks: 1.1.1
     optionalDependencies:
       zod: 4.6.7
-
-  '@ast-grep/cli-darwin-arm64@0.51.4':
-    optional: true
-
-  '@ast-grep/cli-darwin-x64@0.51.4':
-    optional: true
-
-  '@ast-grep/cli-linux-arm64-gnu@0.51.4':
-    optional: true
-
-  '@ast-grep/cli-linux-arm64-musl@0.51.4':
-    optional: true
-
-  '@ast-grep/cli-linux-x64-gnu@0.51.4':
-    optional: true
-
-  '@ast-grep/cli-linux-x64-musl@0.51.4':
-    optional: true
-
-  '@ast-grep/cli-win32-arm64-msvc@0.51.4':
-    optional: true
-
-  '@ast-grep/cli-win32-ia32-msvc@0.51.4':
-    optional: true
-
-  '@ast-grep/cli-win32-x64-msvc@0.51.4':
-    optional: true
-
-  '@ast-grep/cli@0.51.4':
-    dependencies:
-      detect-libc: 2.1.2
-    optionalDependencies:
-      '@ast-grep/cli-darwin-arm64': 0.51.4
-      '@ast-grep/cli-darwin-x64': 0.51.4
-      '@ast-grep/cli-linux-arm64-gnu': 0.51.4
-      '@ast-grep/cli-linux-arm64-musl': 0.51.4
-      '@ast-grep/cli-linux-x64-gnu': 0.51.4
-      '@ast-grep/cli-linux-x64-musl': 0.51.4
-      '@ast-grep/cli-win32-arm64-msvc': 0.51.4
-      '@ast-grep/cli-win32-ia32-msvc': 0.51.4
-      '@ast-grep/cli-win32-x64-msvc': 0.51.4
-
-  '@ast-grep/lang-bash@0.0.8':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-csharp@0.0.6':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-dart@0.0.7':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-elixir@0.0.7':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-go@0.0.6':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-html@0.0.7':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-java@0.0.7':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-kotlin@0.0.7':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-lua@0.0.7':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-markdown@0.0.6':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-php@0.0.7':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-ruby@0.0.7':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-scala@0.0.7':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-sql@0.0.8':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/lang-swift@0.0.8':
-    dependencies:
-      '@ast-grep/setup-lang': 0.0.6
-
-  '@ast-grep/napi-darwin-arm64@0.51.4':
-    optional: true
-
-  '@ast-grep/napi-darwin-x64@0.51.4':
-    optional: true
-
-  '@ast-grep/napi-linux-arm64-gnu@0.51.4':
-    optional: true
-
-  '@ast-grep/napi-linux-arm64-musl@0.51.4':
-    optional: true
-
-  '@ast-grep/napi-linux-x64-gnu@0.51.4':
-    optional: true
-
-  '@ast-grep/napi-linux-x64-musl@0.51.4':
-    optional: true
-
-  '@ast-grep/napi-win32-arm64-msvc@0.51.4':
-    optional: true
-
-  '@ast-grep/napi-win32-ia32-msvc@0.51.4':
-    optional: true
-
-  '@ast-grep/napi-win32-x64-msvc@0.51.4':
-    optional: true
-
-  '@ast-grep/napi@0.51.4':
-    optionalDependencies:
-      '@ast-grep/napi-darwin-arm64': 0.51.4
-      '@ast-grep/napi-darwin-x64': 0.51.4
-      '@ast-grep/napi-linux-arm64-gnu': 0.51.4
-      '@ast-grep/napi-linux-arm64-musl': 0.51.4
-      '@ast-grep/napi-linux-x64-gnu': 0.51.4
-      '@ast-grep/napi-linux-x64-musl': 0.51.4
-      '@ast-grep/napi-win32-arm64-msvc': 0.51.4
-      '@ast-grep/napi-win32-ia32-msvc': 0.51.4
-      '@ast-grep/napi-win32-x64-msvc': 0.51.4
-
-  '@ast-grep/setup-lang@0.0.6': {}
 
   '@aws-sdk/client-bedrock-runtime@3.1127.0':
     dependencies:
@@ -5235,16 +4484,6 @@ snapshots:
   '@stablelib/base64@1.0.1': {}
 
   '@standard-schema/spec@1.1.0': {}
-
-  '@tree-sitter-grammars/tree-sitter-toml@0.7.0':
-    dependencies:
-      node-addon-api: 8.9.2
-      node-gyp-build: 4.8.4
-
-  '@tree-sitter-grammars/tree-sitter-yaml@0.7.1':
-    dependencies:
-      node-addon-api: 8.9.2
-      node-gyp-build: 4.8.4
 
   '@tybys/wasm-util@0.10.3':
     dependencies:
@@ -6290,8 +5529,6 @@ snapshots:
 
   node-addon-api@7.1.1: {}
 
-  node-addon-api@8.9.2: {}
-
   node-domexception@1.0.0: {}
 
   node-fetch@3.3.2:
@@ -6299,8 +5536,6 @@ snapshots:
       data-uri-to-buffer: 4.0.1
       fetch-blob: 3.2.0
       formdata-polyfill: 4.0.10
-
-  node-gyp-build@4.8.4: {}
 
   node-pty@1.1.0:
     dependencies:
@@ -6699,48 +5934,6 @@ snapshots:
 
   toidentifier@1.0.1: {}
 
-  tree-sitter-c@0.23.6:
-    dependencies:
-      node-addon-api: 8.9.2
-      node-gyp-build: 4.8.4
-
-  tree-sitter-cpp@0.23.4:
-    dependencies:
-      node-addon-api: 8.9.2
-      node-gyp-build: 4.8.4
-      tree-sitter-c: 0.23.6
-
-  tree-sitter-javascript@0.23.1:
-    dependencies:
-      node-addon-api: 8.9.2
-      node-gyp-build: 4.8.4
-
-  tree-sitter-javascript@0.25.0:
-    dependencies:
-      node-addon-api: 8.9.2
-      node-gyp-build: 4.8.4
-
-  tree-sitter-json@0.24.8:
-    dependencies:
-      node-addon-api: 8.9.2
-      node-gyp-build: 4.8.4
-
-  tree-sitter-python@0.25.0:
-    dependencies:
-      node-addon-api: 8.9.2
-      node-gyp-build: 4.8.4
-
-  tree-sitter-rust@0.24.0:
-    dependencies:
-      node-addon-api: 8.9.2
-      node-gyp-build: 4.8.4
-
-  tree-sitter-typescript@0.23.2:
-    dependencies:
-      node-addon-api: 8.9.2
-      node-gyp-build: 4.8.4
-      tree-sitter-javascript: 0.23.1
-
   ts-algebra@2.0.0: {}
 
   ts-api-utils@2.5.0(typescript@6.0.3):
@@ -6867,8 +6060,6 @@ snapshots:
   vscode-uri@3.1.0: {}
 
   web-streams-polyfill@3.3.3: {}
-
-  web-tree-sitter@0.26.12: {}
 
   which@2.0.2:
     dependencies:

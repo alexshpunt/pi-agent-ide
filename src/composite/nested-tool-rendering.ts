@@ -304,9 +304,7 @@ export function createNestedIdeRendering(
       // Hooks have already prepared compact renderer details. Never copy structuredContent or usage.
       const result = event.result as AgentToolResult<unknown>;
       retainResult(group, call, {
-        content: result.content.filter(
-          (block) => block.type !== "text" || !block.text.startsWith("\n\n---\n\n# Guide:"),
-        ),
+        content: result.content,
         details: result.details,
         isError: event.isError,
       });

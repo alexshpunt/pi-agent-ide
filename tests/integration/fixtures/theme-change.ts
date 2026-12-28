@@ -6,7 +6,6 @@ import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Container, Image, visibleWidth } from "@earendil-works/pi-tui";
 import { ReadResultPanel } from "#src/extensions/pi-agent-read/src/core/tools/read/read-renderer.ts";
-import { SearchResultPanel } from "#src/extensions/pi-agent-search/plugins/pi-agent-search-text/src/search-renderer.ts";
 import { MutationPanel } from "#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/src/mutation-panel.ts";
 import { createDiffModel } from "#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/src/diff-model.ts";
 import { createSettingsPanel } from "#src/composite/settings-panel.ts";
@@ -164,33 +163,6 @@ export default function themeChangeFixture(pi: ExtensionAPI): void {
         expanded: true,
         theme,
       }),
-    );
-    container.addChild(
-      new SearchResultPanel(
-        {
-          query: "hello",
-          matchCount: 1,
-          fileCount: 1,
-          complete: true,
-          files: [
-            {
-              path: source,
-              link: "file:///theme-fixture.ts",
-              matchCount: 1,
-              lines: [
-                {
-                  lineNumber: 1,
-                  text: content,
-                  matchCount: 1,
-                  ranges: [{ from: content.indexOf("hello"), to: content.indexOf("hello") + 5 }],
-                },
-              ],
-            },
-          ],
-        },
-        theme,
-        true,
-      ),
     );
     // Terminal results are rebuilt by Pi on invalidation, rather than retaining a panel cache.
     container.addChild({

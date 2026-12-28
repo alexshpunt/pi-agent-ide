@@ -39,8 +39,6 @@ export const moduleLabels = {
   "read.web.image": ["Web images", "Read remote images as visual content."],
   "read.web.pdf": ["Web PDFs", "Extract text from remote PDF documents."],
   "read.web.text": ["Web text", "Read remote plain-text sources."],
-  "search.core": ["Search tools", "Run searches through the configured search providers."],
-  "search.text": ["Text search", "Find text and files and register reusable search selections."],
   "search.semantic": [
     "Optional semantic search",
     "Search indexed project code by meaning using the selected engine.",
@@ -59,18 +57,10 @@ export const moduleLabels = {
     "Select lines by content-derived anchors that stay valid while other lines change.",
   ],
   "editor.anchor.exact": ["Exact text selectors", "Locate edit ranges using unique source text."],
-  "ide.ast": [
-    "Structural code support",
-    "Read code outlines and search or edit exact syntax-tree nodes.",
-  ],
   "ide.formatter": ["Code formatting", "Run configured formatters after edits."],
   "ide.lint": ["Lint checks", "Run configured linters and collect their findings."],
   "ide.lsp": [
     "Language servers",
     "Resolve symbols, rename references and collect language-server diagnostics.",
-  ],
-  "ide.diagnostics": [
-    "Diagnostic views",
-    "Show diagnostic findings through read views and sources.",
   ],
 } as const;

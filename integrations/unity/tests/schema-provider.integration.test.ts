@@ -51,7 +51,7 @@ const calls = [
   {
     id: "discover",
     name: "unity_search",
-    arguments: { path: `unity://project/${encodeURIComponent(project)}/tools`, query: "fixture" },
+    arguments: { project, query: "fixture" },
   },
   {
     id: "invoke",

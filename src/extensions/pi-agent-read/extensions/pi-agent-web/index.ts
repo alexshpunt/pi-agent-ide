@@ -17,13 +17,6 @@ import {
 
 import { webDoctorPlugin } from "#src/doctor-plugin.ts";
 import { createWebResolver } from "#src/resolver.ts";
-import { connectSearchPlugin } from "pi-agent-search/api/connect-plugin";
-import {
-  SEARCH_API_VERSION,
-  SEARCH_PROTOCOL,
-  type SearchPlugin,
-} from "pi-agent-search/api/plugin-protocol";
-import { createWebSearchResolver } from "#src/search.ts";
 
 const readTarget = { provider: "web", capability: "read" } satisfies ContentTarget;
 const renderWebResult = createReadResultRenderer({ kind: "markdown", label: "WEB" });
@@ -91,18 +84,8 @@ export async function registerWebWithOwner(
     },
   } satisfies ReadPlugin;
 
-  const searchPlugin = {
-    protocol: SEARCH_PROTOCOL,
-    apiVersion: SEARCH_API_VERSION,
-    id: "web",
-    setup(api) {
-      // Claim URL scopes before local query resolvers such as regex.
-      api.addResolver({ resolver: createWebSearchResolver(webResolver), priority: -100 });
-    },
-  } satisfies SearchPlugin;
   await Promise.all([
     connectReadPlugin(pi, plugin),
-    connectSearchPlugin(pi, searchPlugin),
     Promise.resolve(connectDoctorPlugin(pi, webDoctorPlugin)),
   ]);
 }

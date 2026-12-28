@@ -43,7 +43,6 @@ const builtinRows: Readonly<Record<string, string>> = {
 const editor = "src/extensions/pi-agent-text-editor/src/core";
 const tools: readonly (readonly [string, string, string])[] = [
   ["read", "M02 M03 M04 M05 M06 M18 M25", "src/extensions/pi-agent-read/src/core/extension.ts"],
-  ["search", "M07 M08 M14 M15 M19 M20 M23", "src/extensions/pi-agent-search/src/core/extension.ts"],
   [
     "write / replace / insert / delete / copy / move",
     "M06 M08 M09 M10 M18",
@@ -67,7 +66,6 @@ const protocols: Readonly<Record<string, string>> = {
   "pi-agent-ide-documentation": "M25",
   "pi-agent-resource/content-conversion": "M04 M05 M23 M25",
   "pi-agent-read": "M03 M04 M05 M06 M18 M25",
-  "pi-agent-search": "M07 M08 M14 M15 M19 M20 M23 M25",
   "pi-agent-text-editor": "M06 M08 M09 M10 M11 M12 M18 M25",
 };
 const publicApis: Readonly<Record<string, string>> = {
@@ -150,11 +148,6 @@ const surfaces: readonly (readonly [string, string, string])[] = [
     "Read resolver/guard/processor/converter registrations",
     "M03 M04 M05 M18 M25",
     "src/extensions/pi-agent-read/src/api/plugin-protocol.ts",
-  ],
-  [
-    "Search resolver and result-resource registrations",
-    "M07 M08 M14 M15 M19 M20 M23 M25",
-    "src/extensions/pi-agent-search/src/api/plugin-protocol.ts",
   ],
   [
     "Editor resolvers, anchors, file access, mutation guards/tools, script index operations, presenters, renderers, final completion",

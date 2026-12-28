@@ -78,13 +78,6 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
       import("#src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-text/index.ts"),
     ["read.web"],
   ),
-  builtin("search.core", () => import("#src/extensions/pi-agent-search/index.ts")),
-  builtin("search.semantic", () => import("#src/semantic/index.ts"), ["search.core"]),
-  builtin(
-    "search.text",
-    () => import("#src/extensions/pi-agent-search/plugins/pi-agent-search-text/index.ts"),
-    ["search.core"],
-  ),
   builtin(
     "editor.renderer",
     () =>
@@ -110,30 +103,16 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
       import("#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-exact/index.ts"),
     ["editor.core"],
   ),
-  builtin("ide.ast", () => import("#src/plugins/pi-agent-ide-ast/index.ts"), [
-    "ide.core",
-    "read.core",
-    "search.core",
-    "editor.core",
-  ]),
+  builtin("search.semantic", () => import("#src/semantic/index.ts")),
   builtin("ide.formatter", () => import("#src/backend/formatter-registration.ts"), ["ide.core"]),
   builtin("ide.lint", () => import("#src/backend/lint-registration.ts"), ["ide.core"]),
-  builtin("ide.lsp", () => import("#src/backend/lsp-registration.ts"), [
-    "ide.core",
-    "read.core",
-    "search.core",
-  ]),
+  builtin("ide.lsp", () => import("#src/backend/lsp-registration.ts"), ["ide.core", "read.core"]),
   builtin("ide.processes", () => import("#src/plugins/pi-agent-ide-processes/index.ts")),
   builtin("ide.terminal", () => import("#src/plugins/pi-agent-ide-terminal/index.ts"), [
     "ide.processes",
     "read.core",
-    "search.core",
     "editor.core",
     "editor.anchor.constant",
-  ]),
-  builtin("ide.diagnostics", () => import("#src/plugins/pi-agent-ide-diagnostics/index.ts"), [
-    "ide.core",
-    "read.core",
   ]),
 ];
 

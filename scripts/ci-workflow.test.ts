@@ -52,7 +52,6 @@ test("runs the AST tests on Windows and fails on each failed command of that ste
   expect(contracts?.["continue-on-error"]).not.toBe(true);
   // Bash stops at the first failure; PowerShell would hide a failed type check behind later tests.
   expect(contracts?.shell).toBe("bash");
-  expect(contracts?.run).toContain("src/plugins/pi-agent-ide-ast/tests");
 });
 
 // Files that a condition may name although Git does not track them. Each one is written

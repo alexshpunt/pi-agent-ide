@@ -4,8 +4,6 @@ import { ResourceError } from "pi-agent-resource";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
 import { READ_API_VERSION, READ_PROTOCOL } from "pi-agent-read/api/plugin-protocol";
-import { connectSearchPlugin } from "pi-agent-search/api/connect-plugin";
-import { SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-search/api/plugin-protocol";
 import { connectTextEditorPlugin } from "pi-agent-text-editor/api/connect-plugin";
 import { TEXT_EDITOR_API_VERSION, TEXT_EDITOR_PROTOCOL } from "pi-agent-text-editor/api/plugin-protocol";
 
@@ -43,20 +41,6 @@ export default async function structuredResultsFixture(pi: ExtensionAPI): Promis
             async read() { return [{ type: "image", data: png, mimeType: "image/png" }]; },
           } };
         },
-      } });
-    },
-  });
-  await connectSearchPlugin(pi, {
-    protocol: SEARCH_PROTOCOL, apiVersion: SEARCH_API_VERSION, id: "structured-fixture",
-    setup(api) {
-      for (const id of ["missing-adapter", "invalid-adapter"]) api.addResolver({ resolver: {
-        id,
-        async tryResolve(request) {
-          return request.query === `${id}:value` ? { kind: "resolved", payload: { privateData: "not public" } }
-            : { kind: "not-handled" };
-        },
-        async format() { return { content: [{ type: "text", text: "Fixture result" }], details: {} }; },
-        ...(id === "invalid-adapter" ? { toScriptData: () => ({ kind: "custom", resolverId: id, value: new Date() }) } : {}),
       } });
     },
   });

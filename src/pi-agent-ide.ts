@@ -68,7 +68,7 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   const pi = problems.guard(host, { id: "core" });
   pi.on("session_start", staleReloadNotice());
   const livePreferences: Record<string, string> = { ...config.preferences };
-  for (const id of ["ui.codemode", "ui.read", "ui.search", "ui.diffs", "ui.terminal"]) {
+  for (const id of ["ui.codemode", "ui.read", "ui.diffs", "ui.terminal"]) {
     listenPresentationPreference(pi, id, (value) => {
       if (value === undefined) delete livePreferences[id];
       else livePreferences[id] = value;

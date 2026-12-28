@@ -3,7 +3,6 @@ import { expect, test } from "vitest";
 import { DoctorCore } from "./core.ts";
 import { runDoctor } from "./run.ts";
 import { formatterDoctorPlugin } from "#src/plugins/pi-agent-ide-formatter/src/doctor-plugin.ts";
-import { astDoctorPlugin } from "#src/plugins/pi-agent-ide-ast/src/doctor-plugin.ts";
 import { webDoctorPlugin } from "#src/extensions/pi-agent-read/extensions/pi-agent-web/src/doctor-plugin.ts";
 import type { DoctorWorkspace } from "#src/api/doctor.ts";
 import { vi } from "vitest";
@@ -90,38 +89,6 @@ test("Doctor selects and probes the formatter through the same project owner", a
   expect(workspace.run).toHaveBeenCalledWith(
     { command: ["owned-format", "{file}"] },
     `${project}/note.ts-probe.ts`,
-    undefined,
-  );
-});
-
-test("Doctor parses the owned snapshot and checks structural search on its owner", async () => {
-  const workspace = workspaceFixture();
-  const readText = vi.spyOn(workspace, "readText").mockResolvedValue('const label = "café";\n');
-  vi.spyOn(workspace, "executableAvailability").mockImplementation(async (configs) =>
-    configs.map(() => true),
-  );
-  const run = vi
-    .spyOn(workspace, "run")
-    .mockResolvedValue({ ok: true, exitCode: 0, stdout: "owned ast-grep 42\n", stderr: "" });
-  const core = new DoctorCore();
-  await core.registerPlugin({
-    protocol: "pi-agent-ide-doctor",
-    apiVersion: 1,
-    id: "languages",
-    setup: (api) => api.addLanguage({ id: "typescript", name: "TypeScript", extensions: [".ts"] }),
-  });
-  await core.registerPlugin(astDoctorPlugin);
-  const result = await runDoctor(core.snapshot(), project, {}, undefined, workspace);
-  expect(result.sections.find((section) => section.title === "AST")?.findings).toEqual([
-    { status: "pass", message: "typescript parser loaded", detail: `${project}/note.ts` },
-  ]);
-  expect(
-    result.sections.find((section) => section.title === "Structural search")?.findings,
-  ).toEqual([{ status: "pass", message: "ast-grep is available", detail: "owned ast-grep 42" }]);
-  expect(readText).toHaveBeenCalledWith(`${project}/note.ts`, undefined);
-  expect(run).toHaveBeenCalledWith(
-    { command: ["ast-grep", "--version"], timeoutMs: 5_000 },
-    project,
     undefined,
   );
 });

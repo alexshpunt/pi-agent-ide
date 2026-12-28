@@ -1,8 +1,5 @@
 import { connectIdePlugin } from "#src/api/connect-plugin.ts";
 import { IDE_PROTOCOL, IDE_API_VERSION } from "#src/api/plugin-protocol.ts";
-import { connectSearchPlugin } from "pi-agent-search/api/connect-plugin";
-import { SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-search/api/plugin-protocol";
-import { createSshSearchEnvironmentProvider } from "./search-environment.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
 import {
@@ -94,13 +91,5 @@ export async function registerSshResources(
     }),
     connectReadPlugin(pi, readPlugin),
     connectTextEditorPlugin(pi, editorPlugin),
-    connectSearchPlugin(pi, {
-      protocol: SEARCH_PROTOCOL,
-      apiVersion: SEARCH_API_VERSION,
-      id: "ssh",
-      setup(api) {
-        api.addEnvironmentProvider(createSshSearchEnvironmentProvider(registry));
-      },
-    }),
   ]);
 }

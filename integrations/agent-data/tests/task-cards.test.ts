@@ -9,7 +9,6 @@ import { parseTaskAddress } from "#agent-data/task-state/address.ts";
 import {
   createEditorResolver,
   createReadResolver,
-  createSearchResolver,
   executeWrite,
 } from "#agent-data/task-state/resources.ts";
 import { resourceFailure, TaskState } from "#agent-data/task-state/service.ts";
@@ -211,16 +210,6 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
     expect(filtered).not.toContain(third);
     const paged = await kit.state.cards.list(call, parseList("task://?limit=2"));
     expect(paged).toContain("task://?limit=2&cursor=");
-    const resolver = createSearchResolver(kit.state);
-    const found = await resolver.tryResolve({ query: "parser", path: "task://" }, call);
-    if (found.kind !== "resolved") throw new Error("not resolved");
-    const text = JSON.stringify(await resolver.format(found.payload, call));
-    expect(text).toContain(first);
-    expect(text).toContain(third);
-    expect(text).not.toContain("Beta");
-    expect(await resolver.tryResolve({ query: "parser", path: "src" }, call)).toEqual({
-      kind: "not-handled",
-    });
   });
 
   it("gives the complete texts of the tasks that a query finds", async () => {

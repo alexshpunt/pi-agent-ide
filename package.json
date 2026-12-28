@@ -119,10 +119,6 @@
       "types": "./src/api/linear-project.ts",
       "default": "./src/api/linear-project.ts"
     },
-    "./api/standalone": {
-      "types": "./src/api/standalone.ts",
-      "default": "./src/api/standalone.ts"
-    },
     "./api/capabilities": {
       "types": "./src/api/capabilities.ts",
       "default": "./src/api/capabilities.ts"
@@ -203,10 +199,6 @@
       "types": "./src/api/resource.ts",
       "default": "./src/api/resource.ts"
     },
-    "./api/search": {
-      "types": "./src/api/search.ts",
-      "default": "./src/api/search.ts"
-    },
     "./api/text": {
       "types": "./src/api/text.ts",
       "default": "./src/api/text.ts"
@@ -271,7 +263,6 @@
     "pi-agent-pdf": "workspace:^",
     "pi-agent-read": "workspace:^",
     "pi-agent-resource": "workspace:^",
-    "pi-agent-search": "workspace:^",
     "pi-agent-text": "workspace:^",
     "pi-agent-text-editor": "workspace:^",
     "pi-agent-tool-call-interception": "workspace:^",
@@ -296,8 +287,6 @@
     "oxlint": "^1.87.0",
     "oxlint-tsgolint": "^7.0.2003",
     "oxnode": "^0.0.34",
-    "pi-agent-ide-changes": "workspace:^",
-    "pi-agent-search-text": "workspace:^",
     "pi-agent-text-anchor-exact": "workspace:^",
     "pi-agent-text-anchor-line-hash": "workspace:^",
     "pi-coding-agent-test": "0.1.8",

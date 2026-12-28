@@ -153,8 +153,9 @@ test.each([
     },
   });
   availability.api.registerTool({
-    name: "ast_search",
-    label: "ast_search",
+    name: "deferred_fixture",
+    label: "deferred_fixture",
+    exposure: "deferred",
     description: "Fixture",
     namespace: { name: "ide_fixture", description: "Fixture." },
     parameters: Type.Object({}),
@@ -236,8 +237,8 @@ test.each([undefined, { name: "external_fixture", description: "Fixture namespac
   },
 );
 
-test.each(["ast_search"])(
-  "optional IDE tool %s stays deferred through exclusion and restoration",
+test.each(["optional_fixture"])(
+  "deferred IDE tool %s stays deferred through exclusion and restoration",
   (name) => {
     let selection: string[] = [];
     let metadata: ToolDefinition["parameters"] = Type.Object({ initial: Type.String() });
@@ -255,7 +256,7 @@ test.each(["ast_search"])(
     const definition = defineTool({
       name,
       label: name,
-      exposure: "direct",
+      exposure: "deferred",
       namespace: { name: "ide_fixture", description: "Fixture namespace" },
       description: "Fixture tool",
       get parameters() {

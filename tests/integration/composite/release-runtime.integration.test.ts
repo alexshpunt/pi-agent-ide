@@ -154,14 +154,14 @@ describe.skipIf(installation === undefined)("installed release runtime", () => {
         cwd: directory,
         extensions: pluginFirst ? [probe, entry] : [entry, probe],
         isolateUserResources: true,
-        tools: ["search"],
+        tools: ["read"],
         conversation: [
           assistantMessage(
             [
               toolCall({
                 id: "external",
-                name: "search",
-                arguments: { query: "external:package" },
+                name: "read",
+                arguments: { path: "release-probe:text" },
               }),
             ],
             { stopReason: "toolUse" },

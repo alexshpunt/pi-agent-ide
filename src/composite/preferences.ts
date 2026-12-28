@@ -38,7 +38,7 @@ export const AGENT_IDE_PREFERENCES: readonly AgentIdePreference[] = [
     kind: "choice",
     id: "search.semantic.engine",
     name: "Semantic search engine",
-    description: "Choose the engine used by /semantic-index and semantic_search.",
+    description: "Choose the engine used by /semantic-index.",
     default: "colgrep",
     group: "features",
     values: [
@@ -65,11 +65,6 @@ export const AGENT_IDE_PREFERENCES: readonly AgentIdePreference[] = [
     "Choose how mutation and comparison diffs are displayed.",
   ),
   presentationPreference("ui.read", "Read", "Choose how Read calls and results are displayed."),
-  presentationPreference(
-    "ui.search",
-    "Search",
-    "Choose how Search calls and results are displayed.",
-  ),
   presentationPreference(
     "ui.terminal",
     "Terminal",

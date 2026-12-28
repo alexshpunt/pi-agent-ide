@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { AGENT_IDE_PREFERENCES } from "./preferences.ts";
 import { effectiveToolPresentation, toolPresentation } from "./presentation.ts";
 
-const presentationIds = ["ui.diffs", "ui.read", "ui.search", "ui.terminal"];
+const presentationIds = ["ui.diffs", "ui.read", "ui.terminal"];
 
 test("semantic engine setting offers ColGREP and Vera with the existing engine as default", () => {
   const preference = AGENT_IDE_PREFERENCES.find((item) => item.id === "search.semantic.engine");

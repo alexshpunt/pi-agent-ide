@@ -9,9 +9,6 @@ import {
   type AgentDocumentation,
 } from "#src/api/documentation.ts";
 import { AgentDocumentationRegistry } from "#src/documentation/registry.ts";
-import { connectSearchPlugin } from "pi-agent-search/api/connect-plugin";
-import { SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-search/api/plugin-protocol";
-import { createDocumentationSearchResolver } from "#src/documentation/search.ts";
 
 interface RegistrationRequest {
   readonly documents: readonly AgentDocumentation[];
@@ -71,15 +68,6 @@ export default async function registerDocumentation(
     },
   });
 
-  await connectSearchPlugin(pi, {
-    protocol: SEARCH_PROTOCOL,
-    apiVersion: SEARCH_API_VERSION,
-    id: "agent-documentation",
-    setup(api) {
-      // Claim docs: scopes before filesystem query-protocol resolvers.
-      api.addResolver({ resolver: createDocumentationSearchResolver(registry), priority: -20 });
-    },
-  });
   pi.events.emit(DOCUMENTATION_READY_EVENT, {
     protocol: DOCUMENTATION_PROTOCOL,
     apiVersion: DOCUMENTATION_API_VERSION,

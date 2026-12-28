@@ -368,27 +368,6 @@
       "defaultEnabled": true
     },
     {
-      "id": "search.core",
-      "name": "Search tools",
-      "description": "Run searches through the configured search providers.",
-      "dependencies": [],
-      "defaultEnabled": true
-    },
-    {
-      "id": "search.semantic",
-      "name": "Optional semantic search",
-      "description": "Search indexed project code by meaning using the selected engine.",
-      "dependencies": ["search.core"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "search.text",
-      "name": "Text search",
-      "description": "Find text and files and register reusable search selections.",
-      "dependencies": ["search.core"],
-      "defaultEnabled": true
-    },
-    {
       "id": "editor.renderer",
       "name": "Edit previews",
       "description": "Display changes in the shared colored diff panels.",
@@ -424,10 +403,10 @@
       "defaultEnabled": true
     },
     {
-      "id": "ide.ast",
-      "name": "Structural code support",
-      "description": "Read code outlines and search or edit exact syntax-tree nodes.",
-      "dependencies": ["ide.core", "read.core", "search.core", "editor.core"],
+      "id": "search.semantic",
+      "name": "Optional semantic search",
+      "description": "Search indexed project code by meaning using the selected engine.",
+      "dependencies": [],
       "defaultEnabled": true
     },
     {
@@ -448,7 +427,7 @@
       "id": "ide.lsp",
       "name": "Language servers",
       "description": "Resolve symbols, rename references and collect language-server diagnostics.",
-      "dependencies": ["ide.core", "read.core", "search.core"],
+      "dependencies": ["ide.core", "read.core"],
       "defaultEnabled": true
     },
     {
@@ -462,20 +441,7 @@
       "id": "ide.terminal",
       "name": "Terminal sessions",
       "description": "Run and manage local interactive and background terminal processes.",
-      "dependencies": [
-        "ide.processes",
-        "read.core",
-        "search.core",
-        "editor.core",
-        "editor.anchor.constant"
-      ],
-      "defaultEnabled": true
-    },
-    {
-      "id": "ide.diagnostics",
-      "name": "Diagnostic views",
-      "description": "Show diagnostic findings through read views and sources.",
-      "dependencies": ["ide.core", "read.core"],
+      "dependencies": ["ide.processes", "read.core", "editor.core", "editor.anchor.constant"],
       "defaultEnabled": true
     }
   ],
@@ -509,8 +475,7 @@
         "ide.lint",
         "ide.lsp",
         "ide.processes",
-        "ide.terminal",
-        "ide.diagnostics"
+        "ide.terminal"
       ]
     }
   ]

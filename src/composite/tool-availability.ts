@@ -1,11 +1,9 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { CODEMODE, isIdeTool, throughCodemode } from "#src/composite/codemode-only.ts";
 
-const DEFERRED_IDE_TOOLS = new Set(["ast_search"]);
-
-function withExposure<
+function hiddenTool<
   T extends Pick<ToolDefinition, "description" | "promptGuidelines" | "parameters">,
->(definition: T, exposure: "deferred" | "hidden") {
+>(definition: T) {
   return {
     ...definition,
     get description() {
@@ -17,7 +15,7 @@ function withExposure<
     get parameters() {
       return definition.parameters;
     },
-    exposure,
+    exposure: "hidden" as const,
   };
 }
 
@@ -53,15 +51,11 @@ export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi
   const hidden = new Set<string>();
   const registerTool: ExtensionAPI["registerTool"] = (registered) => {
     const ideTool = isIdeTool(registered);
-    const exposed =
-      ideTool && registered.exposure !== "hidden" && DEFERRED_IDE_TOOLS.has(registered.name)
-        ? withExposure(registered, "deferred")
-        : registered;
-    const definition = ideTool ? throughCodemode(exposed) : exposed;
+    const definition = ideTool ? throughCodemode(registered) : registered;
     const capabilityLoader = definition.name.startsWith("ide_capability_");
     if (ideTool || capabilityLoader) {
       definitions.set(definition.name, {
-        hide: () => pi.registerTool(withExposure(definition, "hidden")),
+        hide: () => pi.registerTool(hiddenTool(definition)),
         restore: () => pi.registerTool(definition),
       });
     }

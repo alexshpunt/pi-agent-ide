@@ -533,7 +533,7 @@ jobs:
         shell: bash
         run: |
           pnpm typecheck
-          pnpm vitest run src/api/path-identity.test.ts src/doctor/inventory.test.ts src/plugins/pi-agent-ide-ast/tests
+          pnpm vitest run src/api/path-identity.test.ts src/doctor/inventory.test.ts
 
       - name: Verify Windows Pi 0.99.1 source and native tools
         shell: bash
