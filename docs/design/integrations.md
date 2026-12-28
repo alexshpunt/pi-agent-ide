@@ -1,6 +1,6 @@
 # How other extensions work with the new tools
 
-Status: proposal of 2026-12-28. **Decided** are only the commands: `linear-axi`, memory, and web search (2026-12-28).
+Status: proposal of 2026-12-28. **Decided** are only the commands: `linear-axi` and web search (2026-12-28). Memory is open again.
 
 ## Today
 
@@ -17,30 +17,49 @@ Four extensions can also work without Pi Agent IDE. At the start they check if t
 
 Memory, tasks, `herdr:` and `session:` work only with the IDE.
 
-## Proposal: three forms
+## Direction: every address is text
 
-An integration takes the first form that fits.
+The user chose this direction on 2026-12-28. Addresses stay. `read` gives the text of an address, `edit` changes this text, and a script searches in it. The extension behind the address does the rest. The model needs no `search` tool and learns nothing for a new address.
 
-1. **A command in `bash`**, if the service also works outside Pi. The agent, the user and other programs use the same command.
-2. **An address in `read` and `edit`**, if the source is only text.
+```js
+const task = await read("task://ABC-1/state");
+await edit("task://ABC-1/state", (text) => text.replace("- [ ] test", "- [x] test"));
+await bash("rg -n -C2 timeout", { stdin: task }); // stdin is a proposal, not tested
+```
+
+An integration takes one of three forms:
+
+1. **An address in `read` and `edit`**, if the source is text and lives in this Pi or its project.
+2. **A command in `bash`**, if models already know the program, or people and other programs need it outside Pi.
 3. **Own tools of the extension**, if they return pictures, keep an open connection, or start something in this Pi.
 
-An extension does not change our tools. It cannot add a view, a parameter or a selection to `read` and `edit`.
+An extension cannot add a view, a parameter or a selection to `read` and `edit`.
 
-| Integration                        | Form      | Result                                                                                                                     |
-| ---------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Linear                             | Command   | `linear-axi`. It exists                                                                                                    |
-| GitHub                             | Command   | `gh`, or `gh-axi`. Both exist                                                                                              |
-| Memory                             | Command   | A new command that searches, reads and writes records                                                                      |
-| `herdr:`                           | Command   | `hc` exists and lists terminals, reads them, sends text and waits. The short timeline of a Pi agent is missing there       |
-| `replicate`, `subagent` and others | Own tools | No change. They start an agent that reports to this Pi                                                                     |
-| `task://`                          | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work  |
-| `session:`                         | Address   | Only text. `read` with `filter` replaces the search                                                                        |
-| Web search                         | Command   | **Decided**: a new command, such as `websearch-axi`, in its own repository, as `linear-axi`. See [Web search](#web-search) |
-| `docs:`                            | Address   | Only text                                                                                                                  |
-| Computer use                       | Own tools | It changes to its own tools without new code. 69 of 81 direct reads use views, and `computer_read` has them                |
-| Unity                              | Own tools | `unity_read`, `unity_search` and `unity_call`, on its own small code                                                       |
-| Statistics of skills               | Neither   | It needs the event "this file was read". The event stays                                                                   |
+| Integration                        | Form      | Result                                                                                                                        |
+| ---------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Linear                             | Command   | `linear-axi`. It exists                                                                                                       |
+| GitHub                             | Command   | `gh`, or `gh-axi`. Both exist                                                                                                 |
+| Memory                             | Open      | We decided on a command, because it must search all records. If one address gives all records as text, an address is enough   |
+| `herdr:`                           | Address   | The extension knows which agent reads, so it can leave out what this agent already saw. A separate command does not know this |
+| `replicate`, `subagent` and others | Own tools | No change. They start an agent that reports to this Pi                                                                        |
+| `task://`                          | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work     |
+| `session:`                         | Address   | Only text. `read` with `filter` replaces the search                                                                           |
+| Web search                         | Command   | **Decided**: a new command, such as `websearch-axi`, in its own repository, as `linear-axi`. See [Web search](#web-search)    |
+| `docs:`                            | Address   | Only text                                                                                                                     |
+| Computer use                       | Own tools | It changes to its own tools without new code. 69 of 81 direct reads use views, and `computer_read` has them                   |
+| Unity                              | Own tools | `unity_read`, `unity_search` and `unity_call`, on its own small code                                                          |
+| Statistics of skills               | Neither   | It needs the event "this file was read". The event stays                                                                      |
+
+## Help in place of guides
+
+Proposal. No guide comes by itself.
+
+- An address without a target gives a short help, as a program without arguments: `read("task://")`.
+- The description of `read` lists the addresses in one line and says this.
+- An error shows the correct form and an example. Today `read("linear:")` gives only `LINEAR_INVALID_URL: linear:`.
+- A rule in a guide that prevents damage moves into the error or the result that needs it. We read each guide before we remove it.
+
+In 7 days and 381 sessions, guides came by themselves 617 times and added 4.1 million characters. Agents named a guide in their calls 717 times in 162 sessions, and used `--help` 297 times in 84 sessions.
 
 ## Web search
 
@@ -77,14 +96,24 @@ registerSource({
 - A source that throws gives an ordinary error in the script.
 - Without `write`, the address is read-only.
 
+## Evidence
+
+On 2026-12-28 three models changed the State of a task in a local store with the code of this branch. The request named the address and `edit`. gpt-6.2-sol, claude-haiku-5-5 and deepseek-v4.1-flash each did it with one read and one correct `edit`. The store kept the old version.
+
+Before that, claude-haiku-5-5 got the same task without the name `edit`. The guide for tasks came with the first read, and the model then used the old tool `replace`. The branch still has the old tools, so this shows only that they compete with `edit`.
+
+Not tested: two agents that change the same task at the same time, Supabase, and an address without a guide.
+
 ## Order
 
-The interfaces of the IDE have a version. If the new IDE does not accept the old version, computer use, Linear and GitHub change to their own tools at the next start. So these extensions do not have to move on the same day. This is what the code does. We did not test it with the new IDE, because it does not exist yet.
+The extensions can keep their present interfaces at first. A thin layer in `read` and `edit` takes only the text from them. After that we replace the three interfaces with `registerSource`.
+
+The new IDE must refuse `computer:`. Computer use then changes to its own tools at the next start.
 
 Two things need work before we remove the old tools:
 
 1. GitHub and Unity build their own tools from our old code (`pi-agent-ide/api/standalone`). Unity needs its own small `unity_read` and `unity_search`. For GitHub we remove the extension, or keep only its notices.
-2. Memory, tasks and `pi-compact` have no second mode. They move together with step 3 and step 4 of the [plan](plan.md).
+2. `session:` adds a heading and shows only 50 lines at a time. It must give the text itself.
 
 ## What we lose
 
@@ -94,6 +123,5 @@ Two things need work before we remove the old tools:
 
 ## Open questions
 
-1. `herdr:` in full: does `hc` get the timeline of a Pi agent, or do we add a small command? The timeline is not only cut text. It drops old steps first and keeps the last answer, the open question and the error.
-2. Search in `task://`, 210 calls in 7 days: `read("task://?q=words")`, or `linear-axi` for tasks in Linear?
-3. How fast is `read` with `filter` for the archive of a large session? 200 sessions on this machine have files of about 10 MB or more, and the largest has 550 MB.
+1. Search in `task://`, 210 calls in 7 days: `read("task://?q=words")`, or `linear-axi` for tasks in Linear?
+2. How fast is `read` with `filter` for the archive of a large session? 200 sessions on this machine have files of about 10 MB or more, and the largest has 550 MB.
