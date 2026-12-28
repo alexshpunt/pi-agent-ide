@@ -33,13 +33,13 @@ The question of the user: does an agent need the changed text after an edit, or 
 
 **Test of the output.** Three models, 13 small tasks each, one run for each row. The last row had a second run of 27 tasks: 25 correct.
 
-| What the agent sees after `edit`                                  | Correct  | Cost of all tasks |
-| ----------------------------------------------------------------- | -------- | ----------------- |
-| The final text of each place, as now                              | 36 of 39 | $0.41             |
-| One line for each file, `src/a.ts: saved, +1 -1`                  | 37 of 39 | $0.42             |
-| Nothing                                                           | 37 of 39 | $0.39             |
-| One line, and `replace` without our checks                        | 37 of 39 | $0.34             |
-| Pi without our extension: its own `bash`, `read`, `edit`, `write` | 37 of 39 | $0.22             |
+| Variant                                                              | Answer after an edit           | Correct  | Cost of all tasks |
+| -------------------------------------------------------------------- | ------------------------------ | -------- | ----------------- |
+| 1. Our `edit`, as now                                                | The changed parts of the files | 36 of 39 | $0.41             |
+| 2. Our `edit`                                                        | `src/a.ts: saved, +1 -1`       | 37 of 39 | $0.42             |
+| 3. Our `edit`                                                        | Empty                          | 37 of 39 | $0.39             |
+| 4. Our `edit` without the checks in `replace` (**decided**)          | `src/a.ts: saved, +1 -1`       | 37 of 39 | $0.34             |
+| 5. Pi without our extension: its own `bash`, `read`, `edit`, `write` | The own answer of Pi           | 37 of 39 | $0.22             |
 
 - The form of the output does not change the result. The differences between the first four rows are noise.
 - Pi without our extension gave the same result for about half of the cost. Two reasons are visible. Our first request is almost two times larger (6,158 against 3,373 tokens for Haiku), and a part of it is the old tools that we remove later. In tasks that write code, the models wrote 3.5 times fewer tokens, because a direct call needs no JavaScript string.
