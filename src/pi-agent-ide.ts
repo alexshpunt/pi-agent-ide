@@ -37,7 +37,7 @@ import { createIdeProblemReports } from "#src/composite/problem-reports.ts";
 import { saveModuleChoices } from "#src/composite/module-settings-store.ts";
 import { registerBuiltinModules } from "#src/composite/module-registration.ts";
 import { staleReloadNotice } from "#src/composite/stale-package.ts";
-import { VERSION } from "@earendil-works/pi-coding-agent";
+import { createCodemodeExtension, VERSION } from "@earendil-works/pi-coding-agent";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import { assertSupportedHost, hostOwnsToolLoadout } from "#src/composite/host-version.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -92,7 +92,10 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
     pi,
     () => livePreferences["ui.codemode"] !== "on",
   );
-  const availability = createIdeToolAvailability(withToolDeadlines(nestedRendering.api));
+  const availability = createIdeToolAvailability(
+    withToolDeadlines(nestedRendering.api),
+    () => void createCodemodeExtension()(pi),
+  );
   const capabilities = createIdeCapabilities(availability.api);
   // Pi can still run an in-flight request's payload hook after it disposed the session that
   // issued it. Its context is stale then, and the request is being cancelled anyway.

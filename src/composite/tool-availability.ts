@@ -46,9 +46,13 @@ function resolveToolSelection(entries: readonly string[]) {
 }
 
 /** Keep explicit settings exclusions out of every native IDE execution path. */
-export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi) {
+export function createIdeToolAvailability<TApi extends AvailabilityApi>(
+  pi: TApi,
+  loadCodemode: () => void,
+) {
   const definitions = new Map<string, ToolAvailability>();
   const hidden = new Set<string>();
+  let loadedCodemode = false;
   const registerTool: ExtensionAPI["registerTool"] = (registered) => {
     const ideTool = isIdeTool(registered);
     const definition = ideTool ? throughCodemode(registered) : registered;
@@ -91,6 +95,11 @@ export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi
           definition.restore();
           hidden.delete(name);
         }
+      }
+      if (activateDefaults && !loadedCodemode && !excluded.has(CODEMODE)) {
+        // Pi started with `--no-extensions` has no Codemode, and the IDE tools are functions for it.
+        loadedCodemode = true;
+        if (!pi.getAllTools().some(({ name }) => name === CODEMODE)) loadCodemode();
       }
       // The host registry already applies CLI allowlists and exclusions. Never
       // activate a tool absent from it, or infer deferred availability from active tools.

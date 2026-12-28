@@ -50,7 +50,7 @@ test("an excluded IDE tool stays hidden when registered again and keeps live met
       active = names;
     },
   };
-  const availability = createIdeToolAvailability(pi);
+  const availability = createIdeToolAvailability(pi, () => {});
   const read = defineTool({
     name: "read",
     label: "Read",
@@ -87,24 +87,27 @@ test("an excluded IDE tool stays hidden when registered again and keeps live met
 test("a tool for scripts is not offered for direct calls, even when the host activates its name", () => {
   const tools = new Map<string, ToolDefinition["exposure"]>();
   let active = ["read", "edit"];
-  const availability = createIdeToolAvailability({
-    registerTool: (tool) => {
-      tools.set(tool.name, tool.exposure);
+  const availability = createIdeToolAvailability(
+    {
+      registerTool: (tool) => {
+        tools.set(tool.name, tool.exposure);
+      },
+      getSettings: () => ({}),
+      getAllTools: () =>
+        [...tools].map(([name, exposure]) => ({
+          name,
+          description: name,
+          parameters: Type.Object({}),
+          exposure: exposure ?? "direct",
+          sourceInfo: { path: "test", source: "inline", scope: "temporary", origin: "top-level" },
+        })),
+      getActiveTools: () => active,
+      setActiveTools: (names) => {
+        active = names;
+      },
     },
-    getSettings: () => ({}),
-    getAllTools: () =>
-      [...tools].map(([name, exposure]) => ({
-        name,
-        description: name,
-        parameters: Type.Object({}),
-        exposure: exposure ?? "direct",
-        sourceInfo: { path: "test", source: "inline", scope: "temporary", origin: "top-level" },
-      })),
-    getActiveTools: () => active,
-    setActiveTools: (names) => {
-      active = names;
-    },
-  });
+    () => {},
+  );
   for (const [name, exposure] of [
     ["read", "direct"],
     ["edit", "codemode"],
@@ -128,30 +131,35 @@ test("a tool for scripts is not offered for direct calls, even when the host act
 test.each([
   { settings: [], tools: ["codemode", "tool_search"], activated: ["codemode"] },
   { settings: ["-codemode"], tools: ["codemode", "tool_search"], activated: ["tool_search"] },
-  { settings: [], tools: ["tool_search"], activated: ["tool_search"] },
+  { settings: [], tools: ["tool_search"], activated: ["codemode"] },
 ])("the model reaches IDE tools through $activated", ({ settings, tools, activated }) => {
   const registered = new Map<string, ToolDefinition["exposure"]>(
     tools.map((name) => [name, "model-only"]),
   );
   let active: string[] = [];
-  const availability = createIdeToolAvailability({
-    registerTool: (tool) => {
-      registered.set(tool.name, tool.exposure);
+  const availability = createIdeToolAvailability(
+    {
+      registerTool: (tool) => {
+        registered.set(tool.name, tool.exposure);
+      },
+      getSettings: () => ({ defaultTools: settings }),
+      getAllTools: () =>
+        [...registered].map(([name, exposure]) => ({
+          name,
+          description: name,
+          parameters: Type.Object({}),
+          exposure: exposure ?? "direct",
+          sourceInfo: { path: "test", source: "inline", scope: "temporary", origin: "top-level" },
+        })),
+      getActiveTools: () => active,
+      setActiveTools: (names) => {
+        active = names;
+      },
     },
-    getSettings: () => ({ defaultTools: settings }),
-    getAllTools: () =>
-      [...registered].map(([name, exposure]) => ({
-        name,
-        description: name,
-        parameters: Type.Object({}),
-        exposure: exposure ?? "direct",
-        sourceInfo: { path: "test", source: "inline", scope: "temporary", origin: "top-level" },
-      })),
-    getActiveTools: () => active,
-    setActiveTools: (names) => {
-      active = names;
+    () => {
+      registered.set("codemode", "model-only");
     },
-  });
+  );
   availability.api.registerTool({
     name: "deferred_fixture",
     label: "deferred_fixture",
@@ -184,13 +192,16 @@ test.each([undefined, { name: "external_fixture", description: "Fixture namespac
     const registerTool: ExtensionAPI["registerTool"] = (tool) => {
       tools.set(tool.name, defineTool(tool));
     };
-    const availability = createIdeToolAvailability({
-      registerTool,
-      getSettings: () => ({ defaultTools: selection }),
-      getAllTools: () => [],
-      getActiveTools: () => [],
-      setActiveTools: () => {},
-    });
+    const availability = createIdeToolAvailability(
+      {
+        registerTool,
+        getSettings: () => ({ defaultTools: selection }),
+        getAllTools: () => [],
+        getActiveTools: () => [],
+        setActiveTools: () => {},
+      },
+      () => {},
+    );
     const loader = defineTool({
       name,
       label: name,
@@ -246,13 +257,16 @@ test.each(["optional_fixture"])(
     const registerTool: ExtensionAPI["registerTool"] = (definition) => {
       tools.set(definition.name, defineTool(definition));
     };
-    const availability = createIdeToolAvailability({
-      registerTool,
-      getSettings: () => ({ defaultTools: selection }),
-      getAllTools: () => [],
-      getActiveTools: () => [],
-      setActiveTools: () => {},
-    });
+    const availability = createIdeToolAvailability(
+      {
+        registerTool,
+        getSettings: () => ({ defaultTools: selection }),
+        getAllTools: () => [],
+        getActiveTools: () => [],
+        setActiveTools: () => {},
+      },
+      () => {},
+    );
     const definition = defineTool({
       name,
       label: name,

@@ -97,7 +97,6 @@
     "#pi-agent-text-anchor-exact/*": "./src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-exact/*",
     "#pi-agent-text-editor-renderer/*": "./src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/*",
     "#pi-agent-text-editor/*": "./src/extensions/pi-agent-text-editor/src/*",
-    "#capabilities/*": "./benchmarks/tool-capabilities/*",
     "#scripts/*": "./scripts/*"
   },
   "exports": {
@@ -204,12 +203,10 @@
   },
   "scripts": {
     "prepare": "husky install",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:paths && pnpm check:boundaries && pnpm check:imports && pnpm check:test-runners && pnpm check:catalog && pnpm check:capabilities && pnpm check:byte-exact-edit && pnpm check:package",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:paths && pnpm check:boundaries && pnpm check:imports && pnpm check:test-runners && pnpm check:catalog && pnpm check:package",
     "check:boundaries": "oxnode scripts/check-package-boundaries.ts",
     "check:imports": "oxnode scripts/check-import-extensions.ts",
     "check:catalog": "oxnode scripts/generate-tool-catalog.ts --check",
-    "check:capabilities": "node benchmarks/tool-capabilities/cli.ts --check",
-    "check:byte-exact-edit": "node benchmarks/byte-exact-edit/cli.ts --check",
     "check:package": "oxnode scripts/build-public-package.ts",
     "check:paths": "oxnode scripts/check-no-machine-paths.ts && node --experimental-strip-types scripts/check-no-task-evidence.ts",
     "check:test-runners": "oxnode scripts/check-test-runners.ts",
@@ -223,7 +220,7 @@
     "test": "pnpm test:unit",
     "security:scan": "oxnode scripts/security-scan.ts",
     "snapshot:system-prompt": "oxnode scripts/snapshot-system-prompt.ts --output .tmp/prompt-snapshots/system-prompt.txt",
-    "validate:tools:models": "node benchmarks/tool-capabilities/cli.ts",
+    "validate:tools:models": "node benchmarks/tool-capabilities/run.ts",
     "test:unit": "pnpm test:benchmarks && vitest run",
     "test:benchmarks": "node --test \"benchmarks/**/*.test.ts\"",
     "test:unit:report": "vitest run --reporter=default --reporter=junit --outputFile.junit=.agents/tmp/test-results/unit.xml",
@@ -236,8 +233,7 @@
     "typecheck": "oxlint -A all --type-aware --type-check src packages scripts benchmarks tests && pnpm --filter \"./integrations/*\" -r --if-present run typecheck",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "bench:tool-load": "node benchmarks/tool-load/cli.ts",
-    "bench:byte-exact-edit": "node benchmarks/byte-exact-edit/cli.ts"
+    "bench:tool-load": "node benchmarks/tool-load/cli.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.0.9",
