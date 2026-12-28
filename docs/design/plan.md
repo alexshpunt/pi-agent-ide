@@ -6,7 +6,7 @@ Status: proposal of 2026-12-28. No step has started. The other documents in this
 
 The model gets five tools: `read`, `edit`, `bash`, `tmux` and `lsp`. A user with a Windows machine also gets `powershell`. All other work uses commands in `bash`.
 
-**Decided**: our tools exist only in Codemode. We write no second form for direct calls. If Codemode is off, the user has only the tools of Pi itself, and the extension says at the start that it needs Codemode.
+**Decided**: our tools exist only in Codemode, and the extension itself turns Codemode on at the start of a session. The user does not have to set anything. We write no second form for direct calls.
 
 ## State of the branch
 
