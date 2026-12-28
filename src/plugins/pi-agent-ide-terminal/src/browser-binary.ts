@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -16,8 +17,14 @@ function findExecutable(): string | undefined {
   const { platform, arch } = process;
   const builds = { linux: ["-gnu", "-musl"], win32: ["-msvc"], darwin: [""] }[platform as string];
   try {
-    const launcher = createRequire(import.meta.url).resolve("agent-browser/package.json");
-    const require = createRequire(launcher);
+    // Node keeps the exports of our own package after it resolves a name from here, and an update of
+    // the package then needs a restart of Pi. Only a list of folders does not read them.
+    const launcher = createRequire(import.meta.url)
+      .resolve.paths("agent-browser")
+      ?.map((folder) => path.join(folder, "agent-browser"))
+      .find((folder) => existsSync(folder));
+    if (launcher === undefined) return undefined;
+    const require = createRequire(path.join(realpathSync(launcher), "package.json"));
     for (const build of builds ?? [])
       try {
         const manifest = require.resolve(
