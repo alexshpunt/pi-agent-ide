@@ -87,6 +87,8 @@ The question of the user: does an agent need the changed text after an edit, or 
 
 The person still sees the diff.
 
+"New" means: we did not name this error to the agent before. We do not check the file before the edit. So the first edit of a file with old errors names these errors one time.
+
 Today we also put our own check around each `replace` in the script. The agent that wrote the prototype added it on 2026-12-27 without an answer of the user to the question W1. **Decided (2026-12-28):** we remove it, because it changes how standard JavaScript works. Without it the result was the same: 37 of 39. In the benchmark, the check for a text that occurs several times never fired.
 
 The cost: `replace` with a text that occurs several times changes the first place without a message, as in all JavaScript.

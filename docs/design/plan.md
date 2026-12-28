@@ -10,16 +10,16 @@ The model gets six tools: `read`, `write`, `edit`, `bash`, `tmux` and `lsp`. A u
 
 ## State of the branch
 
-| Part              | State                                                                                                      |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| Codemode only     | Done. The first request has 13,400 characters. On `develop` it has 31,500                                  |
-| `edit`            | Done for files. It uses the same core as the old tools, which also knows addresses. No proof for these yet |
-| `lsp`             | Done                                                                                                       |
-| `bash`            | Done, also `powershell`                                                                                    |
-| `tmux`            | Done. The picture of a terminal waits for a decision of the user                                           |
-| `read`            | Old form, with `views`, `offset`, `limit` and anchors                                                      |
-| Old tools         | Still registered. Old editing tools are hidden from the catalog, but they serve all addresses              |
-| `pi-agent-doctor` | Checks programs and gives instructions. It cannot install                                                  |
+| Part              | State                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| Codemode only     | Done. The first request has 13,400 characters. On `develop` it has 31,500                     |
+| `edit`, `write`   | Done for files, also over SSH. Short answers and only new errors. No proof for addresses yet  |
+| `lsp`             | Done                                                                                          |
+| `bash`            | Done, also `powershell`                                                                       |
+| `tmux`            | Done. The picture of a terminal waits for a decision of the user                              |
+| `read`            | Old form, with `views`, `offset`, `limit` and anchors                                         |
+| Old tools         | Still registered. Old editing tools are hidden from the catalog, but they serve all addresses |
+| `pi-agent-doctor` | Checks programs and gives instructions. It cannot install                                     |
 
 ## Who still needs the old tools
 
@@ -78,7 +78,7 @@ Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/
 - **Decided** on 2026-12-28: `write(path, text)` stays as a function in Codemode. It creates a file or replaces all of its text. `edit` changes only files that exist, and another path is an error, see [A separate write](edit-risks.md#a-separate-write).
 - The bug that refuses a new file by mistake is repaired, see [E8](edit-risks.md#e8-a-new-file-is-refused-by-mistake).
 - In a loop over files, "nothing changed" is a note and not a failure.
-- A file that the same script edits and then deletes is not a failure. Today the script ends with `POST_EDIT_FAILED`, because the check after the edit does not find the file. We saw this over SSH on 2026-12-28.
+- A file that the same script edits and then deletes is not a failure. Today the script ends with `POST_EDIT_FAILED`, because the check after the edit does not find the file. We saw this over SSH on 2026-12-28. Repaired, checked on a Linux and a Windows machine.
 
 Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files, SSH and `task://`. Time for 1 MB and 44 MB, local and over SSH. A callback with an outer variable gives the same result as one without it. Three models use `task://` and `memory://` without a guide.
 

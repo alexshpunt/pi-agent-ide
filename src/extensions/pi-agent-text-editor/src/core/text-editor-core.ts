@@ -2109,11 +2109,11 @@ async function readSavedText(
       return content[0].text;
     throw new ResourceError("INVALID_RESOURCE_READBACK", resource.source, "applied");
   } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
     if (error instanceof ResourceError) {
       if (error.effect === "applied") throw error;
       throw new ResourceError(error.code, resource.source, "applied", { cause: error });
     }
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
     throw new ResourceError("RESOURCE_READBACK_FAILED", resource.source, "applied");
   }
 }
