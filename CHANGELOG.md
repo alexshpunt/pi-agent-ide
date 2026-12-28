@@ -15,6 +15,7 @@
 - The separate package `pi-agent-herdr` with `herdr:`, `replicate`, `subagent`, `tame`, `park`, `restore` and `wait_for_agents` is gone. The program `hc` does this work. After a compaction, the agent still gets the list of the agents that it started.
 - Extensions can give scripts their own addresses with `registerSource` from `pi-agent-ide/api/source`.
 - `memory://?query=words` and `task://?query=words` return the complete texts that contain the words. Each line starts with its address. `memory://*` returns all records.
+- The program `memory-axi` searches, reads, writes, renames and deletes memory records from any shell. It is in `PATH` for the commands of Pi, and a global install gives it to other agents.
 - `lsp(method, params)` in Codemode scripts sends any standard request to the language server of a file, for example `textDocument/references`, `textDocument/rename` or `textDocument/codeAction`, and returns its answer. The server and the open documents are managed for you.
 - `tmux(command)` in Codemode scripts controls the sessions that `bash` and `powershell` started, with the commands of tmux: `send-keys`, `capture-pane`, `kill-session` and `list-sessions`. `wait-for-text`, `wait-for-silence` and `wait-for-exit` wait for a program without a loop or `sleep`. It needs no tmux on the machine and also works over SSH and in PowerShell.
 - `bash` and `powershell` take `stdin`, a text for the standard input of the command.

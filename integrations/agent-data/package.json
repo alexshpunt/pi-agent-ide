@@ -9,6 +9,9 @@
     "url": "git+https://github.com/alexshpunt/pi-agent-ide.git",
     "directory": "integrations/agent-data"
   },
+  "bin": {
+    "memory-axi": "bin/memory-axi"
+  },
   "files": [
     "bin",
     "deploy",

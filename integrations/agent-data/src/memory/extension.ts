@@ -1,3 +1,4 @@
+import path from "node:path";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -92,6 +93,13 @@ function pointerMessage(pointers: SavedPointer[], user: TurnMessage) {
   };
 }
 
+/** Puts `memory-axi` in the `PATH` of the shells of this Pi, after all programs of the user. */
+function provideMemoryCommand(): void {
+  const folder = path.join(path.dirname(path.dirname(import.meta.dirname)), "bin");
+  const inherited = process.env.PATH?.split(path.delimiter) ?? [];
+  if (!inherited.includes(folder)) process.env.PATH = [...inherited, folder].join(path.delimiter);
+}
+
 const records = (count: number): string => `${count} record${count === 1 ? "" : "s"}`;
 
 /**
@@ -108,6 +116,7 @@ export async function installMemory(pi: ExtensionAPI): Promise<void> {
     widget(ctx, status ? [status] : undefined);
   };
   await installMemorySource(pi, () => memory);
+  provideMemoryCommand();
 
   pi.on("session_start", async (event, ctx) => {
     memory = undefined;
@@ -145,6 +154,7 @@ export async function installMemory(pi: ExtensionAPI): Promise<void> {
     event.systemPromptOptions.sections.memory =
       "The user's memory store is memory://: read it for the catalogs and the form of a record. " +
       "Each change is checked and saved, and committed when the store is in Git. " +
+      "The command memory-axi searches, renames and deletes records. " +
       "Each user message is looked up in the store when it is sent; the records found for it follow that message " +
       "in a <memory-pointers> block. A user message without such a block got no pointers. " +
       `The current Pi session ID for source_session is ${ctx.sessionManager.getSessionId()}.`;

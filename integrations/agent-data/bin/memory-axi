@@ -1,0 +1,14 @@
+#!/usr/bin/env node
+import { runMemoryCommand, UsageError } from "../src/memory/command.ts";
+
+try {
+  const { stdin } = process;
+  process.stdout.write(
+    await runMemoryCommand(process.argv.slice(2), { cwd: process.cwd(), stdin }),
+  );
+} catch (error) {
+  const wrongUse = error instanceof UsageError;
+  console.error(`memory-axi: ${error instanceof Error ? error.message : String(error)}`);
+  if (wrongUse) console.error("See memory-axi --help.");
+  process.exitCode = wrongUse ? 2 : 1;
+}

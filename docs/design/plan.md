@@ -29,7 +29,7 @@ An old tool can go only after its last user has a replacement. Calls of 7 days i
 | -------------------------- | ----- | ------ | ----- | -------------------------------------------------------------------------------------------------- |
 | `task://`                  | 1,895 | 210    | 2,475 | `read` and `edit`. This is the largest user, so step 3 must prove it                               |
 | `shell:`                   | 1,511 | 81     | 410   | `tmux`, step 2                                                                                     |
-| `memory://`                | 739   | 835    | 1,775 | `read` and `edit`, step 3. All calls come from 12 sessions or fewer                                |
+| `memory://`                | 739   | 835    | 1,775 | `read` and `edit` for text, step 3. `memory-axi` for actions, step 5                               |
 | `herdr:`                   | 325   | 67     | 719   | `hc`, step 4                                                                                       |
 | `github:`                  | 581   | 15     | 463   | `read` and `edit` for text, `gh` for actions, step 4                                               |
 | `linear:`                  | 427   | 103    | 312   | `read` and `edit` for text, `linear-axi` for actions, step 4                                       |
@@ -102,6 +102,7 @@ Proof: each command does the work of the ten most frequent calls of the last 7 d
 - `search`, `file_search`, `ast_search`, `outline`, `diagnostics` and `semantic_search`.
 - `replace`, `insert`, `delete`, `copy` and `move`. `write` stays in its new form.
 - `debug`, `diff`, `undo` and `index_change` (**Decided** on 2026-12-28). 8 calls of `debug`, 2 of `diff` and none of the others in 7 days. Console debuggers work in a terminal, also on Windows, see [Terminals](terminals.md#evidence). `git` does most of the other work. We lose the sessions of VS Code.
+- `memory-axi` deletes, renames and searches memory records (**Decided** on 2026-12-28). In all sessions of the user, agents deleted 1,194 records and moved 43.
 - The hooks before and after a delete, because they cannot see `rm`, see [Coverage](coverage.md#weaker-than-today).
 - `pi-agent-ide/api/standalone`, a copy of the old tools for GitHub and Unity. Unity first gets its own small tools.
 - Their code, settings, guides and views in the terminal interface. `edit` and the problems after an edit keep the parts that they use.
