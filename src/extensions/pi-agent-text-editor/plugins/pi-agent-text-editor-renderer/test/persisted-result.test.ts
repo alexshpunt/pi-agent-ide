@@ -5,7 +5,7 @@ import { MutationPanel } from "#src/mutation-panel.ts";
 import { FileMutationResult } from "pi-agent-text-editor/api/mutation-result";
 import { createTextDocument } from "pi-agent-text";
 import { compactMutationDetails } from "#src/persisted-result.ts";
-import { resolveMutationResultResources } from "#src/mutation-result.ts";
+import { mutationResources } from "#src/mutation-result.ts";
 
 // The diff gives up after a wall-clock budget, so a loaded machine can build the live and the
 // restored model with different outcomes. These tests compare the two, not the budget: freeze
@@ -43,8 +43,8 @@ test("stores the same diff model without whole-file snapshots or size-dependent 
   const compact = compactMutationDetails(rich);
   const serialized = JSON.stringify(compact);
   const restored = JSON.parse(serialized) as ReturnType<typeof compactMutationDetails>;
-  expect(resolveMutationResultResources(restored, undefined).map(({ model }) => model)).toEqual(
-    resolveMutationResultResources(rich, undefined).map(({ model }) => model),
+  expect(mutationResources(restored).map(({ model }) => model)).toEqual(
+    mutationResources(rich).map(({ model }) => model),
   );
   expect(serialized).not.toMatch(/beforeContentMap|afterContent|afterDocument|snapshot|rawChanges/);
   expect(serialized).not.toContain("unchanged document line 9999");
@@ -111,8 +111,8 @@ test("keeps restored panels identical through width and expansion changes", () =
   >;
   const before = new MutationPanel(theme);
   const after = new MutationPanel(theme);
-  before.setResultResources(resolveMutationResultResources(rich, undefined));
-  after.setResultResources(resolveMutationResultResources(restored, undefined));
+  before.setResultResources(mutationResources(rich));
+  after.setResultResources(mutationResources(restored));
   for (const expanded of [false, true, false]) {
     before.setExpanded(expanded);
     after.setExpanded(expanded);

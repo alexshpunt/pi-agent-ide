@@ -1,4 +1,8 @@
-import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import {
+  createEventBus,
+  type ExtensionAPI,
+  type ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { expect, test } from "vitest";
 import { createNestedIdeRendering, formatToolDuration } from "./nested-tool-rendering.ts";
@@ -37,6 +41,7 @@ function display(toolName = "write") {
         handlers.delete(name);
       };
     },
+    events: createEventBus(),
     registerTool: () => {},
     registerToolRenderer: () => {},
     getAllTools: () => [],

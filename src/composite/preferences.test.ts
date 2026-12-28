@@ -22,7 +22,7 @@ test("tool presentation choices are available in UI settings with compact defaul
     AGENT_IDE_PREFERENCES.find((preference) => preference.id === id),
   );
 
-  expect(preferences).toHaveLength(4);
+  expect(preferences).toHaveLength(3);
   for (const preference of preferences) {
     expect(preference).toMatchObject({ kind: "choice", group: "ui", default: "compact" });
     if (preference?.kind === "choice")

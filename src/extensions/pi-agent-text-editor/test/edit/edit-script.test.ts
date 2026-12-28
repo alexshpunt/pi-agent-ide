@@ -187,8 +187,7 @@ describe("the script around edit", () => {
   test("stays as it is without a call of edit", () => {
     for (const script of [
       `return "a".replace("a", "b");`,
-      `await tools.edit({ path: "a" });`,
-      `await tools.write({ path: "a", content: "x" });`,
+      `await tools.read({ path: "a" });`,
       `return "edit(1)";`,
       "edit( is not valid {",
     ])

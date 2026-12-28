@@ -77,7 +77,7 @@
     {
       "id": "search.semantic.engine",
       "name": "Semantic search engine",
-      "description": "Choose the engine used by /semantic-index and semantic_search.",
+      "description": "Choose the engine used by /semantic-index.",
       "default": "colgrep",
       "group": "features",
       "reload": "live",
@@ -118,22 +118,6 @@
       "id": "ui.read",
       "name": "Read",
       "description": "Choose how Read calls and results are displayed.",
-      "default": "compact",
-      "group": "ui",
-      "reload": "live",
-      "control": {
-        "type": "enum",
-        "choices": [
-          { "value": "full", "label": "Full" },
-          { "value": "compact", "label": "Compact" },
-          { "value": "disabled", "label": "Disabled" }
-        ]
-      }
-    },
-    {
-      "id": "ui.search",
-      "name": "Search",
-      "description": "Choose how Search calls and results are displayed.",
       "default": "compact",
       "group": "ui",
       "reload": "live",
@@ -369,7 +353,7 @@
     },
     {
       "id": "editor.renderer",
-      "name": "Edit previews",
+      "name": "Edit diffs",
       "description": "Display changes in the shared colored diff panels.",
       "dependencies": ["editor.core"],
       "defaultEnabled": true
@@ -377,29 +361,8 @@
     {
       "id": "editor.core",
       "name": "Editing tools",
-      "description": "Make guarded text and whole-file changes, directly or through native Codemode.",
+      "description": "Change files and other resources from scripts.",
       "dependencies": [],
-      "defaultEnabled": true
-    },
-    {
-      "id": "editor.anchor.constant",
-      "name": "File boundary selectors",
-      "description": "Use begin and end to select file boundaries.",
-      "dependencies": ["read.core", "editor.core"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "editor.anchor.line-hash",
-      "name": "Line anchors",
-      "description": "Select lines by content-derived anchors that stay valid while other lines change.",
-      "dependencies": ["read.core", "editor.core"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "editor.anchor.exact",
-      "name": "Exact text selectors",
-      "description": "Locate edit ranges using unique source text.",
-      "dependencies": ["editor.core"],
       "defaultEnabled": true
     },
     {
@@ -441,7 +404,7 @@
       "id": "ide.terminal",
       "name": "Terminal sessions",
       "description": "Run and manage local interactive and background terminal processes.",
-      "dependencies": ["ide.processes", "read.core", "editor.core", "editor.anchor.constant"],
+      "dependencies": ["ide.processes", "read.core", "editor.core"],
       "defaultEnabled": true
     }
   ],
@@ -455,7 +418,7 @@
     {
       "value": "text-editor",
       "label": "Text Editor",
-      "description": "Load text read, search, editing, anchors, and AST only.",
+      "description": "Load only the tools that read and change text.",
       "disabled": [
         "ide.doctor",
         "ide.languages",

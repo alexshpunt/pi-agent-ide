@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { savedLine } from "#src/core/mutation-result/saved-lines.ts";
+import { savedLine } from "#src/edit/saved-lines.ts";
 
 const lines = (count: number, change: (line: number) => string = String) =>
   Array.from({ length: count }, (_, index) => `${change(index + 1)}\n`).join("");
