@@ -7,7 +7,6 @@ import {
   type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
 import { CODEMODE } from "#src/composite/codemode-only.ts";
-import { withoutGuideAttachments } from "#src/documentation/attachment.ts";
 
 function isBuiltinCodemode(tool: ToolInfo): boolean {
   return (
@@ -15,18 +14,6 @@ function isBuiltinCodemode(tool: ToolInfo): boolean {
     tool.sourceInfo.source === "builtin" &&
     tool.sourceInfo.path === "builtin:codemode"
   );
-}
-
-function withCodemodeGuideFiltering(
-  renderers: ToolRenderers | undefined,
-): ToolRenderers | undefined {
-  const renderResult = renderers?.renderResult;
-  if (!renderResult) return renderers;
-  return {
-    ...renderers,
-    renderResult: (result, options, theme, context) =>
-      renderResult(withoutGuideAttachments(result), options, theme, context),
-  };
 }
 
 /**
@@ -59,8 +46,7 @@ export function registerIdeAliasCompatibility(
   };
   let codemodeRenderers: ToolRenderers | undefined;
   pi.registerToolRenderer((name, next) => {
-    if (name === "codemode" && pi.getAllTools().some(isBuiltinCodemode))
-      return withCodemodeGuideFiltering(next());
+    if (name === "codemode" && pi.getAllTools().some(isBuiltinCodemode)) return next();
     const native = source(name);
     if (native !== "codemode") return native === undefined ? next() : definitions.get(native);
     if (!codemodeRenderers) {
@@ -74,7 +60,7 @@ export function registerIdeAliasCompatibility(
         },
       });
     }
-    return codemodeRenderers ? withCodemodeGuideFiltering(codemodeRenderers) : next();
+    return codemodeRenderers ?? next();
   });
   pi.on("before_agent_start", () => {
     for (const alias of pi.getAllTools()) {

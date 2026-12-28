@@ -163,10 +163,6 @@ export async function installMemoryResources(
       description:
         "The user's memory store: memory:// addresses, the record format, how changes are committed and the error codes.",
       markdown: guide,
-      triggers: ["read", "write", "replace", "insert", "delete", "move", "search"].map((tool) => ({
-        tool,
-        resourcePrefixes: ["memory://"],
-      })),
     },
   ]);
 

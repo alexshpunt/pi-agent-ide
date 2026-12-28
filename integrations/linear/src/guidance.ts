@@ -27,26 +27,16 @@ const domains = [
   ["linear-api", "Trusted raw GraphQL requests and readable response resources"],
 ] as const;
 
-const resourcePrefixes = ["linear://", "raw:linear://", "https://linear.app/"];
-
 /** Load this package's short entry guide and explicitly selected domain guides. */
 export async function loadLinearGuides(): Promise<readonly AgentDocumentation[]> {
   const definitions: Omit<AgentDocumentation, "markdown">[] = [
     {
       id: "linear",
       description: "Start here and choose the Linear domain guide needed for the current task",
-      triggers: [
-        ...["read", "search", "write", "insert", "replace", "copy", "move", "delete"].map(
-          (tool) => ({ tool, resourcePrefixes }),
-        ),
-        { tool: "linear_upload" },
-      ],
     },
     ...domains.map(([id, description]) => ({
       id,
       description,
-      // The registry requires a trigger. Explicit docs reads do not auto-append guides.
-      triggers: [{ tool: "read", resourcePrefixes: [`docs:${id}`] }],
     })),
   ];
   return Promise.all(

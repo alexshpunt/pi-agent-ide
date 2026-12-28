@@ -8,23 +8,13 @@ export const DOCUMENTATION_API_VERSION = 1 as const;
 export const DOCUMENTATION_READY_EVENT = `${DOCUMENTATION_PROTOCOL}/core/ready` as const;
 export const DOCUMENTATION_REGISTER_EVENT = `${DOCUMENTATION_PROTOCOL}/document/register` as const;
 
-/** One tool-call shape that makes a packaged guide relevant. */
-export interface AgentDocumentationTrigger {
-  readonly tool: string;
-  /** Restrict path-bearing calls to these resource prefixes. Omit for every path. */
-  readonly resourcePrefixes?: readonly string[];
-  /** Restrict calls to views with one of these prefixes. Omit for every view. */
-  readonly viewPrefixes?: readonly string[];
-  /** Restrict calls to those that set this argument to true. */
-  readonly enabledArgument?: string;
-}
-
-/** A packaged guide that can be read explicitly or added to the first relevant result, without blocking execution. */
+/** A packaged guide that an agent can read at `docs:<id>`. */
 export interface AgentDocumentation {
   readonly id: string;
   readonly description: string;
   readonly markdown: string;
-  readonly triggers: readonly AgentDocumentationTrigger[];
+  /** @deprecated Has no effect: a guide never comes by itself. */
+  readonly triggers?: unknown;
 }
 
 /**

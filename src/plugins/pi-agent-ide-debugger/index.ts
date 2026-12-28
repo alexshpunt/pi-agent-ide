@@ -206,10 +206,6 @@ export async function registerDebuggerWithOwner(
     await loadPackagedAgentGuide({
       id: "debugger",
       description: "Debugger sessions, breakpoints, stepping, and cleanup",
-      triggers: [
-        { tool: "debug" },
-        ...["read", "insert", "delete"].map((tool) => ({ tool, resourcePrefixes: ["debug:"] })),
-      ],
     }),
   ]);
   const manager = takeReloadResource("debugger", DebugSessionManager) ?? new DebugSessionManager();

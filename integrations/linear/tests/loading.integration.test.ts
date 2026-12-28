@@ -80,21 +80,7 @@ test.each([false, true])(
       await ide.record(result.artifacts.directory);
       for (const [id] of operations)
         expect(getToolExecution(result, id).isError, getToolResultText(result, id)).toBe(false);
-      const documentation = (id: string) =>
-        (
-          getToolExecution(result, id).result as {
-            details?: { documentation?: { kind: string; ids?: string[]; id?: string } };
-          }
-        ).details?.documentation;
-      expect(documentation("guides")?.ids).toEqual(
-        expect.arrayContaining(["linear", "linear-issues", "linear-files", "linear-review"]),
-      );
-      expect(documentation("body")).toMatchObject({ kind: "attachment" });
-      expect(documentation("body")?.ids?.filter((id) => id.startsWith("linear"))).toEqual([
-        "linear",
-      ]);
-      expect(documentation("domain")).toMatchObject({ kind: "document", id: "linear-issues" });
-      expect(documentation("status")?.ids ?? []).toEqual([]);
+      expect(getToolResultText(result, "guides")).toContain("linear-issues");
       expect(getToolResultText(result, "body")).toContain("Full document");
       expect(readTextData(result, "status").lines[0]?.anchors).toContain(
         textLineAnchors(`${issue}#status`, "Todo")[0],

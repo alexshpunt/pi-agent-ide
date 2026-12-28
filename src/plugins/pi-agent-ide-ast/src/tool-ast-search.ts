@@ -211,7 +211,6 @@ export async function registerAstSearchTool(
     await loadPackagedAgentGuide({
       id: "ast-search",
       description: "Syntax patterns, ast-grep rules and enclosing constructs",
-      triggers: [{ tool: "ast_search" }],
     }),
   ]);
 }

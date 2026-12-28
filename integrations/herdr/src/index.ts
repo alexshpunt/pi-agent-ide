@@ -140,16 +140,6 @@ export default async function herdrExtension(pi: ExtensionAPI): Promise<void> {
         path.join(path.dirname(import.meta.dirname), "docs/herdr.md"),
         "utf8",
       ),
-      triggers: [
-        ...["read", "search", "write", "delete"].map((tool) => ({
-          tool,
-          resourcePrefixes: ["herdr:"],
-        })),
-        { tool: "replicate" },
-        { tool: "subagent" },
-        { tool: "park" },
-        { tool: "restore" },
-      ],
     },
   ]);
   const defaultBudget = async (cwd: string) =>

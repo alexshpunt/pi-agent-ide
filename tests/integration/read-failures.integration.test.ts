@@ -37,7 +37,7 @@ test("Read errors provide executable recovery without exposing resolvers or gran
                 code: String.raw`
 // A failed Read resolves to null; its recovery steps are listed in the Codemode result.
 async function rejected(request) {
-  const failure = await tools.read(request);
+  const failure = await tools.read({...request});
   if(failure !== null) throw Error("Read did not fail: "+JSON.stringify(failure));
 }
 await rejected({path:"notes.txt#not-in-the-file"});

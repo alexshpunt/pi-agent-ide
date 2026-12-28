@@ -12,7 +12,6 @@ export function createIdeSettingsDocumentation(
   return {
     id: "ide-settings",
     description: "IDE settings and their scopes",
-    triggers: [{ tool: "read", resourcePrefixes: ["docs:ide-settings"] }],
     get markdown() {
       const catalog = {
         preferences,

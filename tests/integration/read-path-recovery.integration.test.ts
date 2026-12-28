@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -21,6 +22,8 @@ test("missing Read paths suggest real files without reading them", async () => {
   await mkdir(root, { recursive: true });
   const cwd = await mkdtemp(path.join(root, "workspace-"));
   try {
+    // Ignore rules apply only inside a repository.
+    execFileSync("git", ["init", "-q", cwd]);
     await mkdir(path.join(cwd, "src"));
     await writeFile(path.join(cwd, "src/read-renderer.ts"), "DO_NOT_READ_CANDIDATE\n");
     await writeFile(path.join(cwd, ".gitignore"), "ignored/\n");

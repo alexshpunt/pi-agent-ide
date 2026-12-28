@@ -44,13 +44,11 @@ test("uses supplied flag registrations rather than a second hard-coded list", ()
   expect(values.flags).toEqual([...flags, added]);
 });
 
-test("registers the catalog for explicit docs reads without attaching it to ordinary calls", () => {
+test("registers the catalog for reads of docs:", () => {
   const registry = new AgentDocumentationRegistry();
   const guide = createIdeSettingsDocumentation(flags);
   registry.register([guide]);
   expect(registry.get("ide-settings")).toEqual(guide);
-  expect(registry.matching("read", { path: "note.txt" })).toEqual([]);
-  expect(registry.matching("write", { path: "extensions.json" })).toEqual([]);
 });
 
 test("publishes externally supplied preference descriptors without changing built-ins", () => {
