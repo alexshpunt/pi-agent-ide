@@ -7,6 +7,8 @@
 - `read(source)` in Codemode scripts returns the whole value: a string for text, an array of names for a folder, an image for `image()` and a `Uint8Array` for any other file. `read(source, { filter, map })` goes through the lines of a file, also of several million lines. A source that cannot be read throws. `tools.read({ ... })` still works as before.
 - `edit(path, text => newText)` in Codemode scripts changes a file with a JavaScript function. A list of paths changes all its files or none, and `edit(change)` applies the `WorkspaceEdit` of a language server. It changes only files that exist. If the function throws, or if a file cannot be saved, no file changes.
 - `write(path, text)` in Codemode scripts creates a file with its folders, or replaces all of its text. It refuses if the file changed after the agent read it.
+- In Codemode scripts, `edit` and `write` work with addresses such as `task://ID/description` and `memory://catalog/name`. `write` returns the address of what it created, for example of a new task.
+- `memory://?query=words` and `task://?query=words` return the complete texts that contain the words. Each line starts with its address. `memory://*` returns all records.
 - `lsp(method, params)` in Codemode scripts sends any standard request to the language server of a file, for example `textDocument/references`, `textDocument/rename` or `textDocument/codeAction`, and returns its answer. The server and the open documents are managed for you.
 - `tmux(command)` in Codemode scripts controls the sessions that `bash` and `powershell` started, with the commands of tmux: `send-keys`, `capture-pane`, `kill-session` and `list-sessions`. `wait-for-text`, `wait-for-silence` and `wait-for-exit` wait for a program without a loop or `sleep`. It needs no tmux on the machine and also works over SSH and in PowerShell.
 - `bash` and `powershell` take `stdin`, a text for the standard input of the command.
@@ -22,8 +24,9 @@
 - After `edit` and `write` in a Codemode script, the agent gets one line for each file, such as `src/a.ts:12 saved, +1 -1`. The user still sees the diff.
 - After an edit, the agent gets the text of each error that it has not seen yet. Before, it got only counts, also for warnings and hints, and a message when no language server was free. The user still sees the counts of all severities.
 - Descriptions of `write`, `replace`, `insert`, `delete`, `copy` and `move` are no longer sent to the model. Scripts can still call them.
-- The system prompt is shorter. The model is no longer told to read a guide before it uses a feature, and the terminal guide no longer arrives by itself.
+- The system prompt is shorter. The model is no longer told to read a guide before it uses a feature. Guides no longer come with the result of a tool. The agent can still read them at `docs:`.
 - When Pi runs in a terminal of Herdr Core without Herdr App, the Herdr tools now tell the agent to use `hc` instead of asking for Herdr App.
+- Errors of `task://` and `memory://` name the problem and the next step. Before, the agent often got only a code.
 
 ### Removed
 

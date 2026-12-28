@@ -66,15 +66,15 @@ Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/
 
 ### 3. `read`, and `edit` for addresses
 
-This step has three pull requests: the answers of `edit` and `write` (done), `read` (done), and the addresses (open).
+This step has three pull requests: the answers of `edit` and `write` (done), `read` (done), and the addresses (done, without `registerSource`).
 
 - `read` returns the value itself and accepts `filter` and `map`. `views`, `offset`, `limit`, anchors and PDF go.
 - An image that a script returns or gives to `text()` is shown as an image, through the method `toJSON` of the value. Its base64 never reaches the model. The prototype works, see [Coverage](coverage.md#images-need-one-more-rule).
 - `read` finds the type of a file from its content. For a file that it cannot show, it names the type and the size, and for video and sound also `watch` and `listen`, if they exist. This replaces `attach`, see [Coverage](coverage.md#attach).
 - All tools throw. No tool returns `null` in place of an error.
 - `edit` changes the text of an address, such as `task://`. An address that cannot be written gives a short error.
-- One interface, `registerSource`, replaces the three interfaces for other extensions, see [Integrations](integrations.md#what-an-address-needs).
-- `?query=` in an address gives the complete texts that the source selected, and too many results throw, see [Integrations](integrations.md#search-in-services). Each line starts with its address. Linear and GitHub get this in step 4.
+- One interface, `registerSource`, replaces the three interfaces for other extensions, see [Integrations](integrations.md#what-an-address-needs). It has no user yet, so we build it in step 4 with its first source, `github:`. `task://` and `memory://` move to it in step 5.
+- `?query=` in an address gives the complete texts that the source selected, and too many results throw, see [Integrations](integrations.md#search-in-services). Each line starts with its address. `task://` and `memory://` have it. Linear and GitHub get it in step 4.
 - No guide comes by itself. The description of `read` lists the addresses, an address without a target gives a short help, and errors show the correct form, see [Integrations](integrations.md#help-in-place-of-guides).
 - **Decided** on 2026-12-28: after an edit, the agent gets one line for each file with the changed lines and the counts, such as `src/a.ts:12 saved, +1 -1`. If nothing changed, the line is `src/a.ts: nothing changed`. After it come only new errors: no hints, and no message about a server that did not start. The checks around `replace` go, see [Risks of edit](edit-risks.md#what-an-agent-needs-after-an-edit).
 - **Decided** on 2026-12-28: `write(path, text)` stays as a function in Codemode. It creates a file or replaces all of its text. `edit` changes only files that exist, and another path is an error, see [A separate write](edit-risks.md#a-separate-write).
@@ -83,6 +83,8 @@ This step has three pull requests: the answers of `edit` and `write` (done), `re
 - A file that the same script edits and then deletes is not a failure. Today the script ends with `POST_EDIT_FAILED`, because the check after the edit does not find the file. We saw this over SSH on 2026-12-28. Repaired, checked on a Linux and a Windows machine.
 
 Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files, SSH and `task://`. Time for 1 MB and 44 MB, local and over SSH. A callback with an outer variable gives the same result as one without it. Three models use `task://` and `memory://` without a guide.
+
+Result for the addresses on 2026-12-28: done. A script reads, edits and creates tasks, sections, comments, milestones and memory records with `read`, `edit` and `write`. sol, Haiku and DeepSeek solved five tasks each, 14 of 15 correct. Haiku named the line of the word in the complete task and not in its description, after a call of the old `search`. The models opened a guide by themselves in most tasks, because the system prompt lists the guides. No guide came by itself.
 
 ### 4. Services as commands
 
