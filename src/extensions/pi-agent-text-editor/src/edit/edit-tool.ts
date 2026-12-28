@@ -103,8 +103,8 @@ export function createEditTool(
           { saved: true },
           { results: outcome.saved, text: savedReport(outcome.saved, cwd) },
         );
-      const current = await open(files.map(({ path }) => path));
-      const stale = "opened" in current && differs(files, current.opened);
+      const current = outcome.nothingWritten && (await open(files.map(({ path }) => path)));
+      const stale = current && "opened" in current && differs(files, current.opened);
       return replyWith({ failed: outcome.failed, stale }, { text: outcome.failed });
     },
   };

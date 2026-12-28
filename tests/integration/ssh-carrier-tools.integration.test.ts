@@ -106,7 +106,7 @@ test("ordinary Pi reports a genuinely lost SSH terminal without inventing exit z
       rawMode: false,
       isolateUserResources: true,
       extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-      tools: ["bash", "tmux", "write", "codemode"],
+      tools: ["bash", "tmux", "edit", "codemode"],
       timeoutMs: 60000,
       conversation: [
         assistantMessage([
@@ -114,7 +114,7 @@ test("ordinary Pi reports a genuinely lost SSH terminal without inventing exit z
             id: "start-owned",
             name: "codemode",
             arguments: {
-              code: `const child=await tools.bash({command:${JSON.stringify(command)},cwd:${JSON.stringify(scope)},background:true}); store("carrierChild",child.session); text(await tools.write({path:${JSON.stringify(cutGate)},content:"cut only my fixture connection\\n"}));`,
+              code: `const child=await tools.bash({command:${JSON.stringify(command)},cwd:${JSON.stringify(scope)},background:true}); store("carrierChild",child.session); await write(${JSON.stringify(cutGate)}, "cut only my fixture connection\\n");`,
             },
           }),
         ]),

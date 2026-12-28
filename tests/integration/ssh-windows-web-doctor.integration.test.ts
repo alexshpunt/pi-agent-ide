@@ -5,13 +5,11 @@ import path from "node:path";
 import { afterAll, expect, test } from "vitest";
 import {
   assistantMessage,
-  getToolExecution,
-  getToolResultText,
   PiIntegrationTest,
   testArtifactsDir,
   text,
-  toolCall,
 } from "#integration/support/pi-runtime/native-pi-coding-agent-test.ts";
+import { runScripts } from "#integration/support/run-script.ts";
 import { forceStandaloneIntegrationFile } from "#integration/support/pi-runtime/standalone.ts";
 import { startTargetFixture } from "#integration/support/ssh-target-fixture.ts";
 import { createSshDoctorWorkspace } from "#src/backend/doctor-workspace.ts";
@@ -115,39 +113,22 @@ test.skipIf(browserRoot === undefined)(
       tools: ["read"],
       timeoutMs: 60_000,
     };
-    const web = await new PiIntegrationTest({
-      ...options,
-      testName: "ssh-windows-web",
-      conversation: [
-        assistantMessage([
-          toolCall({
-            id: "static",
-            name: "read",
-            arguments: { path: url(fixture.target.id, "static") },
-          }),
-        ]),
-        assistantMessage([
-          toolCall({
-            id: "rendered",
-            name: "read",
-            arguments: { path: url(browser.id, "browser") },
-          }),
-        ]),
-        assistantMessage([
-          toolCall({
-            id: "no-playwright",
-            name: "read",
-            arguments: { path: url(fixture.target.id, "browser") },
-          }),
-        ]),
-        assistantMessage([text("Read the Windows pages")]),
+    const { outputs, failed } = await runScripts({
+      testFile: import.meta.filename,
+      cwd,
+      targets: [browser, fixture.target],
+      scripts: [
+        `for (const page of ${JSON.stringify([
+          url(fixture.target.id, "static"),
+          url(browser.id, "browser"),
+          url(fixture.target.id, "browser"),
+        ])}) await read(page).then(value => text(value), error => text("STOP " + error.message));`,
       ],
-    }).run("Read all three target resources");
-    expect(web.exitCode).toBe(0);
-    expect(getToolResultText(web, "static")).toContain("Static Windows page 73");
-    expect(getToolResultText(web, "rendered")).toContain("Rendered Windows page 89");
-    expect(getToolExecution(web, "no-playwright").isError).toBe(true);
-    expect(getToolResultText(web, "no-playwright")).toContain("PLAYWRIGHT_UNAVAILABLE");
+    });
+    expect(failed, outputs[0]).toEqual([false]);
+    expect(outputs[0]).toContain("Static Windows page 73");
+    expect(outputs[0]).toContain("Rendered Windows page 89");
+    expect(outputs[0]).toMatch(/^STOP .*PLAYWRIGHT_UNAVAILABLE/mu);
 
     const doctor = await new PiIntegrationTest({
       ...options,

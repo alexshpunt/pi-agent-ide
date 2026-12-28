@@ -411,7 +411,7 @@ async function prepareTextResource(
           code: "RESOLVE_FAILED",
           source,
           resolverId: resolver.id,
-          message: `Resolver ${resolver.id} failed`,
+          message: readFailureMessage(source, error),
           cause: error,
         },
       };
@@ -439,7 +439,7 @@ async function prepareTextResource(
           code: "RESOLVE_FAILED",
           source,
           resolverId: resolver.id,
-          message: `Resolver ${resolver.id} failed`,
+          message: readFailureMessage(source, attempt.error),
           cause: attempt.error,
         },
       };

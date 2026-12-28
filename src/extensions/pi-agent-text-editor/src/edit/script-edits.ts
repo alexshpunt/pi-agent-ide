@@ -7,7 +7,7 @@ import { SCRIPT_EDIT_EVENT, type ScriptEditEvent } from "#src/api/script-edit-ev
 import { createPostEditScope } from "#src/core/post-edit-scope.ts";
 import { withTextEditOrigin } from "#src/core/text-edit-origin.ts";
 import type { TextEditorCore } from "#src/core/text-editor-core.ts";
-import { finalTextOf, resultOf, type SaveOutcome } from "./save-files.ts";
+import { finalTextOf, resultOf, type FailedSave, type SaveOutcome } from "./save-files.ts";
 import { savedReport } from "./saved-report.ts";
 
 /** One file that a call saved. Later calls of the script can save it again. */
@@ -32,7 +32,7 @@ interface RunningScript {
 }
 
 /** What one `edit` call did, for the script and for the person. */
-export type CallOutcome = { readonly saved: readonly SavedChange[] } | { readonly failed: string };
+export type CallOutcome = { readonly saved: readonly SavedChange[] } | FailedSave;
 
 /**
  * Each edit of a script writes at once. The formatter, the checks and the report for the agent

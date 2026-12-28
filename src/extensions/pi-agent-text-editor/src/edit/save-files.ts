@@ -13,10 +13,14 @@ import type { TextEditorCore } from "#src/core/text-editor-core.ts";
 import type { ChangedText } from "./sandbox-edit.ts";
 import type { SeenFiles } from "./seen-files.ts";
 
-export type SaveOutcome =
-  | { readonly saved: readonly SavedTextResource[] }
+export type SaveOutcome = { readonly saved: readonly SavedTextResource[] } | FailedSave;
+
+export interface FailedSave {
   /** The reason in a complete sentence, with what is on disk now. */
-  | { readonly failed: string };
+  readonly failed: string;
+  /** Nothing was written. Without this certainty a second attempt could apply an edit twice. */
+  readonly nothingWritten: boolean;
+}
 
 const changedMeanwhile = "The file changed while it was being edited.";
 const wouldReplaceUnseen =
@@ -48,7 +52,7 @@ export async function saveFiles(
     },
   );
   if (outcome.kind === "completed") return { saved: outcome.resources };
-  return { failed: failureSentence(outcome.failure, outcome.completed) };
+  return failedSave(outcome.failure, outcome.completed);
 }
 
 /** The script sees each text in one convention for line ends. The file keeps its own. */
@@ -59,23 +63,27 @@ function newText({ content, existed }: TextResourceSnapshot, file: ChangedText) 
   return convention.open(content) === file.before ? convention.save(file.after) : undefined;
 }
 
-function failureSentence(failure: TextResourceEditFailure, written: readonly string[]): string {
+function failedSave(failure: TextResourceEditFailure, written: readonly string[]): FailedSave {
   const { code, message, cause, rollback, source } = failure;
   const safe = cause instanceof ResourceError ? cause : undefined;
   const reason = withProviderReason(
     safe === undefined ? message : `${safe.code}: ${source}`,
     cause,
   ).replace(/(?<![.!?])$/u, ".");
+  const untouched = { failed: `${reason} Nothing was written.`, nothingWritten: true };
+  const touched = (state: string) => ({ failed: `${reason} ${state}`, nothingWritten: false });
   if (written.length > 0)
-    return `${reason} Written: ${written.join(", ")}. Read ${written.length > 1 ? "them" : "it"} before the next edit.`;
-  if (code !== "WRITE_FAILED") return `${reason} Nothing was written.`;
+    return touched(
+      `Written: ${written.join(", ")}. Read ${written.length > 1 ? "them" : "it"} before the next edit.`,
+    );
+  if (code !== "WRITE_FAILED") return untouched;
   const damaged = [
     ...new Set([...(rollback?.failed ?? []), ...(rollback?.originallyMissing ?? [])]),
   ];
   if (effectOf(cause) === "unknown") damaged.unshift(source);
   return damaged.length > 0
-    ? `${reason} Unknown state: ${[...new Set(damaged)].join(", ")}. Read before the next edit.`
-    : `${reason} Nothing was written.`;
+    ? touched(`Unknown state: ${[...new Set(damaged)].join(", ")}. Read before the next edit.`)
+    : untouched;
 }
 
 function effectOf(error: unknown): unknown {
