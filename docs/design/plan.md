@@ -31,8 +31,8 @@ An old tool can go only after its last user has a replacement. Calls of 7 days i
 | `shell:`                   | 1,511 | 81     | 410   | `tmux`, step 2                                                                                     |
 | `memory://`                | 739   | 835    | 1,775 | `read` and `edit`, step 3. All calls come from 12 sessions or fewer                                |
 | `herdr:`                   | 325   | 67     | 719   | `hc`, step 4                                                                                       |
-| `github:`                  | 581   | 15     | 463   | A command, step 4                                                                                  |
-| `linear:`                  | 427   | 103    | 312   | `linear-axi`, step 4                                                                               |
+| `github:`                  | 581   | 15     | 463   | `read` and `edit` for text, `gh` for actions, step 4                                               |
+| `linear:`                  | 427   | 103    | 312   | `read` and `edit` for text, `linear-axi` for actions, step 4                                       |
 | `session:` of `pi-compact` | 246   | 306    | 0     | `read` with `filter`                                                                               |
 | `computer:`                | 99    | 34     | 27    | Its own tools `computer_read` and others, which exist already. See [Integrations](integrations.md) |
 
@@ -76,7 +76,7 @@ Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files
 
 ### 4. Services as commands
 
-- Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use.
+- Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use. Their addresses stay for text and call these programs, see [Integrations](integrations.md#text-of-services). The own API clients, logins and tools go away.
 - Memory keeps its address. It moves to step 3 and needs an address that gives all records, see [Integrations](integrations.md#memory).
 - `herdr:`, `replicate`, `subagent`, `tame`, `park` and `restore`: we remove the complete integration, `hc` replaces it. See [Integrations](integrations.md#agents-of-herdr). A separate task adds the profiles of the user to `hc` first.
 - Web search: a new command in its own repository, see [Integrations](integrations.md#web-search).

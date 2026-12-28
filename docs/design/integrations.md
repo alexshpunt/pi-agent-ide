@@ -8,12 +8,12 @@ An extension adds an address, such as `linear:` or `computer:`, to `read`, `sear
 
 Four extensions can also work without Pi Agent IDE. At the start they check if the IDE accepts their addresses. If it does not, they add their own tools:
 
-| Extension    | Its own tools                                                                             | Made from                                             |
-| ------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Computer use | `computer_read`, `computer_search`, `computer_delete`, beside `computer_click` and others | Its own code                                          |
-| Linear       | Eight `linear_*` tools                                                                    | Its own code                                          |
-| GitHub       | `github_*` tools                                                                          | Our old `read`, `search` and editing tools, as a copy |
-| Unity        | `unity_read` and `unity_search`, always beside `unity_call`                               | Our old `read` and `search`, as a copy                |
+| Extension    | Its own tools                                                                             | Made from                                                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Computer use | `computer_read`, `computer_search`, `computer_delete`, beside `computer_click` and others | Its own code                                                                                                                 |
+| Linear       | Address and command                                                                       | **Decided**: text through `read` and `edit`, all other work with `linear-axi`. See [Text of services](#text-of-services)     |
+| GitHub       | Address and command                                                                       | **Decided**: text through `read` and `edit`, all other work with `gh` or `gh-axi`. See [Text of services](#text-of-services) |
+| Unity        | `unity_read` and `unity_search`, always beside `unity_call`                               | Our old `read` and `search`, as a copy                                                                                       |
 
 Memory, tasks, `herdr:` and `session:` work only with the IDE.
 
@@ -62,6 +62,34 @@ An extension cannot add a view, a parameter or a selection to `read` and `edit`.
 - A rule in a guide that prevents damage moves into the error or the result that needs it. We read each guide before we remove it.
 
 In 7 days and 381 sessions, guides came by themselves 617 times and added 4.1 million characters. Agents named a guide in their calls 717 times in 162 sessions, and used `--help` 297 times in 84 sessions.
+
+## Text of services
+
+**Decided** on 2026-12-28: the addresses of Linear and GitHub stay for text, such as the description of an issue, a comment, a document or the body of a pull request. The extension behind the address calls the existing program. It has no own API client, login or cache.
+
+```js
+await edit("linear:ABC-1", (text) => text.replace("- [ ] test", "- [x] test"));
+await bash("linear-axi issues update --id ABC-1 --state Done");
+```
+
+The rule is short: text has an address, and an action is a command. States, labels, lists, search and merges are commands.
+
+We checked this on 2026-12-28 with a prototype of about 60 lines for the description of a Linear issue and the body of a GitHub issue:
+
+| Check                                           | Result                                     |
+| ----------------------------------------------- | ------------------------------------------ |
+| Read an issue of Linear                         | 0.9 seconds, 3,908 characters              |
+| Read an issue of GitHub                         | 0.7 seconds                                |
+| Write to Linear with an old version of the text | Refused by `linear-axi`, nothing saved     |
+| Write the same text to Linear                   | 1.8 seconds, the text is the same after it |
+
+Today `integrations/linear/src` and `integrations/github/src` have about 27,000 lines. Most of this code can go. The notices, such as the end of CI, stay.
+
+Open for the implementation:
+
+- `gh` does not check the version of the text. The extension reads the text again directly before it writes. A small gap remains.
+- The prototype takes the text of Linear from the output for people. `linear-axi` needs an output for programs.
+- Not tested: comments, documents, pull requests, a real change of a text in GitHub, and models with these addresses.
 
 ## Memory
 
@@ -157,14 +185,14 @@ The new IDE must refuse `computer:`. Computer use then changes to its own tools 
 
 Two things need work before we remove the old tools:
 
-1. GitHub and Unity build their own tools from our old code (`pi-agent-ide/api/standalone`). Unity needs its own small `unity_read` and `unity_search`. For GitHub we remove the extension, or keep only its notices.
+1. GitHub and Unity build their own tools from our old code (`pi-agent-ide/api/standalone`). Unity needs its own small `unity_read` and `unity_search`. GitHub keeps only its notices and the small source for its text.
 2. `session:` adds a heading and shows only 50 lines at a time. It must give the text itself.
 
 ## What we lose
 
 - **Questions before a dangerous action.** The extensions for Linear and GitHub ask the user before some actions, for example a deletion. A command in `bash` does not ask.
 - **The login of the GitHub App.** `gh` uses the login of the user, or a token that the user gives it.
-- **One way for everything.** The agent uses `linear-axi issues view` in place of `read("linear:...")`. Models know this form from other programs.
+- **One way for everything.** Text has an address, and actions are commands. An agent can also read the text with the command, and both ways give the same text.
 
 ## Open questions
 
