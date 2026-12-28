@@ -28,7 +28,7 @@ This example is part of the description of the tool. It shows that the agent pas
 
 ### Other machines and PowerShell
 
-Proposal of 2026-12-28. There are two shells and one form: `bash(command, options)` and `powershell(command, options)`. `cwd` says where the command runs. The names `remote_bash` and `remote_powershell` go away.
+**Decided** on 2026-12-28. There are two shells and one form: `bash(command, options)` and `powershell(command, options)`. `cwd` says where the command runs. The names `remote_bash` and `remote_powershell` go away.
 
 ```js
 await bash("make test", { cwd: "ssh://build/home/me/app" });
