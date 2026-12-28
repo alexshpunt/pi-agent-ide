@@ -23,16 +23,16 @@ The model gets five tools: `read`, `edit`, `bash`, `tmux` and `lsp`. All other w
 
 An old tool can go only after its last user has a replacement. Calls of 7 days in 380 sessions, direct and in scripts. The count for scripts is a lower limit, because it finds only addresses that are written in the call.
 
-| Address                    | Read  | Search | Write | Replacement                                                          |
-| -------------------------- | ----- | ------ | ----- | -------------------------------------------------------------------- |
-| `task://`                  | 1,895 | 210    | 2,475 | `read` and `edit`. This is the largest user, so step 3 must prove it |
-| `shell:`                   | 1,511 | 81     | 410   | `tmux`, step 2                                                       |
-| `memory://`                | 739   | 835    | 1,775 | A command, step 4. All calls come from 12 sessions or fewer          |
-| `herdr:`                   | 325   | 67     | 719   | A command, step 4                                                    |
-| `github:`                  | 581   | 15     | 463   | A command, step 4                                                    |
-| `linear:`                  | 427   | 103    | 312   | `linear-axi`, step 4                                                 |
-| `session:` of `pi-compact` | 246   | 306    | 0     | `read` with `filter`                                                 |
-| `computer:`                | 99    | 34     | 27    | Open, see [Decisions](#decisions-that-remain)                        |
+| Address                    | Read  | Search | Write | Replacement                                                                                        |
+| -------------------------- | ----- | ------ | ----- | -------------------------------------------------------------------------------------------------- |
+| `task://`                  | 1,895 | 210    | 2,475 | `read` and `edit`. This is the largest user, so step 3 must prove it                               |
+| `shell:`                   | 1,511 | 81     | 410   | `tmux`, step 2                                                                                     |
+| `memory://`                | 739   | 835    | 1,775 | A command, step 4. All calls come from 12 sessions or fewer                                        |
+| `herdr:`                   | 325   | 67     | 719   | `hc` and a command for the timeline, step 4                                                        |
+| `github:`                  | 581   | 15     | 463   | A command, step 4                                                                                  |
+| `linear:`                  | 427   | 103    | 312   | `linear-axi`, step 4                                                                               |
+| `session:` of `pi-compact` | 246   | 306    | 0     | `read` with `filter`                                                                               |
+| `computer:`                | 99    | 34     | 27    | Its own tools `computer_read` and others, which exist already. See [Integrations](integrations.md) |
 
 ## Steps
 
@@ -64,6 +64,7 @@ Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/
 - `read` returns the value itself and accepts `filter` and `map`. `views`, `offset`, `limit`, anchors and PDF go.
 - All tools throw. No tool returns `null` in place of an error.
 - `edit` changes the text of an address, such as `task://`. An address that cannot be written gives a short error.
+- One interface, `registerSource`, replaces the three interfaces for other extensions, see [Integrations](integrations.md#what-an-address-needs).
 - In a loop over files, "nothing changed" is a note and not a failure.
 
 Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files, SSH and `task://`. Time for 1 MB and 44 MB, local and over SSH. A callback with an outer variable gives the same result as one without it.
@@ -72,7 +73,7 @@ Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files
 
 - Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use.
 - Memory: a new command that searches, reads and writes records. It keeps the checks and the commit in Git.
-- `herdr:`: a new command that lists agents, reads a timeline and sends a message. Here we find out whether `budget` only cuts the text.
+- `herdr:`: `hc` lists terminals, reads them and sends text. We add the timeline of a Pi agent. `budget` selects the important parts and is not only a cut, so the command keeps it.
 - The notices of these extensions stay. They name the command in place of the address.
 
 Proof: each command does the work of the ten most frequent calls of the last 7 days, on real data. Three models use it with only its name.
@@ -81,6 +82,7 @@ Proof: each command does the work of the ten most frequent calls of the last 7 d
 
 - `search`, `file_search`, `ast_search`, `outline`, `diagnostics` and `semantic_search`.
 - `write`, `replace`, `insert`, `delete`, `copy` and `move`.
+- `pi-agent-ide/api/standalone`, a copy of the old tools for GitHub and Unity. Unity first gets its own small tools.
 - Their code, settings, guides and views in the terminal interface. `edit` and the problems after an edit keep the parts that they use.
 - `/semantic-index` puts `colgrep` or the wrapper of `vera` into `PATH`, see [Search](search.md#search-by-meaning).
 
@@ -98,7 +100,7 @@ Proof: a clean container without these programs. Pi starts at once, the programs
 
 ### 7. Move to the new version
 
-- Update `pi-agent-computer-use` and `pi-compact`, which use the interface that we remove.
+- Update `pi-compact`, and the version range in `pi-agent-computer-use`, which then uses its own tools.
 - Run the edit benchmark on three models and compare it with `develop`. This is a paid run and needs a separate agreement.
 - The user works with the branch as the main Pi. After that we merge it into `develop` as version 2.0, because the public interface for extensions changes.
 - Remove the copies and the login data of the experiment from the test machine.
@@ -111,12 +113,12 @@ Proof: a clean container without these programs. Pi starts at once, the programs
 
 ## Decisions that remain
 
-| Question                                            | Proposal                                                                                                                                 | Step |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| `diff`, `undo`, `index_change`                      | Remove. 2 calls of `diff` and none of the others in 7 days. `git` does most of this work                                                 | 5    |
-| `debug`                                             | Remove. 8 calls in 7 days. A console debugger works in `tmux`. We lose the sessions of VS Code                                           | 5    |
-| How `computer:` selects a picture, a text or a tree | A part of the address or an own command. 69 of 81 direct reads use `views`, so `read` cannot remove `views` for it without a replacement | 3    |
-| A Pi without Codemode                               | We leave the tools of Pi as they are and say that our tools need Codemode. The old direct tools do not exist any more                    | 5    |
-| Source of the programs                              | One file for each program where a trusted build exists, otherwise conda-forge                                                            | 6    |
-| Python with Pillow                                  | An own environment in our folder. The Python of the person does not change                                                               | 6    |
-| Programs on a machine over SSH                      | We install nothing there. The error of the shell is enough                                                                               | 6    |
+| Question                       | Proposal                                                                                                                                                                                 | Step |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `diff`, `undo`, `index_change` | Remove. 2 calls of `diff` and none of the others in 7 days. `git` does most of this work                                                                                                 | 5    |
+| `debug`                        | Remove. 8 calls in 7 days. Console debuggers work in a terminal, also on Windows, see [Terminals](terminals.md#evidence). We lose the sessions of VS Code                                | 5    |
+| How other extensions connect   | A command, an address or own tools, see [Integrations](integrations.md)                                                                                                                  | 3, 4 |
+| A Pi without Codemode          | Only the tools of Pi itself: `read`, `bash`, `edit` and `write`, and those that the user enables: `powershell`, `grep`, `find` and `ls`. We add nothing to them. Our tools need Codemode | 5    |
+| Source of the programs         | One file for each program where a trusted build exists, otherwise conda-forge                                                                                                            | 6    |
+| Python with Pillow             | An own environment in our folder. The Python of the person does not change                                                                                                               | 6    |
+| Programs on a machine over SSH | We install nothing there. The error of the shell is enough                                                                                                                               | 6    |

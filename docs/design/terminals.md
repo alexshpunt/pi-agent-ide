@@ -55,7 +55,7 @@ Each other command is an error that lists the available commands. Windows, panes
 ## Rules for waiting
 
 - **New output** starts at the last `send-keys` or after the last text that a wait found, whichever is later. An old `(Pdb)` prompt therefore does not end a new wait. It also works when the script starts the wait before it sends the keys.
-- **The echo does not count.** After `send-keys 'make; echo DONE' Enter`, the word `DONE` in the echo of the command is not a match.
+- **The echo does not count.** After `send-keys 'make; echo DONE' Enter`, the word `DONE` in the echo of the command is not a match. Some programs draw the whole prompt again after each letter, for example `node inspect`. The rule therefore compares the lines of the screen and not the raw output.
 - **The text is exact by default.** Prompts are full of special characters: as a regular expression, `[y/N]` matches one letter, and `app.py(5)` does not match itself. `-E` selects a regular expression, as in `grep`. `^` and `$` match at each line.
 - If an exact text did not appear but matches as a regular expression, the error tells the agent to add `-E`.
 - **The wait for text ends when the command ends.** If the text did not appear, the error contains the exit code and the last lines.
@@ -85,10 +85,21 @@ Each other command is an error that lists the available commands. Windows, panes
 
 No script invented a session, wrote its own wait loop or used `sleep`. In the one failure, the model passed the regular expression `^TOTAL_READ_DONE` as text.
 
-Limits of this test: one task, similar to the example in the description. Servers, full-screen programs, SSH and Windows were not tested. The additions after this test were not tested: `-E`, the two other waits, the returned output and the echo rule.
+**Debuggers on Windows.** We ran console debuggers on Windows 11 on 2026-12-28, in our terminals over SSH with PowerShell. Each one stopped at a breakpoint and showed the correct values of variables.
+
+| Debugger       | Language   | Result                                                                                                                                           |
+| -------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| pdb            | Python     | Works                                                                                                                                            |
+| `node inspect` | JavaScript | Works. It draws the prompt again after each letter                                                                                               |
+| lldb           | Rust       | Works. It warns that it shows Rust variables only in part. The same program debugs C and C++                                                     |
+| `netcoredbg`   | C#         | Works with the full path of `dotnet`. With only `dotnet`, `run` did nothing and gave no error. Checked with prepared input, not letter by letter |
+
+Not tested: Delve, cdb, a Pi that runs on Windows itself, and a connection to a running program such as Unity.
+
+Limits of the test with models: one task, similar to the example in the description. Servers, full-screen programs, SSH and Windows were not tested. The additions after this test were not tested: `-E`, the two other waits, the returned output and the echo rule.
 
 ## Open questions
 
 1. **The screen as an image.** Agents used it in 29 of 1,380 direct reads. Proposal: `capture-pane` saves a PNG and returns its path. The agent opens it with `read`. This is our addition, because tmux has only text. The agent needs it for colors and borders of a program with a terminal interface.
-2. **Debug sessions.** A console debugger, such as pdb, gdb or lldb, works in a terminal. We would lose the sessions of VS Code and the languages without a console debugger.
+2. **Debug sessions.** A console debugger, such as pdb, gdb or lldb, works in a terminal. It also works on Windows, see [Evidence](#evidence). We would lose the sessions of VS Code and the languages without a console debugger.
 3. **Echo.** A program can change the echo, for example with syntax colors or completion. Test the rule on real shells and REPLs.
