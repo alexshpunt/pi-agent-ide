@@ -84,7 +84,7 @@ We tested three models on 2026-12-28, one run for each case. The tasks were a pi
 - The models used `attach` in 5 of 9 runs, although the prompt described it. claude-haiku-5-5 always used it. In the other four runs the models saved a file and used `read`.
 - For the video, no model gave it to `attach`. They cut two frames with `ffmpeg`. With the media extension, two of three called `watch` directly.
 
-Proposal: do not build `attach` now.
+**Decided** on 2026-12-28: we do not build `attach`.
 
 - `read` and `image()` already show pictures in the same script, and `watch` and `listen` already show video and sound. `attach` only saves a script in some cases.
 - It needs a program on each machine, and we install nothing over SSH. It also needs its own rules for PowerShell, background commands and parallel calls.
@@ -95,5 +95,3 @@ What we take from the task:
 - `read` finds the type of a file from its content and not from its name.
 - For a file that it cannot show, `read` names the type and the size. For video and sound it also names `watch` and `listen`, if they exist.
 - `watch` and `listen` stay in the media extension. For a file on another machine, the agent uses `scp` first, as today.
-
-If we build it later, a small form is possible: the command only prints the path in a mark that the terminal understands, and Pi opens the file as `read` does. This needs no transfer of the content through the terminal. It is an idea, not tested.
