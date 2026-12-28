@@ -70,8 +70,6 @@ const sourceFields: Record<string, readonly string[]> = {
 const labelFields: Record<string, readonly string[]> = {
   bash: ["command"],
   powershell: ["command"],
-  remote_bash: ["command"],
-  remote_powershell: ["command"],
   debug: ["program"],
   stage: ["file"],
   unstage: ["file"],

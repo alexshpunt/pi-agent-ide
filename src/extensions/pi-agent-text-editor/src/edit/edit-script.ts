@@ -31,7 +31,7 @@ function sandboxSetup(): string {
 function prepareCall(call: CallExpression): ScriptChange[] {
   const { callee, arguments: arguments_ } = call;
   if (isToolCallAsFunction(call, "edit"))
-    return [{ from: callee.start, to: callee.end, text: "edit" }];
+    return [{ from: callee.start, to: callee.end, text: `${HELPER}.edit` }];
   const pattern = arguments_[0];
   if (
     callee.type !== "MemberExpression" ||

@@ -48,23 +48,26 @@ function register(platform: NodeJS.Platform, targets: readonly SshTarget[]) {
     undefined,
     platform,
   );
-  const run = (name: string, cwd: string | undefined) => {
+  /** Throws what a script would get. */
+  const run = async (name: string, cwd: string | undefined) => {
     const tool = tools.get(name);
     if (!tool) throw new Error(`${name} is not registered`);
-    return tool.execute(
+    const { structuredContent } = await tool.execute(
       "call",
       { command: "echo hi", ...(cwd === undefined ? {} : { cwd }) },
       undefined,
       undefined,
       { cwd: "/workspace" } as ExtensionToolContext & ExtensionContext,
     );
+    const { reply } = (structuredContent as { data: { reply: { failed?: string } } }).data;
+    if (reply.failed !== undefined) throw new Error(reply.failed);
   };
   return { tools, hidden, startRemote, start, run };
 }
 
 describe("remote shell tool exposure", () => {
-  test.each([[[]], [[windowsTarget]], [[linuxTarget]], [[linuxTarget, windowsTarget]]] as const)(
-    "a Windows host withdraws Pi's built-in bash with targets %j",
+  test.each([[[]], [[windowsTarget]]] as const)(
+    "a Windows host without Linux targets withdraws Pi's built-in bash with targets %j",
     (targets) => {
       const { tools, hidden } = register("win32", targets);
       expect(tools.has("bash")).toBe(false);
@@ -88,10 +91,10 @@ describe("remote shell tool exposure", () => {
     expect([...register("linux", [linuxTarget]).tools.keys()]).toEqual(["bash"]);
   });
 
-  test("a Linux host with a Windows target adds remote_powershell", () => {
+  test("a Linux host with a Windows target adds powershell", () => {
     const { tools } = register("linux", [linuxTarget, windowsTarget]);
-    expect([...tools.keys()]).toEqual(["bash", "remote_powershell"]);
-    const remote = tools.get("remote_powershell");
+    expect([...tools.keys()]).toEqual(["bash", "powershell"]);
+    const remote = tools.get("powershell");
     expect(remote?.parameters).toMatchObject({ required: ["command", "cwd"] });
     expect(tools.get("bash")?.parameters).toMatchObject({ required: ["command"] });
   });
@@ -100,17 +103,19 @@ describe("remote shell tool exposure", () => {
     expect([...register("win32", [windowsTarget]).tools.keys()]).toEqual(["powershell"]);
   });
 
-  test("a Windows host with a Linux target adds remote_bash", () => {
+  test("a Windows host with a Linux target adds bash", () => {
     const { tools } = register("win32", [windowsTarget, linuxTarget]);
-    expect([...tools.keys()]).toEqual(["powershell", "remote_bash"]);
-    expect(tools.get("remote_bash")?.parameters).toMatchObject({ required: ["command", "cwd"] });
+    expect([...tools.keys()]).toEqual(["powershell", "bash"]);
+    expect(tools.get("bash")?.parameters).toMatchObject({ required: ["command", "cwd"] });
   });
 });
 
 describe("shell tool working directories", () => {
   test("the remote tool starts a session on a target of its OS", async () => {
     const { run, startRemote } = register("linux", [linuxTarget, windowsTarget]);
-    await expect(run("remote_powershell", "ssh://win/C:/Users/dev/project")).rejects.toBe(started);
+    await expect(run("powershell", "ssh://win/C:/Users/dev/project")).rejects.toThrow(
+      started.message,
+    );
     const remote = startRemote.mock.calls[0]?.[0].remote;
     expect(remote?.location.source).toBe("ssh://win/C:/Users/dev/project");
     expect(remote?.backend.target.os).toBe("windows");
@@ -118,34 +123,34 @@ describe("shell tool working directories", () => {
 
   test("the local tool also covers targets of its own OS", async () => {
     const linux = register("linux", [linuxTarget, windowsTarget]);
-    await expect(linux.run("bash", "ssh://box/home/dev")).rejects.toBe(started);
+    await expect(linux.run("bash", "ssh://box/home/dev")).rejects.toThrow(started.message);
     const windows = register("win32", [linuxTarget, windowsTarget]);
-    await expect(windows.run("powershell", "ssh://win/C:/Users/dev")).rejects.toBe(started);
+    await expect(windows.run("powershell", "ssh://win/C:/Users/dev")).rejects.toThrow(
+      started.message,
+    );
   });
 
   test("the remote tool rejects a local or missing working directory", async () => {
     const { run, startRemote } = register("linux", [windowsTarget]);
-    await expect(run("remote_powershell", "/tmp")).rejects.toThrow(
-      /remote_powershell runs only on remote targets.*Windows target/,
-    );
-    await expect(run("remote_powershell", undefined)).rejects.toThrow(/runs only on remote/);
+    await expect(run("powershell", "/tmp")).rejects.toThrow(/only on a Windows machine/);
+    await expect(run("powershell", undefined)).rejects.toThrow(/only on a Windows machine/);
     expect(startRemote).not.toHaveBeenCalled();
   });
 
   test("a tool rejects a target of the other OS and names the tool that accepts it", async () => {
     const linux = register("linux", [linuxTarget, windowsTarget]);
     await expect(linux.run("bash", "ssh://win/C:/Users/dev")).rejects.toThrow(
-      /Windows target.*Use remote_powershell/,
+      /Windows machine.*powershell/,
     );
-    await expect(linux.run("remote_powershell", "ssh://box/home/dev")).rejects.toThrow(
-      /Linux target.*Use bash/,
+    await expect(linux.run("powershell", "ssh://box/home/dev")).rejects.toThrow(
+      /Linux machine.*bash/,
     );
     const windows = register("win32", [linuxTarget, windowsTarget]);
     await expect(windows.run("powershell", "ssh://box/home/dev")).rejects.toThrow(
-      /Linux target.*Use remote_bash/,
+      /Linux machine.*bash/,
     );
-    await expect(windows.run("remote_bash", "ssh://win/C:/Users/dev")).rejects.toThrow(
-      /Windows target.*Use powershell/,
+    await expect(windows.run("bash", "ssh://win/C:/Users/dev")).rejects.toThrow(
+      /Windows machine.*powershell/,
     );
     expect(linux.startRemote).not.toHaveBeenCalled();
     expect(windows.startRemote).not.toHaveBeenCalled();

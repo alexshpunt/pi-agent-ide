@@ -16,6 +16,9 @@ const BEL = "\u0007";
  * breaks and a move right within a row becomes spaces once text follows. Moves up, as in a
  * redrawn screen, cannot be expressed in append-only text and only update the tracked position.
  * Sequences split across chunks are kept until they are complete.
+ *
+ * A terminal shows a line end of a program as CR LF. This stream gives the program's own LF back. A
+ * CR that no LF follows stays, because a program redraws a line with it.
  */
 export class TerminalTextStream {
   #row = 0;
@@ -23,6 +26,7 @@ export class TerminalTextStream {
   #wrapPending = false;
   #pendingSpaces = 0;
   #partial = "";
+  #carriageReturn = false;
 
   constructor(private readonly size: () => TerminalSize) {}
 
@@ -30,6 +34,12 @@ export class TerminalTextStream {
     const input = this.#partial + data;
     this.#partial = "";
     let out = "";
+    const append = (text: string): void => {
+      if (text === "") return;
+      if (this.#carriageReturn && !text.startsWith("\n")) out += "\r";
+      this.#carriageReturn = false;
+      out += text;
+    };
     let index = 0;
     while (index < input.length) {
       const char = input[index] ?? "";
@@ -39,7 +49,7 @@ export class TerminalTextStream {
           this.#partial = input.slice(index);
           break;
         }
-        out += this.#control(input.slice(index, end));
+        append(this.#control(input.slice(index, end)));
         index = end;
         continue;
       }
@@ -47,18 +57,19 @@ export class TerminalTextStream {
       if (char === "\n") {
         this.#pendingSpaces = 0;
         this.#lineFeed();
-        out += char;
+        append(char);
       } else if (char === "\r") {
         this.#pendingSpaces = 0;
         this.#col = 0;
         this.#wrapPending = false;
-        out += char;
+        if (this.#carriageReturn) out += char;
+        this.#carriageReturn = true;
       } else if (char === "\t" || char === "\b") {
-        out += char;
+        append(char);
       } else if (char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f) {
         continue;
       } else {
-        out += this.#print(char);
+        append(this.#print(char));
       }
     }
     return out;

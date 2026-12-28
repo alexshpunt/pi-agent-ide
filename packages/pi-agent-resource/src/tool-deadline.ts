@@ -29,7 +29,7 @@ const toolBudgets = new Map<string, number>([
 ]);
 
 /** Shell tools have their own foreground-to-background transition, not a cancellation deadline. */
-const shells = new Set(["bash", "powershell", "remote_bash", "remote_powershell"]);
+const shells = new Set(["bash", "powershell"]);
 
 export function ideToolTimeoutMs(tool: string): number | undefined {
   return shells.has(tool) ? undefined : (toolBudgets.get(tool) ?? DEFAULT_TIMEOUT_MS);

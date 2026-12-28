@@ -1,5 +1,9 @@
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ToolCallEvent, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { parse, type AnyNode, type CallExpression } from "acorn";
+
+import { sandboxFunctionSource } from "./sandbox-function-source.build-time.ts";
+
+export type { ScriptReply } from "./sandbox-function.ts";
 
 const OPTIONS_LINE = /^\s*\/\/ @options:[^\n]*\n/u;
 
@@ -41,15 +45,21 @@ export function isGlobalCall({ callee }: CallExpression, name: string): boolean 
  * one object literal.
  */
 export function isToolCallAsFunction(call: CallExpression, name: string): boolean {
-  const { callee, arguments: arguments_ } = call;
+  const { arguments: arguments_ } = call;
+  return (
+    isToolCall(call, name) &&
+    arguments_.length > 0 &&
+    (arguments_.length > 1 || arguments_[0]?.type !== "ObjectExpression")
+  );
+}
+
+function isToolCall({ callee }: CallExpression, name: string): boolean {
   return (
     callee.type === "MemberExpression" &&
     callee.object.type === "Identifier" &&
     callee.object.name === "tools" &&
     callee.property.type === "Identifier" &&
-    callee.property.name === name &&
-    arguments_.length > 0 &&
-    (arguments_.length > 1 || arguments_[0]?.type !== "ObjectExpression")
+    callee.property.name === name
   );
 }
 
@@ -87,6 +97,46 @@ interface PromptHost {
     event: "before_agent_start",
     handler: (event: { systemPromptOptions: { sections: Record<string, string> } }) => void,
   ): void;
+}
+
+/** The part of the extension API that adds a script function. */
+interface ScriptHost extends PromptHost {
+  on(
+    event: "before_agent_start",
+    handler: (event: { systemPromptOptions: { sections: Record<string, string> } }) => void,
+  ): void;
+  on(event: "tool_call", handler: (event: ToolCallEvent) => void): void;
+}
+
+/**
+ * Gives scripts the global function `name`, which calls the tool `name` and throws when the call
+ * failed. The tool answers with a `ScriptReply`. `inputSource` is the source text of a function
+ * that turns the arguments of the script function into the input of the tool. It runs in the
+ * sandbox, so it must be self-contained.
+ */
+export function registerScriptFunction(pi: ScriptHost, name: string, inputSource: string): void {
+  declareScriptFunction(pi, name);
+  const source = JSON.stringify(`(${sandboxFunctionSource})`);
+  const input = JSON.stringify(`(${inputSource})`);
+  const setup = `globalThis.${name}=(0,eval)(${source})("${name}",input=>tools.${name}(input),(0,eval)(${input}));`;
+  pi.on("tool_call", (event) => {
+    if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
+    if (!pi.getAllTools().some((tool) => tool.name === name && tool.exposure !== "hidden")) return;
+    event.input.code = prepareScript(event.input.code, (calls) => {
+      const toolCalls = calls.filter((call) => isToolCall(call, name));
+      if (toolCalls.length === 0 && !calls.some((call) => isGlobalCall(call, name)))
+        return undefined;
+      return {
+        setup,
+        // A script can have its own function with this name around the call.
+        changes: toolCalls.map(({ callee }) => ({
+          from: callee.start,
+          to: callee.end,
+          text: `globalThis.${name}`,
+        })),
+      };
+    });
+  });
 }
 
 /**

@@ -25,6 +25,8 @@ import {
   TerminalBridge,
   takeBridgeEndpoint,
 } from "#src/plugins/pi-agent-ide-terminal/src/bridge/terminal-bridge.ts";
+import { registerScriptFunction } from "pi-agent-text-editor/api/codemode-script";
+import { shellInputSource } from "#src/plugins/pi-agent-ide-terminal/src/shell-input.build-time.ts";
 import { toolPresentation } from "#src/composite/presentation.ts";
 import type { BuiltinExtensionContext } from "#src/composite/selection.ts";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
@@ -42,7 +44,7 @@ export default async function registerTerminal(
       description: "Foreground and background commands, shell resources, and processes",
       triggers: [
         // A plain command needs no guide.
-        ...["bash", "powershell", "remote_bash", "remote_powershell"].map((tool) => ({
+        ...["bash", "powershell"].map((tool) => ({
           tool,
           enabledArgument: "background",
         })),
@@ -96,13 +98,15 @@ export default async function registerTerminal(
     targets,
     registerTerminalOrigins(pi),
   );
+  // A tool that is not registered on this machine has no effect.
+  for (const name of ["bash", "powershell"]) registerScriptFunction(pi, name, shellInputSource);
 
   const editingGuideline =
     "For shell:<session> resources, write sends exact terminal input, insert sends named keys at end, and delete terminates and removes the session. replace is unsupported.";
   registerIdeCapability(pi, {
     version: 1,
     id: "terminal",
-    tools: ["bash", "powershell", "remote_bash", "remote_powershell"],
+    tools: ["bash", "powershell"],
     schemas: {
       read: {
         parameters: {
