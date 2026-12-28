@@ -51,9 +51,11 @@ await bash('colgrep "remove inherited settings of the search engine"');
 - **Decided** on 2026-12-27: when the output does not fit the limit of `bash`, about 1 million characters, the call throws. The error has the path of the file with the complete output. Today `bash` cuts the middle and sets `truncated`, and a script that does not check this field takes the result as complete.
 - A machine over SSH needs its own `rg` and `ast-grep`. This is also true for the tools of today.
 
-## Open question
+## Records of services
 
-**All records of a service.** `rg` cannot search all records of `memory://`, all tasks or all agents of `herdr:`. This was 7% of the direct calls. The extensions that own these addresses must offer it.
+`rg` cannot search all records of `memory://`, all tasks or all agents of `herdr:`. This was 7% of the direct calls.
+
+**Decided** on 2026-12-28: memory becomes a command for `bash`, as Linear and GitHub. It searches all records. It also writes them, because each change must be checked and saved in Git. `linear-axi` searches the tasks. We propose the same way for the agents of `herdr:`.
 
 ## Measured
 

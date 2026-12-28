@@ -94,6 +94,7 @@ const code = await read("src/nope.ts"); // Error: src/nope.ts does not exist
 - The script stops, or it catches the error with `try`.
 - A call never returns `null` in place of an error, and the reason does not come after the script.
 - The message has no content of the file.
+- **Decided** on 2026-12-28: a file that is too large for a script gives such an error at once. The error has the size and names `filter` and `rg`. No agent needs such a file as a whole: 44 MB of text are about 11 million tokens.
 
 ## What this replaces
 
@@ -162,8 +163,7 @@ The PDF tasks took 3 to 17 seconds with the commands and 7 to 30 seconds without
 
 ## Open questions
 
-1. **Large text.** `filter` and `map` do not need the whole file in the sandbox. Decide what happens when a script reads a whole file that does not fit there.
-2. **Views without a replacement.** The picture of a terminal (126 calls in 7 days), and the picture and the structure of a browser page (141 calls). A command that saves a PNG or prints text can replace them, also for windows.
-3. **`budget` of a `herdr:` timeline** (66 calls). Find out whether it only cuts the text or selects the important parts. `slice` replaces only a cut.
+1. **Pictures.** The picture of a terminal (126 calls in 7 days) comes from a command of `tmux`, see [Terminals](terminals.md). For browser pages (141 calls) we propose a command, see [Browser](browser.md). Windows of other programs stay with the computer use extension.
+2. **`budget` of a `herdr:` timeline** (66 calls). Find out whether it only cuts the text or selects the important parts. `slice` replaces only a cut.
 
-**Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`.
+**Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`. On 2026-12-28 we decided the same for memory, so `read` and `edit` do not serve `memory://`.
