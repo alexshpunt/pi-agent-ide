@@ -20,9 +20,9 @@ interface AssistantMessage {
 }
 
 /** A check that cannot read a file is a task that is not solved. */
-export function solvedIn(solved: Task["solved"], read: (file: string) => string): boolean {
+export function solvedIn(solved: Task["solved"], readBytes: (file: string) => Uint8Array): boolean {
   try {
-    return solved(read);
+    return solved((file) => Buffer.from(readBytes(file)).toString("utf8"), readBytes);
   } catch {
     return false;
   }
@@ -53,7 +53,7 @@ async function run(model: string, name: string, task: Task, keep: boolean): Prom
     () => "",
     (error: unknown) => (error instanceof Error ? error.message.slice(-300) : String(error)),
   );
-  const solved = solvedIn(task.solved, (file) => readFileSync(path.join(work, file), "utf8"));
+  const solved = solvedIn(task.solved, (file) => readFileSync(path.join(work, file)));
   const messages = readdirSync(sessions, { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".jsonl"))
     .flatMap((file) => readFileSync(path.join(sessions, file), "utf8").trim().split("\n"))

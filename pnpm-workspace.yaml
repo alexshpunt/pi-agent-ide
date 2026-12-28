@@ -21,6 +21,8 @@ allowedDeprecatedVersions:
   node-domexception: "1.0.0"
 
 allowBuilds:
+  # The package works without its script, which only links the program globally.
+  agent-browser: false
   "@ast-grep/cli": true
   "@ast-grep/lang-bash": true
   "@ast-grep/lang-csharp": true

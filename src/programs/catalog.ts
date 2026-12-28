@@ -6,17 +6,20 @@ export interface Program {
   /** What a person sees during the installation. */
   readonly name: string;
   readonly commands: readonly string[];
+  /** Other names that our installation adds. A machine can lack them. */
+  readonly aliases?: readonly string[];
 }
 
 /** In the order of installation: the small and most used ones first. */
 export const PROGRAMS: readonly Program[] = [
   { id: "jq", name: "jq", commands: ["jq"] },
   { id: "ffmpeg", name: "ffmpeg", commands: ["ffmpeg", "ffprobe"] },
-  { id: "pdf", name: "PDF commands", commands: ["pdftotext", "pdftoppm"] },
+  { id: "pdf", name: "PDF commands", commands: ["pdftotext", "pdftoppm", "pdfinfo"] },
   {
     id: "python",
     name: "Python with Pillow",
     commands: process.platform === "win32" ? ["python"] : ["python3"],
+    aliases: process.platform === "win32" ? [] : ["python"],
   },
 ];
 

@@ -19,7 +19,7 @@ prefix=$3; list=$5
 grep -q "^@EXPLICIT$" "$list" || exit 1
 grep -q broken "$list" && { echo "no such package" >&2; exit 1; }
 mkdir -p "$prefix/bin"
-for name in pdftotext pdftoppm helper; do
+for name in pdftotext pdftoppm pdfinfo helper; do
   printf '#!/bin/sh\\necho %s works\\n' $name > "$prefix/bin/$name"; chmod +x "$prefix/bin/$name"
 done
 `;
@@ -94,6 +94,7 @@ describe.skipIf(process.platform === "win32")("installPrograms", () => {
     expect(await output(lock, "pdf", "pdftoppm")).toBe("pdftoppm works");
     const folder = programFolder(root, program("pdf"), lock.programs.pdf);
     expect((await readdir(path.join(folder, "commands"))).toSorted()).toEqual([
+      "pdfinfo",
       "pdftoppm",
       "pdftotext",
     ]);

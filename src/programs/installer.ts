@@ -143,7 +143,7 @@ async function installPackages(
   if (process.platform === "win32") return;
   // Only the named commands get into `PATH`, not the hundred helpers that come with them.
   await mkdir(path.join(folder, "commands"));
-  for (const command of program.commands) {
+  for (const command of [...program.commands, ...(program.aliases ?? [])]) {
     await access(path.join(folder, "bin", command));
     await symlink(path.join(folder, "bin", command), path.join(folder, "commands", command));
   }
