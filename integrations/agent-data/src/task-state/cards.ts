@@ -244,7 +244,12 @@ export class TaskCards {
     return page.tasks
       .flatMap((task) =>
         (["title", "description"] as const).map((field) =>
-          addressLines(`${issueSource(task.id)}/${field}`, task[field]),
+          addressLines(
+            `${issueSource(task.id)}/${field}`,
+            field === "description" && task.descriptionCut
+              ? `${task.description}… (cut, read ${issueSource(task.id)}/description)`
+              : task[field],
+          ),
         ),
       )
       .join("");

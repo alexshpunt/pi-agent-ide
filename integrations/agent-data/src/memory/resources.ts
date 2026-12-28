@@ -418,7 +418,7 @@ export async function installMemoryResources(
         }
 
         api.describe(
-          "Edit memory://<catalog>/<name> records like files; each change is checked and saved. Read docs:memory before writing.",
+          "Edit memory://<catalog>/<name> records like files; each change is checked and saved.",
         );
       },
     }),

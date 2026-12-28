@@ -143,8 +143,8 @@ export async function installMemory(pi: ExtensionAPI): Promise<void> {
   pi.on("before_agent_start", (event, ctx) => {
     if (!memory) return;
     event.systemPromptOptions.sections.memory =
-      "The user's memory store is memory://: read it for the catalogs, " +
-      "and read docs:memory before you write a record. Each change is checked and saved, and committed when the store is in Git. " +
+      "The user's memory store is memory://: read it for the catalogs and the form of a record. " +
+      "Each change is checked and saved, and committed when the store is in Git. " +
       "Each user message is looked up in the store when it is sent; the records found for it follow that message " +
       "in a <memory-pointers> block. A user message without such a block got no pointers. " +
       `The current Pi session ID for source_session is ${ctx.sessionManager.getSessionId()}.`;

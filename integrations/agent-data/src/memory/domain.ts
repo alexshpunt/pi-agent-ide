@@ -2,7 +2,7 @@ import { addressLines, containsWords, wordsOf } from "#agent-data/address-lines.
 import { AgentDataError } from "#agent-data/errors.ts";
 import type { MemoryProvider, MemoryRef } from "#agent-data/providers.ts";
 import { SCHEME, CATALOG_NAME, MemoryError, addressOf, parseAddress } from "./address.ts";
-import { RecordError, validateRecord } from "./record.ts";
+import { RECORD_FORM, RecordError, validateRecord } from "./record.ts";
 
 /** What an address points at. */
 export type Target =
@@ -271,7 +271,7 @@ export class MemoryDomain {
         lines.push(`- ${addressOf(pathOf(ref))} · ${summaryOf(record?.text ?? "", false)}`);
       }
     }
-    lines.push("", "Read a catalog to list its records. Read docs:memory before writing.");
+    lines.push("", "Read a catalog to list its records.", "", "The form of a record:", RECORD_FORM);
     return `${lines.join("\n")}\n`;
   }
 
@@ -296,7 +296,7 @@ export class MemoryDomain {
       const record = await this.current(ref);
       lines.push(`- ${addressOf(pathOf(ref))} · ${summaryOf(record?.text ?? "", false)}`);
     }
-    if (refs.length === 0) lines.push("(none)");
+    if (refs.length === 0) lines.push("(none)", "", "The form of a record:", RECORD_FORM);
     return `${lines.join("\n")}\n`;
   }
 

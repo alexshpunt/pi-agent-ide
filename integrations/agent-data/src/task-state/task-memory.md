@@ -24,24 +24,27 @@ The task identifier is case-insensitive; results use upper case.
 
 With a task provider, `task://LPT-12` starts with the card, then the memory overview and the latest comments. The names `title`, `status`, `labels`, `assignee`, `description`, `comments`, `milestones`, `sync` and `history` belong to the card and the log, so a memory section cannot use them.
 
-- `task://LPT-12/title`, `status`, `labels`, `assignee` and `description`: one field as a file. `write` the new value; `labels` takes one label per line; an empty `assignee` clears it. `replace` and `insert` work on `description`, and a whole-description `write` needs a prior read of it. A save fails with `TASK_MEMORY_CONFLICT` when the task changed after your read.
+- `task://LPT-12/title`, `status`, `labels`, `assignee` and `description`: one field as a file. `write` the new value; `labels` takes one label per line; an empty `assignee` clears it. A `write` of the whole description needs a prior read of it. A save fails with `TASK_MEMORY_CONFLICT` when the task changed after your read.
 - `task://LPT-12/comments`: the comments, oldest first. `write` the text to `task://LPT-12/comments/new` to add one. A comment is posted as the provider's own user, so it does not carry an author you choose.
-- `task://new`: `write` a JSON object with `title` and optional `description`, `status`, `labels` (an array) and `assignee`. The result names the new task's identifier.
-- `task://`: list tasks, newest first. Filters go in the query: `task://?status=In%20Progress&label=Bug&assignee=Alex&query=words&limit=20`. A page that has more tasks ends with a `More:` address; read it for the next page. The Search tool takes the same filters: `path: "task://?status=Done"` and the words as `query`.
+- `task://new`: `write` a JSON object with `title` and optional `description`, `status`, `labels` (an array) and `assignee`. It returns the address of the new task.
+- `task://`: list tasks, newest first, with the filters `task://?status=In%20Progress&label=Bug&assignee=Alex&limit=20`. A page that has more tasks ends with a `More:` address; read it for the next page.
+- `task://?query=words`: the complete titles and descriptions of the tasks that contain the words, each line as `task://LPT-12/description:3:text`. The filters above work here too.
 
-Statuses, labels and assignees are the provider's own: a local folder takes any text, Linear only the workflow states, labels and users of its team. With Linear, `query` is Linear's relevance search, so it can return loosely related tasks, and a description in a list may be cut short; read the card for the full text.
+Statuses, labels and assignees are the provider's own: a local folder takes any text, Linear only the workflow states, labels and users of its team. With Linear, `query` is Linear's relevance search: it also returns loosely related tasks, and it gives only the start of a long description. Such a text ends with the address of the full description.
 
-## Edit sections
+## Work with addresses
 
-Edit a section with the ordinary tools, as a file: `read`, `replace`, `insert`, `delete` of a range, and `write` of the whole body.
+```js
+await edit("task://LPT-12/state", (text) => text.replace("[ ] 2.", "[x] 2."));
+await edit("task://LPT-12/findings", (text) => text + "- The cache keeps old names.\n");
+await write("task://LPT-12/verification", "Unit tests pass."); // creates the section, or replaces it after a read
+await write("task://LPT-12/milestones/new", "Parser merged."); // each write adds one milestone
+const address = await write("task://new", JSON.stringify({ title: "Parser drops the last line" }));
+```
 
-- Update State: read it, then `replace` the lines that changed, or `write` the whole new body.
-- Append to Findings: `insert` with `after: "end"`.
-- Create a section: `write` its body. With Supabase, the first write registers the issue with task memory.
-- Add a milestone: `write` the text to `task://LPT-12/milestones/new`. Each write adds one milestone.
-- Before you report the task as delivered, write to `task://LPT-12/sync` so Linear shows the final memory.
+`write` returns the address of what it created. Every save of a section makes a new version, and the previous versions stay readable in the history. To restore one, read it and write its text to the section.
 
-Every save creates a new version, and the previous versions stay readable in the history. To restore one, read it and write its text to the section.
+Before you report the task as delivered, write to `task://LPT-12/sync` so Linear shows the final memory.
 
 ## Bind the session to a task
 
@@ -51,29 +54,11 @@ Use `bind_task` with `action: "bind"` and the task identifier to bind the sessio
 
 Several agents can work on one task. A save succeeds only if the section still has the version your edit was based on:
 
-- `replace`, `insert` and range `delete` apply to the current text and fail with `TASK_MEMORY_CONFLICT` when another agent saved in between.
-- A whole-section `write` replaces only the version you last read or saved in this session. If someone saved after that, it fails with `TASK_MEMORY_CONFLICT`. A `write` to an existing section you have not read in this session fails with `TASK_MEMORY_READ_FIRST`.
+- `edit` applies to the current text and fails with `TASK_MEMORY_CONFLICT` when another agent saved in between.
+- `write` of a whole section replaces only the version you last read or saved in this session. If someone saved after that, it fails with `TASK_MEMORY_CONFLICT`. A section you have not read fails with `TASK_MEMORY_READ_FIRST`.
 
 After a conflict, read the section again and redo your edit on the current text. Keep the other agent's changes.
 
 ## Errors
 
-- `TASK_MEMORY_CONFLICT`: the section changed; read it again and redo the edit.
-- `TASK_MEMORY_READ_FIRST`: read the section, then write again.
-- `TASK_MEMORY_INVALID_ADDRESS`: the address or section name is invalid; see Addresses.
-- `TASK_MEMORY_READ_ONLY`: the overview, history, old versions and the milestone log cannot be edited. Use `milestones/new` to add a milestone.
-- `TASK_MEMORY_DELETE_UNSUPPORTED`, `TASK_MEMORY_MOVE_UNSUPPORTED`: sections cannot be deleted or moved. Delete a range inside the body instead.
-- `TASK_MEMORY_TEXT_REQUIRED`: write text with `content`.
-- `TASK_MEMORY_TOO_LARGE`: a section holds at most 200,000 characters. Move details elsewhere and keep the section short.
-- `TASK_MEMORY_INVALID_MILESTONE`: a milestone needs 1 to 4,000 characters.
-- `TASK_MEMORY_VERSION_NOT_FOUND`: that version does not exist; read the section's history.
-- `TASK_INVALID_FIELD`: a card field or the `task://new` JSON has an invalid value; fix it and write again.
-- `TASK_PROVIDER_NOT_CONFIGURED`: the project's config has no task provider, so there is no card; tell the user.
-- `TASK_ISSUE_NOT_FOUND`: Linear has no issue with this identifier, or the sync job cannot see it. Check the identifier.
-- `TASK_SYNC_BUSY`: another sync has been running for over 30 seconds, and it may have started before your changes. They stay queued for the scheduled job. When Linear must show them now, such as at delivery, write to `sync` again a minute later.
-- A sync whose report lists Linear errors fails with that report. The changes stay queued, and the scheduled job retries them.
-- `TASK_MEMORY_NOT_CONFIGURED`, `TASK_MEMORY_UNAUTHORIZED`: the Supabase provider has no valid configuration; tell the user.
-- `TASK_MEMORY_UNAVAILABLE`, `TASK_MEMORY_REQUEST_FAILED`, `TASK_MEMORY_FUNCTION_FAILED`: Supabase did not answer as expected. When the effect is unknown, read the section, milestone log or overview before you retry, so you do not save a milestone twice.
-- `TASK_MEMORY_CONFIG_INVALID`: the project's agent data config is invalid; tell the user.
-- `TASK_MEMORY_COMMIT_FAILED`, `TASK_MEMORY_LOCK_TIMEOUT`, `TASK_MEMORY_CORRUPT_FILE`: the local folder refused the change and nothing was saved. Read the section again and retry once; when it keeps failing, tell the user.
-- `TASK_MEMORY_FAILED`: another failure; read the section before you retry.
+An error names the problem and the next step. When the effect of a save is unknown, read the address before you retry, so you do not save a milestone twice. A sync that lists Linear errors keeps the changes in the queue, and the scheduled job retries them. After a second failure, or when the configuration is wrong, tell the user.
