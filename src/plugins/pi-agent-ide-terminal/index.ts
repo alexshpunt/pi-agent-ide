@@ -75,7 +75,7 @@ export default async function registerTerminal(
     targets,
     registerTerminalOrigins(pi),
   );
-  // A tool that is not registered on this machine has no effect.
+  // The shell of the other OS is hidden without a target for it, so it adds nothing.
   for (const name of ["bash", "powershell"]) registerScriptFunction(pi, name, shellInputSource);
   const releaseTmuxWaits = registerTmuxTool(pi, manager, currentSessionId);
 

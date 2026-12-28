@@ -51,6 +51,7 @@
 
 ### Fixed
 
+- The model no longer hears of the `powershell` tool of Pi on a machine without Windows.
 - After an edit over SSH, the agent gets the new errors of the file.
 - An edit is no longer applied twice when an SSH target saved the file but its answer got lost.
 - A new file is no longer refused as changed when the system gave it the inode of a file that the agent read before.

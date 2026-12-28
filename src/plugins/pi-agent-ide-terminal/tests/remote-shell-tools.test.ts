@@ -66,26 +66,28 @@ function register(platform: NodeJS.Platform, targets: readonly SshTarget[]) {
 }
 
 describe("remote shell tool exposure", () => {
-  test.each([[[]], [[windowsTarget]]] as const)(
-    "a Windows host without Linux targets withdraws Pi's built-in bash with targets %j",
-    (targets) => {
-      const { tools, hidden } = register("win32", targets);
-      expect(tools.has("bash")).toBe(false);
-      expect(hidden.get("bash")).toMatchObject({ exposure: "hidden" });
+  test.each([
+    { platform: "win32", other: "bash", targets: [] },
+    { platform: "win32", other: "bash", targets: [windowsTarget] },
+    { platform: "linux", other: "powershell", targets: [] },
+    { platform: "linux", other: "powershell", targets: [linuxTarget] },
+  ] as const)(
+    "$platform withdraws Pi's built-in $other without a target for it: $targets",
+    ({ platform, other, targets }) => {
+      const { tools, hidden } = register(platform, targets);
+      expect(tools.has(other)).toBe(false);
+      expect([...hidden.keys()]).toEqual([other]);
+      expect(hidden.get(other)).toMatchObject({ exposure: "hidden" });
       expect(() =>
-        hidden.get("bash")?.execute("call", {}, undefined, undefined, {} as ExtensionToolContext),
+        hidden.get(other)?.execute("call", {}, undefined, undefined, {} as ExtensionToolContext),
       ).toThrow("must never execute");
     },
   );
 
-  test.each([[[]], [[linuxTarget]], [[linuxTarget, windowsTarget]]] as const)(
-    "a Linux host keeps bash visible and hides nothing with targets %j",
-    (targets) => {
-      const { tools, hidden } = register("linux", targets);
-      expect(tools.has("bash")).toBe(true);
-      expect(hidden.size).toBe(0);
-    },
-  );
+  test("a target of the other OS keeps both shells", () => {
+    expect(register("linux", [windowsTarget]).hidden.size).toBe(0);
+    expect(register("win32", [linuxTarget]).hidden.size).toBe(0);
+  });
 
   test("a Linux host without Windows targets has only bash", () => {
     expect([...register("linux", [linuxTarget]).tools.keys()]).toEqual(["bash"]);

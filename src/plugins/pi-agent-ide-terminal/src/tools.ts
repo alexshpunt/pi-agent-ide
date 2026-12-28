@@ -41,16 +41,16 @@ const shellOf = { linux: "bash", windows: "powershell" } as const satisfies Reco
   string
 >;
 
-/** Replace Pi's built-in `bash` with a hidden placeholder that never executes. */
-function hideBuiltinBash(pi: Pick<ExtensionAPI, "registerTool">): void {
+/** Replace a built-in shell tool of Pi with a hidden placeholder that never executes. */
+function hideBuiltinShell(pi: Pick<ExtensionAPI, "registerTool">, name: string): void {
   pi.registerTool({
-    name: "bash",
-    label: "bash",
+    name,
+    label: name,
     description: "",
     exposure: "hidden",
     parameters: Type.Object({}, { additionalProperties: false }),
     execute() {
-      throw new Error("Hidden bash must never execute.");
+      throw new Error(`Hidden ${name} must never execute.`);
     },
   });
 }
@@ -147,9 +147,9 @@ export function registerTerminalTools(
   const otherOs: SshTargetOs = hostOs === "windows" ? "linux" : "windows";
   if (targets.hasTargetOs(otherOs))
     registerShellTool({ targetOs: otherOs, remoteOnly: true }, remoteShellProfile(otherOs));
-  // Pi's built-in `bash` is active by default and runs Git Bash on Windows. Withdraw it, as
-  // `edit` is withdrawn, so a native Windows session offers PowerShell and nothing else local.
-  else if (hostOs === "windows") hideBuiltinBash(pi);
+  // Pi has both shells built in on every OS. Without this, the model would hear of the other one:
+  // Git Bash on Windows, and a PowerShell that does not exist here on Linux.
+  else hideBuiltinShell(pi, shellOf[otherOs]);
 
   function registerShellTool(scope: ShellToolScope, toolProfile: ShellProfile): void {
     const toolName = shellOf[scope.targetOs];
@@ -174,7 +174,7 @@ export function registerTerminalTools(
         promptSnippet: scope.remoteOnly
           ? `Run ${toolProfile.displayName} commands on ${osLabel[scope.targetOs]} machines over SSH`
           : `Run ${toolProfile.displayName} commands in terminal sessions`,
-        promptGuidelines: [`Edit files with the edit tools, not ${toolName}.`],
+        promptGuidelines: [`Change text files with edit and write, not ${toolName}.`],
         description: shellDescription(scope, toolProfile),
         parameters: runParameters,
         outputSchema: {},
