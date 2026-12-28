@@ -94,11 +94,6 @@
           "background": {
             "type": "boolean"
           },
-          "cols": {
-            "maximum": 300,
-            "minimum": 20,
-            "type": "integer"
-          },
           "command": {
             "minLength": 1,
             "type": "string"
@@ -109,10 +104,8 @@
           "name": {
             "type": "string"
           },
-          "rows": {
-            "maximum": 120,
-            "minimum": 5,
-            "type": "integer"
+          "stdin": {
+            "type": "string"
           },
           "timeoutSeconds": {
             "maximum": 86400,

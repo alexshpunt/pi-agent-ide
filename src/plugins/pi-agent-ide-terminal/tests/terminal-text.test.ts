@@ -56,11 +56,21 @@ test.each(Object.keys(captured))(
   },
 );
 
-test("plain line output keeps exactly the text it had without control sequences", () => {
-  const data = "build \u001b[1;32mok\u001b[0m\r\nprogress 10%\rprogress 100%\r\n\ttabbed\n";
+test("plain line output keeps the text it had without control sequences", () => {
+  const data = "build \u001b[1;32mok\u001b[0m\nprogress 10%\rprogress 100%\n\ttabbed\n";
   expect(text(data)).toBe(stripVTControlCharacters(data));
 });
 
 test("erase and cursor-forward pairs inside a line become spaces, at its end nothing", () => {
-  expect(text("a\u001b[3X\u001b[3Cb\u001b[5X\u001b[5C\r\n")).toBe("a   b\r\n");
+  expect(text("a\u001b[3X\u001b[3Cb\u001b[5X\u001b[5C\r\n")).toBe("a   b\n");
+});
+
+// A terminal adds one CR to each LF of the program.
+test.each([
+  ["src/a.ts\r\nsrc/b.ts\r\n", "src/a.ts\nsrc/b.ts\n"],
+  ["dos file\r\r\n", "dos file\r\n"],
+  ["10%\r20%\r\n", "10%\r20%\n"],
+  ["done\r\u001b[K\n", "done\n"],
+])("%j has the line ends of the program", (data, expected) => {
+  for (const chunk of [data.length, 1]) expect(text(data, chunk)).toBe(expected);
 });

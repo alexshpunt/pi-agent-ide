@@ -1,6 +1,6 @@
 # Implementation plan
 
-Status: the design was decided on 2026-12-28. No step has started. The other documents in this folder describe the result. This document gives the order of the work and the proof for each step.
+Status: the design was decided on 2026-12-28. Step 1 is done. The other documents in this folder describe the result. This document gives the order of the work and the proof for each step.
 
 ## Goal
 
@@ -15,7 +15,7 @@ The model gets six tools: `read`, `write`, `edit`, `bash`, `tmux` and `lsp`. A u
 | Codemode only     | Done. The first request has 13,400 characters. On `develop` it has 31,500                                  |
 | `edit`            | Done for files. It uses the same core as the old tools, which also knows addresses. No proof for these yet |
 | `lsp`             | Done                                                                                                       |
-| `bash`            | Old form, with `\r\n`, a cut in the middle and `null` after a failed start                                 |
+| `bash`            | Done, also `powershell`. The session still is an address such as `shell:3f2a`                              |
 | `tmux`            | Does not exist. The session manager of the terminals stays and gets a new front                            |
 | `read`            | Old form, with `views`, `offset`, `limit` and anchors                                                      |
 | Old tools         | Still registered. Old editing tools are hidden from the catalog, but they serve all addresses              |
@@ -53,6 +53,8 @@ Five commits. A trial merge has one conflict, in `CHANGELOG.md`. `linear-axi` mo
 - `remote_bash` and `remote_powershell` go away as names. `bash` and `powershell` have one form, and `cwd` selects the machine, see [Terminals](terminals.md#other-machines-and-powershell).
 
 Proof: tests with a real terminal for line ends, the limit, a failed start, `stdin` and `PATH`, also from the packed release. Three models repeat the tasks for `rg` and `ast-grep`.
+
+Result on 2026-12-28: done. The packed release gave the correct values on this machine, two Linux and two Windows machines, over SSH and through Core. sol, Haiku and DeepSeek solved four small tasks each with `bash` and `edit`, all correct and without an error from `bash`. The different rights on one Windows machine come from its installation of Core, see [Terminals](terminals.md#the-same-work-on-another-machine).
 
 ### 2. `tmux`
 

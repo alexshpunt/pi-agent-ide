@@ -46,7 +46,7 @@ describe.runIf(process.platform !== "win32")("terminal session manager", () => {
     }
 
     for (const { session, label } of sessions) {
-      expect(manager.snapshot(session).output).toContain("1\r\n2\r\n");
+      expect(manager.snapshot(session).output).toContain("1\n2\n");
       expect(manager.snapshot(session).output).toContain(label);
       const lines = await manager.screenLines(session.source);
       expect(lines.at(-1)).toBe(label);
@@ -88,8 +88,8 @@ describe.runIf(process.platform !== "win32")("terminal session manager", () => {
     await live.screenReady;
     expect(live.screen.buffer.normal.length).toBe(live.rows);
     expect((await manager.screenLines(live.source)).at(-1)).toBe("LIVE");
-    expect(manager.snapshot(old).output).toContain("1\r\n2\r\n");
-    expect(manager.snapshot(live).output).toContain("1\r\n2\r\n");
+    expect(manager.snapshot(old).output).toContain("1\n2\n");
+    expect(manager.snapshot(live).output).toContain("1\n2\n");
     unsubscribe();
   });
   test("compacts the normal scrollback when a finished session is on the alternate screen", async () => {
@@ -109,7 +109,7 @@ describe.runIf(process.platform !== "win32")("terminal session manager", () => {
     expect(session.screen.buffer.active.type).toBe("alternate");
     expect(session.screen.buffer.normal.length).toBe(session.rows);
     expect((await manager.screenLines(session.source))[0]).toBe("alternate");
-    expect(manager.snapshot(session).output).toContain("1\r\n2\r\n");
+    expect(manager.snapshot(session).output).toContain("1\n2\n");
   });
   test("runs a real command and keeps its final session state", async () => {
     const manager = createManager();
@@ -152,7 +152,7 @@ describe.runIf(process.platform !== "win32")("terminal session manager", () => {
   test("drains the last lines before publishing completion despite a stalled PTY reader", async () => {
     const manager = createManager();
     const lineCount = 20_000;
-    const expected = Array.from({ length: lineCount }, (_, index) => `line ${index + 1}\r\n`).join(
+    const expected = Array.from({ length: lineCount }, (_, index) => `line ${index + 1}\n`).join(
       "",
     );
     const session = manager.start({
@@ -161,7 +161,7 @@ describe.runIf(process.platform !== "win32")("terminal session manager", () => {
       cwd: process.cwd(),
       shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
     });
-    const prefix = `line ${lineCount - 100}\r\n`;
+    const prefix = `line ${lineCount - 100}\n`;
     const beforeTail = new Promise<void>((resolve) => {
       const unsubscribe = manager.onDidChange(() => {
         if (!session.output.endsWith(prefix)) return;

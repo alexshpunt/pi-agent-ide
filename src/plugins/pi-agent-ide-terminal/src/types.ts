@@ -62,6 +62,8 @@ export interface TerminalSession {
   exitCode?: number;
   signal?: number;
   error?: string;
+  /** Core dropped a part of the output, so the retained text has a gap. */
+  outputLost?: true;
   output: string;
   outputStart: number;
   screenReady: Promise<void>;
@@ -102,6 +104,7 @@ export interface TerminalSessionSnapshot {
   readonly exitCode?: number;
   readonly signal?: number;
   readonly error?: string;
+  readonly outputLost?: true;
   readonly output: string;
   readonly outputStart: number;
   readonly outputEnd: number;

@@ -14,6 +14,9 @@ importers:
       '@types/cross-spawn':
         specifier: ^6.0.6
         version: 6.0.6
+      '@vscode/ripgrep':
+        specifier: ^1.18.0
+        version: 1.18.0
       '@xterm/headless':
         specifier: ^6.0.0
         version: 6.0.0
@@ -946,8 +949,8 @@ importers:
   src/plugins/pi-agent-ide-ast:
     dependencies:
       '@ast-grep/cli':
-        specifier: ^0.42.3
-        version: 0.42.3
+        specifier: ^0.51.4
+        version: 0.51.4
       '@ast-grep/lang-bash':
         specifier: ^0.0.8
         version: 0.0.8
@@ -994,8 +997,8 @@ importers:
         specifier: ^0.0.8
         version: 0.0.8
       '@ast-grep/napi':
-        specifier: ^0.42.3
-        version: 0.42.3
+        specifier: ^0.51.4
+        version: 0.51.4
       '@earendil-works/pi-coding-agent':
         specifier: 1.5.2
         version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
@@ -1274,53 +1277,67 @@ packages:
       zod:
         optional: true
 
-  '@ast-grep/cli-darwin-arm64@0.42.3':
-    resolution: {integrity: sha512-TH9ezGkHZNdmCDrjrqHNLlaveuK+8i7yz2Pj7k5cNlgH68P5wONP0YxOX9I9DKIgiYe0QVWf1x6lMzB19qvYzA==}
-    engines: {node: '>= 10'}
+  '@ast-grep/cli-darwin-arm64@0.51.4':
+    resolution: {integrity: sha512-/klHzn3HzYzMj0bNNbSeeWpb9smLIrUnFY2BP6nZ3hxqIqYE49MxYmoGy4u7uB0DLQuT0Yx0pcf0spbVTGQMfg==}
+    engines: {node: '>= 20.0.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@ast-grep/cli-darwin-x64@0.42.3':
-    resolution: {integrity: sha512-bTSGEDktmcWpQrVrnZXGDyRHiqqDTfoIYKepZrfTb2crJ7JWV3uCRsg1ayVWTWGz/E1SJiOrIP3uhop17nMeoA==}
-    engines: {node: '>= 10'}
+  '@ast-grep/cli-darwin-x64@0.51.4':
+    resolution: {integrity: sha512-Yczr579jltRSIKEs0oyFdgYQH5bFARc+GXuYCmGcWEy9Se5Oze1PoLC7ala7YQSEdZryTXuN9NyA0YgNL6LG4w==}
+    engines: {node: '>= 20.0.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@ast-grep/cli-linux-arm64-gnu@0.42.3':
-    resolution: {integrity: sha512-cZmcMl3lJzlw8Dh4TzlMVlJCNink0wIT4HQCpBrjsSJiW+9YaMX769iEXAdVyudpY1Jg2COubK9SVzdEptwxpg==}
-    engines: {node: '>= 10'}
+  '@ast-grep/cli-linux-arm64-gnu@0.51.4':
+    resolution: {integrity: sha512-uH7zbywaP/r9/LtDLvvEJHz1oxZcBroUbfVxF3+SNvBekDreaph8huPzabUCbwumzkc5DALOa9dEY7ojVDp61Q==}
+    engines: {node: '>= 20.0.0'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@ast-grep/cli-linux-x64-gnu@0.42.3':
-    resolution: {integrity: sha512-1u5j/X6uCLPE1eonAukEwiIV2x+Ga7zdmUDXDwfZmmJJrUq2/AM8dHda2P5cwK5ps2B5Eo+3yVg5lb/FlhUJ2A==}
-    engines: {node: '>= 10'}
+  '@ast-grep/cli-linux-arm64-musl@0.51.4':
+    resolution: {integrity: sha512-pqBQoFpwTx86l03pdX1Jv1QoiXrgNeDk7t260IpQc+oxipcCriBI61wmNdo0dXa/yZQEEbVeEFM2gtM5n1uZMQ==}
+    engines: {node: '>= 20.0.0'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@ast-grep/cli-linux-x64-gnu@0.51.4':
+    resolution: {integrity: sha512-dWRpL4D0prxUsI8EeIl6UhycdooMkOybGPkOU2FjzSkWBWAJzUwM8zMM4j0HxaJSjsnjDQZpB5yhC2/s++eZZw==}
+    engines: {node: '>= 20.0.0'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@ast-grep/cli-win32-arm64-msvc@0.42.3':
-    resolution: {integrity: sha512-hGjWenuYPVadvr18Fp4U9v10S6s4tZKjTYqHbEt867mGYJEBcLdTls7QUjw1iKlY2h6RXNtjD0MzS9E+H0c0cw==}
-    engines: {node: '>= 10'}
+  '@ast-grep/cli-linux-x64-musl@0.51.4':
+    resolution: {integrity: sha512-OuXd7XRgRJO0D4UEjQehDvcINVDTufpzzcl31V8xuyFJIMSWDOom8wChSjKMhiJ1QhKVSGYSKdhIfbLmVC66sg==}
+    engines: {node: '>= 20.0.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@ast-grep/cli-win32-arm64-msvc@0.51.4':
+    resolution: {integrity: sha512-kLgkUItG7dnF224qaMfdQgYhv7Vb8EZbmVNNY/NzYm683ZlznQyrI9vPZRPiYNrzP4gt8rGYTxuOC+DZW2QNSA==}
+    engines: {node: '>= 20.0.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@ast-grep/cli-win32-ia32-msvc@0.42.3':
-    resolution: {integrity: sha512-UTSsHp2+aN1X9LV5DmT+fUsoZCLt5MFBjc9Serxn5tSqUbNqKUMC98Dzk6lP0pqe0NNaLMVrstoNed0bD9aE/Q==}
-    engines: {node: '>= 10'}
+  '@ast-grep/cli-win32-ia32-msvc@0.51.4':
+    resolution: {integrity: sha512-mrAgQBsvxDY2hv+OT9aSgqVs62QbFnrfX9WU6riBaLydVLaoOEpOtiINL1UVwmQYUJdCK+XhSl8Th38g59lfkw==}
+    engines: {node: '>= 20.0.0'}
     cpu: [ia32]
     os: [win32]
 
-  '@ast-grep/cli-win32-x64-msvc@0.42.3':
-    resolution: {integrity: sha512-n8+gV8flAhFpw4IHrMe4Y7yEq+DlgREaR0sLZHxg2v1KeDH5KEGYek9WOZNv1XJvrsrwVuyKboXrwcg/Ca0I7w==}
-    engines: {node: '>= 10'}
+  '@ast-grep/cli-win32-x64-msvc@0.51.4':
+    resolution: {integrity: sha512-knC9sUiwNvWTRNCGuJUMN0Is4Yr2c8r5nysV7T+2epex6GQFI0Bmpm/7p8N05LbzIYmkfby/DP05QdzyqCkaYA==}
+    engines: {node: '>= 20.0.0'}
     cpu: [x64]
     os: [win32]
 
-  '@ast-grep/cli@0.42.3':
-    resolution: {integrity: sha512-uc2gbSwbysWimA5FsrrhksScSA08leq5c35xbBoezvCf9zaJTPHMpSANg4pPHB2D5maQDou/ULXO96GZ4DtHXw==}
-    engines: {node: '>= 12.0.0'}
+  '@ast-grep/cli@0.51.4':
+    resolution: {integrity: sha512-Jnqs7W9VJ/XjlVD5lyYdRY8hM/MwSVh4Fyq42IljTnnKdFOaadrWn4LrqnfUhwMEzgX+eOV29Yf1qHZFCSsJWg==}
+    engines: {node: '>= 20.0.0'}
     hasBin: true
 
   '@ast-grep/lang-bash@0.0.8':
@@ -1443,67 +1460,67 @@ packages:
       tree-sitter-cli:
         optional: true
 
-  '@ast-grep/napi-darwin-arm64@0.42.3':
-    resolution: {integrity: sha512-pcTBI8UiNQ9xVOYfu3Ww5KXcrrHV/jJqECQ6efpJpzTGwW+mOpzgihfrq5GKjbMONhr0OaRARCMwEsvKgBXCpA==}
-    engines: {node: '>= 10'}
+  '@ast-grep/napi-darwin-arm64@0.51.4':
+    resolution: {integrity: sha512-Zz3z0CLONPsbciTtAsmZaKl6EKQbnOX5f0qoJCwDoXNf0BsdMOKkctukJtmCB3lZZ2eE3ALDo6styqNhwedxhw==}
+    engines: {node: '>= 20.0.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@ast-grep/napi-darwin-x64@0.42.3':
-    resolution: {integrity: sha512-mQeDYeMWUruf0oiYJejzRzG9BEXjopbhPML8rJombviX6ePmulNjh6SDX/Mxe+vqNGt0JHXgdYtsAtDu9d0LQg==}
-    engines: {node: '>= 10'}
+  '@ast-grep/napi-darwin-x64@0.51.4':
+    resolution: {integrity: sha512-39spQn8Dnx4yJpVb2ttVixB1OJzz7Dq0jUDZOzF1ufSddCZg4Elk7hqtrrneGET/PmF8vI1EKJ2pKQPSJipbDg==}
+    engines: {node: '>= 20.0.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@ast-grep/napi-linux-arm64-gnu@0.42.3':
-    resolution: {integrity: sha512-T2/8eEvFTKSEXd9Dql34/bsyWogFYh7IGsuOoqYNJOcYwT+TPCLTWPZdcpGqrdYdTYT92qX+4H0dUmaZ+TuOPw==}
-    engines: {node: '>= 10'}
+  '@ast-grep/napi-linux-arm64-gnu@0.51.4':
+    resolution: {integrity: sha512-qVZLvtXO6QFfqDW3YL+Ng/a0wEvK4x6MQ5PjX3LS53Rz9FUb0sx4MdkxjY7paZUAtY6igb6uEk8xe5d+2GpM5A==}
+    engines: {node: '>= 20.0.0'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@ast-grep/napi-linux-arm64-musl@0.42.3':
-    resolution: {integrity: sha512-O/K4p/GB5MiK2NE8s7pCBDpZ0EOUrMkMF0HbZKi/HIXH9HQdkoYYO+NqKumk92YNr3gUo8fkGkIG6v4wowANvQ==}
-    engines: {node: '>= 10'}
+  '@ast-grep/napi-linux-arm64-musl@0.51.4':
+    resolution: {integrity: sha512-LNsi+XnFDPL+cEtSJs2pSQ6/YWDu9xmf/FgnXIQBhhPSoCGKN4mRd+XHe1gGaO4mWZIToCG6E+o5bVevkhbOOA==}
+    engines: {node: '>= 20.0.0'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@ast-grep/napi-linux-x64-gnu@0.42.3':
-    resolution: {integrity: sha512-HnljxyLZmt7t7al46j/j/fLj7e9qG8Nlk6/vrj+AD6nRqoeu7pW4YHcQA9NXst79GBz2CU0nba1WEtjUfkNgGg==}
-    engines: {node: '>= 10'}
+  '@ast-grep/napi-linux-x64-gnu@0.51.4':
+    resolution: {integrity: sha512-pJc1q7ZBZnvY4NWqrxI+1lsVl5B2l8UbYngw+z/wUQT60cgeCOrS3groCykAVCWkrVLTQQcs78wT2VTZaQ3tog==}
+    engines: {node: '>= 20.0.0'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@ast-grep/napi-linux-x64-musl@0.42.3':
-    resolution: {integrity: sha512-6WLvV3ErwWXQcpMS4BEVjD7QiTGO2Hr3LuDouQoUUBSMu9gI0bBAZGQaqGfWidI+aXYZ0eL5KmCCDB4X6Oyskg==}
-    engines: {node: '>= 10'}
+  '@ast-grep/napi-linux-x64-musl@0.51.4':
+    resolution: {integrity: sha512-BMg5UbUOzGD3JNiRbnxaCuZMmRYiIPjH6Rhk9tlQjCGqTKTJ/EXVoHUh1ppmDnjAIdzEsiT19iAmJC7jrVCbVA==}
+    engines: {node: '>= 20.0.0'}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@ast-grep/napi-win32-arm64-msvc@0.42.3':
-    resolution: {integrity: sha512-LiDOhkvBEeXi+yJomrfUYgnLvCntrWianruKXMzIK1QpxWmFSVC2uwWacMbq2v/DTk0MlQ09225yD6sAuL5pEQ==}
-    engines: {node: '>= 10'}
+  '@ast-grep/napi-win32-arm64-msvc@0.51.4':
+    resolution: {integrity: sha512-/cfxtUe7Kt59J2pLslfuwA2Gn1K8hhbdTysZVcwfKSpnt5ERut7apby8n17w3XiG7iF5o/Jy5uWvNhi1eCFLpA==}
+    engines: {node: '>= 20.0.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@ast-grep/napi-win32-ia32-msvc@0.42.3':
-    resolution: {integrity: sha512-DOAzKQPWQF42a9jgvCz4ajitARcMm9j2xKzcSNwkgZjrconAsRphqCTG3qkfEXX2x7KaVHAqoUp4XgPZXZ5vlA==}
-    engines: {node: '>= 10'}
+  '@ast-grep/napi-win32-ia32-msvc@0.51.4':
+    resolution: {integrity: sha512-rlyjY+ITiFG93RpUSFf0yE2DWHmH4Sivu8nQSYxh8THd6+KAstTWo/Y+OsXxU6iVbuNkKi1ZntNa3s4xgR6uxA==}
+    engines: {node: '>= 20.0.0'}
     cpu: [ia32]
     os: [win32]
 
-  '@ast-grep/napi-win32-x64-msvc@0.42.3':
-    resolution: {integrity: sha512-1bl5eAbRGI5VRlKzXVPiq+sFJezh60O3ur6G+w8elA20uEZ7ik+WLQZu9T5tScFxOfCQQcjV9v4fQiaGNgHJsA==}
-    engines: {node: '>= 10'}
+  '@ast-grep/napi-win32-x64-msvc@0.51.4':
+    resolution: {integrity: sha512-bhefejpJL9NIHNn94qTVNMVk2gDLyMDh6Rc2Ferxh/bdWkx0C6MIzNOrZ1DQotAfPh8U/BmWwnNqWqJYDQvuCQ==}
+    engines: {node: '>= 20.0.0'}
     cpu: [x64]
     os: [win32]
 
-  '@ast-grep/napi@0.42.3':
-    resolution: {integrity: sha512-iWuH84nptrXpfrpYAsc93CD6JRnyRLYWFRzP9j1KRMK2hspVMBCbmfRyEoMd2B572dd2sSF3eXIQvY/CqIxYmQ==}
-    engines: {node: '>= 10'}
+  '@ast-grep/napi@0.51.4':
+    resolution: {integrity: sha512-iB9e0z0bQXIwU5yy6yBXNvWzIpY90uOE3pCGW5/gs2ycIWBevofG+dXrIAxqmzVyQ0HJr1zBcaR5/EHmA+25dA==}
+    engines: {node: '>= 20.0.0'}
 
   '@ast-grep/setup-lang@0.0.6':
     resolution: {integrity: sha512-aSYZNF5nGQMxnwiA3Lcc8zi0AtpGlug47ADgqCgP/2n7p922FbnW7vo1rbW4kKjW72B/3mDdN7uvYidv8JnPnw==}
@@ -2787,6 +2804,69 @@ packages:
 
   '@vitest/utils@4.1.10':
     resolution: {integrity: sha512-fy9am/HWxbaGt/Sawrp90vt6Y6jQwf1RX77cz3uwoJwJVMli/e1IEwRPnMNJ7vKfPTwo0diXifkpPvwH9v7nGA==}
+
+  '@vscode/ripgrep-darwin-arm64@1.18.0':
+    resolution: {integrity: sha512-r3ktHSvbFycQNF6sl7sNDPocpsI7J+mEzh1IaZFkY0spm3k2Z9t8hPAeOK7+p0l6p6/swkQC14XWX01low+94Q==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@vscode/ripgrep-darwin-x64@1.18.0':
+    resolution: {integrity: sha512-25b4gWbL138dGuQU244ebCKKc0q05ULBMoFSz9oAEUHNeqK/lOJViDS7DRvbDazzAzSEdan391Znks/R5mkaTQ==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@vscode/ripgrep-linux-arm64@1.18.0':
+    resolution: {integrity: sha512-lQ/5zTG++U0E3IhVgS4EPTTn/U4okncaRMM5GOFfOYZywS4nuD31GhkHbNYlDk5CuDC68+hYJ0/eQeyCKJDA+g==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@vscode/ripgrep-linux-arm@1.18.0':
+    resolution: {integrity: sha512-GDAvufNDHu8zqLEmXstalQF0Wh6wQvdsBi/Vg3Yi3CK4a8XoFXqqXVEHEZ9xQz3t0NfoSEc9JbvK9DDS6FxyxQ==}
+    cpu: [arm]
+    os: [linux]
+
+  '@vscode/ripgrep-linux-ia32@1.18.0':
+    resolution: {integrity: sha512-YWLkSUtFd4Jh5EepIhA9RJSfv3uMAVMo+2rBIGHPBnvgLrZciIs2cDKei1/p6Wc/aCzUoHyMAg2R6tw4ZCBKGg==}
+    cpu: [ia32]
+    os: [linux]
+
+  '@vscode/ripgrep-linux-ppc64@1.18.0':
+    resolution: {integrity: sha512-quXVY8fwQ8O/lvU1yrSqSl3jlUzysRSb+AfUfCL/tRtphxsKlFvPAejryZ6vg4Bgvn8XL74xb4qMCDmWgYrT5w==}
+    cpu: [ppc64]
+    os: [linux]
+
+  '@vscode/ripgrep-linux-riscv64@1.18.0':
+    resolution: {integrity: sha512-f5kBQBrWfQt8Q7OhSORuNDei5dkYagBj3y4jImSUXGMy8B/Ke7SltSRcUtjPv166FAFfHCAmWuZp3+cWnX2/Vw==}
+    cpu: [riscv64]
+    os: [linux]
+
+  '@vscode/ripgrep-linux-s390x@1.18.0':
+    resolution: {integrity: sha512-rTOcJFGGcl2c07RUOWUo4U1ndnemKhY6A9hnMB18uk7jSgJc0d/QLBGWMWpumdtoJtpizn/wIv5mXIisJukusQ==}
+    cpu: [s390x]
+    os: [linux]
+
+  '@vscode/ripgrep-linux-x64@1.18.0':
+    resolution: {integrity: sha512-mQ3bVrUpnD2vs7QT0vX90Lt0cnUq467uFtEktIdsJJmW296RoSULRGqWgzG1AKxyBpNDD6l4ZO4qKf6SgyC23Q==}
+    cpu: [x64]
+    os: [linux]
+
+  '@vscode/ripgrep-win32-arm64@1.18.0':
+    resolution: {integrity: sha512-vfTIjq1OHnzUjxZcHVQAMbnggp8dpGf+0QKFOZHwWPqFwXxQC8eCWM+5NUdoJ6yrElCeMzoUTXoK/LdZaniB+Q==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@vscode/ripgrep-win32-ia32@1.18.0':
+    resolution: {integrity: sha512-//rfAE+BOw5AC2EMmepmiE36jUuevtQYNQqqlw1s3m9FlRxjxEut97RkRPHAu9BG4mSojatZx+kXZXNdyI9caQ==}
+    cpu: [ia32]
+    os: [win32]
+
+  '@vscode/ripgrep-win32-x64@1.18.0':
+    resolution: {integrity: sha512-KNPvtElldqILHdnAetujPaowkNbpqJy3ssIGGN6F6Kve9Qi+nNLI2DN01O83JjCEVQbCzl8Ov3QZ9Eov3BR8Dg==}
+    cpu: [x64]
+    os: [win32]
+
+  '@vscode/ripgrep@1.18.0':
+    resolution: {integrity: sha512-ns5lWe44tSfbTMbVUsyB+I1819PVSw4AdpgK0RNkzfWfwy6+3IUNSxwSrfTno1/oWaS/hERNz+XLWVyga2aJBQ==}
 
   '@xmldom/xmldom@0.9.12':
     resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
@@ -4237,38 +4317,46 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  '@ast-grep/cli-darwin-arm64@0.42.3':
+  '@ast-grep/cli-darwin-arm64@0.51.4':
     optional: true
 
-  '@ast-grep/cli-darwin-x64@0.42.3':
+  '@ast-grep/cli-darwin-x64@0.51.4':
     optional: true
 
-  '@ast-grep/cli-linux-arm64-gnu@0.42.3':
+  '@ast-grep/cli-linux-arm64-gnu@0.51.4':
     optional: true
 
-  '@ast-grep/cli-linux-x64-gnu@0.42.3':
+  '@ast-grep/cli-linux-arm64-musl@0.51.4':
     optional: true
 
-  '@ast-grep/cli-win32-arm64-msvc@0.42.3':
+  '@ast-grep/cli-linux-x64-gnu@0.51.4':
     optional: true
 
-  '@ast-grep/cli-win32-ia32-msvc@0.42.3':
+  '@ast-grep/cli-linux-x64-musl@0.51.4':
     optional: true
 
-  '@ast-grep/cli-win32-x64-msvc@0.42.3':
+  '@ast-grep/cli-win32-arm64-msvc@0.51.4':
     optional: true
 
-  '@ast-grep/cli@0.42.3':
+  '@ast-grep/cli-win32-ia32-msvc@0.51.4':
+    optional: true
+
+  '@ast-grep/cli-win32-x64-msvc@0.51.4':
+    optional: true
+
+  '@ast-grep/cli@0.51.4':
     dependencies:
       detect-libc: 2.1.2
     optionalDependencies:
-      '@ast-grep/cli-darwin-arm64': 0.42.3
-      '@ast-grep/cli-darwin-x64': 0.42.3
-      '@ast-grep/cli-linux-arm64-gnu': 0.42.3
-      '@ast-grep/cli-linux-x64-gnu': 0.42.3
-      '@ast-grep/cli-win32-arm64-msvc': 0.42.3
-      '@ast-grep/cli-win32-ia32-msvc': 0.42.3
-      '@ast-grep/cli-win32-x64-msvc': 0.42.3
+      '@ast-grep/cli-darwin-arm64': 0.51.4
+      '@ast-grep/cli-darwin-x64': 0.51.4
+      '@ast-grep/cli-linux-arm64-gnu': 0.51.4
+      '@ast-grep/cli-linux-arm64-musl': 0.51.4
+      '@ast-grep/cli-linux-x64-gnu': 0.51.4
+      '@ast-grep/cli-linux-x64-musl': 0.51.4
+      '@ast-grep/cli-win32-arm64-msvc': 0.51.4
+      '@ast-grep/cli-win32-ia32-msvc': 0.51.4
+      '@ast-grep/cli-win32-x64-msvc': 0.51.4
 
   '@ast-grep/lang-bash@0.0.8':
     dependencies:
@@ -4330,44 +4418,44 @@ snapshots:
     dependencies:
       '@ast-grep/setup-lang': 0.0.6
 
-  '@ast-grep/napi-darwin-arm64@0.42.3':
+  '@ast-grep/napi-darwin-arm64@0.51.4':
     optional: true
 
-  '@ast-grep/napi-darwin-x64@0.42.3':
+  '@ast-grep/napi-darwin-x64@0.51.4':
     optional: true
 
-  '@ast-grep/napi-linux-arm64-gnu@0.42.3':
+  '@ast-grep/napi-linux-arm64-gnu@0.51.4':
     optional: true
 
-  '@ast-grep/napi-linux-arm64-musl@0.42.3':
+  '@ast-grep/napi-linux-arm64-musl@0.51.4':
     optional: true
 
-  '@ast-grep/napi-linux-x64-gnu@0.42.3':
+  '@ast-grep/napi-linux-x64-gnu@0.51.4':
     optional: true
 
-  '@ast-grep/napi-linux-x64-musl@0.42.3':
+  '@ast-grep/napi-linux-x64-musl@0.51.4':
     optional: true
 
-  '@ast-grep/napi-win32-arm64-msvc@0.42.3':
+  '@ast-grep/napi-win32-arm64-msvc@0.51.4':
     optional: true
 
-  '@ast-grep/napi-win32-ia32-msvc@0.42.3':
+  '@ast-grep/napi-win32-ia32-msvc@0.51.4':
     optional: true
 
-  '@ast-grep/napi-win32-x64-msvc@0.42.3':
+  '@ast-grep/napi-win32-x64-msvc@0.51.4':
     optional: true
 
-  '@ast-grep/napi@0.42.3':
+  '@ast-grep/napi@0.51.4':
     optionalDependencies:
-      '@ast-grep/napi-darwin-arm64': 0.42.3
-      '@ast-grep/napi-darwin-x64': 0.42.3
-      '@ast-grep/napi-linux-arm64-gnu': 0.42.3
-      '@ast-grep/napi-linux-arm64-musl': 0.42.3
-      '@ast-grep/napi-linux-x64-gnu': 0.42.3
-      '@ast-grep/napi-linux-x64-musl': 0.42.3
-      '@ast-grep/napi-win32-arm64-msvc': 0.42.3
-      '@ast-grep/napi-win32-ia32-msvc': 0.42.3
-      '@ast-grep/napi-win32-x64-msvc': 0.42.3
+      '@ast-grep/napi-darwin-arm64': 0.51.4
+      '@ast-grep/napi-darwin-x64': 0.51.4
+      '@ast-grep/napi-linux-arm64-gnu': 0.51.4
+      '@ast-grep/napi-linux-arm64-musl': 0.51.4
+      '@ast-grep/napi-linux-x64-gnu': 0.51.4
+      '@ast-grep/napi-linux-x64-musl': 0.51.4
+      '@ast-grep/napi-win32-arm64-msvc': 0.51.4
+      '@ast-grep/napi-win32-ia32-msvc': 0.51.4
+      '@ast-grep/napi-win32-x64-msvc': 0.51.4
 
   '@ast-grep/setup-lang@0.0.6': {}
 
@@ -5502,6 +5590,57 @@ snapshots:
       '@vitest/pretty-format': 4.1.10
       convert-source-map: 2.0.0
       tinyrainbow: 3.1.1
+
+  '@vscode/ripgrep-darwin-arm64@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-darwin-x64@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-linux-arm64@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-linux-arm@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-linux-ia32@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-linux-ppc64@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-linux-riscv64@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-linux-s390x@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-linux-x64@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-win32-arm64@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-win32-ia32@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep-win32-x64@1.18.0':
+    optional: true
+
+  '@vscode/ripgrep@1.18.0':
+    optionalDependencies:
+      '@vscode/ripgrep-darwin-arm64': 1.18.0
+      '@vscode/ripgrep-darwin-x64': 1.18.0
+      '@vscode/ripgrep-linux-arm': 1.18.0
+      '@vscode/ripgrep-linux-arm64': 1.18.0
+      '@vscode/ripgrep-linux-ia32': 1.18.0
+      '@vscode/ripgrep-linux-ppc64': 1.18.0
+      '@vscode/ripgrep-linux-riscv64': 1.18.0
+      '@vscode/ripgrep-linux-s390x': 1.18.0
+      '@vscode/ripgrep-linux-x64': 1.18.0
+      '@vscode/ripgrep-win32-arm64': 1.18.0
+      '@vscode/ripgrep-win32-ia32': 1.18.0
+      '@vscode/ripgrep-win32-x64': 1.18.0
 
   '@xmldom/xmldom@0.9.12':
     optional: true

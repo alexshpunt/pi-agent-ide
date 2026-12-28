@@ -11,6 +11,19 @@ const sandboxReply: Omit<ScriptValue, "schema"> = {
 // The schemas tell what the sandbox function returns to the script, not the reply that it gets.
 export const editValue: ScriptValue = { ...sandboxReply, schema: { type: "boolean" } };
 export const lspValue: ScriptValue = { ...sandboxReply, schema: {} };
+export const shellValue: ScriptValue = {
+  ...sandboxReply,
+  schema: {
+    type: "object",
+    properties: {
+      output: { type: "string" },
+      exit_code: { type: "number" },
+      session: { type: "string" },
+    },
+    required: ["output", "session"],
+    additionalProperties: false,
+  },
+};
 
 function replyOf(outcome: unknown): JsonValue | undefined {
   if (outcome === null || typeof outcome !== "object" || !("data" in outcome)) return undefined;

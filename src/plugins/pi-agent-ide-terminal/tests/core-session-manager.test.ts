@@ -414,7 +414,7 @@ test("remote Windows Core receives a native working directory", async () => {
     command: "exit",
     background: false,
     remote,
-    tool: "remote_powershell",
+    tool: "powershell",
   });
   expect(received?.cwd).toBe("C:\\Users\\test");
   expect(session?.cwd).toBe("ssh://win/C:/Users/test");

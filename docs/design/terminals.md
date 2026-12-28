@@ -1,6 +1,6 @@
 # Terminals: bash starts, tmux controls
 
-Status: **Decided** on 2026-12-27 for the interface and the commands. Nothing here is implemented.
+Status: **Decided** on 2026-12-27 for the interface and the commands. `bash` and `powershell` have this form since 2026-12-28. `tmux` does not exist yet, so `session` still is an address such as `shell:3f2a` for the old tools.
 
 ## Principle
 
@@ -24,7 +24,9 @@ This example is part of the description of the tool. It shows that the agent pas
 - The command comes first. `cols` and `rows` go away, because about 1% of the calls use them.
 - Output and errors stay together, as in a terminal. An agent that needs them apart adds `2>err.log` to the command.
 - A command with an exit code other than 0 is a result and not an error. `rg` gives 1 when it finds nothing.
-- Lines end with `\n`. An output over the limit throws, see [Search](search.md#requirements).
+- Lines end with `\n`. An output over the limit of 1 MiB throws, see [Search](search.md#requirements). The error gives the exit code and the path of the complete log.
+- A command that a signal ended has the exit code 128 plus the number of the signal, as in a shell.
+- The usual form of a tool, `tools.bash({ command })`, does the same.
 
 ### Data for a command
 
@@ -39,7 +41,9 @@ const hits = await bash("rg -n -C2 timeout", { stdin: task });
 - The output still comes from a real terminal. The input does not, so `tmux send-keys` cannot reach a program that got `stdin`.
 - `powershell` and a command on another machine accept `stdin` too.
 
-We checked the principle on 2026-12-28 with all records of the memory of the user, 2.7 million characters. `rg` found the correct line in 30 ms. A command that ignores the text or stops early ended normally. Not checked: PowerShell and another machine.
+We checked the principle on 2026-12-28 with all records of the memory of the user, 2.7 million characters. `rg` found the correct line in 30 ms. A command that ignores the text or stops early ended normally.
+
+We checked the built version on the same day on two Linux and two Windows machines, over SSH and through Core. `stdin` arrives complete, a program sees a terminal for its output, and no file stays. In PowerShell the text is in `$input`, and programs such as `findstr` read it too.
 
 We also described the tool to three models without this option and asked for its name. All nine answers were `stdin`.
 
@@ -85,7 +89,7 @@ Check on 2026-12-28:
 
 - All six machines in the SSH settings of the user have `rg`, `ast-grep`, `jq`, Git and Node. Only one of them has `pdftotext`.
 - claude-haiku-5-5 created, changed and read a file with `edit` and `read` on Linux and on Windows, and found its text with `rg` there. It did this with one script for each machine. The branch still has the old form of `read` and `bash`.
-- On one Windows machine, `edit` wrote into a folder for administrators, but PowerShell in our terminal could not delete the file. The two have different rights. We find the cause in step 1.
+- On one Windows machine, `edit` wrote into a folder for administrators, but PowerShell in our terminal could not delete the file. The cause: `edit` goes through SSH, which gives administrator rights there. The terminal goes through Herdr Core, which runs on that machine with ordinary rights. This is a property of that installation of Core. Without Core, both go through SSH and have the same rights. We change nothing for it. Text for `stdin` is written so that a command with ordinary rights can read it.
 
 Not checked: `lsp` and `scp` from the new form, and `tmux`, which does not exist yet.
 

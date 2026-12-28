@@ -13,11 +13,7 @@ import {
 } from "#integration/support/pi-runtime/native-pi-coding-agent-test.ts";
 import { forceStandaloneIntegrationFile } from "#integration/support/pi-runtime/standalone.ts";
 import { codemodeFailures } from "#integration/support/codemode-failures.ts";
-import {
-  selectedDirections,
-  sourcePlatform,
-  startTargetFixture,
-} from "#integration/support/ssh-target-fixture.ts";
+import { selectedDirections, startTargetFixture } from "#integration/support/ssh-target-fixture.ts";
 
 const restore = forceStandaloneIntegrationFile();
 afterAll(restore);
@@ -62,20 +58,14 @@ const exists = (read: () => Promise<Buffer>) =>
  */
 describe.each(selectedDirections())("IDE tools over SSH, %s", (direction) => {
   const windows = direction.endsWith(">windows");
-  const shell =
-    sourcePlatform === (windows ? "windows" : "linux")
-      ? windows
-        ? "powershell"
-        : "bash"
-      : windows
-        ? "remote_powershell"
-        : "remote_bash";
+  const shell = windows ? "powershell" : "bash";
   const commands = windows
     ? {
         modify: '[IO.File]::WriteAllText("$PWD\\stale.txt", "changed`n")',
         lines: "Get-Location; 'one'; ''; ''; 'four'",
         greet: "$n = Read-Host 'name'; \"hello-$n\"",
         pause: "Start-Sleep 3",
+        echo: "$input",
         autocrlf: "true",
       }
     : {
@@ -83,6 +73,7 @@ describe.each(selectedDirections())("IDE tools over SSH, %s", (direction) => {
         lines: "printf 'Path\\n----\\n%s\\none\\n\\n\\nfour\\n' \"$PWD\"",
         greet: 'read -r n; echo "hello-$n"',
         pause: "sleep 3",
+        echo: "cat",
         autocrlf: "false",
       };
 
@@ -140,16 +131,22 @@ describe.each(selectedDirections())("IDE tools over SSH, %s", (direction) => {
         conversation: [
           call("write", "write", { path: `${root}/note.txt`, content: "alpha\r\nbeta\r\n" }),
           call("lines", shell, { command: commands.lines, cwd: root }),
+          call("stdin", "codemode", {
+            code: `
+const input = "one\\nпривет\\n";
+const { output } = await ${shell}(${JSON.stringify(commands.echo)}, { cwd: ${JSON.stringify(root)}, stdin: input });
+if (output !== input) throw Error("Another text: " + JSON.stringify(output));
+`,
+          }),
           call("files", "codemode", {
             code: `
 const root = ${JSON.stringify(root)};
 const local = ${JSON.stringify(cwd)};
-const shell = tools[${JSON.stringify(shell)}];
 const note = await tools.read({ path: root + "/note.txt" });
 await tools.replace({ path: await tools.search({ path: note, query: "beta" }), text: "gamma" });
 // A change made outside the IDE after the read refuses the edit.
 const stale = await tools.read({ path: root + "/stale.txt" });
-await shell({ command: ${JSON.stringify(commands.modify)}, cwd: root });
+await ${shell}({ command: ${JSON.stringify(commands.modify)}, cwd: root });
 // A failed IDE call resolves to null; the Codemode result lists it.
 const staleMatch = await tools.search({ path: stale, query: "one" });
 const refused =
@@ -167,40 +164,38 @@ text("files done");
           }),
           call("terminal", "codemode", {
             code: `
-const shell = tools[${JSON.stringify(shell)}];
-const started = await shell({ command: ${JSON.stringify(commands.greet)}, cwd: ${JSON.stringify(root)}, background: true });
+const started = await ${shell}({ command: ${JSON.stringify(commands.greet)}, cwd: ${JSON.stringify(root)}, background: true });
 const session = started?.session;
 if (!session) throw Error("No terminal session: " + JSON.stringify(started));
-await shell({ command: ${JSON.stringify(commands.pause)}, cwd: ${JSON.stringify(root)} });
+await ${shell}({ command: ${JSON.stringify(commands.pause)}, cwd: ${JSON.stringify(root)} });
 await tools.write({ path: session, content: "verifier" });
 await tools.insert({ path: session, text: "Enter" });
-await shell({ command: ${JSON.stringify(commands.pause)}, cwd: ${JSON.stringify(root)} });
+await ${shell}({ command: ${JSON.stringify(commands.pause)}, cwd: ${JSON.stringify(root)} });
 text((await tools.read({ path: session })).text);
 `,
           }),
           call("git", "codemode", {
             code: `
 const root = ${JSON.stringify(root)};
-const shell = tools[${JSON.stringify(shell)}];
-await shell({ command: "git init -q repo; git -C repo config user.email t@example.invalid; git -C repo config user.name t; git -C repo config core.autocrlf ${commands.autocrlf}", cwd: root });
+await ${shell}({ command: "git init -q repo; git -C repo config user.email t@example.invalid; git -C repo config user.name t; git -C repo config core.autocrlf ${commands.autocrlf}", cwd: root });
 await tools.write({ path: root + "/repo/a.txt", content: "one\\ntwo\\nthree\\n" });
-await shell({ command: "git -C repo add -A; git -C repo commit -qm init", cwd: root });
+await ${shell}({ command: "git -C repo add -A; git -C repo commit -qm init", cwd: root });
 const committed = await tools.read({ path: root + "/repo/a.txt" });
 await tools.write({ path: committed, content: "one\\nTWO\\nthree\\n" });
 const anchor = (value) => value.text.match(/CHANGE#[0-9A-F]{4,64}/)?.[0];
 const change = anchor(await tools.read({ path: root + "/repo/a.txt", views: ["changes"] }));
 await tools.stage({ file: root + "/repo/a.txt", change });
-text("STAGED:" + JSON.stringify((await shell({ command: "git -C repo diff --cached --name-only", cwd: root })).output));
+text("STAGED:" + JSON.stringify((await ${shell}({ command: "git -C repo diff --cached --name-only", cwd: root })).output));
 const staged = anchor(await tools.read({ path: root + "/repo/a.txt", views: ["changes"] }));
 await tools.undo({ file: root + "/repo/a.txt", change: staged });
-text("STATUS:" + JSON.stringify((await shell({ command: "git -C repo status --porcelain", cwd: root })).output));
+text("STATUS:" + JSON.stringify((await ${shell}({ command: "git -C repo status --porcelain", cwd: root })).output));
 `,
           }),
           assistantMessage([text("SSH tools finished.")]),
         ],
       }).run(`Use the IDE tools on the ${direction} target.`);
 
-      for (const id of ["write", "lines", "files", "terminal", "git"])
+      for (const id of ["write", "lines", "stdin", "files", "terminal", "git"])
         expect(getToolExecution(run, id).isError, getToolResultText(run, id)).toBe(false);
       // A target without a configured formatter saves without a formatting failure.
       expect(formattingStatuses(getToolResultMessage(run, "write").details)).not.toContain(
@@ -239,12 +234,7 @@ text("STATUS:" + JSON.stringify((await shell({ command: "git -C repo status --po
         if (printed === undefined) throw new Error(`No ${label} output in ${git}`);
         return JSON.parse(printed) as string;
       };
-      // Terminal output keeps the pseudo-terminal's carriage returns.
-      expect(
-        output("STAGED")
-          .split("\n")
-          .map((line) => line.trim()),
-      ).toContain("a.txt");
+      expect(output("STAGED").split("\n")).toContain("a.txt");
       expect(output("STATUS").trim()).toBe("");
       expect((await fixture.get("repo/a.txt")).toString("utf8").replaceAll("\r", "")).toBe(
         "one\ntwo\nthree\n",

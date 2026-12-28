@@ -106,19 +106,20 @@ Other push-only servers return a `snapshot`: the latest publication, with no pro
 
 ## Terminal sessions
 
-In Codemode, `bash`, `powershell`, `remote_bash` and `remote_powershell` resolve to the fields of Pi's own `bash`, plus the session: `{ output, exit_code, truncated, full_output_path, wall_time_seconds, session }`. `output` holds up to 1 MiB; longer output keeps its first and last 512 KiB around an omission marker such as `[... 351432 bytes omitted ...]`, with `truncated` set. `full_output_path` is the complete log. `session` is the `shell:<session>` source, which stays readable after the command ends. A background command, or one still running when its wait times out, has no `exit_code` yet. A non-zero exit code is a value, not a failure: the script gets it, and the Codemode result does not list the call as failed. Only a command that cannot start, such as one with an unknown SSH target, resolves to `null`; the Codemode result lists it with its reason. A direct call still shows readable status and output and reports a non-zero exit code as an error.
+In Codemode scripts, `bash(command, options)` runs a command in a terminal session and returns `{ output, exit_code, session }`. `powershell` does the same in PowerShell. The options are `cwd`, `stdin`, `timeoutSeconds`, `background` and `name`. `output` is the complete output, and its lines end with LF as in the output of the program. A command that still runs after `timeoutSeconds`, 60 by default, or with `background: true` has no `exit_code` yet and goes on in the session. A nonzero exit code is a value. A command that cannot start throws, and so does an output over 1 MiB: the error then gives the exit code and the path of the complete log. `session` is the `shell:<session>` source, which stays readable after the command ends.
+
+`stdin` is the text for the standard input of the complete command line. The terminal keeps the output, so a program still sees a terminal there. In PowerShell the text is also in `$input`.
+
+On the local machine, `rg` and `ast-grep` work in these commands without an installed copy.
 
 ```ts
-const result = await tools.bash({ command: "your-command" });
-if (result !== null && result.exit_code !== 0) text(result.output);
-const server = await tools.bash({ command: "npm run dev", background: true });
-if (server !== null) {
-  const status = await tools.read({ path: server.session });
-  if (status !== null && "text" in status) text(status.text);
-}
+const { output, exit_code } = await bash("npm test", { cwd: "packages/app" });
+if (exit_code !== 0) text(output);
+const { session } = await bash("npm run dev", { background: true });
+text((await tools.read({ path: session })).text);
 ```
 
-`bash` (Linux/WSL) or `powershell` (Windows) starts a command in the user's configured system shell. Its schema and prompt guidance name that shell at runtime, so the agent writes Bash, zsh, PowerShell, or Command Prompt syntax as appropriate. Commands are not translated between shell languages.
+`bash` (Linux/WSL) or `powershell` (Windows) starts a command in the user's configured system shell. Its description names that shell at runtime, so the agent writes Bash, zsh, PowerShell, or Command Prompt syntax as appropriate. Commands are not translated between shell languages.
 A native Windows session offers only `powershell` for local commands; Pi's built-in `bash` (Git Bash) is withdrawn, also after a Teleport from Linux, a reload or a resume.
 
 Every run returns a stable `shell:<session>` source. Synchronous runs wait for the real exit status. Background runs return immediately, remain visible below the editor, and send one completion message that wakes the agent; nearby completions are combined without losing individual results. `/terminals` opens the active and recent session overlay.

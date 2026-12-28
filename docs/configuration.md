@@ -61,7 +61,7 @@ Tools use fixed native exposure; there are no IDE exposure overrides or named pr
 | `ide_git`      | `stage`, `unstage`               | `deferred` |
 | `ide_debug`    | `debug`                          | `deferred` |
 
-`ide_terminal` also registers `remote_powershell` on Linux and macOS hosts, or `remote_bash` on Windows hosts, when an SSH target of the other OS is configured. It runs only on remote targets; the local tool keeps its name and also covers same-OS targets.
+`bash` runs commands on Linux and macOS machines and `powershell` on Windows machines, local or over SSH. With an SSH target of the other OS, `ide_terminal` also registers the shell of that OS, and it needs an `ssh://` `cwd`.
 
 Direct tools keep their normal calls and can also run through Codemode while active. Edits consume the snapshot-bound targets that Read and Search return.
 

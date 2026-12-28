@@ -246,6 +246,7 @@
   "dependencies": {
     "@napi-rs/canvas": "^1.0.9",
     "@types/cross-spawn": "^6.0.6",
+    "@vscode/ripgrep": "^1.18.0",
     "@xterm/headless": "^6.0.0",
     "acorn": "^8.19.0",
     "cross-spawn": "^7.0.6",

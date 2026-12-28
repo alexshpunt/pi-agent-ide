@@ -17,7 +17,7 @@
     }
   },
   "dependencies": {
-    "@ast-grep/cli": "^0.42.3",
+    "@ast-grep/cli": "^0.51.4",
     "@ast-grep/lang-bash": "^0.0.8",
     "@ast-grep/lang-csharp": "^0.0.6",
     "@ast-grep/lang-dart": "^0.0.7",
@@ -33,7 +33,7 @@
     "@ast-grep/lang-scala": "^0.0.7",
     "@ast-grep/lang-sql": "^0.0.8",
     "@ast-grep/lang-swift": "^0.0.8",
-    "@ast-grep/napi": "^0.42.3",
+    "@ast-grep/napi": "^0.51.4",
     "@earendil-works/pi-coding-agent": "1.5.2",
     "@earendil-works/pi-tui": "1.5.2",
     "@tree-sitter-grammars/tree-sitter-toml": "^0.7.0",

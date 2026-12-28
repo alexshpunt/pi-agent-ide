@@ -41,7 +41,7 @@ export interface HerdrShellLabel {
   version: 1;
   session: string;
   agent: string;
-  tool: "bash" | "powershell" | "remote_powershell";
+  tool: "bash" | "powershell";
   background: boolean;
   started: string;
   command: string;

@@ -1,17 +1,11 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import {
-  declareScriptFunction,
-  isGlobalCall,
-  isToolCallAsFunction,
-  prepareScript,
-} from "pi-agent-text-editor/api/codemode-script";
+import { registerScriptFunction, type ScriptReply } from "pi-agent-text-editor/api/codemode-script";
 import { toolCallHeader } from "pi-agent-tool-ui";
 import { Type } from "typebox";
 
 import { LspRequests } from "./lsp-request.ts";
 import type { LspManagerProvider } from "./manager-provider.ts";
-import type { LspReply } from "./sandbox-lsp.ts";
-import { sandboxLspSource } from "./sandbox-lsp-source.build-time.ts";
+import { lspInputSource } from "./lsp-input.build-time.ts";
 
 const lspSchema = Type.Object(
   { method: Type.String({ minLength: 1 }), params: Type.Optional(Type.Unknown()) },
@@ -57,29 +51,10 @@ export function registerLspTool(pi: ExtensionAPI, managerFor: LspManagerProvider
       }
     },
   });
-  declareScriptFunction(pi, "lsp");
-  pi.on("tool_call", (event) => {
-    if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
-    if (pi.getAllTools().some(({ name, exposure }) => name === "lsp" && exposure !== "hidden"))
-      event.input.code = withLspFunction(event.input.code);
-  });
+  registerScriptFunction(pi, "lsp", lspInputSource);
 }
 
-/** Makes `lsp(method, params)` available in a script that calls it, and lets it throw. */
-function withLspFunction(script: string): string {
-  return prepareScript(script, (calls) => {
-    const toolCalls = calls.filter((call) => isToolCallAsFunction(call, "lsp"));
-    if (toolCalls.length === 0 && !calls.some((call) => isGlobalCall(call, "lsp")))
-      return undefined;
-    const source = JSON.stringify(`(${sandboxLspSource})`);
-    return {
-      setup: `globalThis.lsp=(0,eval)(${source})(request=>tools.lsp(request));`,
-      changes: toolCalls.map(({ callee }) => ({ from: callee.start, to: callee.end, text: "lsp" })),
-    };
-  });
-}
-
-function replyWith(reply: LspReply): AgentToolResult<unknown> {
+function replyWith(reply: ScriptReply): AgentToolResult<unknown> {
   const text = "failed" in reply ? reply.failed : JSON.stringify(reply.result);
   return {
     content: [{ type: "text", text }],

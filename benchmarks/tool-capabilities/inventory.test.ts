@@ -73,8 +73,7 @@ void test("configured SSH targets do not change the live inventory", async () =>
 
     const names = new Set((await toolInventory(repository)).tools.map((tool) => tool.name));
 
-    assert.ok(!names.has("remote_powershell"));
-    assert.ok(!names.has("remote_bash"));
+    assert.ok(!names.has("powershell"));
     assert.equal(process.cwd(), project);
     assert.equal(process.env.PI_CODING_AGENT_DIR, agent);
   } finally {

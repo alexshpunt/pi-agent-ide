@@ -7,10 +7,9 @@ import { insertValue } from "./insert.ts";
 import { moveValue } from "./move.ts";
 import { readValue, textReadValue } from "./read.ts";
 import { replaceValue } from "./replace.ts";
-import { editValue, lspValue } from "./sandbox-reply.ts";
+import { editValue, lspValue, shellValue } from "./sandbox-reply.ts";
 import { searchValue } from "./search.ts";
 import { semanticSearchValue } from "./semantic-search.ts";
-import { terminalValue } from "./terminal.ts";
 import { textValue } from "./text.ts";
 import type { ScriptValue } from "./types.ts";
 import { undoValue } from "./undo.ts";
@@ -37,10 +36,8 @@ const values: Readonly<Record<string, ScriptValue>> = {
   diff: diffValue,
   edit: editValue,
   lsp: lspValue,
-  bash: terminalValue,
-  powershell: terminalValue,
-  remote_bash: terminalValue,
-  remote_powershell: terminalValue,
+  bash: shellValue,
+  powershell: shellValue,
 };
 
 /** The Codemode value of an IDE tool: its own module's value, or its readable string. */

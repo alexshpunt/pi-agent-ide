@@ -16,6 +16,7 @@ import {
   listAdoptionCandidates,
   readFinished,
 } from "#src/plugins/pi-agent-ide-terminal/src/core-adoption.ts";
+import { withSearchPrograms } from "#src/plugins/pi-agent-ide-terminal/src/search-programs.ts";
 import { TerminalTextStream } from "#src/plugins/pi-agent-ide-terminal/src/terminal-text.ts";
 import { preserveUnixPtyOutput } from "#src/plugins/pi-agent-ide-terminal/src/unix-pty-output.ts";
 import {
@@ -217,6 +218,7 @@ export class TerminalSessionManager {
       ...(session.exitCode === undefined ? {} : { exitCode: session.exitCode }),
       ...(session.signal === undefined ? {} : { signal: session.signal }),
       ...(session.error === undefined ? {} : { error: session.error }),
+      ...(session.outputLost ? { outputLost: true } : {}),
       output: session.output,
       outputStart: session.outputStart,
       outputEnd: session.outputStart + session.output.length,
@@ -253,7 +255,7 @@ export class TerminalSessionManager {
         cols,
         rows,
         cwd: options.cwd,
-        env: cleanEnvironment(processEnvironment()),
+        env: withSearchPrograms(cleanEnvironment(processEnvironment())),
         // The inbox ConPTY never closes the pseudoconsole when the shell exits on its own,
         // leaving one headless conhost.exe per command (microsoft/node-pty#965). The bundled
         // ConPTY releases its console host once the last client exits.
@@ -315,6 +317,8 @@ export class TerminalSessionManager {
     readonly name?: string;
     readonly background: boolean;
     readonly remote: ResolvedSshSource;
+    /** The shell of the target by default. */
+    readonly shell?: ShellProfile;
     readonly tool: HerdrShellLabel["tool"];
     readonly cols?: number;
     readonly rows?: number;
@@ -348,7 +352,7 @@ export class TerminalSessionManager {
       ...options,
       cwd: sshNativePath(options.remote.location.path, targetOs(options.remote.backend.target)),
       displayCwd: options.remote.location.source,
-      shell: remoteShellProfile(targetOs(options.remote.backend.target)),
+      shell: options.shell ?? remoteShellProfile(targetOs(options.remote.backend.target)),
       on: match.name,
       remoteRoute: route,
       connection: client,
@@ -413,7 +417,10 @@ export class TerminalSessionManager {
         ...(options.on === undefined ? {} : { on: options.on }),
         argv: [options.shell.executable, ...options.shell.commandArgs(options.command)],
         cwd: options.cwd,
-        env: options.on === undefined ? cleanEnvironment(processEnvironment()) : {},
+        env:
+          options.on === undefined
+            ? withSearchPrograms(cleanEnvironment(processEnvironment()))
+            : {},
         cols: base.cols,
         rows: base.rows,
         label,
@@ -587,6 +594,7 @@ export class TerminalSessionManager {
         this.#appendOutput(current, decoder.end());
         decoder = new StringDecoder("utf8");
         this.#appendOutput(current, "\r\n[Core terminal output was lost]\r\n");
+        current.outputLost = true;
       },
       inputElsewhere: () => {
         if (isTerminalStatus(current.status)) return;
@@ -688,12 +696,14 @@ export class TerminalSessionManager {
     readonly name?: string;
     readonly background: boolean;
     readonly remote: ResolvedSshSource;
+    /** The shell of the target by default. */
+    readonly shell?: ShellProfile;
     readonly origin?: TerminalExecutionOrigin;
     readonly cols?: number;
     readonly rows?: number;
     readonly signal?: AbortSignal;
   }): Promise<TerminalSession> {
-    const shell = remoteShellProfile(targetOs(options.remote.backend.target));
+    const shell = options.shell ?? remoteShellProfile(targetOs(options.remote.backend.target));
     const base = this.#createSession({ ...options, cwd: options.remote.location.source, shell });
     const startupAbort = new AbortController();
     this.#pendingStarts.set(base.id, { abort: startupAbort, session: base });

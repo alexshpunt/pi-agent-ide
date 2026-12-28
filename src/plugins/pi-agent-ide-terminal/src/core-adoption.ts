@@ -14,6 +14,7 @@ const Label = Type.Object({
   tool: Type.Union([
     Type.Literal("bash"),
     Type.Literal("powershell"),
+    // A terminal that version 1 started.
     Type.Literal("remote_powershell"),
   ]),
   background: Type.Boolean(),
@@ -79,7 +80,8 @@ export async function listAdoptionCandidates(
       !Number.isFinite(Date.parse(label.started))
     )
       return [];
-    return [{ record, label }];
+    const tool = label.tool === "remote_powershell" ? "powershell" : label.tool;
+    return [{ record, label: { ...label, tool } }];
   });
 }
 
