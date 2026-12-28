@@ -24,7 +24,7 @@ The user chose this direction on 2026-12-28. Addresses stay. `read` gives the te
 ```js
 const task = await read("task://ABC-1/state");
 await edit("task://ABC-1/state", (text) => text.replace("- [ ] test", "- [x] test"));
-await bash("rg -n -C2 timeout", { stdin: task }); // stdin is a proposal, not tested
+await bash("rg -n -C2 timeout", { stdin: task });
 ```
 
 An integration takes one of three forms:
@@ -52,7 +52,7 @@ An extension cannot add a view, a parameter or a selection to `read` and `edit`.
 
 ## Help in place of guides
 
-Proposal. No guide comes by itself.
+**Decided** on 2026-12-28: no guide comes by itself. An agent can still read a guide by its address. In place of the guides:
 
 - An address without a target gives a short help, as a program without arguments: `read("task://")`.
 - The description of `read` lists the addresses in one line and says this.
@@ -73,7 +73,7 @@ const hits = await read("memory://*", { filter: (line) => line.includes("timeout
 
 The extension checks each change and saves it in Git, as today.
 
-Proposal: `memory://*` gives all records as one text, and `memory://technology/*` gives one catalog. Each line starts with the address of its record, as in the output of `rg`: `memory://technology/pi:12:text`. The result of `filter` then shows where a line comes from. The store of the user has 783 records with 1.9 million characters. This is small for a script and too much for the context of a model, so a script must filter it. We have not built or tested this.
+Proposal: `memory://*` gives all records as one text, and `memory://technology/*` gives one catalog. Each line starts with the address of its record, as in the output of `rg`: `memory://technology/pi:12:text`. The result of `filter` or `rg` then shows where a line comes from. `await bash("rg timeout", { stdin: await read("memory://*") })` does the same with `rg`. The store of the user has 783 records with 1.9 million characters. This is small for a script and too much for the context of a model, so a script must filter it. We have not built or tested this.
 
 ## Agents of Herdr
 
@@ -145,7 +145,7 @@ On 2026-12-28 three models changed the State of a task in a local store with the
 
 Before that, claude-haiku-5-5 got the same task without the name `edit`. The guide for tasks came with the first read, and the model then used the old tool `replace`. The branch still has the old tools, so this shows only that they compete with `edit`.
 
-Not tested: two agents that change the same task at the same time, Supabase, and an address without a guide.
+Not tested: two agents that change the same task at the same time, Supabase, and an address without a guide. The guides go away in any case, and we check the addresses with three models during step 3.
 
 ## Order
 

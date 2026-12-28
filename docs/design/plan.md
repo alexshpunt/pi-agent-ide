@@ -44,12 +44,13 @@ Five commits. A trial merge has one conflict, in `CHANGELOG.md`. `linear-axi` mo
 
 ### 1. `bash`
 
-- `bash(command, { cwd, timeoutSeconds, background, name })` returns `{ output, exit_code, session }`. We use the same way to declare a script function as `edit` and `lsp`.
+- `bash(command, { cwd, timeoutSeconds, background, name, stdin })` returns `{ output, exit_code, session }`. We use the same way to declare a script function as `edit` and `lsp`.
 - Lines end with `\n`. An output over the limit throws with the path of the complete file. A command that cannot start throws.
+- `stdin` gives a text to the command, also over SSH and in PowerShell, see [Terminals](terminals.md#data-for-a-command).
 - `rg` and `ast-grep` 0.51 are at the start of `PATH`. We add `@vscode/ripgrep`.
 - `remote_bash` and `remote_powershell` go away as names. `bash` and `powershell` have one form, and `cwd` selects the machine, see [Terminals](terminals.md#other-machines-and-powershell).
 
-Proof: tests with a real terminal for line ends, the limit, a failed start and `PATH`, also from the packed release. Three models repeat the tasks for `rg` and `ast-grep`.
+Proof: tests with a real terminal for line ends, the limit, a failed start, `stdin` and `PATH`, also from the packed release. Three models repeat the tasks for `rg` and `ast-grep`.
 
 ### 2. `tmux`
 
@@ -65,9 +66,10 @@ Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/
 - All tools throw. No tool returns `null` in place of an error.
 - `edit` changes the text of an address, such as `task://`. An address that cannot be written gives a short error.
 - One interface, `registerSource`, replaces the three interfaces for other extensions, see [Integrations](integrations.md#what-an-address-needs).
+- No guide comes by itself. The description of `read` lists the addresses, an address without a target gives a short help, and errors show the correct form, see [Integrations](integrations.md#help-in-place-of-guides).
 - In a loop over files, "nothing changed" is a note and not a failure.
 
-Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files, SSH and `task://`. Time for 1 MB and 44 MB, local and over SSH. A callback with an outer variable gives the same result as one without it.
+Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files, SSH and `task://`. Time for 1 MB and 44 MB, local and over SSH. A callback with an outer variable gives the same result as one without it. Three models use `task://` and `memory://` without a guide.
 
 ### 4. Services as commands
 

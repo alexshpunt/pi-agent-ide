@@ -19,12 +19,29 @@ This example is part of the description of the tool. It shows that the agent pas
 
 ## Form of bash
 
-**Decided** on 2026-12-27: `bash(command, { cwd, timeoutSeconds, background, name })` returns `{ output, exit_code, session }`.
+**Decided** on 2026-12-27: `bash(command, { cwd, timeoutSeconds, background, name, stdin })` returns `{ output, exit_code, session }`.
 
 - The command comes first. `cols` and `rows` go away, because about 1% of the calls use them.
 - Output and errors stay together, as in a terminal. An agent that needs them apart adds `2>err.log` to the command.
 - A command with an exit code other than 0 is a result and not an error. `rg` gives 1 when it finds nothing.
 - Lines end with `\n`. An output over the limit throws, see [Search](search.md#requirements).
+
+### Data for a command
+
+**Decided** on 2026-12-28: `stdin` gives a text to the command. A script can then search any text with `rg`, or process it with `jq` or Python, without a temporary file.
+
+```js
+const task = await read("task://ABC-1/state");
+const hits = await bash("rg -n -C2 timeout", { stdin: task });
+```
+
+- The text goes to the complete command line, so `cd app && rg timeout` and `rg timeout | wc -l` work too.
+- The output still comes from a real terminal. The input does not, so `tmux send-keys` cannot reach a program that got `stdin`.
+- `powershell` and a command on another machine accept `stdin` too.
+
+We checked the principle on 2026-12-28 with all records of the memory of the user, 2.7 million characters. `rg` found the correct line in 30 ms. A command that ignores the text or stops early ended normally. Not checked: PowerShell and another machine.
+
+We also described the tool to three models without this option and asked for its name. All nine answers were `stdin`.
 
 ### Other machines and PowerShell
 
