@@ -61,6 +61,8 @@ export type ReadResultRenderer = NonNullable<ToolDefinition["renderResult"]>;
 export type ReadCallRenderer = NonNullable<ToolDefinition["renderCall"]>;
 
 export interface ResourceResolverRegistration {
+  /** One address of this source. The description of Read shows it to the model. */
+  readonly example?: string;
   /** Offers recovery hints after this resolver fails to resolve or read a source. */
   readonly recoverFailure?: (
     failure: ReadFailure,

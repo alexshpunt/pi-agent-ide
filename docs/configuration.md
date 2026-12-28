@@ -481,17 +481,18 @@ Use **Diff presentation** in the Agent IDE settings UI to choose Full, Compact, 
 
 ### Read
 
-| ID                      | Contribution                              |
-| ----------------------- | ----------------------------------------- |
-| `read.filesystem`       | Filesystem Resource resolver              |
-| `read.filesystem.image` | Filesystem image content                  |
-| `read.filesystem.pdf`   | Filesystem PDF content                    |
-| `read.filesystem.text`  | Filesystem text content                   |
-| `read.web`              | Direct and browser-rendered web Resources |
-| `read.web.html`         | Web HTML conversion                       |
-| `read.web.image`        | Web image content                         |
-| `read.web.pdf`          | Web PDF content                           |
-| `read.web.text`         | Web text content                          |
+| ID                      | Contribution                                       |
+| ----------------------- | -------------------------------------------------- |
+| `read.filesystem`       | Filesystem Resource resolver                       |
+| `read.filesystem.image` | Filesystem image content                           |
+| `read.filesystem.pdf`   | Filesystem PDF content                             |
+| `read.filesystem.text`  | Filesystem text content                            |
+| `read.web`              | Direct and browser-rendered web Resources          |
+| `read.web.html`         | Web HTML conversion                                |
+| `read.web.image`        | Web image content                                  |
+| `read.web.pdf`          | Web PDF content                                    |
+| `read.web.text`         | Web text content                                   |
+| `ide.github`            | Texts of GitHub at `github:` addresses, needs `gh` |
 
 ### Search
 

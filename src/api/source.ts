@@ -23,6 +23,11 @@ export interface TextSource {
   /** The start of each address, with its colon, such as `github:`. */
   readonly scheme: string;
   /**
+   * The most common address, such as `github:owner/repo/issues/12`. The model sees it in the
+   * description of `read`, so `read` of the scheme alone must return a short help with all forms.
+   */
+  readonly example: string;
+  /**
    * The complete text of an address. An error that it throws reaches the script with its message, so
    * the message says what is wrong and shows the correct form of the address.
    */
@@ -68,6 +73,7 @@ export async function registerSource(pi: ExtensionAPI, source: TextSource): Prom
       setup(api) {
         api.addResolver({
           priority: -200,
+          example: source.example,
           resolver: resolverOf(id, owns, (address, context) => ({
             source: address,
             read: async (operation) =>

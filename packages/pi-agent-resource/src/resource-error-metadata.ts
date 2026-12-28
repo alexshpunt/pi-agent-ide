@@ -19,7 +19,8 @@ export interface ResourceErrorMetadata {
   readonly rateLimit?: ResourceRateLimit;
   /**
    * Why this failure happened, shown to the agent and user beside its code. Set it only to a
-   * sentence that the provider's extension wrote itself, never to text of a remote service.
+   * sentence of the provider's extension or to the error message of its service, never to content
+   * that other people wrote.
    */
   readonly providerReason?: string;
 }

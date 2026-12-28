@@ -80,6 +80,7 @@ interface RegisteredResourceGuard {
 }
 
 interface RegisteredResolver {
+  readonly example?: string;
   readonly recoverFailure?: ResourceResolverRegistration["recoverFailure"];
   readonly resolver: ResourceResolver;
   readonly matchesCall?: (source: string) => boolean;
@@ -151,6 +152,9 @@ export interface ReadTool {
 /** `stored` is the text as the file has it, with its line endings. */
 type TextObserver = (source: string, stored: string, cwd: string) => Promise<void>;
 
+const DESCRIPTION =
+  'Global function read(source): returns the whole value of a file, a folder, a web page or another address, also over SSH: text as a string, a folder as an array of names, an image for image(), any other file as a Uint8Array. read(source, { filter, map }) goes through the lines of a large file and returns an array. Example: await read("big.log", { filter: line => line.includes("ERROR"), map: (line, index) => `${index + 1}: ${line}` }).';
+
 /** Creates a read pipeline whose prompt contributions reflect the currently installed plugins. */
 export function createReadTool(
   pluginPromptGuidelines?: () => readonly string[],
@@ -212,8 +216,15 @@ export function createReadTool(
       label: toolId,
 
       promptSnippet: "Read supported sources as text or bytes, with optional views",
-      description:
-        'Global function read(source): returns the whole value of a file, a folder, a web page or another address, also over SSH: text as a string, a folder as an array of names, an image for image(), any other file as a Uint8Array. read(source, { filter, map }) goes through the lines of a large file and returns an array. Example: await read("big.log", { filter: line => line.includes("ERROR"), map: (line, index) => `${index + 1}: ${line}` }).',
+      get description() {
+        const examples = resolvers.flatMap(({ example }) => example ?? []);
+        const [scheme] = examples[0]?.match(/^[^:]+:/u) ?? [];
+        const addresses =
+          scheme === undefined
+            ? ""
+            : ` Texts of services have addresses: ${examples.join(", ")}. read("${scheme}") shows all their forms.`;
+        return `${DESCRIPTION}${addresses}`;
+      },
       get promptGuidelines(): string[] {
         return [...(pluginPromptGuidelines?.() ?? [])];
       },
@@ -421,6 +432,7 @@ export function createReadTool(
 
       for (const registration of incomingResolvers) {
         resolvers.push({
+          ...(registration.example !== undefined && { example: registration.example }),
           resolver: registration.resolver,
           ...(registration.matchesCall !== undefined && {
             matchesCall: registration.matchesCall,

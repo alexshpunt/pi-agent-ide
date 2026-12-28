@@ -14,7 +14,8 @@ github:owner/repo/issues/12/comments    all its comments and reviews, each one w
 github:owner/repo/issues/12/comments/new  write a new comment here
 github:owner/repo?query=words           all issues and pull requests with the words, as address:line:text
 
-read, edit and write work with the texts. The query can have qualifiers of GitHub, such as is:open.
+read, edit and write work with the texts. A search also finds words in comments, but it shows only
+titles and descriptions: read the /comments of a result without the word. The query can have qualifiers of GitHub, such as is:open.
 Everything else is a command: gh issue create, gh pr merge, gh issue edit --add-label.
 `;
 
@@ -167,6 +168,7 @@ export function createGitHubSource(gh: RunGh = runGh): TextSource {
 
   return {
     scheme: "github:",
+    example: "github:owner/repo/issues/12",
     async read(address, context) {
       const target = parseGitHubAddress(address);
       if (target.kind === "help") return HELP;
