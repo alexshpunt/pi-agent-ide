@@ -70,6 +70,7 @@ Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/
 - One interface, `registerSource`, replaces the three interfaces for other extensions, see [Integrations](integrations.md#what-an-address-needs).
 - No guide comes by itself. The description of `read` lists the addresses, an address without a target gives a short help, and errors show the correct form, see [Integrations](integrations.md#help-in-place-of-guides).
 - In a loop over files, "nothing changed" is a note and not a failure.
+- A file that the same script edits and then deletes is not a failure. Today the script ends with `POST_EDIT_FAILED`, because the check after the edit does not find the file. We saw this over SSH on 2026-12-28.
 
 Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files, SSH and `task://`. Time for 1 MB and 44 MB, local and over SSH. A callback with an outer variable gives the same result as one without it. Three models use `task://` and `memory://` without a guide.
 
@@ -87,6 +88,7 @@ Proof: each command does the work of the ten most frequent calls of the last 7 d
 
 - `search`, `file_search`, `ast_search`, `outline`, `diagnostics` and `semantic_search`.
 - `write`, `replace`, `insert`, `delete`, `copy` and `move`.
+- `debug`, `diff`, `undo` and `index_change` (**Decided** on 2026-12-28). 8 calls of `debug`, 2 of `diff` and none of the others in 7 days. Console debuggers work in a terminal, also on Windows, see [Terminals](terminals.md#evidence). `git` does most of the other work. We lose the sessions of VS Code.
 - `pi-agent-ide/api/standalone`, a copy of the old tools for GitHub and Unity. Unity first gets its own small tools.
 - Their code, settings, guides and views in the terminal interface. `edit` and the problems after an edit keep the parts that they use.
 - `/semantic-index` puts `colgrep` or the wrapper of `vera` into `PATH`, see [Search](search.md#search-by-meaning).
@@ -115,14 +117,12 @@ Proof: a clean container without these programs. Pi starts at once, the programs
 - We update the matrix in `benchmarks/tool-capabilities` and run `pnpm check:capabilities`.
 - We measure the size of the first request. It must not grow without a reason.
 - If models need a guide for a new form, the form is wrong and we change it.
+- Everything that works on this machine also works on a machine over SSH, see [Terminals](terminals.md#the-same-work-on-another-machine).
 
 ## Decisions that remain
 
-| Question                       | Proposal                                                                                                                                                  | Step |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| `diff`, `undo`, `index_change` | Remove. 2 calls of `diff` and none of the others in 7 days. `git` does most of this work                                                                  | 5    |
-| `debug`                        | Remove. 8 calls in 7 days. Console debuggers work in a terminal, also on Windows, see [Terminals](terminals.md#evidence). We lose the sessions of VS Code | 5    |
-| How other extensions connect   | A command, an address or own tools, see [Integrations](integrations.md)                                                                                   | 3, 4 |
-| Source of the programs         | One file for each program where a trusted build exists, otherwise conda-forge                                                                             | 6    |
-| Python with Pillow             | An own environment in our folder. The Python of the person does not change                                                                                | 6    |
-| Programs on a machine over SSH | We install nothing there. The error of the shell is enough                                                                                                | 6    |
+| Question                     | Proposal                                                                      | Step |
+| ---------------------------- | ----------------------------------------------------------------------------- | ---- |
+| How other extensions connect | A command, an address or own tools, see [Integrations](integrations.md)       | 3, 4 |
+| Source of the programs       | One file for each program where a trusted build exists, otherwise conda-forge | 6    |
+| Python with Pillow           | An own environment in our folder. The Python of the person does not change    | 6    |

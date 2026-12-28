@@ -50,6 +50,8 @@ An extension cannot add a view, a parameter or a selection to `read` and `edit`.
 | Unity                                              | Own tools | `unity_read`, `unity_search` and `unity_call`, on its own small code                                                       |
 | Statistics of skills                               | Neither   | It needs the event "this file was read". The event stays                                                                   |
 
+**Decided** on 2026-12-28: the commands for Linear and GitHub do not ask the user before a dangerous action.
+
 ## Help in place of guides
 
 **Decided** on 2026-12-28: no guide comes by itself. An agent can still read a guide by its address. In place of the guides:

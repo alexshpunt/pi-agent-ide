@@ -67,6 +67,28 @@ We keep our own way because agents use it, and because it does more than `ssh` i
 
 A setting of `ssh` that keeps the connection open also removes the difference in time, but the user must set it, and we did not test it.
 
+### The same work on another machine
+
+**Decided** on 2026-12-28: what works over SSH today keeps working. This is a requirement for each step of the plan.
+
+| Work                                                         | On another machine                                         |
+| ------------------------------------------------------------ | ---------------------------------------------------------- |
+| Read, create and change a file                               | `read` and `edit` with `ssh://...`                         |
+| Commands, search, Git, delete and move                       | `bash` or `powershell` with `cwd: "ssh://..."`             |
+| Terminals and debuggers                                      | `tmux`, as for a local terminal                            |
+| Definitions, references, renames, and problems after an edit | `lsp` and `edit`. The language server runs on that machine |
+| Copy a file between two machines                             | `scp` in `bash`. For text also `read` and `edit`           |
+
+The programs must exist on that machine, as today. Python 3 is necessary for the connection, and `rg`, `ast-grep` and the language servers for their work. Pi Agent IDE has never installed them there and does not start to do so. `/agent-ide-doctor ssh://...` shows what is missing and stays.
+
+Check on 2026-12-28:
+
+- All six machines in the SSH settings of the user have `rg`, `ast-grep`, `jq`, Git and Node. Only one of them has `pdftotext`.
+- claude-haiku-5-5 created, changed and read a file with `edit` and `read` on Linux and on Windows, and found its text with `rg` there. It did this with one script for each machine. The branch still has the old form of `read` and `bash`.
+- On one Windows machine, `edit` wrote into a folder for administrators, but PowerShell in our terminal could not delete the file. The two have different rights. We find the cause in step 1.
+
+Not checked: `lsp` and `scp` from the new form, and `tmux`, which does not exist yet.
+
 ## Form of tmux
 
 - `tmux(command: string): Promise<string>`. The command is one string, as in `bash`.

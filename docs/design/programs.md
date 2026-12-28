@@ -47,4 +47,4 @@ We do not put `ffmpeg` into the npm package. The npm packages with `ffmpeg` are 
 
 - The source for each system: conda-forge gives all programs in one way, and builds in one file are smaller. Each download needs a fixed version and a checksum.
 - How the agent gets Python with Pillow without a change to the Python of the person.
-- A machine over SSH.
+- **Decided** on 2026-12-28: we install nothing on a machine over SSH, as today. See [Terminals](terminals.md#the-same-work-on-another-machine).
