@@ -19,10 +19,7 @@ import {
 import { connectAgentDocumentation } from "#src/api/documentation.ts";
 import { createIdeSettingsDocumentation } from "#src/composite/settings-documentation.ts";
 import { createIdeToolAvailability } from "#src/composite/tool-availability.ts";
-import {
-  buildIdeDiscoveryGuidance,
-  explainCodemodeDiscoveryError,
-} from "#src/composite/tool-discovery-guidance.ts";
+import { explainCodemodeDiscoveryError } from "#src/composite/tool-discovery-guidance.ts";
 import { registerReadFunction } from "#src/composite/read-function.ts";
 import { createIdeScriptCatalog } from "#src/composite/codemode-only.ts";
 import { createIdeCapabilities } from "#src/composite/capabilities.ts";
@@ -163,10 +160,6 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
       }
     }
     options.sections.ide_tools = describeIdeTools();
-    options.sections.ide_discovery = buildIdeDiscoveryGuidance(
-      pi.getAllTools(),
-      pi.getActiveTools(),
-    );
   });
   const flags = createFeatureFlags(pi, {
     "pi-agent-ide-no-animations": config.noAnimations ?? false,

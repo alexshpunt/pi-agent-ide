@@ -37,8 +37,7 @@ export type StandaloneResourceTool =
   | "insert"
   | "delete"
   | "copy"
-  | "move"
-  | "diff";
+  | "move";
 export interface StandaloneResourceHostOptions {
   /** A stable identifier; tool names become <namespace>_<verb>. */
   readonly namespace: NonNullable<ToolDefinition["namespace"]>;

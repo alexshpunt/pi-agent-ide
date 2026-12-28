@@ -65,7 +65,6 @@ export const moduleLabels = {
   ],
   "ide.formatter": ["Code formatting", "Run configured formatters after edits."],
   "ide.lint": ["Lint checks", "Run configured linters and collect their findings."],
-  "ide.changes": ["Git changes", "Inspect and manage uncommitted changes and undo history."],
   "ide.lsp": [
     "Language servers",
     "Resolve symbols, rename references and collect language-server diagnostics.",

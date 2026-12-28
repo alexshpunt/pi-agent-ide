@@ -4,9 +4,7 @@ import { DoctorCore } from "./core.ts";
 import { runDoctor } from "./run.ts";
 import { formatterDoctorPlugin } from "#src/plugins/pi-agent-ide-formatter/src/doctor-plugin.ts";
 import { astDoctorPlugin } from "#src/plugins/pi-agent-ide-ast/src/doctor-plugin.ts";
-import { changesDoctorPlugin } from "#src/plugins/pi-agent-ide-changes/src/doctor-plugin.ts";
 import { webDoctorPlugin } from "#src/extensions/pi-agent-read/extensions/pi-agent-web/src/doctor-plugin.ts";
-import { textSearchDoctorPlugin } from "#src/extensions/pi-agent-search/plugins/pi-agent-search-text/src/doctor-plugin.ts";
 import type { DoctorWorkspace } from "#src/api/doctor.ts";
 import { vi } from "vitest";
 
@@ -123,37 +121,6 @@ test("Doctor parses the owned snapshot and checks structural search on its owner
   expect(readText).toHaveBeenCalledWith(`${project}/note.ts`, undefined);
   expect(run).toHaveBeenCalledWith(
     { command: ["ast-grep", "--version"], timeoutMs: 5_000 },
-    project,
-    undefined,
-  );
-});
-
-test("Doctor checks Git and text search on their project owner rather than the controller", async () => {
-  const workspace = workspaceFixture();
-  const exists = vi.spyOn(workspace, "exists").mockResolvedValue(true);
-  vi.spyOn(workspace, "executableAvailability").mockImplementation(async (configs) =>
-    configs.map(() => true),
-  );
-  const run = vi
-    .spyOn(workspace, "run")
-    .mockResolvedValue({ ok: true, exitCode: 0, stdout: "Owned native version 42\n", stderr: "" });
-  const core = new DoctorCore();
-  await core.registerPlugin(changesDoctorPlugin);
-  await core.registerPlugin(textSearchDoctorPlugin);
-  const result = await runDoctor(core.snapshot(), project, {}, undefined, workspace);
-  expect(exists).toHaveBeenCalledWith(`${project}/.git`, undefined);
-  for (const id of ["changes", "search-text"]) {
-    expect(result.sections.find((section) => section.pluginId === id)?.findings).toMatchObject([
-      { status: "pass", detail: "Owned native version 42" },
-    ]);
-  }
-  expect(run).toHaveBeenCalledWith(
-    { command: ["git", "--version"], timeoutMs: 5_000 },
-    project,
-    undefined,
-  );
-  expect(run).toHaveBeenCalledWith(
-    { command: ["rg", "--version"], timeoutMs: 5_000 },
     project,
     undefined,
   );

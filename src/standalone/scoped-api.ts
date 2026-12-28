@@ -26,7 +26,6 @@ const verbs: readonly StandaloneResourceTool[] = [
   "delete",
   "copy",
   "move",
-  "diff",
 ];
 const fields: Record<string, readonly string[]> = {
   read: ["path"],
@@ -37,9 +36,8 @@ const fields: Record<string, readonly string[]> = {
   delete: ["path"],
   copy: ["path", "target"],
   move: ["path", "target"],
-  diff: ["before", "after"],
 };
-const readonly = new Set(["read", "search", "diff"]);
+const readonly = new Set(["read", "search"]);
 const reservationChannel = "pi-agent-ide/standalone-reservation/v1";
 type Handler = (event: Record<string, unknown>, context: ExtensionContext) => unknown;
 type Subscribe = (event: string, handler: Handler) => () => void;
@@ -97,7 +95,7 @@ export function createResourceHostApi(pi: ExtensionAPI, options: StandaloneResou
       : undefined;
   const words = (value: string) =>
     value.replace(
-      /\b(?:read|search|select|write|replace|insert|delete|copy|move|diff)\b/gu,
+      /\b(?:read|search|select|write|replace|insert|delete|copy|move)\b/gu,
       (name, offset: number) => {
         const before = value.slice(0, offset);
         const after = value.slice(offset + name.length);

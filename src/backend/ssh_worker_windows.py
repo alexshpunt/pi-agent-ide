@@ -2,7 +2,7 @@
 
 Identity is the NTFS file index and volume serial. Writers are serialized with named mutexes,
 files are replaced with ReplaceFileW, and links and junctions are handled as links, never
-followed. Git queries and the guarded index write run the target's own Git.
+followed. Git queries run the target's own Git.
 """
 import base64
 from contextlib import ExitStack, contextmanager
@@ -43,91 +43,6 @@ def git_environment():
     environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     environment["GIT_OPTIONAL_LOCKS"] = "0"
     return environment
-
-
-def git_index_revision(index):
-    """Keep a missing index distinct from an existing empty index."""
-    try:
-        return fingerprint(index, b"", os.lstat(index))
-    except FileNotFoundError:
-        return None
-
-
-def check_git_worktree(cwd, repo_path, request):
-    if "expectedWorktreeHash" in request:
-        data, _revision = read_snapshot(os.path.join(cwd, repo_path))
-        if hashlib.sha256(data).hexdigest() != request["expectedWorktreeHash"]:
-            raise OperationError("GIT_WORKTREE_CHANGED")
-
-
-def write_git_index(request, cwd):
-    """Hold Git's index lock, validate its entry and HEAD, then publish a private index."""
-    global effect
-    repo_path = request["repositoryPath"]
-    if (not repo_path or repo_path.startswith("/") or ".." in repo_path.split("/") or
-            ":" in repo_path or "\\" in repo_path or request["mode"] not in ("100644", "100755")):
-        raise OperationError("INVALID_GIT_PATH")
-    index = git_command(cwd, ["rev-parse", "--git-path", "index"]).decode("utf8").strip()
-    index = os.path.abspath(os.path.join(cwd, index))
-    lock = index + ".lock"
-    fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_BINARY, 0o600)
-    directory = None
-    try:
-        if git_command(cwd, ["rev-parse", "HEAD"]).decode("ascii").strip() != request["expectedHead"]:
-            raise OperationError("GIT_HEAD_CHANGED")
-        entries = git_command(cwd, ["--literal-pathspecs", "ls-files", "--stage", "-z", "--", repo_path]).split(b"\0")
-        entries = [entry for entry in entries if entry]
-        if request.get("expectedIndexExists", True):
-            if len(entries) != 1:
-                raise OperationError("GIT_INDEX_CHANGED")
-            metadata, name = entries[0].split(b"\t", 1)
-            mode, blob, stage = metadata.decode("ascii").split(" ")
-            if name.decode("utf8") != repo_path or stage != "0" or mode != request["expectedIndexMode"]:
-                raise OperationError("GIT_INDEX_CHANGED")
-            if int(git_command(cwd, ["cat-file", "-s", blob])) > MAX_BYTES:
-                raise OperationError("CONTENT_LIMIT")
-            if hashlib.sha256(git_command(cwd, ["cat-file", "blob", blob])).hexdigest() != request["expectedIndexHash"]:
-                raise OperationError("GIT_INDEX_CHANGED")
-        elif entries:
-            raise OperationError("GIT_INDEX_CHANGED")
-        check_git_worktree(cwd, repo_path, request)
-        original_revision = git_index_revision(index)
-        directory = tempfile.mkdtemp(prefix=".pi-ide-git-", dir=os.path.dirname(index))
-        staged_index = os.path.join(directory, "index")
-        if original_revision is not None:
-            with open(index, "rb") as original, open(staged_index, "wb") as staged:
-                while True:
-                    chunk = original.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    staged.write(chunk)
-        content = os.path.join(directory, "content")
-        data = base64.b64decode(request["bytes"], validate=True)
-        if len(data) > MAX_BYTES:
-            raise OperationError("CONTENT_LIMIT")
-        with open(content, "wb") as staged:
-            staged.write(data)
-        # `--path` applies the repository's line-ending conversion to the staged text.
-        next_blob = git_command(cwd, ["hash-object", "-w", "--path=" + repo_path, content]).decode("ascii").strip()
-        environment = {**os.environ, "GIT_INDEX_FILE": staged_index}
-        git_command(cwd, ["update-index", "--add", "--cacheinfo", request["mode"], next_blob, repo_path], environment)
-        if (git_command(cwd, ["rev-parse", "HEAD"]).decode("ascii").strip() != request["expectedHead"] or
-                git_index_revision(index) != original_revision):
-            raise OperationError("GIT_INDEX_CHANGED")
-        check_git_worktree(cwd, repo_path, request)
-        with open(staged_index, "r+b") as staged:
-            os.fsync(staged.fileno())
-        effect = "unknown"
-        os.replace(staged_index, index)
-        effect = "applied"
-        return None
-    finally:
-        os.close(fd)
-        os.unlink(lock)
-        if directory is not None:
-            for name in os.listdir(directory):
-                os.unlink(os.path.join(directory, name))
-            os.rmdir(directory)
 
 
 def regular(path, follow=True):
@@ -578,8 +493,6 @@ def operate(request):
     global effect
     operation = request["operation"]
     path = native(request["path"]) if isinstance(request.get("path"), str) else None
-    if operation == "gitIndex" and path is not None:
-        return write_git_index(request, path)
     if operation == "git-query" and path is not None:
         timeout = request.get("budgetMs", 30000) / 1000
         return git_command(path, request["args"], git_environment(), timeout).decode("utf8")

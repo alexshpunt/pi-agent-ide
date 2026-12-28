@@ -1,6 +1,3 @@
-import { Text } from "@earendil-works/pi-tui";
-import { MutationPanel } from "./src/mutation-panel.ts";
-import { resolveMutationResultResources } from "./src/mutation-result.ts";
 import { connectTextEditorPlugin } from "pi-agent-text-editor/api/connect-plugin";
 import {
   TEXT_EDITOR_API_VERSION,
@@ -10,8 +7,6 @@ import {
 
 import { createMutationAnimationPressure } from "./src/animation-pressure.ts";
 import { registerMutationRenderers } from "./src/renderer.ts";
-
-import type { FileMutationBatchResult } from "pi-agent-text-editor/api/mutation-result";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -40,29 +35,6 @@ export default async function registerTextEditorRenderer(
     apiVersion: TEXT_EDITOR_API_VERSION,
     id: "text-editor-renderer",
     setup(api) {
-      api.addToolRenderer({
-        tool: "diff",
-        renderResult(result, options, theme, context) {
-          const details = result.details as FileMutationBatchResult | undefined;
-          if (context.isError || details?.results === undefined)
-            return new Text(
-              result.content
-                .filter((block) => block.type === "text")
-                .map((block) => block.text)
-                .join("\n"),
-              0,
-              0,
-            );
-          const panel = new MutationPanel(theme);
-          panel.setBackground("toolSuccessBg");
-          const mode = options.expanded ? "full" : diffPresentation();
-          panel.setExpanded(mode === "full");
-          panel.setDiffsVisible(mode !== "disabled");
-          panel.setResourceLabelsVisible(true);
-          panel.setResultResources(resolveMutationResultResources(details, undefined));
-          return panel;
-        },
-      });
       registerMutationRenderers(
         api,
         animationPressure,

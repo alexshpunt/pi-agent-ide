@@ -257,25 +257,3 @@ test.skipIf(process.platform === "win32")(
     }
   },
 );
-
-test.skipIf(process.platform === "win32")(
-  "a Git index update stopped as its cleanup begins leaves no index lock",
-  async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "pi-ssh-worker-"));
-    try {
-      expect(spawnSync("git", ["init", "-q", directory]).status).toBe(0);
-      // A stale HEAD fails the update while it holds Git's index lock.
-      const reply = stopDuringCleanup("index.lock", {
-        operation: "gitIndex",
-        path: directory,
-        repositoryPath: "file.txt",
-        mode: "100644",
-        expectedHead: "stale",
-      });
-      expect(reply).toMatchObject({ ok: false, code: "CANCELLED" });
-      expect(await readdir(path.join(directory, ".git"))).not.toContain("index.lock");
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  },
-);

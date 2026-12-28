@@ -445,13 +445,6 @@
       "defaultEnabled": true
     },
     {
-      "id": "ide.changes",
-      "name": "Git changes",
-      "description": "Inspect and manage uncommitted changes and undo history.",
-      "dependencies": ["ide.core", "read.core", "editor.core"],
-      "defaultEnabled": true
-    },
-    {
       "id": "ide.lsp",
       "name": "Language servers",
       "description": "Resolve symbols, rename references and collect language-server diagnostics.",
@@ -514,7 +507,6 @@
         "read.web.text",
         "ide.formatter",
         "ide.lint",
-        "ide.changes",
         "ide.lsp",
         "ide.processes",
         "ide.terminal",

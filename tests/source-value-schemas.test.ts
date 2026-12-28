@@ -10,8 +10,6 @@ import { deleteSchema } from "#src/extensions/pi-agent-text-editor/src/tools/too
 import { writeSchema } from "#src/extensions/pi-agent-text-editor/src/tools/tool-text-write.ts";
 import { copySchema } from "#src/extensions/pi-agent-text-editor/src/tools/tool-text-copy.ts";
 import { moveSchema } from "#src/extensions/pi-agent-text-editor/src/tools/tool-text-move.ts";
-import { undoSchema } from "#src/plugins/pi-agent-ide-changes/src/tool-text-undo.ts";
-import { diffParameters } from "#src/extensions/pi-agent-text-editor/src/core/diff-tool.ts";
 
 const id = "RESULT#00000000-0000-4000-8000-000000000000";
 /** A Codemode value: its id selects text, its other fields are data for the script. */
@@ -28,8 +26,6 @@ const tools: readonly (readonly [string, TSchema, readonly string[], boolean])[]
   ["write", writeSchema, ["path"], true],
   ["copy", copySchema, ["path", "target"], true],
   ["move", moveSchema, ["path", "target"], true],
-  ["undo", undoSchema, ["file"], true],
-  ["diff", diffParameters, ["before", "after"], false],
 ];
 
 /** Pi's own argument validation, which runs before any IDE hook sees the call. */
@@ -47,7 +43,6 @@ const required: Record<string, JsonObject> = {
   replace: { text: "a" },
   insert: { text: "a" },
   write: { content: "a" },
-  undo: { change: "last" },
 };
 
 describe("source parameters accept a Codemode value with an id", () => {

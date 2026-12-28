@@ -35,7 +35,6 @@ const builtinRows: Readonly<Record<string, string>> = {
   "ide.ast": "M06 M08 M14",
   "ide.formatter": "M17 M24",
   "ide.lint": "M16 M17 M24",
-  "ide.changes": "M12 M13",
   "ide.lsp": "M15 M16 M24",
   "ide.processes": "M19 M20 M21 M25",
   "ide.terminal": "M19 M20 M25",
@@ -45,17 +44,10 @@ const editor = "src/extensions/pi-agent-text-editor/src/core";
 const tools: readonly (readonly [string, string, string])[] = [
   ["read", "M02 M03 M04 M05 M06 M18 M25", "src/extensions/pi-agent-read/src/core/extension.ts"],
   ["search", "M07 M08 M14 M15 M19 M20 M23", "src/extensions/pi-agent-search/src/core/extension.ts"],
-  ["diff", "M06", `${editor}/diff-tool.ts`],
   [
     "write / replace / insert / delete / copy / move",
     "M06 M08 M09 M10 M18",
     `${editor}/extension.ts`,
-  ],
-  ["undo", "M12 M13", "src/plugins/pi-agent-ide-changes/src/tool-text-undo.ts"],
-  [
-    "stage / unstage (deferred)",
-    "M13",
-    "src/plugins/pi-agent-ide-changes/src/tool-index-change.ts",
   ],
   [
     "bash (Linux) / powershell (Windows)",

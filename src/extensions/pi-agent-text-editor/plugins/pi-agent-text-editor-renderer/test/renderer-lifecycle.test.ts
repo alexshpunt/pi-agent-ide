@@ -615,18 +615,6 @@ describe("mutation renderer lifecycle", () => {
       code: "POST_WRITE_FAILED",
       expected: "Saved · post-write step failed",
     },
-    {
-      kind: "direct-mutation",
-      effect: "applied",
-      code: "APPLY_UNDO_CLEANUP_FAILED",
-      expected: "✓ Applied · journal cleanup failed",
-    },
-    {
-      kind: "direct-mutation",
-      effect: "not-applied",
-      code: "APPLY_UNDO_OWNER_CHANGED",
-      expected: "✗ Not applied · resource owner changed",
-    },
   ])(
     "file and direct failures show $effect and a safe cause",
     ({ kind, effect, code, expected }) => {

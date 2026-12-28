@@ -236,7 +236,7 @@ test.each([undefined, { name: "external_fixture", description: "Fixture namespac
   },
 );
 
-test.each(["ast_search", "diff", "undo"])(
+test.each(["ast_search"])(
   "optional IDE tool %s stays deferred through exclusion and restoration",
   (name) => {
     let selection: string[] = [];

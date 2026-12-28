@@ -37,18 +37,7 @@ import { envelopePattern, resultReference } from "./script-values/result-referen
 
 /** Longest source label in the Codemode failure block. */
 const maxLabelLength = 200;
-const editors = new Set([
-  "write",
-  "replace",
-  "insert",
-  "delete",
-  "copy",
-  "move",
-  "undo",
-  "edit",
-  "stage",
-  "unstage",
-]);
+const editors = new Set(["write", "replace", "insert", "delete", "copy", "move", "edit"]);
 
 const sourceFields: Record<string, readonly string[]> = {
   read: ["path"],
@@ -62,8 +51,6 @@ const sourceFields: Record<string, readonly string[]> = {
   write: ["path"],
   copy: ["path", "target"],
   move: ["path", "target"],
-  undo: ["file"],
-  diff: ["before", "after"],
 };
 
 /** What a failed call of a tool without source fields names in the Codemode failure block. */
@@ -71,8 +58,6 @@ const labelFields: Record<string, readonly string[]> = {
   bash: ["command"],
   powershell: ["command"],
   tmux: ["command"],
-  stage: ["file"],
-  unstage: ["file"],
 };
 
 /** The sources a call names, as its title shows them; enveloped results become `RESULT#<uuid>`. */
@@ -342,15 +327,7 @@ export function createIdeTextResults(
       for (const field of sourceFields[event.toolName] ?? []) {
         const value = input[field];
         if (value === undefined) continue;
-        if (
-          event.toolName === "diff" &&
-          resultValueId(value) === undefined &&
-          value !== null &&
-          typeof value === "object" &&
-          "path" in value
-        ) {
-          input[field] = { ...value, path: store.source(value.path, context.cwd, true) };
-        } else if (event.toolName === "read") {
+        if (event.toolName === "read") {
           // A source whose result selects several ranges reads as one selection; an array path
           // reads each of its sources on its own.
           const readSource = (item: unknown) => {

@@ -1105,12 +1105,6 @@ function wholeFileFailureCause(code: string): string {
     case "POST_WRITE_FAILED": {
       return "post-write processing failed";
     }
-    case "APPLY_UNDO_OWNER_CHANGED": {
-      return "resource owner changed";
-    }
-    case "APPLY_UNDO_CLEANUP_FAILED": {
-      return "journal cleanup failed";
-    }
     case "UNSUPPORTED_SOURCE": {
       return "no file provider for this resource";
     }

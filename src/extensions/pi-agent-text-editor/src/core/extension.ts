@@ -41,7 +41,6 @@ import { createReadFragmentResolver } from "#src/core/read-fragment-resolver.ts"
 import { createTextTool } from "#src/core/text-mutation.ts";
 import { declareScriptFunction } from "#src/api/codemode-script.ts";
 import { EDITING_GUIDELINES } from "#src/core/editing-guidelines.ts";
-import { registerDiff } from "#src/core/diff-tool.ts";
 import { withEditFunction } from "#src/edit/edit-script.ts";
 import { createEditTool, editMutationTool, planScriptEdit } from "#src/edit/edit-tool.ts";
 import { ToolCallInterceptionRenderStore } from "pi-agent-tool-call-interception";
@@ -215,7 +214,6 @@ export default async function registerTextEditorCore(
   });
 
   await core.waitForPendingPlugins();
-  registerDiff(pi, core, () => readApi);
   return core;
 }
 

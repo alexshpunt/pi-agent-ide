@@ -24,7 +24,6 @@ const toolBudgets = new Map<string, number>([
   ["delete", EDIT_EXECUTION_TIMEOUT_MS],
   ["copy", EDIT_EXECUTION_TIMEOUT_MS],
   ["move", EDIT_EXECUTION_TIMEOUT_MS],
-  ["undo", EDIT_EXECUTION_TIMEOUT_MS],
   ["edit", EDIT_EXECUTION_TIMEOUT_MS],
 ]);
 

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { ResourceError } from "pi-agent-resource";
 import type { FileObjectSnapshot } from "pi-agent-text-editor/api/plugin-protocol";
 import { Type, type Static, type TSchema } from "typebox";
@@ -14,14 +13,7 @@ import { describeSshConnectionLoss, type SshConnectionLoss } from "./ssh-connect
 import { readSshFileStream } from "./ssh-file-stream.ts";
 import { WindowsDeleteWorker } from "./ssh-windows-delete.ts";
 import { SshFileWorkerPool } from "./ssh-file-worker.ts";
-import {
-  neutralDirectory,
-  remotePython,
-  sshWorkerBundle,
-  targetOs,
-  validateSshTarget,
-  type SshCommand,
-} from "./ssh-transport.ts";
+import { neutralDirectory, targetOs, validateSshTarget, type SshCommand } from "./ssh-transport.ts";
 
 /** One explicitly configured host alias. Authentication stays in the user's OpenSSH environment. */
 export interface SshTarget {
@@ -33,18 +25,6 @@ export interface SshTarget {
   readonly os?: SshTargetOs;
 }
 
-/** The expected Git entry and HEAD used to guard one index publication. */
-export interface SshGitIndexWrite {
-  readonly repositoryPath: string;
-  readonly mode: string;
-  readonly text: string;
-  readonly expectedHead: string;
-  readonly expectedIndexText: string;
-  readonly expectedIndexMode: string;
-  /** False expects no stage-zero entry, not an empty blob. */
-  readonly expectedIndexExists?: boolean;
-  readonly expectedWorktreeText?: string;
-}
 /** Cancellation and total transport deadline for one operation. */
 export interface BackendOperationContext {
   readonly signal?: AbortSignal;
@@ -675,39 +655,6 @@ export class SshBackend {
     this.checked(Type.Null(), data, filePath, true);
   }
 
-  /** Publish a private index under Git’s index lock after entry and HEAD checks.
-   * Uncooperative external writers can still race the final check; lost replies remain unknown.
-   */
-  async writeGitIndex(
-    cwd: string,
-    update: SshGitIndexWrite,
-    context: BackendOperationContext = {},
-  ): Promise<void> {
-    const bytes = Buffer.from(update.text, "utf8");
-    if (bytes.length > 32 * 1024 * 1024)
-      throw new SshBackendError(
-        "CONTENT_LIMIT",
-        remoteLocation(this.target.id, cwd).source,
-        "not-applied",
-      );
-    const { text: _text, expectedIndexText, expectedWorktreeText, ...state } = update;
-    const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
-    const data = await this.request(
-      {
-        operation: "gitIndex",
-        path: cwd,
-        ...state,
-        bytes: bytes.toString("base64"),
-        expectedIndexHash: digest(expectedIndexText),
-        ...(expectedWorktreeText !== undefined && {
-          expectedWorktreeHash: digest(expectedWorktreeText),
-        }),
-      },
-      true,
-      context,
-    );
-    this.checked(Type.Null(), data, cwd, true);
-  }
   /** Execute exact argv in remote cwd and await owned native cleanup before returning.
    * Nonzero program exits are results; interrupted commands may already have changed files.
    */
@@ -816,48 +763,12 @@ export class SshBackend {
     context.signal?.throwIfAborted();
     const output = this.#deleteWorker
       ? await this.#deleteWorker.request(input, source, mutation, deadline)
-      : input.operation === "gitIndex"
-        ? await this.requestOnce(input, source, filePath, mutation, context, deadline)
-        : await this.#fileWorkers.request(input, source, mutation, context, deadline, (reply) => {
-            parseReply(reply, source, mutation);
-          });
+      : await this.#fileWorkers.request(input, source, mutation, context, deadline, (reply) => {
+          parseReply(reply, source, mutation);
+        });
     const parsed = parseReply(output, source, mutation);
     if (!parsed.ok) throw new SshBackendError(parsed.code, source, parsed.effect);
     return parsed.data;
-  }
-  private async requestOnce(
-    input: Readonly<Record<string, unknown>>,
-    source: string,
-    filePath: string,
-    mutation: boolean,
-    context: BackendOperationContext,
-    deadline: number,
-  ): Promise<string> {
-    const program = await sshWorkerBundle(targetOs(this.target), "file");
-    // Filesystem operands are absolute. A neutral existing cwd must not turn the workspace
-    // into a sandbox or prevent creation beneath a missing parent.
-    const neutral = neutralDirectory(this.target);
-    const result = await runOwnedSshCommand(
-      { ...this.target, workspace: input.operation === "gitIndex" ? filePath : neutral },
-      remotePython(program),
-      [],
-      source,
-      {
-        signal: context.signal,
-        timeoutMs: deadline,
-        maxBytes: 48 * 1024 * 1024,
-        limitCode: "CONTENT_LIMIT",
-        effect: mutation ? "unknown" : "not-applied",
-        input: Buffer.from(JSON.stringify(input)),
-      },
-    );
-    if (result.exitCode !== 0)
-      throw new SshBackendError(
-        "REMOTE_OPERATION_FAILED",
-        source,
-        mutation ? "unknown" : "not-applied",
-      );
-    return result.stdout.toString("utf8");
   }
 }
 

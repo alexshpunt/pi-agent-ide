@@ -11,8 +11,8 @@ const input = (shown: string, details: unknown = {}) => ({
 
 describe("scriptValueOf", () => {
   test("an IDE tool without its own value resolves to its readable string", () => {
-    expect(scriptValueOf("stage").project(input("staged"))).toBe("staged");
-    expect(nullableValueSchema(scriptValueOf("stage"))).toEqual({
+    expect(scriptValueOf("fixture").project(input("staged"))).toBe("staged");
+    expect(nullableValueSchema(scriptValueOf("fixture"))).toEqual({
       anyOf: [{ type: "string" }, { type: "null" }],
     });
   });
@@ -38,7 +38,7 @@ describe("scriptValueOf", () => {
     details: {},
   });
 
-  test.each(["replace", "insert", "write", "copy", "move", "undo"])(
+  test.each(["replace", "insert", "write", "copy", "move"])(
     "%s resolves to the id of its result when it selects the new text",
     (tool) => {
       const target = "RESULT#1f2e3d4c-0000-4000-8000-000000000000";

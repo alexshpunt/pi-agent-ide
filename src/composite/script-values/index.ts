@@ -1,7 +1,6 @@
 import { astSearchValue } from "./ast-search.ts";
 import { copyValue } from "./copy.ts";
 import { deleteValue } from "./delete.ts";
-import { diffValue } from "./diff.ts";
 import { fileSearchValue } from "./file-search.ts";
 import { insertValue } from "./insert.ts";
 import { moveValue } from "./move.ts";
@@ -12,7 +11,6 @@ import { searchValue } from "./search.ts";
 import { semanticSearchValue } from "./semantic-search.ts";
 import { textValue } from "./text.ts";
 import type { ScriptValue } from "./types.ts";
-import { undoValue } from "./undo.ts";
 import { writeValue } from "./write.ts";
 
 export type { ScriptValue, ScriptValueInput } from "./types.ts";
@@ -32,8 +30,6 @@ const values: Readonly<Record<string, ScriptValue>> = {
   write: writeValue,
   copy: copyValue,
   move: moveValue,
-  undo: undoValue,
-  diff: diffValue,
   edit: editValue,
   lsp: lspValue,
   bash: shellValue,

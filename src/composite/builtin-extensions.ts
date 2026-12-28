@@ -118,11 +118,6 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
   ]),
   builtin("ide.formatter", () => import("#src/backend/formatter-registration.ts"), ["ide.core"]),
   builtin("ide.lint", () => import("#src/backend/lint-registration.ts"), ["ide.core"]),
-  builtin("ide.changes", () => import("#src/backend/git-registration.ts"), [
-    "ide.core",
-    "read.core",
-    "editor.core",
-  ]),
   builtin("ide.lsp", () => import("#src/backend/lsp-registration.ts"), [
     "ide.core",
     "read.core",

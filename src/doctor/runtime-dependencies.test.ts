@@ -8,7 +8,6 @@ import { textSearchDoctorPlugin } from "#src/extensions/pi-agent-search/plugins/
 import { astDoctorPlugin } from "#src/plugins/pi-agent-ide-ast/src/doctor-plugin.ts";
 
 import { webDoctorPlugin } from "#src/extensions/pi-agent-read/extensions/pi-agent-web/src/doctor-plugin.ts";
-import { changesDoctorPlugin } from "#src/plugins/pi-agent-ide-changes/src/doctor-plugin.ts";
 import { DoctorCore, runContributedChecks, runContributedSetupChecks } from "./core.ts";
 import { buildDoctorAgentPrompt, doctorNeedsWork, runDoctor } from "./run.ts";
 
@@ -19,7 +18,6 @@ test("reports unavailable runtime executables with their feature severity", asyn
     const core = new DoctorCore();
     await core.registerPlugin(textSearchDoctorPlugin);
     await core.registerPlugin(astDoctorPlugin);
-    await core.registerPlugin(changesDoctorPlugin);
 
     await core.registerPlugin(webDoctorPlugin);
     const context = {
