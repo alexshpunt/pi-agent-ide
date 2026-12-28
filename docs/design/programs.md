@@ -53,7 +53,7 @@ Download when the machine has none of the programs:
 | macOS x64   | 106 MB   |
 | Windows x64 | 190 MB   |
 
-On Linux x64 the programs then use 930 MB on the disk. In one run on a Linux machine, `jq` was ready immediately, `ffmpeg` after 9 seconds, the PDF commands after 12 seconds and Python after 17 seconds.
+On Linux x64 the programs then use 930 MB on the disk. In one run on a Linux machine, all programs were ready after 17 seconds, and in another run after 78 seconds. On Windows it was 50 seconds.
 
 We compared three sources of `ffmpeg` for Linux with 23 ordinary commands:
 
@@ -64,6 +64,12 @@ We compared three sources of `ffmpeg` for Linux with 23 ordinary commands:
 | Shaka Project, one file   | 13               | PNG pictures                                 |
 
 We do not put `ffmpeg` into the npm package. Its license is GPL, and ours is MIT.
+
+## Checked
+
+- Linux x64: the packed release on a machine without the programs. Three models solved 9 of 9 tasks with a PDF, a picture and a browser.
+- Windows x64: all programs install and run. `ffmpeg` does not open `https` addresses there, because it does not know the certificates of Windows. The variable `SSL_CERT_FILE` would repair it, but it would also replace the certificates of other programs. The agent can download the file first.
+- macOS and Linux arm64: not checked.
 
 ## Not built
 
