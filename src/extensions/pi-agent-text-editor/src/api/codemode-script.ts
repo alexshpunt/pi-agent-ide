@@ -15,19 +15,19 @@ export interface ScriptChange {
 }
 
 /**
- * Changes a Codemode script before it runs. `prepare` gets the calls of the script and returns
+ * Changes a Codemode script before it runs. `prepare` gets the syntax nodes of the script and returns
  * code to run first, or undefined to leave the script as it is. That code goes in front of the
  * first line, to keep the line numbers of script errors.
  */
 export function prepareScript(
   script: string,
   prepare: (
-    calls: readonly CallExpression[],
+    nodes: readonly AnyNode[],
   ) => { readonly setup: string; readonly changes: readonly ScriptChange[] } | undefined,
 ): string {
   const options = OPTIONS_LINE.exec(script)?.[0] ?? "";
   const body = script.slice(options.length);
-  const prepared = prepare(callsOf(body));
+  const prepared = prepare(nodesOf(body));
   if (prepared === undefined) return script;
   let result = body;
   for (const { from, to, text } of prepared.changes.toSorted((a, b) => b.from - a.from))
@@ -47,24 +47,24 @@ export function isGlobalCall({ callee }: CallExpression, name: string): boolean 
 export function isToolCallAsFunction(call: CallExpression, name: string): boolean {
   const { arguments: arguments_ } = call;
   return (
-    isToolCall(call, name) &&
+    isToolReference(call.callee, name) &&
     arguments_.length > 0 &&
     (arguments_.length > 1 || arguments_[0]?.type !== "ObjectExpression")
   );
 }
 
-function isToolCall({ callee }: CallExpression, name: string): boolean {
-  return (
-    callee.type === "MemberExpression" &&
-    callee.object.type === "Identifier" &&
-    callee.object.name === "tools" &&
-    callee.property.type === "Identifier" &&
-    callee.property.name === name
-  );
+/** `tools.name` or `tools["name"]`. */
+function isToolReference(node: AnyNode, name: string): boolean {
+  if (node.type !== "MemberExpression") return false;
+  const { object, property, computed } = node;
+  if (object.type !== "Identifier" || object.name !== "tools") return false;
+  return computed
+    ? property.type === "Literal" && property.value === name
+    : property.type === "Identifier" && property.name === name;
 }
 
-/** All calls of a script. A script that does not parse has none: running it reports the error. */
-function callsOf(body: string): CallExpression[] {
+/** All nodes of a script. A script that does not parse has none: running it reports the error. */
+function nodesOf(body: string): AnyNode[] {
   let program: AnyNode;
   try {
     program = parse(body, {
@@ -75,18 +75,18 @@ function callsOf(body: string): CallExpression[] {
   } catch {
     return [];
   }
-  const calls: CallExpression[] = [];
+  const nodes: AnyNode[] = [];
   const visit = (value: unknown): void => {
     if (Array.isArray(value)) {
       value.forEach(visit);
       return;
     }
     if (value === null || typeof value !== "object" || value instanceof RegExp) return;
-    if ("type" in value && value.type === "CallExpression") calls.push(value as CallExpression);
+    if ("type" in value) nodes.push(value as AnyNode);
     Object.values(value).forEach(visit);
   };
   visit(program);
-  return calls;
+  return nodes;
 }
 
 /** The part of the extension API that declares a script function. */
@@ -122,16 +122,20 @@ export function registerScriptFunction(pi: ScriptHost, name: string, inputSource
   pi.on("tool_call", (event) => {
     if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
     if (!pi.getAllTools().some((tool) => tool.name === name && tool.exposure !== "hidden")) return;
-    event.input.code = prepareScript(event.input.code, (calls) => {
-      const toolCalls = calls.filter((call) => isToolCall(call, name));
-      if (toolCalls.length === 0 && !calls.some((call) => isGlobalCall(call, name)))
+    event.input.code = prepareScript(event.input.code, (nodes) => {
+      const references = nodes.filter((node) => isToolReference(node, name));
+      // Without a call, as in `commands.map(bash)`, the name is a reference too.
+      if (
+        references.length === 0 &&
+        !nodes.some((node) => node.type === "Identifier" && node.name === name)
+      )
         return undefined;
       return {
         setup,
-        // A script can have its own function with this name around the call.
-        changes: toolCalls.map(({ callee }) => ({
-          from: callee.start,
-          to: callee.end,
+        // A script can have its own function with this name around the reference.
+        changes: references.map(({ start, end }) => ({
+          from: start,
+          to: end,
           text: `globalThis.${name}`,
         })),
       };

@@ -26,7 +26,7 @@ import {
 
 /**
  * The terminal bridge against real remote shells: Bash over SSH to a Linux sshd, and Windows
- * PowerShell over SSH (the profile that `remote_powershell` uses) to a Windows host. The bridge
+ * PowerShell over SSH (the profile that `powershell` uses) to a Windows host. The bridge
  * runs against a real session manager and a real socket; the remote side is a real sshd and a real
  * PTY. The output is synthetic text uploaded to the target and printed there.
  *

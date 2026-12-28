@@ -15,11 +15,12 @@ const HELPER = "__edit";
  * cannot leave the sandbox, so `edit` itself runs there.
  */
 export function withEditFunction(script: string): string {
-  return prepareScript(script, (calls) =>
-    calls.some((call) => isGlobalCall(call, "edit") || isToolCallAsFunction(call, "edit"))
+  return prepareScript(script, (nodes) => {
+    const calls = nodes.filter((node) => node.type === "CallExpression");
+    return calls.some((call) => isGlobalCall(call, "edit") || isToolCallAsFunction(call, "edit"))
       ? { setup: sandboxSetup(), changes: calls.flatMap(prepareCall) }
-      : undefined,
-  );
+      : undefined;
+  });
 }
 
 function sandboxSetup(): string {

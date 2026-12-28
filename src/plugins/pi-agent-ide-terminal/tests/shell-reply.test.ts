@@ -39,9 +39,9 @@ test("a shell that cannot start gives its error and no exit code", async () => {
     },
   });
 
-  expect(await shellReply(manager.snapshot(session))).toEqual({
-    failed: expect.stringContaining("Shell configuration unavailable"),
-  });
+  const reply = await shellReply(manager.snapshot(session));
+  expect(reply).not.toHaveProperty("result");
+  expect(reply).toHaveProperty("failed", "Shell configuration unavailable");
 });
 
 test.runIf(process.platform !== "win32").each([
@@ -57,9 +57,9 @@ test.runIf(process.platform !== "win32").each([
 test.runIf(process.platform !== "win32")(
   "output over the limit is a failure and never a part of the text",
   async () => {
-    expect(await replyOf(`${print("x", LIMIT + 1)}; exit 3`)).toEqual({
-      failed: expect.stringMatching(/\b3\b[^]*\/\S+\.log/u),
-    });
+    const reply = await replyOf(`${print("x", LIMIT + 1)}; exit 3`);
+    expect(reply).not.toHaveProperty("result");
+    expect("failed" in reply && reply.failed).toMatch(/\b3\b[^]*\/\S+\.log/u);
   },
 );
 
@@ -85,13 +85,9 @@ test.runIf(process.platform !== "win32")(
     await manager.sendKeys(session.source, "Enter");
     await manager.wait(session.source);
 
-    expect(await shellReply(manager.snapshot(session))).toEqual({
-      result: {
-        output: expect.stringContaining("choice:y"),
-        exit_code: 0,
-        session: session.source,
-      },
-    });
+    const reply = await shellReply(manager.snapshot(session));
+    expect(reply).toMatchObject({ result: { exit_code: 0, session: session.source } });
+    expect("result" in reply && reply.result.output).toContain("choice:y");
   },
 );
 

@@ -159,7 +159,7 @@ describe.each(selectedDirections())("SSH direction %s", (direction) => {
   });
 
   test("a terminal command that runs for a minute reports all its output and its exit code", async () => {
-    // The shell and PTY that remote_powershell and Bash over SSH use.
+    // The shell and PTY that `bash` and `powershell` use over SSH.
     const shell = remoteShellProfile(targetOs);
     const command =
       targetOs === "windows"

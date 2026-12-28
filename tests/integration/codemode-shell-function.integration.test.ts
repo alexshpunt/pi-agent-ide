@@ -57,10 +57,12 @@ const lines = await bash("printf 'src/a.ts\\\\nsrc/b.ts\\\\n'");
 const failed = await bash("printf bad; exit 7");
 const inFolder = await bash("pwd", { cwd: "/usr" });
 const asObject = await tools.bash({ command: "printf same" });
+const run = tools["bash"];
+const mapped = await Promise.all(["printf a", "printf b"].map(bash));
 const running = await bash("read -r line", { timeoutSeconds: 0.1 });
 text("RESULT=" + JSON.stringify({
   files: lines.output.split("\\n"), ok: lines.exit_code, failed, folder: inFolder.output,
-  same: asObject.output, running, sessions: [lines, running].map(({ session }) => typeof session),
+  same: asObject.output, alias: (await run("printf c")).output, mapped: mapped.map(({ output }) => output), running, sessions: [lines, running].map(({ session }) => typeof session),
 }));`);
 
     expect(resultOf(output)).toMatchObject({
@@ -69,6 +71,8 @@ text("RESULT=" + JSON.stringify({
       failed: { output: "bad", exit_code: 7 },
       folder: "/usr\n",
       same: "same",
+      alias: "c",
+      mapped: ["a", "b"],
       running: { output: "" },
       sessions: ["string", "string"],
     });

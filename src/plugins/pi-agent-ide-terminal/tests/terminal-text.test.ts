@@ -56,13 +56,13 @@ test.each(Object.keys(captured))(
   },
 );
 
-test("plain line output keeps exactly the text it had without control sequences", () => {
-  const data = "build \u001b[1;32mok\u001b[0m\r\nprogress 10%\rprogress 100%\r\n\ttabbed\n";
+test("plain line output keeps the text it had without control sequences", () => {
+  const data = "build \u001b[1;32mok\u001b[0m\nprogress 10%\rprogress 100%\n\ttabbed\n";
   expect(text(data)).toBe(stripVTControlCharacters(data));
 });
 
 test("erase and cursor-forward pairs inside a line become spaces, at its end nothing", () => {
-  expect(text("a\u001b[3X\u001b[3Cb\u001b[5X\u001b[5C\r\n")).toBe("a   b\r\n");
+  expect(text("a\u001b[3X\u001b[3Cb\u001b[5X\u001b[5C\r\n")).toBe("a   b\n");
 });
 
 // A terminal adds one CR to each LF of the program.

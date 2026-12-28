@@ -22,7 +22,7 @@ afterAll(restore);
 const host = process.env.PI_IDE_SSH_LINUX_HOST;
 
 test.skipIf(process.platform !== "win32" || !host)(
-  "native Windows Pi works with a Linux SSH target: transfers with Windows paths and remote_bash only",
+  "native Windows Pi works with a Linux SSH target: transfers with Windows paths and bash on the target",
   async () => {
     if (!host) throw new Error("Set PI_IDE_SSH_LINUX_HOST to a trusted Linux SSH alias");
     const base = path.resolve(".tmp/ssh-windows-source-tests");
@@ -85,15 +85,15 @@ test.skipIf(process.platform !== "win32" || !host)(
         rawMode: false,
         isolateUserResources: true,
         extensions: [path.resolve("src/pi-agent-ide.ts")],
-        tools: ["read", "write", "copy", "move", "delete", "search", "powershell", "remote_bash"],
+        tools: ["read", "write", "copy", "move", "delete", "search", "powershell", "bash"],
         timeoutMs: 600_000,
         conversation: [
-          call("mkdir", "remote_bash", {
+          call("mkdir", "bash", {
             command: "uname -s && pwd",
             cwd: remoteRoot,
           }),
           call("upload", "copy", { path: upload, target: `${remoteRoot}/upload.bin` }),
-          call("remote-hash", "remote_bash", {
+          call("remote-hash", "bash", {
             command: "sha256sum upload.bin && stat -c %s upload.bin",
             cwd: remoteRoot,
           }),
@@ -117,12 +117,12 @@ test.skipIf(process.platform !== "win32" || !host)(
           call("search-remote", "search", { query: "needle-lpt1287", path: remoteRoot }),
           call("delete-remote", "delete", { path: `${remoteRoot}/moved.txt` }),
           call("list-after-delete", "read", { path: remoteRoot }),
-          call("windows-cwd", "remote_bash", {
+          call("windows-cwd", "bash", {
             command: "echo MUST-NOT-RUN",
             cwd: "ssh://win/C:/x",
           }),
-          call("local-cwd", "remote_bash", { command: "echo MUST-NOT-RUN", cwd }),
-          call("no-cwd", "remote_bash", { command: "echo MUST-NOT-RUN" }),
+          call("local-cwd", "bash", { command: "echo MUST-NOT-RUN", cwd }),
+          call("no-cwd", "bash", { command: "echo MUST-NOT-RUN" }),
           call("powershell-linux", "powershell", {
             command: "echo MUST-NOT-RUN",
             cwd: remoteRoot,
@@ -177,7 +177,7 @@ test.skipIf(process.platform !== "win32" || !host)(
         expect(getToolResultText(run, id)).not.toContain("MUST-NOT-RUN\n");
 
       const request = JSON.stringify(run.providerRequests[0]);
-      expect(request).toContain('"remote_bash"');
+      expect(request).toContain('"bash"');
       expect(request).toContain('"powershell"');
     } finally {
       await cleanup.execute("rm", ["-rf", "--", remoteDirectory], "/tmp").catch(() => undefined);
@@ -227,7 +227,7 @@ const windowsTarget = {
 };
 
 test.skipIf(process.platform !== "win32" || !host)(
-  "remote_bash stays exposed and scoped after a reload on native Windows",
+  "bash stays exposed and scoped after a reload on native Windows",
   async () => {
     await withWindowsWorkspace(
       [{ id: "linux", host, workspace: "/tmp" }, windowsTarget],
@@ -244,13 +244,13 @@ test.skipIf(process.platform !== "win32" || !host)(
             path.resolve("src/pi-agent-ide.ts"),
             path.resolve("tests/integration/support/tool-exposure-reload-extension.ts"),
           ],
-          tools: ["powershell", "remote_bash"],
+          tools: ["powershell", "bash"],
           timeoutMs: 120_000,
           conversation: [
-            call("before", "remote_bash", { command: "uname -s", cwd: "ssh://linux/tmp" }),
+            call("before", "bash", { command: "uname -s", cwd: "ssh://linux/tmp" }),
             assistantMessage([text("First turn done.")]),
-            call("after", "remote_bash", { command: "uname -s", cwd: "ssh://linux/tmp" }),
-            call("after-local", "remote_bash", { command: "echo MUST-NOT-RUN" }),
+            call("after", "bash", { command: "uname -s", cwd: "ssh://linux/tmp" }),
+            call("after-local", "bash", { command: "echo MUST-NOT-RUN" }),
             assistantMessage([text("Second turn done.")]),
           ],
         }).run("/reload-check");
@@ -260,7 +260,7 @@ test.skipIf(process.platform !== "win32" || !host)(
         const requests = run.providerRequests.map((request) => JSON.stringify(request));
         expect(requests.length).toBeGreaterThanOrEqual(5);
         for (const request of requests) {
-          expect(request).toContain('"remote_bash"');
+          expect(request).toContain('"bash"');
           expect(request).toContain('"powershell"');
         }
       },
@@ -270,7 +270,7 @@ test.skipIf(process.platform !== "win32" || !host)(
 );
 
 test.skipIf(process.platform !== "win32")(
-  "remote_bash is absent on native Windows without a Linux target",
+  "bash is absent on native Windows without a Linux target",
   async () => {
     await withWindowsWorkspace([windowsTarget], async (cwd) => {
       const run = await new PiIntegrationTest({
@@ -280,23 +280,23 @@ test.skipIf(process.platform !== "win32")(
         rawMode: false,
         isolateUserResources: true,
         extensions: [path.resolve("src/pi-agent-ide.ts")],
-        tools: ["powershell", "remote_bash"],
+        tools: ["powershell", "bash"],
         timeoutMs: 60_000,
         conversation: [
           assistantMessage([
             toolCall({
               id: "missing",
-              name: "remote_bash",
+              name: "bash",
               arguments: { command: "echo MUST-NOT-RUN", cwd: "ssh://win/C:/x" },
             }),
           ]),
           assistantMessage([text("Done.")]),
         ],
-      }).run("Try remote_bash without a Linux target.");
+      }).run("Try bash without a Linux target.");
       expect(getToolExecution(run, "missing").isError).toBe(true);
       const request = JSON.stringify(run.providerRequests[0]);
       expect(request).toContain('"powershell"');
-      expect(request).not.toContain('"remote_bash"');
+      expect(request).not.toContain('"bash"');
     });
   },
   120_000,
