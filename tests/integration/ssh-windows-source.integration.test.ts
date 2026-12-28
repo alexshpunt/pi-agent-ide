@@ -53,7 +53,6 @@ test.skipIf(process.platform !== "win32" || !host)(
       await writeFile(
         path.join(cwd, ".pi/pi-agent-ide/extensions.json"),
         JSON.stringify({
-          flags: { "pi-agent-ide-filesystem-yolo": true },
           noAnimations: true,
           noPostProcessing: true,
           disabled: [

@@ -7,7 +7,7 @@ export const moduleLabels = {
   "ide.tips": ["Getting started tips", "Show contextual guidance while setting up a project."],
   "ide.documentation": [
     "Progressive agent documentation",
-    "Expose packaged guides and attach them on first relevant tool use.",
+    "List packaged guides for the agent and serve them at docs: addresses.",
   ],
   "ide.doctor": ["Setup doctor", "Check external tools and help configure project support."],
   "ide.languages": ["Language setup", "Discover languages and their recommended toolchains."],

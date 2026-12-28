@@ -22,22 +22,23 @@ The internal packages are bundled inside the umbrella tarball and are not publis
 Pi Agent IDE
 ├── Resource and text libraries
 ├── read core
-│   └── Resource resolvers, presenters, and pipeline handlers
-├── search core
-│   └── text and structural resolvers
+│   └── Resource resolvers and content converters
 ├── text-editor core
-│   └── writable Resources, anchors, mutations, guards, and renderers
+│   └── writable Resources, guards, and renderers
+├── terminal sessions
 ├── IDE core
-│   └── AST, LSP, formatter, lint, and Git-aware plugins
+│   └── LSP, formatter and lint plugins
 └── startup-tip core
     └── passive, provider-owned TUI tips
 ```
 
 The cores do not import concrete plugins to discover behavior. Plugins connect through public protocols.
 
+The functions of the agent, such as `read` and `edit`, are ordinary Pi tools that only Codemode shows. A part of `edit` and `read` runs inside the sandbox of the script, because the functions of the script cannot leave it.
+
 ## Resources
 
-A Resource gives a source an identity and optional read or write operations. Files, URLs, temporary snapshots, and derived views can use the same basic contract.
+A Resource gives a source an identity and optional read or write operations. Files, URLs and texts of services use the same basic contract.
 
 Read and write capabilities are explicit. The read core and text-editor core own separate resolver registries. A source that is safe to display is therefore not automatically available to mutation tools.
 
@@ -45,15 +46,14 @@ Shared Resource contracts live under `packages/pi-agent-resource`.
 
 ## Plugin protocols
 
-The umbrella currently exposes five main extension protocols:
+The umbrella exposes these main extension protocols:
 
-| Protocol package        | Contributions                                                             |
-| ----------------------- | ------------------------------------------------------------------------- |
-| `pi-agent-read`         | Resource resolvers, read handlers, presenters, result renderers           |
-| `pi-agent-search`       | Search resolvers and search actions                                       |
-| `pi-agent-text-editor`  | Writable resolvers, anchors, mutations, guards, renderers, edit listeners |
-| `pi-agent-ide`          | Formatter, compiler, linter, and other toolchain implementations          |
-| `pi-agent-ide/api/tips` | Provider-owned passive startup tips                                       |
+| Protocol package        | Contributions                                                    |
+| ----------------------- | ---------------------------------------------------------------- |
+| `pi-agent-read`         | Resource resolvers, guards and observers of reads                |
+| `pi-agent-text-editor`  | Writable resolvers, guards, renderers, edit listeners            |
+| `pi-agent-ide`          | Formatter, compiler, linter, and other toolchain implementations |
+| `pi-agent-ide/api/tips` | Provider-owned passive startup tips                              |
 
 Each protocol contribution declares a protocol name, API version, and stable ID. Contributions are validated before they become active; protocols that need setup expose it through their own contract.
 
@@ -64,27 +64,11 @@ The core and plugin may load in either order. They exchange readiness and regist
 Doctor is an independent protocol, not a central list of tool knowledge. Each extension owns and registers its own checks and recipes:
 
 - the language plugin contributes language detection;
-- AST contributes structural-search setup and parser probes;
 - formatter, lint, and LSP contribute their own catalogs, lightweight effective-selection inspections, and full config checks;
-- local search and Git contribute lightweight dependency setup inspections and full runtime checks;
 - browser reads contribute an optional full runtime check, not a startup setup action;
 - external extensions can contribute through `pi-agent-doctor`.
 
 The doctor core only aggregates contributions, runs them, and presents the result. It never imports concrete plugins or assumes their IDs. Lightweight setup inspections decide whether actionable startup guidance exists without launching project tools. Full checks remain behind `/agent-ide-doctor`. Disabling a plugin removes its checks, setup inspections, and recipes. Human-facing catalog pages are generated from the same plugin-owned data.
-
-## Anchors
-
-An anchor is an opaque value interpreted by a registered resolver. The text-editor core owns ordering and validation but does not hard-code every format.
-
-An anchor resolver can:
-
-- recognize a value;
-- validate it against the current Resource snapshot;
-- return a line or text selection;
-- reject stale or ambiguous input with recovery context;
-- resolve one value to typed ranges in several Resource sources.
-
-Typed target resolvers own their opaque syntax. Read and editor cores validate and use the returned sources and ranges; they do not parse formats such as `SEARCH#...` themselves. Read presenters can display matching markers without changing canonical source text.
 
 ## Toolchain feedback
 

@@ -10,31 +10,20 @@ The model gets six tools: `read`, `write`, `edit`, `bash`, `tmux` and `lsp`. A u
 
 ## State of the branch
 
-| Part              | State                                                                                         |
-| ----------------- | --------------------------------------------------------------------------------------------- |
-| Codemode only     | Done. The first request has 13,400 characters. On `develop` it has 31,500                     |
-| `edit`, `write`   | Done for files, also over SSH. Short answers and only new errors. No proof for addresses yet  |
-| `lsp`             | Done                                                                                          |
-| `bash`            | Done, also `powershell`                                                                       |
-| `tmux`            | Done                                                                                          |
-| `read`            | Old form, with `views`, `offset`, `limit` and anchors                                         |
-| Old tools         | Still registered. Old editing tools are hidden from the catalog, but they serve all addresses |
-| `pi-agent-doctor` | Checks programs and gives instructions. It cannot install                                     |
+Steps 1 to 5 are done. The old tools and the packages for Linear, web search and Herdr are gone. The first request lists only `codemode` with the six functions. `pi-agent-doctor` checks programs and gives instructions, but it cannot install them.
 
-## Who still needs the old tools
+The old tools served these addresses in 7 days of 380 sessions. The replacement of each one is in place, except for the last two rows. They live in other packages and follow in step 7.
 
-An old tool can go only after its last user has a replacement. Calls of 7 days in 380 sessions, direct and in scripts. The count for scripts is a lower limit, because it finds only addresses that are written in the call.
-
-| Address                    | Read  | Search | Write | Replacement                                                                                        |
-| -------------------------- | ----- | ------ | ----- | -------------------------------------------------------------------------------------------------- |
-| `task://`                  | 1,895 | 210    | 2,475 | `read` and `edit`. This is the largest user, so step 3 must prove it                               |
-| `shell:`                   | 1,511 | 81     | 410   | `tmux`, step 2                                                                                     |
-| `memory://`                | 739   | 835    | 1,775 | `read` and `edit` for text, step 3. `memory-axi` for actions, step 5                               |
-| `herdr:`                   | 325   | 67     | 719   | `hc`, step 4                                                                                       |
-| `github:`                  | 581   | 15     | 463   | `read` and `edit` for text, `gh` for actions, step 4                                               |
-| `linear:`                  | 427   | 103    | 312   | `read` and `edit` for text, `linear-axi` for actions, step 4                                       |
-| `session:` of `pi-compact` | 246   | 306    | 0     | `read` with `filter`                                                                               |
-| `computer:`                | 99    | 34     | 27    | Its own tools `computer_read` and others, which exist already. See [Integrations](integrations.md) |
+| Address                    | Calls | Replacement                                          |
+| -------------------------- | ----- | ---------------------------------------------------- |
+| `task://`                  | 4,580 | `read`, `edit` and `write`                           |
+| `memory://`                | 3,349 | `read` and `edit` for text, `memory-axi` for actions |
+| `shell:`                   | 2,002 | `tmux`                                               |
+| `herdr:`                   | 1,111 | `hc`                                                 |
+| `github:`                  | 1,059 | `read` and `edit` for text, `gh` for actions         |
+| `linear:`                  | 842   | `read` and `edit` for text, `linear-axi` for actions |
+| `session:` of `pi-compact` | 552   | `read` with `filter`                                 |
+| `computer:`                | 160   | Its own tools, see [Integrations](integrations.md)   |
 
 ## Steps
 

@@ -1,6 +1,6 @@
 # Read: give the data, not instructions
 
-Status: implemented for scripts as `read(source, { filter, map })` on 2026-12-28. The old form `tools.read({ ... })` with `views`, `offset` and `limit` stays until step 5 of the [plan](plan.md).
+Status: implemented on 2026-12-28. The old form with `views`, `offset` and `limit` is gone. Proposal, not decided: a web file that is no text, such as an archive, gives an error with a `curl` command.
 
 ## Principle
 

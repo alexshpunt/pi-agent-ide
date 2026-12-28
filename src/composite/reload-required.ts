@@ -9,7 +9,6 @@ import { selectBuiltinExtensions, type BuiltinExtension } from "./selection.ts";
 // their owner may have read the value only during registration.
 const LIVE_FLAGS = new Set([
   "pi-agent-ide-yolo",
-  "pi-agent-ide-filesystem-yolo",
   "pi-agent-ide-no-post-processing",
   "pi-agent-ide-no-animations",
   "pi-agent-ide-code-review",

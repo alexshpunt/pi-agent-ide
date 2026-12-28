@@ -4,7 +4,7 @@
 
 ### Added
 
-- `read(source)` in Codemode scripts returns the whole value: a string for text, an array of names for a folder, an image for `image()` and a `Uint8Array` for any other file. `read(source, { filter, map })` goes through the lines of a file, also of several million lines. A source that cannot be read throws. `tools.read({ ... })` still works as before.
+- `read(source)` in Codemode scripts returns the whole value: a string for text, an array of names for a folder, an image for `image()` and a `Uint8Array` for any other file. `read(source, { filter, map })` goes through the lines of a file, also of several million lines. A source that cannot be read throws.
 - `edit(path, text => newText)` in Codemode scripts changes a file with a JavaScript function. A list of paths changes all its files or none, and `edit(change)` applies the `WorkspaceEdit` of a language server. It changes only files that exist. If the function throws, or if a file cannot be saved, no file changes.
 - `write(path, text)` in Codemode scripts creates a file with its folders, or replaces all of its text. It refuses if the file changed after the agent read it.
 - In Codemode scripts, `edit` and `write` work with addresses such as `task://ID/description` and `memory://catalog/name`. `write` returns the address of what it created, for example of a new task.
@@ -27,28 +27,36 @@
 - `session` of a command is now a number, or the name that you gave. A new command can take the name of a command that ended.
 - `remote_bash` and `remote_powershell` are gone. `bash` runs on Linux and macOS machines and `powershell` on Windows machines, local or over SSH.
 - `bash` and `powershell` no longer take `cols` and `rows`.
-- The model now uses the IDE tools only from Codemode scripts, and Pi Agent IDE activates Codemode at the start of a session. The tools of other extensions stay direct. To use the IDE tools as direct calls, add `-codemode` to `defaultTools` in the Pi settings.
+- The model uses the IDE tools only from Codemode scripts, and Pi Agent IDE turns Codemode on. The tools of other extensions stay direct.
 - After `edit` and `write` in a Codemode script, the agent gets one line for each file, such as `src/a.ts:12 saved, +1 -1`. The user still sees the diff.
 - After an edit, the agent gets the text of each error that it has not seen yet. Before, it got only counts, also for warnings and hints, and a message when no language server was free. The user still sees the counts of all severities.
-- Descriptions of `write`, `replace`, `insert`, `delete`, `copy` and `move` are no longer sent to the model. Scripts can still call them.
 - The system prompt is shorter. The model is no longer told to read a guide before it uses a feature. Guides no longer come with the result of a tool. The agent can still read them at `docs:`.
-- When Pi runs in a terminal of Herdr Core without Herdr App, the Herdr tools now tell the agent to use `hc` instead of asking for Herdr App.
 - Errors of `task://` and `memory://` name the problem and the next step. Before, the agent often got only a code.
 
 ### Removed
 
-- The `shell:` addresses in `read`, `search`, `write`, `insert`, `delete` and `move`. Use `tmux` instead. Images and frame sequences of a terminal are gone with them.
+- `search`, `file_search`, `ast_search` and `outline`. Use `rg` and `ast-grep` in `bash`, and `lsp` for symbols.
+- `replace`, `insert`, `delete`, `copy`, `move` and `undo`. Use `edit` and `write` for text, and commands such as `rm`, `cp`, `mv` and `scp` for files. Anchors and result ids are gone with them.
+- `diff`, `stage` and `unstage`. Use `git` in `bash`.
+- `debug` and the debugger adapters. Console debuggers such as `pdb`, `gdb` and `node inspect` work in a terminal with `tmux`.
+- `diagnostics`. New errors come after each edit, and `lsp` or the command of the linter checks a file at any time.
+- `semantic_search`. After `/semantic-index`, the program of the selected engine works in `bash`.
+- The parameters `offset`, `limit` and `views` of `read`, the `raw:` and `temp:` addresses, the `jq` filters and the text of PDF files. `read` returns the complete value, and a script selects from it.
+- The hooks before and after a delete, because they cannot see commands such as `rm`. The confirmation of a deletion, its setting for YOLO and `deletion.json` are gone with them.
+- The settings `search.json` and `text-editor.json`. Old files are ignored.
+- The extension APIs `search`, `standalone` and `code-view`, and anchors in `pi-agent-ide/api/text`.
+- The `shell:` addresses. Use `tmux` instead. Images and frame sequences of a terminal are gone with them.
 - `lsp_search`. Use `lsp` instead. Its answers are the plain answers of the server: they have no selection ids for edits, no overload selectors, and no notes about C and C++ references that clangd can miss. A C or C++ rename still fails when clangd cannot see all uses of the name.
 - Pi Agent IDE no longer wraps the response stream of the model provider. The wrapper stopped a direct edit call early when its line anchor was outdated. Such a call is now refused when it runs, and it still changes nothing. The module `editor.stale-anchor` is gone; settings that name it in `disabled` stay valid.
 
 ### Fixed
 
+- After an edit over SSH, the agent gets the new errors of the file.
+- An edit is no longer applied twice when an SSH target saved the file but its answer got lost.
 - A new file is no longer refused as changed when the system gave it the inode of a file that the agent read before.
 - An edit of a file that a later command of the same script removes is no longer reported as a failure.
 - The output of `bash` and `powershell` no longer has a CR at the end of each line.
 - `git`, `gh` and `systemctl` no longer start a pager in commands on another machine. A long output could wait there for a key.
-- Starting a debug session no longer fails and ends the program when the program runs for more than 30 seconds before it stops. The session stays `running`, and reading it again shows the stop once the program reaches it. `continue` and the step commands no longer report an error in the same situation.
-- Reading a running debug session whose debug adapter has ended now shows it as `terminated` and says why, instead of `running`.
 
 ## 1.2.1 — 2026-12-25
 

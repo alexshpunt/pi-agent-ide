@@ -63,14 +63,6 @@
       "default": false,
       "group": "features",
       "reload": "live"
-    },
-    {
-      "id": "pi-agent-ide-filesystem-yolo",
-      "name": "YOLO: filesystem operations",
-      "description": "Skip filesystem operation confirmations. Default inherits common YOLO; Off disables persistent permission, not remembered session grants. Protected paths stay protected.",
-      "default": false,
-      "group": "features",
-      "reload": "live"
     }
   ],
   "preferences": [
@@ -240,7 +232,7 @@
     {
       "id": "ide.documentation",
       "name": "Progressive agent documentation",
-      "description": "Expose packaged guides and attach them on first relevant tool use.",
+      "description": "List packaged guides for the agent and serve them at docs: addresses.",
       "dependencies": ["read.core"],
       "defaultEnabled": true
     },
