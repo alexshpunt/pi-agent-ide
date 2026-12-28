@@ -17,7 +17,7 @@ async function runScript(cwd: string, script: string, files: Readonly<Record<str
   await mkdir(path.join(cwd, ".pi/pi-agent-ide"), { recursive: true });
   await writeFile(
     path.join(cwd, ".pi/pi-agent-ide/extensions.json"),
-    JSON.stringify({ disabled: ["ide.lsp", "ide.lint", "ide.formatter", "ide.debugger"] }),
+    JSON.stringify({ disabled: ["ide.lsp", "ide.lint", "ide.formatter"] }),
   );
   for (const [file, content] of Object.entries(files))
     await writeFile(path.join(cwd, file), content);

@@ -35,7 +35,7 @@ test("edits through the real tools change exactly the selected bytes", async () 
     await mkdir(path.join(cwd, ".pi/pi-agent-ide"), { recursive: true });
     await writeFile(
       path.join(cwd, ".pi/pi-agent-ide/extensions.json"),
-      JSON.stringify({ disabled: ["ide.lsp", "ide.lint", "ide.formatter", "ide.debugger"] }),
+      JSON.stringify({ disabled: ["ide.lsp", "ide.lint", "ide.formatter"] }),
     );
     const file = path.join(cwd, "routes.ts");
     await writeFile(file, BOMB);

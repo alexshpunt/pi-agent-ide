@@ -134,14 +134,7 @@ test.each(["full", "compact", "disabled"] as const)(
         JSON.stringify({
           noAnimations: true,
           noPostProcessing: true,
-          disabled: [
-            "ide.lsp",
-            "ide.lint",
-            "ide.formatter",
-            "ide.debugger",
-            "ide.terminal",
-            "ide.diagnostics",
-          ],
+          disabled: ["ide.lsp", "ide.lint", "ide.formatter", "ide.terminal", "ide.diagnostics"],
           preferences: {
             "ui.read": mode,
             "ui.search": mode,

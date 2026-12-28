@@ -49,7 +49,6 @@ test("ordinary Pi reports a genuinely lost SSH terminal without inventing exit z
           "ide.lint",
           "ide.changes",
           "ide.diagnostics",
-          "ide.debugger",
         ],
       }),
     );

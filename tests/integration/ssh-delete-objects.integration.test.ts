@@ -64,14 +64,7 @@ subprocess.run(['git','-C',str(p),'add','direct-tracked-no','direct-tracked-yes'
           path.join(cwd, ".pi/pi-agent-ide/extensions.json"),
           JSON.stringify({
             noAnimations: true,
-            disabled: [
-              "ide.lsp",
-              "ide.lint",
-              "ide.diagnostics",
-              "ide.changes",
-              "ide.debugger",
-              "ide.terminal",
-            ],
+            disabled: ["ide.lsp", "ide.lint", "ide.diagnostics", "ide.changes", "ide.terminal"],
           }),
         );
         const direct = (id: string, name: string) =>

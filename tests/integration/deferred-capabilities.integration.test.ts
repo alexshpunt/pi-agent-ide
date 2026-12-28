@@ -220,25 +220,6 @@ test("startup loader collisions are rejected without replacing or activating the
   }
 });
 
-test("disabled debugger modules cannot activate contributed schemas", async () => {
-  const result = await run(
-    "capabilities-disabled",
-    "only",
-    false,
-    [
-      call("initial", "capability_snapshot"),
-      call("discover", "tool_search", { query: "ide_debug debug", limit: 1 }),
-      call("attempt", "codemode", {
-        code: 'text(await searchTools("debug", { namespace: "ide_debug" }));',
-      }),
-      call("after", "capability_snapshot"),
-    ],
-    ["ide.debugger"],
-  );
-  expect(JSON.stringify(read(result, "initial"))).not.toContain("fixture-capability-debug");
-  expect(JSON.stringify(read(result, "after"))).not.toContain("fixture-capability-debug");
-});
-
 test("a script can read and end the first terminal session", async () => {
   const result = await run("capabilities-terminal-smoke", "on", false, [
     call("terminal", "codemode", {

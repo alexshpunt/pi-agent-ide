@@ -71,14 +71,7 @@ test.skipIf(targets.length === 0).each(cases)(
         JSON.stringify({
           noAnimations: true,
           noPostProcessing: true,
-          disabled: [
-            "ide.lsp",
-            "ide.formatter",
-            "ide.lint",
-            "ide.debugger",
-            "ide.terminal",
-            "ide.diagnostics",
-          ],
+          disabled: ["ide.lsp", "ide.formatter", "ide.lint", "ide.terminal", "ide.diagnostics"],
         }),
       );
       const run = await new PiIntegrationTest({

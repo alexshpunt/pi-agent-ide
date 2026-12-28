@@ -71,7 +71,6 @@ const labelFields: Record<string, readonly string[]> = {
   bash: ["command"],
   powershell: ["command"],
   tmux: ["command"],
-  debug: ["program"],
   stage: ["file"],
   unstage: ["file"],
 };

@@ -100,7 +100,7 @@ describe.each(selectedDirections())("IDE tools over SSH, %s", (direction) => {
         JSON.stringify({
           // Post-edit processing stays on: a save looks for the target's formatter.
           noAnimations: true,
-          disabled: ["ide.ast", "ide.lsp", "ide.lint", "ide.debugger", "ide.diagnostics"],
+          disabled: ["ide.ast", "ide.lsp", "ide.lint", "ide.diagnostics"],
         }),
       );
       const call = (id: string, name: string, args: Record<string, unknown>) =>

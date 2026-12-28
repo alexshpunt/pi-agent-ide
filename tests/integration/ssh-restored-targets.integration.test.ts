@@ -47,14 +47,7 @@ test("whole-file transfers and last text undo publish only present native destin
       JSON.stringify({
         noAnimations: true,
         noPostProcessing: true,
-        disabled: [
-          "ide.lsp",
-          "ide.formatter",
-          "ide.lint",
-          "ide.debugger",
-          "ide.terminal",
-          "ide.diagnostics",
-        ],
+        disabled: ["ide.lsp", "ide.formatter", "ide.lint", "ide.terminal", "ide.diagnostics"],
       }),
     );
     const run = await new PiIntegrationTest({

@@ -461,15 +461,8 @@
     {
       "id": "ide.processes",
       "name": "Agent IDE processes",
-      "description": "Show active terminal and debugger sessions in one shared process surface.",
+      "description": "Show active terminal sessions in one shared process surface.",
       "dependencies": [],
-      "defaultEnabled": true
-    },
-    {
-      "id": "ide.debugger",
-      "name": "Debugger sessions",
-      "description": "Debug local programs through addressable DAP sessions and anchored breakpoints.",
-      "dependencies": ["ide.processes", "read.core", "editor.core"],
       "defaultEnabled": true
     },
     {
@@ -524,7 +517,6 @@
         "ide.changes",
         "ide.lsp",
         "ide.processes",
-        "ide.debugger",
         "ide.terminal",
         "ide.diagnostics"
       ]

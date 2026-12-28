@@ -52,9 +52,7 @@ export class ToolDeadlineError extends Error {
           ? "The edit effect is unknown. Check the target before retrying."
           : effect === "not-applied"
             ? "No edit was applied. Reread the target before retrying."
-            : tool === "debug"
-              ? "Check the debugger state before retrying."
-              : "Narrow the path scope or retry on a responsive target.";
+            : "Narrow the path scope or retry on a responsive target.";
     super(`${tool} timed out after ${String(timeoutMs / 1000)} s on ${target}. ${action}`);
     this.name = "ToolDeadlineError";
   }

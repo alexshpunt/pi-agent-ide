@@ -135,68 +135,6 @@ for (const mode of ["direct", "codemode"]) {
     assert.ok(!check(fixture, args, [[0], [1], [2, 3], [4, 5]], mode));
     assert.ok(!check(fixture, args, [[0], [1], [2, 3], [4]], mode));
   });
-
-  void test(`debugger observations overlap without advancing or deleting their state (${mode})`, () => {
-    const fixture = task("debug-controls");
-    const resource = "debug:fixture";
-    const source = `${resource}/source/task.py`;
-    const args = [
-      { adapter: "debugpy", program: "task.py" },
-      { path: source, views: ["anchors"] },
-      { path: source, text: "breakpoint", after: "D07BBXQ" },
-      { path: source, views: ["breakpoints"] },
-      { path: resource, text: "start" },
-      { path: resource },
-      { path: resource, text: "step into" },
-      { path: resource },
-      { path: resource, text: "step over" },
-      { path: resource },
-      { path: resource, text: "evaluate result" },
-      { path: resource, text: "step out" },
-      { path: resource },
-      { path: `${resource}/breakpoint/one` },
-      { path: resource },
-      { path: resource, text: "continue" },
-      { path: resource },
-      { path: resource },
-    ];
-    const receipts = {
-      0: resource,
-      1: "D07BBXQ|answer = twice(value)",
-      2: `${resource}/breakpoint/one`,
-    };
-    const groups = [
-      [0],
-      [1],
-      [2],
-      [3, 4],
-      [5],
-      [6],
-      [7],
-      [8],
-      [9, 10],
-      [11],
-      [12, 13],
-      [14],
-      [15],
-      [16],
-      [17],
-    ];
-    assert.ok(check(fixture, args, groups, mode, receipts));
-    for (const [earlier, later] of [
-      [2, 3],
-      [5, 6],
-      [9, 11],
-      [10, 11],
-      [12, 15],
-      [14, 15],
-      [16, 17],
-    ] as const) {
-      const premature = groups.map((group) => group.filter((index) => index !== later));
-      premature.find((group) => group.includes(earlier))?.push(later);
-      assert.ok(!check(fixture, args, premature, mode, receipts));
-    }
-  });
 }
 
 void test("a standalone post-edit Read does not wait for unrelated refusals", () => {

@@ -78,7 +78,6 @@ subprocess.run(['git','-C',str(p),'add',sys.argv[2]],check=True)
               "ide.lint",
               "ide.diagnostics",
               "ide.changes",
-              "ide.debugger",
               "ide.terminal",
               "ide.formatting",
             ],

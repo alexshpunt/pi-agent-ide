@@ -458,58 +458,6 @@ test("nested display retention is bounded and labels omitted results honestly", 
   });
 });
 
-test("nested terminal and debugger calls retain their custom panels and a child error", async () => {
-  await withTempWorkspace(async (cwd) => {
-    await writeFile(path.join(cwd, "example.py"), "value = 42\nprint(value)\n");
-    const run = await new PiIntegrationTest({
-      testName: "nested-terminal-debugger-error",
-      // Five panels with their recorded times exceed the default viewport height.
-      tuiSize: { cols: 160, rows: 90 },
-      artifactsDir: testArtifactsDir(import.meta.filename),
-      cwd,
-      isolateUserResources: true,
-      extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-      tools: ["codemode", "bash", "tmux", "read", "debug"],
-      environment: { SHELL: "/bin/bash" },
-      conversation: [
-        assistantMessage(
-          [
-            toolCall({
-              id: "parent",
-              name: "codemode",
-              arguments: {
-                code: 'const background = await tools.bash({command:"sleep 0.2; printf nested-background",background:true}); await tools.bash({command:"sleep 0.3; printf nested-terminal"}); await tmux("capture-pane -p -t " + background.session); await tools.debug({adapter:"debugpy",program:"example.py"}); const missing = await tools.read({path:"missing.txt"}); if (missing !== null) throw Error("Missing Read succeeded: " + JSON.stringify(missing));',
-              },
-            }),
-          ],
-          { stopReason: "toolUse" },
-        ),
-        assistantMessage([text("Done")]),
-      ],
-    }).run("Run terminal and debugger work followed by a failed Read");
-    expect(getToolExecution(run, "parent").isError).toBe(false);
-    const panels = run.tuiRenderedOutput;
-    expect(panels).toContain("nested-terminal");
-    expect(panels).toContain("nested-background");
-    expect(panels).toContain("debugpy");
-
-    expect(panels).toContain("missing.txt");
-    const calls = getToolResultMessage<{ calls: { name: string; status: string }[] }>(run, "parent")
-      .details.calls;
-    expect(calls).toHaveLength(5);
-    expect(calls.filter((call) => call.status === "error").map((call) => call.name)).toEqual([
-      "read",
-    ]);
-    const saved = await PiRun.open(run.artifacts.run);
-    const panelLine = saved.session
-      ?.split("\n")
-      .find((line) => line.includes('"customType":"ide-nested-results"'));
-    expect(panelLine).toContain('"isError":true');
-    expect(panelLine).toContain('"name":"debug"');
-    expect(panelLine).toContain('"status":"configured"');
-    expect(panelLine).toContain("fullOutputPath");
-  });
-});
 test("a deadline renders accepted edits as not applied rather than successful", async () => {
   await withTempWorkspace(async (cwd) => {
     await writeFile(path.join(cwd, "note.txt"), "alpha\n");

@@ -84,7 +84,6 @@ test("ordinary and structured writes keep a committed SSH write unknown after re
           "ide.formatter",
           "ide.lint",
           "ide.diagnostics",
-          "ide.debugger",
           "ide.terminal",
         ],
       }),

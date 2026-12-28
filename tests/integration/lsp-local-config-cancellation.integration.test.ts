@@ -27,7 +27,7 @@ test("loaded local config cancellation preserves its reason and ordinary symbols
       JSON.stringify({
         noAnimations: true,
         noPostProcessing: true,
-        disabled: ["ide.ast", "ide.formatter", "ide.lint", "ide.debugger"],
+        disabled: ["ide.ast", "ide.formatter", "ide.lint"],
       }),
     );
     await enableNativeCodemode(cwd);

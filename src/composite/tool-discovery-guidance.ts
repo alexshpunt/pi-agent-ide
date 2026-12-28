@@ -33,8 +33,6 @@ export function getIdeToolGuidance(registered: readonly Tool[]): ToolGuidance[] 
     tools.filter((tool) => tool.namespace?.name === "ide_git").map((tool) => tool.name),
     " in ide_git when staging or unstaging selected Git changes.",
   );
-  if (tools.some((tool) => tool.name === "debug" && tool.namespace?.name === "ide_debug"))
-    add(["debug"], " in ide_debug when creating a debugger session.");
   return guidance;
 }
 

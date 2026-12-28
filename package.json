@@ -1,7 +1,7 @@
 {
   "name": "pi-agent-ide",
   "version": "1.2.1",
-  "description": "Agent-native IDE extension for Pi Coding Agent with guarded editing, search, LSP, terminals, debugging, and observability",
+  "description": "Agent-native IDE extension for Pi Coding Agent with guarded editing, search, LSP, terminals, and observability",
   "keywords": [
     "agent-ide",
     "agent-tools",
@@ -21,8 +21,6 @@
     "coding-assistant",
     "coding-tools",
     "cross-platform",
-    "debug-adapter-protocol",
-    "debugger",
     "developer-tools",
     "diagnostics",
     "diff",

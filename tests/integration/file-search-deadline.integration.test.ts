@@ -56,7 +56,7 @@ test("slow local and SSH file searches return partial paths, stop their walkers,
           JSON.stringify({
             noAnimations: true,
             noPostProcessing: true,
-            disabled: ["ide.lsp", "ide.formatter", "ide.lint", "ide.debugger", "ide.diagnostics"],
+            disabled: ["ide.lsp", "ide.formatter", "ide.lint", "ide.diagnostics"],
           }),
         ),
         writeFile(path.join(cwd, local, first), "LOCAL_FIRST\n"),

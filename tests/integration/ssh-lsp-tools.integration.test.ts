@@ -83,7 +83,7 @@ test("diagnostics of an SSH file come from the language server of its machine", 
       JSON.stringify({
         noAnimations: true,
         noPostProcessing: true,
-        disabled: ["ide.ast", "ide.formatter", "ide.lint", "ide.debugger", "ide.terminal"],
+        disabled: ["ide.ast", "ide.formatter", "ide.lint", "ide.terminal"],
       }),
     );
     const step = (id: string, name: string, args: Record<string, unknown>) =>

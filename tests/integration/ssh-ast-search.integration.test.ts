@@ -59,14 +59,7 @@ test("ordinary structural search executes remotely and edits its shared SEARCH r
       JSON.stringify({
         noAnimations: true,
         noPostProcessing: true,
-        disabled: [
-          "ide.lsp",
-          "ide.formatter",
-          "ide.lint",
-          "ide.diagnostics",
-          "ide.debugger",
-          "ide.terminal",
-        ],
+        disabled: ["ide.lsp", "ide.formatter", "ide.lint", "ide.diagnostics", "ide.terminal"],
       }),
     );
     const run = await new PiIntegrationTest({

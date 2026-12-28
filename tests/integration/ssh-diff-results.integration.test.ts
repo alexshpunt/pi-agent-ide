@@ -69,7 +69,6 @@ test("remote Diff keeps full snapshots, bounded output and session-owned tempora
           "ide.lsp",
           "ide.lint",
           "ide.formatter",
-          "ide.debugger",
           "ide.diagnostics",
           "ide.terminal",
         ],

@@ -66,14 +66,7 @@ test("filesystem SSH Read keeps text, bytes, JSONL and media windows readonly an
       JSON.stringify({
         noAnimations: true,
         noPostProcessing: true,
-        disabled: [
-          "ide.ast",
-          "ide.lsp",
-          "ide.lint",
-          "ide.formatter",
-          "ide.debugger",
-          "ide.diagnostics",
-        ],
+        disabled: ["ide.ast", "ide.lsp", "ide.lint", "ide.formatter", "ide.diagnostics"],
       }),
     );
     await writeFile(

@@ -81,14 +81,7 @@ test.each(["read guards", "move guards", "saved edits"] as const)(
         JSON.stringify({
           noAnimations: true,
           noPostProcessing: false,
-          disabled: [
-            "ide.lsp",
-            "ide.lint",
-            "ide.diagnostics",
-            "ide.changes",
-            "ide.debugger",
-            "ide.terminal",
-          ],
+          disabled: ["ide.lsp", "ide.lint", "ide.diagnostics", "ide.changes", "ide.terminal"],
         }),
       );
       const calls =
@@ -333,14 +326,7 @@ test("scripted whole-file copies report the prior destination and final formatte
       JSON.stringify({
         noAnimations: true,
         noPostProcessing: false,
-        disabled: [
-          "ide.lsp",
-          "ide.lint",
-          "ide.diagnostics",
-          "ide.changes",
-          "ide.debugger",
-          "ide.terminal",
-        ],
+        disabled: ["ide.lsp", "ide.lint", "ide.diagnostics", "ide.changes", "ide.terminal"],
       }),
     );
     const run = await new PiIntegrationTest({

@@ -13,10 +13,7 @@ afterAll(restoreSharedRunner);
 test("the public Doctor command inspects the selected SSH project and keeps agent rechecks on that owner", async () => {
   await mkdir(path.resolve(".tmp"), { recursive: true });
   const cwd = await mkdtemp(path.resolve(".tmp/ssh-doctor-command-"));
-  const fixture = await startSshFixture(
-    {},
-    { PI_JS_DEBUG_PATH: "{workspace}/adapter.js", DISPLAY: "" },
-  );
+  const fixture = await startSshFixture({}, { DISPLAY: "" });
   try {
     const registry = new SshBackendRegistry([
       { id: "fixture", host: "fixture", workspace: fixture.workspace, configFile: fixture.config },
@@ -26,11 +23,6 @@ test("the public Doctor command inspects the selected SSH project and keeps agen
     await backend.write(
       `${fixture.workspace}/note.ts`,
       Buffer.from('const label = "café";\n'),
-      null,
-    );
-    await backend.write(
-      `${fixture.workspace}/adapter.js`,
-      Buffer.from("// Owned native adapter path.\n"),
       null,
     );
     await writeFile(path.join(cwd, "controller.rb"), "puts 'controller only'\n");
@@ -72,12 +64,10 @@ test("the public Doctor command inspects the selected SSH project and keeps agen
     expect(transcript).toContain(`Project root: ${project}`);
     expect(transcript).toContain("jq is available");
     expect(transcript).toContain("typescript parser loaded");
-    expect(transcript).toContain("vscode-js-debug: available");
     expect(JSON.stringify(run.traceEvents)).toContain("Doctor recheck after agent setup");
     expect(transcript).not.toContain("Detected: ruby");
     expect(transcript).not.toContain("Project: " + cwd);
     expect(run.tuiRenderedOutput).toContain(project);
-    expect(run.tuiRenderedOutput).toContain("Debug adapters");
     await expect(
       backend.stat(`${fixture.workspace}/.pi/pi-agent-ide/formatters.json`),
     ).rejects.toMatchObject({ code: "ENOENT" });
@@ -127,7 +117,6 @@ test("the public Doctor apply flag writes only its native project config and rec
         disabled: [
           "ide.lint",
           "ide.lsp",
-          "ide.debugger",
           "ide.ast",
           "ide.changes",
           "search.text",

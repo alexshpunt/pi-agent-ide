@@ -100,7 +100,7 @@ test.skipIf(
         JSON.stringify({
           noAnimations: true,
           noPostProcessing: true,
-          disabled: ["ide.formatter", "ide.lint", "ide.debugger", "ide.terminal"],
+          disabled: ["ide.formatter", "ide.lint", "ide.terminal"],
         }),
       );
       await enableNativeCodemode(cwd);

@@ -186,7 +186,7 @@ test("a module's effective state matches Agent IDE's own selection for every com
   });
   const presets = [undefined, ...AGENT_IDE_PRESET_OPTIONS.map((item) => item.value)];
   const lists = [[], ["ide.lsp"], ["read.core"], ["search.core", "ide.processes"], ["editor.core"]];
-  const enabledLists = [[], ["ide.lsp"], ["search.semantic"], ["ide.debugger", "read.ssh"]];
+  const enabledLists = [[], ["ide.lsp"], ["search.semantic"], ["ide.terminal", "read.ssh"]];
   let cases = 0;
   for (const globalPreset of presets)
     for (const projectPreset of presets)

@@ -63,7 +63,6 @@ test("ordinary and batched Git follow-up loss stays unknown after confirmed text
           "ide.formatter",
           "ide.lint",
           "ide.diagnostics",
-          "ide.debugger",
           "ide.terminal",
         ],
       }),

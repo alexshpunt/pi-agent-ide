@@ -62,7 +62,6 @@ test("cold SSH file tools complete when SSH configuration is slow", async () => 
           "ide.formatter",
           "ide.lint",
           "ide.diagnostics",
-          "ide.debugger",
           "ide.terminal",
         ],
       }),

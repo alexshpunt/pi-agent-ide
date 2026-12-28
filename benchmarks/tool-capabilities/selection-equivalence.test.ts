@@ -618,30 +618,6 @@ for (const mode of ["direct", "codemode"]) {
     ])
       assert.ok(!passed({ "task.txt": "OLD\n" }, route, [{ ...found, value }, replace], mode));
   });
-  void test(`debug source Read accepts the launched program's path only in ${mode}`, () => {
-    const route: RouteStep[] = [
-      { tool: "debug", args: { program: "task.py" } },
-      {
-        tool: "read",
-        args: { path: /^debug:[a-z0-9-]+\/source$/u, views: ["anchors"] },
-        after: [0],
-      },
-    ];
-    const launch: Call = { tool: "debug", args: { program: "task.py" }, text: "debug:session-1" };
-    const read: Call = { tool: "read", args: { path: "task.py", views: ["anchors"] } };
-    assert.ok(passed({ "task.py": "print(1)\n" }, route, [launch, read], mode));
-    assert.ok(
-      !passed(
-        { "task.py": "print(1)\n" },
-        route,
-        [launch, { ...read, args: { ...read.args, path: "other.py" } }],
-        mode,
-      ),
-    );
-    assert.ok(
-      !passed({ "task.py": "print(1)\n" }, route, [{ ...launch, error: true }, read], mode),
-    );
-  });
   void test(`stale recovery's fresh Read and rejected old Read are independent in ${mode}`, () => {
     const task = capabilityCases.find((entry) => entry.id === "stale-recovery") as CapabilityCase;
     const read: Call = {

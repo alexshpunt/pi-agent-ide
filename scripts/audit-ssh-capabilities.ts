@@ -38,7 +38,6 @@ const builtinRows: Readonly<Record<string, string>> = {
   "ide.changes": "M12 M13",
   "ide.lsp": "M15 M16 M24",
   "ide.processes": "M19 M20 M21 M25",
-  "ide.debugger": "M21 M24",
   "ide.terminal": "M19 M20 M25",
   "ide.diagnostics": "M16 M25",
 };
@@ -58,7 +57,6 @@ const tools: readonly (readonly [string, string, string])[] = [
     "M13",
     "src/plugins/pi-agent-ide-changes/src/tool-index-change.ts",
   ],
-  ["debug (deferred)", "M21", "src/plugins/pi-agent-ide-debugger/index.ts"],
   [
     "bash (Linux) / powershell (Windows)",
     "M19 M20",
@@ -125,11 +123,6 @@ const surfaces: readonly (readonly [string, string, string])[] = [
     "shell: (Read/Search/input/keys/delete/image/sequence)",
     "M19 M20",
     "src/plugins/pi-agent-ide-terminal/index.ts",
-  ],
-  [
-    "debug: (state/source/breakpoints/control/evaluation/delete)",
-    "M21",
-    "src/backend/debugger-registration.ts",
   ],
   [
     "Published source results, SEARCH# / RESULT# snapshots and sparse ranges",

@@ -73,7 +73,7 @@ async function runOnTarget(
       JSON.stringify({
         noAnimations: true,
         noPostProcessing: true,
-        disabled: ["ide.formatter", "ide.lint", "ide.debugger", "ide.diagnostics"],
+        disabled: ["ide.formatter", "ide.lint", "ide.diagnostics"],
       }),
     );
     const run = await new PiIntegrationTest({

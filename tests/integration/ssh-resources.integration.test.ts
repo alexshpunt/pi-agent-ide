@@ -49,7 +49,6 @@ test("real Pi reads and edits SSH resources without a separate tool workflow", a
           "ide.formatter",
           "ide.lint",
           "ide.diagnostics",
-          "ide.debugger",
           "ide.terminal",
         ],
       }),

@@ -59,7 +59,6 @@ test("ordinary search retains SSH identities, recipes, selections and file scope
           "ide.formatter",
           "ide.lint",
           "ide.diagnostics",
-          "ide.debugger",
           "ide.terminal",
         ],
       }),

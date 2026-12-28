@@ -76,7 +76,7 @@ test("the TypeScript server of an SSH target finds references and renames them t
       JSON.stringify({
         noAnimations: true,
         noPostProcessing: true,
-        disabled: ["ide.ast", "ide.formatter", "ide.lint", "ide.debugger", "ide.diagnostics"],
+        disabled: ["ide.ast", "ide.formatter", "ide.lint", "ide.diagnostics"],
       }),
     );
     const inspect = [

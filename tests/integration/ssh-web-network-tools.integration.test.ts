@@ -46,7 +46,6 @@ test("ordinary web tools keep local URLs local and reach an SSH-only network end
           "ide.lint",
           "ide.changes",
           "ide.diagnostics",
-          "ide.debugger",
         ],
       }),
     );

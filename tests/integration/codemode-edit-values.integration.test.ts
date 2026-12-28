@@ -44,7 +44,7 @@ test("Codemode edit tools resolve to the id of the text they produced", async ()
     await mkdir(path.join(cwd, ".pi/pi-agent-ide"), { recursive: true });
     await writeFile(
       path.join(cwd, ".pi/pi-agent-ide/extensions.json"),
-      JSON.stringify({ disabled: ["ide.lsp", "ide.lint", "ide.formatter", "ide.debugger"] }),
+      JSON.stringify({ disabled: ["ide.lsp", "ide.lint", "ide.formatter"] }),
     );
     await writeFile(path.join(cwd, "a.txt"), "alpha beta gamma\n");
     const run = await new PiIntegrationTest({

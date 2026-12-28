@@ -302,7 +302,7 @@ for (const transport of ["local", "ssh"] as const) {
           JSON.stringify({
             noAnimations: true,
             noPostProcessing: true,
-            disabled: ["ide.formatter", "ide.lint", "ide.debugger", "ide.diagnostics"],
+            disabled: ["ide.formatter", "ide.lint", "ide.diagnostics"],
           }),
         );
         if (backend)

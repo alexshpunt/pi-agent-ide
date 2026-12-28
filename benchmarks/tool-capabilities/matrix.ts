@@ -399,34 +399,7 @@ const groups: [string[], string[]][] = [
   ],
   // A non-zero exit is a value, so the Codemode result lists no failure.
   [["shell.script-value", "shell.stdin"], ["shell-script-value"]],
-  [
-    [
-      "debug.create",
-      "compose.debug-first-use-controls",
-      "debug.read",
-      "debug.breakpoints",
-      "debug.start",
-      "debug.evaluate",
-      "debug.delete",
-      "discovery.debug",
-    ],
-    // Uses CRLF source to exercise anchor reuse; deterministic real-Pi coverage checks the preview.
-    ["debug-roundtrip"],
-  ],
-  [
-    [
-      "debug.step-into",
-      "debug.step-over",
-      "debug.step-out",
-      "debug.continue",
-      "debug.delete-breakpoint",
-      "compose.debug-breakpoint-delete-read-session",
-      "read.breakpoints",
-    ],
-    ["debug-controls"],
-  ],
   // Paid DAP cases are local. Scripted Windows SSH coverage exercises selected native adapters.
-  [["debug.backend-vscode-refusal", "debug.backend-native"], ["debug-backend-fallback"]],
   // Rust has a separate no-build route; the TypeScript route does not prove Cargo safety.
   [["read.rust-diagnostics-no-build"], ["rust-diagnostics-no-build"]],
   [["lsp.diagnostics", "read.diagnostics-view"], ["lsp-read"]],

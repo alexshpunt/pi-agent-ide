@@ -26,7 +26,7 @@ interface WorkflowJob {
   strategy?: { "fail-fast": boolean; matrix: { shard: number[] } };
 }
 
-test("requires real debugger jobs and keeps them out of shared CI statistics", () => {
+test("requires the jobs of the shared CI statistics", () => {
   const workflow = parse(
     readFileSync(
       path.join(findRepositoryRoot(import.meta.url), ".github/workflows/ci.yml"),
@@ -37,29 +37,6 @@ test("requires real debugger jobs and keeps them out of shared CI statistics", (
     expect(workflow.jobs[name]?.["continue-on-error"], name).not.toBe(true);
   const integration = workflow.jobs.integration;
   expect(integration?.steps.some((step) => step.name === "Run integration shard")).toBe(true);
-  for (const name of ["debugger-core", "java-debugger-lifecycle", "debugger-matrix"]) {
-    const job = workflow.jobs[name];
-    expect(job, name).toBeDefined();
-    expect(job?.["continue-on-error"], name).not.toBe(true);
-    // CI tooling does not report a failed job whose name says "non-blocking".
-    expect(job?.name, name).not.toContain("non-blocking");
-    expect(
-      job?.steps.some((step) => step["continue-on-error"] === true),
-      name,
-    ).toBe(false);
-    expect(
-      job?.steps.some((step) => step.run?.includes("debugger")),
-      name,
-    ).toBe(true);
-    expect(
-      job?.steps.some((step) => step.with?.path?.includes(".agents/tmp/test-results/")),
-      name,
-    ).toBe(false);
-  }
-  expect(
-    workflow.jobs["debugger-core"]?.steps.find((step) => step.name === "Run debugger integration")
-      ?.run,
-  ).toContain("tests/integration/debugger*.integration.test.ts");
 });
 
 test("runs the AST tests on Windows and fails on each failed command of that step", () => {
@@ -304,21 +281,11 @@ test("runs each configured-startup and interface check once and records only ful
     "integration",
     "integration-namespaces",
     "integration-report",
-    "debugger-core",
-    "java-debugger-lifecycle",
-    "debugger-matrix",
   ]);
   expect(record?.if).toContain("needs.plan.outputs.full == 'true'");
   expect(record?.if).toContain("needs.validate.result == 'success'");
   expect(record?.if).toContain("needs['validate-windows-core'].result == 'success'");
-  for (const name of [
-    "integration",
-    "integration-namespaces",
-    "integration-report",
-    "debugger-core",
-    "java-debugger-lifecycle",
-    "debugger-matrix",
-  ]) {
+  for (const name of ["integration", "integration-namespaces", "integration-report"]) {
     expect(record?.needs).toContain(name);
     expect(record?.if).toContain(
       name === "integration"

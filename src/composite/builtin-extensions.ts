@@ -129,11 +129,6 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     "search.core",
   ]),
   builtin("ide.processes", () => import("#src/plugins/pi-agent-ide-processes/index.ts")),
-  builtin("ide.debugger", () => import("#src/backend/debugger-registration.ts"), [
-    "ide.processes",
-    "read.core",
-    "editor.core",
-  ]),
   builtin("ide.terminal", () => import("#src/plugins/pi-agent-ide-terminal/index.ts"), [
     "ide.processes",
     "read.core",

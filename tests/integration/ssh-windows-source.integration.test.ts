@@ -63,7 +63,6 @@ test.skipIf(process.platform !== "win32" || !host)(
             "ide.lint",
             "ide.changes",
             "ide.diagnostics",
-            "ide.debugger",
           ],
         }),
       );
@@ -208,7 +207,6 @@ async function withWindowsWorkspace<T>(
           "ide.lint",
           "ide.changes",
           "ide.diagnostics",
-          "ide.debugger",
         ],
       }),
     );

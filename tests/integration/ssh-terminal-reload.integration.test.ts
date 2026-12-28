@@ -35,7 +35,6 @@ test("real Pi reload retains completed local and SSH terminals and their running
           "ide.lint",
           "ide.changes",
           "ide.diagnostics",
-          "ide.debugger",
         ],
       }),
     );

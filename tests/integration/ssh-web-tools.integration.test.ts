@@ -81,7 +81,6 @@ test("ordinary explicit target web reads and searches retain their owner while b
           "ide.lint",
           "ide.changes",
           "ide.diagnostics",
-          "ide.debugger",
         ],
       }),
     );
