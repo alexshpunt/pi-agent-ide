@@ -1,6 +1,6 @@
 # How other extensions work with the new tools
 
-Status: proposal of 2026-12-28. **Decided** are only the commands: `linear-axi`, web search and `hc` (2026-12-28). Memory is open again.
+Status: proposal of 2026-12-28. **Decided** on 2026-12-28 are the commands `linear-axi`, web search and `hc`, and the address for memory.
 
 ## Today
 
@@ -35,20 +35,20 @@ An integration takes one of three forms:
 
 An extension cannot add a view, a parameter or a selection to `read` and `edit`.
 
-| Integration                                        | Form      | Result                                                                                                                      |
-| -------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Linear                                             | Command   | `linear-axi`. It exists                                                                                                     |
-| GitHub                                             | Command   | `gh`, or `gh-axi`. Both exist                                                                                               |
-| Memory                                             | Open      | We decided on a command, because it must search all records. If one address gives all records as text, an address is enough |
-| `herdr:`                                           | Command   | **Decided**: `hc`. See [Agents of Herdr](#agents-of-herdr)                                                                  |
-| `replicate`, `subagent`, `tame`, `park`, `restore` | Command   | **Decided**: `hc agents`. A separate task adds the profiles there                                                           |
-| `task://`                                          | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work   |
-| `session:`                                         | Address   | Only text. `read` with `filter` replaces the search                                                                         |
-| Web search                                         | Command   | **Decided**: a new command, such as `websearch-axi`, in its own repository, as `linear-axi`. See [Web search](#web-search)  |
-| `docs:`                                            | Address   | Only text                                                                                                                   |
-| Computer use                                       | Own tools | It changes to its own tools without new code. 69 of 81 direct reads use views, and `computer_read` has them                 |
-| Unity                                              | Own tools | `unity_read`, `unity_search` and `unity_call`, on its own small code                                                        |
-| Statistics of skills                               | Neither   | It needs the event "this file was read". The event stays                                                                    |
+| Integration                                        | Form      | Result                                                                                                                     |
+| -------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Linear                                             | Command   | `linear-axi`. It exists                                                                                                    |
+| GitHub                                             | Command   | `gh`, or `gh-axi`. Both exist                                                                                              |
+| Memory                                             | Address   | **Decided**: `read` and `edit`, as for tasks. See [Memory](#memory)                                                        |
+| `herdr:`                                           | Command   | **Decided**: `hc`. See [Agents of Herdr](#agents-of-herdr)                                                                 |
+| `replicate`, `subagent`, `tame`, `park`, `restore` | Command   | **Decided**: `hc agents`. A separate task adds the profiles there                                                          |
+| `task://`                                          | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work  |
+| `session:`                                         | Address   | Only text. `read` with `filter` replaces the search                                                                        |
+| Web search                                         | Command   | **Decided**: a new command, such as `websearch-axi`, in its own repository, as `linear-axi`. See [Web search](#web-search) |
+| `docs:`                                            | Address   | Only text                                                                                                                  |
+| Computer use                                       | Own tools | It changes to its own tools without new code. 69 of 81 direct reads use views, and `computer_read` has them                |
+| Unity                                              | Own tools | `unity_read`, `unity_search` and `unity_call`, on its own small code                                                       |
+| Statistics of skills                               | Neither   | It needs the event "this file was read". The event stays                                                                   |
 
 ## Help in place of guides
 
@@ -60,6 +60,20 @@ Proposal. No guide comes by itself.
 - A rule in a guide that prevents damage moves into the error or the result that needs it. We read each guide before we remove it.
 
 In 7 days and 381 sessions, guides came by themselves 617 times and added 4.1 million characters. Agents named a guide in their calls 717 times in 162 sessions, and used `--help` 297 times in 84 sessions.
+
+## Memory
+
+**Decided** on 2026-12-28: memory keeps its address. This replaces the earlier decision for a command.
+
+```js
+await read("memory://"); // the list of catalogs, as today
+await edit("memory://technology/pi", (text) => text.replace("old", "new"));
+const hits = await read("memory://*", { filter: (line) => line.includes("timeout") });
+```
+
+The extension checks each change and saves it in Git, as today.
+
+Proposal: `memory://*` gives all records as one text, and `memory://technology/*` gives one catalog. Each line starts with the address of its record, as in the output of `rg`: `memory://technology/pi:12:text`. The result of `filter` then shows where a line comes from. The store of the user has 783 records with 1.9 million characters. This is small for a script and too much for the context of a model, so a script must filter it. We have not built or tested this.
 
 ## Agents of Herdr
 

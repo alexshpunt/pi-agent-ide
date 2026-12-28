@@ -55,7 +55,7 @@ await bash('colgrep "remove inherited settings of the search engine"');
 
 `rg` cannot search all records of `memory://`, all tasks or all agents of `herdr:`. This was 7% of the direct calls.
 
-**Decided** on 2026-12-28, and open again since the same day: memory becomes a command for `bash`, as Linear and GitHub. It searches all records. It also writes them, because each change must be checked and saved in Git. `linear-axi` searches the tasks. For agents, `hc read` gives the conversation of one agent, and `rg` searches it. A search over all agents does not exist in `hc`.
+**Decided** on 2026-12-28: memory keeps its address. A script searches all records in the text of one address, see [Integrations](integrations.md#memory). `linear-axi` searches the tasks. For agents, `hc read` gives the conversation of one agent, and `rg` searches it. A search over all agents does not exist in `hc`.
 
 ## Measured
 

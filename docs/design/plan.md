@@ -27,7 +27,7 @@ An old tool can go only after its last user has a replacement. Calls of 7 days i
 | -------------------------- | ----- | ------ | ----- | -------------------------------------------------------------------------------------------------- |
 | `task://`                  | 1,895 | 210    | 2,475 | `read` and `edit`. This is the largest user, so step 3 must prove it                               |
 | `shell:`                   | 1,511 | 81     | 410   | `tmux`, step 2                                                                                     |
-| `memory://`                | 739   | 835    | 1,775 | Open: a command or an address. All calls come from 12 sessions or fewer                            |
+| `memory://`                | 739   | 835    | 1,775 | `read` and `edit`, step 3. All calls come from 12 sessions or fewer                                |
 | `herdr:`                   | 325   | 67     | 719   | `hc`, step 4                                                                                       |
 | `github:`                  | 581   | 15     | 463   | A command, step 4                                                                                  |
 | `linear:`                  | 427   | 103    | 312   | `linear-axi`, step 4                                                                               |
@@ -72,7 +72,7 @@ Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files
 ### 4. Services as commands
 
 - Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use.
-- Memory: open, a command or an address, see [Integrations](integrations.md).
+- Memory keeps its address. It moves to step 3 and needs an address that gives all records, see [Integrations](integrations.md#memory).
 - `herdr:`, `replicate`, `subagent`, `tame`, `park` and `restore`: we remove the complete integration, `hc` replaces it. See [Integrations](integrations.md#agents-of-herdr). A separate task adds the profiles of the user to `hc` first.
 - Web search: a new command in its own repository, see [Integrations](integrations.md#web-search).
 - The notices of these extensions stay. They name the command in place of the address.

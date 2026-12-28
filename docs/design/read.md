@@ -166,4 +166,4 @@ The PDF tasks took 3 to 17 seconds with the commands and 7 to 30 seconds without
 1. **Pictures.** The picture of a terminal (126 calls in 7 days) comes from a command of `tmux`, see [Terminals](terminals.md). For browser pages (141 calls) we propose a command, see [Browser](browser.md). Windows of other programs stay with the computer use extension.
 2. **`budget` of a `herdr:` timeline** (66 calls). Find out whether it only cuts the text or selects the important parts. `slice` replaces only a cut.
 
-**Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`. On 2026-12-28 we decided the same for memory, so `read` and `edit` do not serve `memory://`.
+**Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub become commands for `bash`. Memory keeps its address `memory://` (**Decided** on 2026-12-28).
