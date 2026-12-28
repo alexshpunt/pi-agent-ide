@@ -1,6 +1,6 @@
 # Implementation plan
 
-Status: proposal of 2026-12-28. No step has started. The other documents in this folder describe the result. This document gives the order of the work and the proof for each step.
+Status: the design was decided on 2026-12-28. No step has started. The other documents in this folder describe the result. This document gives the order of the work and the proof for each step.
 
 ## Goal
 
