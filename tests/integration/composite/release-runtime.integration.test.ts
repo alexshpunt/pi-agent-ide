@@ -146,7 +146,7 @@ for (const page of ${JSON.stringify([url, `${url}/browser`])}) text(await read(p
               toolCall({
                 id: "external",
                 name: "codemode",
-                arguments: { code: 'text(await read("release-probe:text"));' },
+                arguments: { code: 'text(await read("probe:text"));' },
               }),
             ],
             { stopReason: "toolUse" },

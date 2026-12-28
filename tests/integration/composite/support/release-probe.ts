@@ -7,8 +7,8 @@ import { VERSION, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 /** Exercises only the installed public API, including reload and external registration. */
 export default async function registerReleaseProbe(pi: ExtensionAPI): Promise<void> {
   await registerSource(pi, {
-    scheme: "release-probe",
-    example: "release-probe:text",
+    scheme: "probe:",
+    example: "probe:text",
     read: () => Promise.resolve("external package connected"),
   });
   pi.registerTool({

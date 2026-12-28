@@ -64,7 +64,8 @@ test.each([false, true])(
         version: string;
         tools: string[];
       };
-      expect(host.tools.includes("codemode")).toBe(native);
+      // The extension loads Codemode itself, because its functions exist only there.
+      expect(host.tools).toContain("codemode");
       expect(host.tools.includes("tool_search")).toBe(native);
       expect(host.tools.some((name) => name.startsWith("mcp__"))).toBe(false);
       for (const call of calls)

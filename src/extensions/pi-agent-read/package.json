@@ -16,10 +16,6 @@
       "types": "./src/api/read-plugin.ts",
       "default": "./src/api/read-plugin.ts"
     },
-    "./testing": {
-      "types": "./tests/integration/test-stand/generate-read-extensions.ts",
-      "default": "./tests/integration/test-stand/generate-read-extensions.ts"
-    },
     "./api/script-read-source": {
       "types": "./src/api/script-read-source.build-time.ts",
       "default": "./src/api/script-read-source.build-time.ts"
