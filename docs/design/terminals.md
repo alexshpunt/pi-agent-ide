@@ -89,6 +89,6 @@ Limits of this test: one task, similar to the example in the description. Server
 
 ## Open questions
 
-1. **The screen as an image.** Agents used it in 29 of 1,380 direct reads. Proposal: `capture-pane` saves a PNG and returns its path.
+1. **The screen as an image.** Agents used it in 29 of 1,380 direct reads. Proposal: `capture-pane` saves a PNG and returns its path. The agent opens it with `read`. This is our addition, because tmux has only text. The agent needs it for colors and borders of a program with a terminal interface.
 2. **Debug sessions.** A console debugger, such as pdb, gdb or lldb, works in a terminal. We would lose the sessions of VS Code and the languages without a console debugger.
 3. **Echo.** A program can change the echo, for example with syntax colors or completion. Test the rule on real shells and REPLs.

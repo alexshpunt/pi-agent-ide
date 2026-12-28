@@ -1,6 +1,6 @@
 # Browser: a command in bash
 
-Status: proposal of 2026-12-28. Nothing here is implemented.
+Status: **Decided** on 2026-12-28 that the agent gets a browser as a command. The choice of `agent-browser` is a proposal. See also [Programs](programs.md). Nothing here is implemented.
 
 ## Proposal
 
