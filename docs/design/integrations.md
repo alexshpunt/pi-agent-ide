@@ -90,7 +90,6 @@ The own code for Linear and GitHub had about 27,000 lines. The integration for G
 Open for the implementation:
 
 - `gh` does not check the version of the text. The extension reads the text again directly before it writes. A small gap remains.
-- The prototype takes the text of Linear from the output for people. `linear-axi` needs an output for programs.
 
 `github:` exists since 2026-12-28 (`src/github`), the first source of `registerSource`:
 
@@ -108,6 +107,27 @@ Checks on 2026-12-28:
 - With a `gh` that answers from a file: three models got only the address in the request. sol, Haiku and DeepSeek solved four tasks each, 12 of 12 correct: correct a description, find a word, write a comment, and correct one comment of a pull request. No model used `gh` or a guide.
 - Not tested: the creation and the change of a comment with the real GitHub, and GitHub Enterprise.
 
+`linear:` exists since 2026-12-28 (`src/linear`). It calls `linear-axi` 0.4.2, and the package `pi-agent-linear` with 12,164 lines is gone:
+
+| Address                        | What it is                                                          |
+| ------------------------------ | ------------------------------------------------------------------- |
+| `linear:ABC-1`                 | The description of an issue                                         |
+| `linear:ABC-1/title`           | Its title                                                           |
+| `linear:ABC-1/comments`        | All its comments in one read-only text, each with its own address   |
+| `linear:ABC-1/comments/new`    | `write` creates a comment and returns its address                   |
+| `linear:document/ID`, `/title` | A document. `ID` is the end of its web address                      |
+| `linear:?query=words`          | The texts of all issues and comments that contain each of the words |
+
+Checks on 2026-12-28 with the real Linear:
+
+- A read takes 0.7 to 0.8 seconds, a search with few results 1.4 seconds.
+- In a temporary issue: `edit` and `write` of the description, the title and a comment, a new comment, an empty description and an empty title, which Linear refuses.
+- The search in issues and comments is exact. For 8 words in 841 issues and 3,793 comments it missed nothing and gave nothing without the word.
+- The search does not read documents, because Linear cannot do it exactly: its own document search found 35 of 408 documents with `timeout`. A complete read of 1,806 documents takes 75 seconds. The help of the address says this and names the command.
+- `linear-axi` compares the version of a description and a document directly before it writes. A title and a comment have no version, so the source reads them again before the write, as for GitHub.
+
+A document has comments too. `linear:` does not read them, and `linear-axi` cannot create them.
+
 ## Search in services
 
 **Decided** on 2026-12-28: an address with `?query=` gives the texts that contain the words. The service selects them, and `rg` or `filter` then does the exact search.
@@ -120,7 +140,7 @@ await bash("rg 'timeout.{0,20}\\d+ ?s'", { stdin: found });
 
 - The form is the same for each source: `linear:?query=`, `github:owner/repo?query=`, `task://?query=`, `memory://?query=`. `task://` and `memory://` have it today, `task://` also with filters such as `status`.
 - Each line starts with its address, as in the output of `rg`. The agent can give this address to `read` or `edit`. A task gives `task://ID/title:1:text` and `task://ID/description:2:text`.
-- `task://` with Linear still uses the search of the present extension: it cuts a description after 500 characters and also returns tasks without the word (104 results for `codemode`, 87 of them with the word in the text that we got). A cut text says so and names the address of the complete one. Step 4 replaces this search.
+- `task://` with Linear uses the same exact filter as `linear:` since 2026-12-28. The search before it cut a description after 500 characters and also returned tasks without the word.
 - The extension reads all pages. If there are too many results, it throws and asks for a narrower query. It never gives a part as the complete result.
 - A source on this machine, such as the memory, can also give everything with `*`.
 - Each source searches in its own way: Linear with GraphQL, GitHub with its own search, the memory and local tasks by reading the files. We build no own GraphQL and no SQL database. A database needs a copy of all data, and this copy becomes old.
@@ -135,7 +155,7 @@ Checks on 2026-12-28 with prototypes on real data:
 | Linear, `timeout`, `linear-axi issues list --query --full` | Not usable: each description was cut to 500 characters, and only 18 of the first 50 issues showed the word                   |
 | GitHub, `timeout`, `gh search issues`                      | The first 50 issues and pull requests with complete texts, all with the word, 1.3 seconds                                    |
 
-`linear-axi api graphql` can do the search for Linear already. The search of GitHub finds words and not parts of words, and gives 1,000 results at most. Documents are not tested. `github:` reads all pages. GitHub also finds words in comments, but the result holds only titles and descriptions: 9 of 290 results had the word only in a comment.
+The search of GitHub finds words and not parts of words, and gives 1,000 results at most. `github:` reads all pages. GitHub also finds words in comments, but the result holds only titles and descriptions: 9 of 290 results had the word only in a comment.
 
 ## Memory
 

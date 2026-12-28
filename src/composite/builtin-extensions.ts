@@ -52,6 +52,7 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     ["read.filesystem"],
   ),
   builtin("ide.github", () => import("#src/github/extension.ts"), ["read.core", "editor.core"]),
+  builtin("ide.linear", () => import("#src/linear/extension.ts"), ["read.core", "editor.core"]),
   builtin("read.web", () => import("#src/backend/web-registration.ts"), ["read.core"]),
   builtin(
     "read.web.html",

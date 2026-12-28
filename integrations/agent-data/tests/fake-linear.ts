@@ -1,4 +1,8 @@
-import type { LinearOperations, LinearReceipt } from "#agent-data/linear/provider.ts";
+import type {
+  LinearIssueFilter,
+  LinearOperations,
+  LinearReceipt,
+} from "#agent-data/linear/provider.ts";
 
 interface Issue {
   id: string;
@@ -20,8 +24,8 @@ interface Comment {
 const START = Date.parse("2026-01-01T00:00:00.000Z");
 
 /**
- * An in-memory Linear with the answers of pi-agent-linear's backend operations as observed on a
- * real workspace: `get_issue`, `list_issues`, `save_issue`, `list_comments` and `save_comment`.
+ * An in-memory Linear with the answers of linear-axi's operations as observed on a
+ * real workspace: `get_issue`, `save_issue`, `list_comments` and `save_comment`.
  * Its text search covers titles and descriptions only, like Linear's.
  */
 export class FakeLinear implements LinearOperations {
@@ -34,7 +38,7 @@ export class FakeLinear implements LinearOperations {
    * issue cards carry it (`completed`, `canceled`, `duplicate`, ...). Unset leaves it out.
    */
   statusTypes: Record<string, string> | undefined;
-  private readonly issues = new Map<string, Issue>();
+  private readonly stored = new Map<string, Issue>();
   private readonly comments = new Map<string, Comment[]>();
   private clock = 0;
   private counter = 0;
@@ -64,30 +68,35 @@ export class FakeLinear implements LinearOperations {
   }
 
   invoke(operation: string, input: Readonly<Record<string, unknown>>): Promise<LinearReceipt> {
-    this.calls.push(operation);
-    if (this.failNext) {
-      const failure = this.failNext;
-      this.failNext = undefined;
-      return Promise.resolve(failure);
-    }
-    return Promise.resolve(this.run(operation, input));
+    return this.answer(operation, () => this.run(operation, input));
+  }
+
+  issues(
+    filter: LinearIssueFilter,
+    page: { readonly limit: number; readonly cursor?: string },
+  ): Promise<LinearReceipt> {
+    return this.answer("issues", () => this.list(filter, page));
+  }
+
+  private answer(call: string, work: () => LinearReceipt): Promise<LinearReceipt> {
+    this.calls.push(call);
+    const failure = this.failNext;
+    this.failNext = undefined;
+    return Promise.resolve(failure ?? work());
   }
 
   private run(operation: string, input: Readonly<Record<string, unknown>>): LinearReceipt {
     switch (operation) {
       case "get_issue": {
-        const issue = this.issues.get(String(input.id));
+        const issue = this.stored.get(String(input.id));
         // A missing issue is not-applied without a code, as on the real backend.
         return issue ? { effect: "applied", data: this.view(issue) } : { effect: "not-applied" };
       }
       case "save_issue": {
         return input.id === undefined ? this.create(input) : this.update(input);
       }
-      case "list_issues": {
-        return this.list(input);
-      }
       case "list_comments": {
-        if (!this.issues.has(String(input.issueId))) return this.missing();
+        if (!this.stored.has(String(input.issueId))) return this.missing();
         const all = [...(this.comments.get(String(input.issueId)) ?? [])].reverse();
         return {
           effect: "applied",
@@ -96,7 +105,7 @@ export class FakeLinear implements LinearOperations {
       }
       case "save_comment": {
         const id = String(input.issueId);
-        if (!this.issues.has(id)) return this.missing();
+        if (!this.stored.has(id)) return this.missing();
         const list = this.comments.get(id) ?? [];
         const comment = {
           id: `comment-${id}-${list.length + 1}`,
@@ -131,12 +140,12 @@ export class FakeLinear implements LinearOperations {
       createdAt: now,
       updatedAt: now,
     };
-    this.issues.set(issue.id, issue);
+    this.stored.set(issue.id, issue);
     return { effect: "applied", data: this.view(issue) };
   }
 
   private update(input: Readonly<Record<string, unknown>>): LinearReceipt {
-    const issue = this.issues.get(String(input.id));
+    const issue = this.stored.get(String(input.id));
     if (!issue) return this.missing();
     if (typeof input.title === "string") issue.title = input.title;
     if (typeof input.description === "string") issue.description = input.description;
@@ -148,30 +157,22 @@ export class FakeLinear implements LinearOperations {
     return { effect: "applied", data: this.view(issue) };
   }
 
-  private list(input: Readonly<Record<string, unknown>>): LinearReceipt {
-    const words = (typeof input.query === "string" ? input.query : "")
-      .toLowerCase()
-      .split(/\s+/u)
-      .filter(Boolean);
-    const found = [...this.issues.values()]
+  private list(
+    { status, label, assignee, query = "" }: LinearIssueFilter,
+    { limit, cursor }: { readonly limit: number; readonly cursor?: string },
+  ): LinearReceipt {
+    const words = query.toLowerCase().split(/\s+/u).filter(Boolean);
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    const found = [...this.stored.values()]
       .filter((issue) => {
-        if (
-          typeof input.state === "string" &&
-          issue.status.toLowerCase() !== input.state.toLowerCase()
-        )
-          return false;
-        if (
-          typeof input.label === "string" &&
-          !issue.labels.some((label) => label.toLowerCase() === String(input.label).toLowerCase())
-        )
-          return false;
-        if (typeof input.assignee === "string" && issue.assignee !== input.assignee) return false;
+        if (status !== undefined && !same(issue.status, status)) return false;
+        if (label !== undefined && !issue.labels.some((name) => same(name, label))) return false;
+        if (assignee !== undefined && issue.assignee !== assignee) return false;
         const text = `${issue.title}\n${issue.description}`.toLowerCase();
         return words.every((word) => text.includes(word));
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const limit = Number(input.limit ?? 50);
-    const offset = typeof input.cursor === "string" ? Number(input.cursor) : 0;
+    const offset = Number(cursor ?? 0);
     const page = found.slice(offset, offset + limit);
     const more = offset + limit < found.length;
     return {

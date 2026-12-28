@@ -15,6 +15,10 @@ export const moduleLabels = {
     "GitHub texts",
     "Read, search and edit issues, pull requests and comments at github: addresses with gh.",
   ],
+  "ide.linear": [
+    "Linear texts",
+    "Read, search and edit issues, comments and documents at linear: addresses with linear-axi.",
+  ],
   "ide.processes": [
     "Agent IDE processes",
     "Show active terminal and debugger sessions in one shared process surface.",

@@ -1,4 +1,5 @@
-import { containsWords, wordsOf } from "#agent-data/address-lines.ts";
+import { wordsOf } from "pi-agent-ide/api/address-lines";
+import { containsWords } from "#agent-data/words.ts";
 import { AgentDataError } from "#agent-data/errors.ts";
 import {
   checkOneLine,

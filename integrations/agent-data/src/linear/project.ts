@@ -2,7 +2,10 @@ import { AgentDataError } from "#agent-data/errors.ts";
 import type { LinearOperations } from "./provider.ts";
 
 /** Select the project's lead team, or its only team when there is no lead. */
-export async function projectTeam(operations: LinearOperations, project: string): Promise<string> {
+export async function projectTeam(
+  operations: Pick<LinearOperations, "invoke">,
+  project: string,
+): Promise<string> {
   const receipt = await operations.invoke("get_project", { query: project });
   if (receipt.effect !== "applied" || receipt.error)
     throw new AgentDataError(

@@ -1,4 +1,5 @@
-import { addressLines, containsWords, wordsOf } from "#agent-data/address-lines.ts";
+import { addressLines, wordsOf } from "pi-agent-ide/api/address-lines";
+import { containsWords } from "#agent-data/words.ts";
 import { AgentDataError } from "#agent-data/errors.ts";
 import type { MemoryProvider, MemoryRef } from "#agent-data/providers.ts";
 import { SCHEME, CATALOG_NAME, MemoryError, addressOf, parseAddress } from "./address.ts";

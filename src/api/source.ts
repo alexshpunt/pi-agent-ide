@@ -13,6 +13,8 @@ import {
   TEXT_EDITOR_PROTOCOL,
 } from "./text-editor.ts";
 
+export { addressLines, queryOf, wordsOf } from "./address-lines.ts";
+
 export interface SourceContext {
   readonly cwd: string;
   readonly signal?: AbortSignal;

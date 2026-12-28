@@ -9,6 +9,8 @@
 - `write(path, text)` in Codemode scripts creates a file with its folders, or replaces all of its text. It refuses if the file changed after the agent read it.
 - In Codemode scripts, `edit` and `write` work with addresses such as `task://ID/description` and `memory://catalog/name`. `write` returns the address of what it created, for example of a new task.
 - In Codemode scripts, `read`, `edit` and `write` work with the texts of GitHub: `github:owner/repo/issues/12`, its `/title` and `/comments`, and the same for pull requests. `github:owner/repo?query=words` returns the texts of all issues and pull requests with the words. It uses the GitHub CLI `gh` and its login.
+- The same works with the texts of Linear: `linear:ABC-1`, its `/title` and `/comments`, and `linear:document/ID`. `linear:?query=words` returns all issues and comments with the words. It uses the program `linear-axi` 0.4.2 and its login. The separate package `pi-agent-linear` and its tools are gone: every other action is a command of `linear-axi`.
+- `task://?query=words` with tasks in Linear returns only tasks that contain all words, with their complete descriptions. Tasks in Linear need the program `linear-axi`.
 - Extensions can give scripts their own addresses with `registerSource` from `pi-agent-ide/api/source`.
 - `memory://?query=words` and `task://?query=words` return the complete texts that contain the words. Each line starts with its address. `memory://*` returns all records.
 - `lsp(method, params)` in Codemode scripts sends any standard request to the language server of a file, for example `textDocument/references`, `textDocument/rename` or `textDocument/codeAction`, and returns its answer. The server and the open documents are managed for you.

@@ -68,7 +68,7 @@ The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/a
 - `linearProjectTasks` opts in to Linear task cards in any folder with a `.linear-project` in it or an ancestor. Its JSON must contain `workspace` and `project`. The project's lead team is used, or its only team if it has no lead. For an ambiguous team, configure an explicit project entry. An explicit entry overrides this setting, including when its task provider is `default`. Omit the setting or set it to `false` to keep the default behavior.
 - The key of `projects` is the project's canonical directory (symbolic links resolved). An entry applies to a session whose working directory is that directory or a folder below it, and to a linked Git worktree of a repository whose main work tree is that directory.
 - `providers` names the provider of each domain. Allowed values: `tasks`: `default`, `local`, `linear`; `state` and `milestones`: `default`, `local`, `supabase`; `memory`: `default`, `local`. A domain without a value is `default`.
-- `default` is today's behavior: Linear tasks through `linear://`, Supabase state and milestones through this integration's Supabase provider (the same data and settings pi-agent-state used), and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project and the global opt-in, every domain is `default`.
+- `default` is today's behavior: Linear tasks through `linear:`, Supabase state and milestones through this integration's Supabase provider (the same data and settings pi-agent-state used), and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project and the global opt-in, every domain is `default`.
 - `local.folder` is an absolute folder outside the project and its Git repository. Agent data never lives in a project's repository. It is required when any domain is `local`.
 - `local.memoryFolder` is where memory records live below `local.folder`: a relative folder such as `memory` (the default) or `notes/memory`. It cannot be `tasks`.
 - `local.taskPrefix` is the prefix of new task IDs, such as `APP` for `APP-12`: 1 to 10 upper case letters and digits, starting with a letter. It defaults to `TASK`.
@@ -108,14 +108,14 @@ A session bound to an open task answers `agent:pending-work` requests (version 1
 
 ## Linear provider
 
-`src/linear/provider.ts` implements `TaskProvider` over a narrow port, `LinearOperations`, and `src/linear/operations.ts` backs the port with pi-agent-linear's operation backend, which owns the connection, the credentials and the transport. This integration has no Linear API code of its own, and it loads pi-agent-linear only when a project's config chooses the Linear provider. The backend uses the connection of the Pi agent directory; `LINEAR_AXI_CONNECTION_FILE` selects another.
+`src/linear/provider.ts` implements `TaskProvider` over a narrow port, `LinearOperations`, and `src/linear/operations.ts` backs the port with the program `linear-axi`, which owns the connection, the credentials and the transport. Install it when a project's config chooses the Linear provider. `LINEAR_AXI_CONNECTION_FILE` selects another connection than the one of the Pi agent directory.
 
 How a Linear task maps to the interface:
 
 - The task ID is the issue identifier. The `version` is the issue's `updatedAt` as a number; an update that carries an expected version fails with `AGENT_DATA_CONFLICT` when the issue changed. Linear has no compare-and-swap, so a change between that check and the save is not detected.
 - `status` is the workflow state name, `labels` replace the issue's labels, `assignee` is a user; the app connection may set a delegate instead of an assignee, so an assignee can read back empty.
 - A comment is posted as the connection's user; the `author` of the interface is ignored. Comments are read oldest first.
-- `query` of list and search is Linear's relevance search, not a filter: it returns the best matches even when nothing matches well. A description in a list or search result may be truncated by Linear; `get` returns it in full.
+- `query` of a list finds the issues that have each of the words in the title or in the description. The descriptions are complete.
 - Linear refusals map to `AGENT_DATA_UNAUTHORIZED`, a missing connection to `AGENT_DATA_NOT_CONFIGURED`, a timeout or an unknown effect to `AGENT_DATA_UNAVAILABLE`, and any other refusal to `AGENT_DATA_REQUEST_FAILED`.
 
 `tests/linear-provider.contract.test.ts` runs the task contract suite against a fake `LinearOperations`. `tests/task-cards.integration.test.ts` runs the same tool calls in a real Pi session against a local folder and, on a machine with a Linear connection, against the real workspace with temporary issues that the test deletes.
