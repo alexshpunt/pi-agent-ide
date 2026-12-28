@@ -29,7 +29,8 @@ const viewer = {
 async function auth(cwd: string, env: NodeJS.ProcessEnv, args: string[]) {
   const child = spawn(process.execPath, [backend, "auth", ...args, "--json"], {
     cwd,
-    env,
+    // The setup of the account stands for the user, as the sign-in of the extension does.
+    env: { ...env, LINEAR_AXI_HOST: "pi" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";

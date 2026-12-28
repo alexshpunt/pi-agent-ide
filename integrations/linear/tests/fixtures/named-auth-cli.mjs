@@ -1,7 +1,6 @@
 import { createServer } from "node:http";
 import path from "node:path";
-import { NamedConnections } from "#linear-axi/src/named-connections.ts";
-import { managedAuthCommand } from "#linear-axi/src/commands/managed-auth.ts";
+import { managedAuthCommand, NamedConnections } from "@alexshpunt/linear-axi/dist/testing.js";
 
 const [group, action, ...rest] = process.argv.slice(2);
 const env = {

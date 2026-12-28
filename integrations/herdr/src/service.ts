@@ -566,7 +566,9 @@ export class HerdrService {
       throw failure(
         "HERDR_UNAVAILABLE",
         source,
-        "Run Pi in a Herdr terminal with a current Herdr App, then reload Pi.",
+        !bridge && this.terminalId
+          ? "No Herdr App serves this Pi, so this tool does not work here. Use the hc command instead: hc --skill explains how to start helpers, follow them and send messages. If this Pi runs in Herdr App, update the App and reload Pi."
+          : "Run Pi in a Herdr terminal with a current Herdr App, then reload Pi.",
       );
     let result: unknown;
     try {

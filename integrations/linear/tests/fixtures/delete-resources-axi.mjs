@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { run } from "#linear-axi/src/cli.ts";
-import { NativeWorkflowClient } from "#linear-axi/src/native-workflow.ts";
+import { NativeWorkflowClient, run } from "@alexshpunt/linear-axi/dist/testing.js";
 import { deleteIds, deleteOrganization, deleteTeamId } from "./delete-resources-state.ts";
 
 const args = process.argv.slice(2);

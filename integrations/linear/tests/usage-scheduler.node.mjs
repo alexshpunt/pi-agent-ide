@@ -7,8 +7,24 @@ import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeRuntime, run } from "#linear-axi/src/cli.ts";
-import { NamedConnections } from "#linear-axi/src/named-connections.ts";
+import { axiTesting } from "#linear-tests/fixtures/package-root.ts";
+
+/**
+ * The part of the backend's test surface that this file uses; the package ships no types.
+ * @typedef {{ client: { callTool(name: string, input: object): Promise<{ content: { text: string }[] }>; close(): Promise<void> } }} Runtime
+ * @typedef {{
+ *   importCredential(input: object): Promise<{ connectionId?: string }>;
+ *   setDefault(id: string): Promise<unknown>;
+ * }} Connections
+ */
+const { makeRuntime, NamedConnections, run } =
+  /**
+   * @type {{
+   *   makeRuntime(options: object): Promise<Runtime>;
+   *   NamedConnections: new (options: object) => Connections;
+   *   run(args: string[], runtime: Runtime): Promise<string>;
+   * }}
+   */ (await import(axiTesting));
 
 void test("the session probes in the background without overlap and stops on shutdown", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
@@ -134,7 +150,7 @@ void test("a stalled scheduled quota probe never holds an applied MCP mutation r
     );
     await runningProbe;
   });
-  /** @type {Awaited<ReturnType<typeof makeRuntime>> | undefined} */
+  /** @type {Runtime | undefined} */
   let runtime;
   /** @template T @param {Promise<T>} promise @returns {Promise<T>} */
   async function promptly(promise) {

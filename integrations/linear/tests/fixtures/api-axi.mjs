@@ -1,6 +1,6 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { encode } from "@toon-format/toon-v4";
-import { NativeRawGraphqlClient, RawGraphqlInputError } from "#linear-axi/src/native-raw-graphql.ts";
+import { NativeRawGraphqlClient, RawGraphqlInputError } from "@alexshpunt/linear-axi/dist/testing.js";
 
 const args = process.argv.slice(2);
 const argument = key => args[args.indexOf(key) + 1];

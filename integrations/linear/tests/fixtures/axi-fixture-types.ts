@@ -1,4 +1,4 @@
-import { fileURLToPath } from "node:url";
+import { axiTesting } from "./package-root.ts";
 
 type CommentFixtureEnvironment = Readonly<Record<
   | "HOME"
@@ -58,8 +58,7 @@ interface CommentFixtureModule {
   commentCreateFixture(actor: CommentActor, options: CommentFixtureOptions): Promise<CommentFixture>;
 }
 
-/** Load the backend fixture at runtime without compiling its source in the adapter project. */
+/** Load the backend fixture from the installed package. */
 export async function loadCommentFixture(): Promise<CommentFixtureModule> {
-  const fixturePath = fileURLToPath(import.meta.resolve("#linear-axi/test/fixtures/comment-create.ts"));
-  return (await import(fixturePath)) as CommentFixtureModule;
+  return (await import(axiTesting)) as CommentFixtureModule;
 }

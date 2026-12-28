@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,7 +17,7 @@ import {
   writeJson,
 } from "./public-package-smoke.mjs";
 
-const backendName = "@nikolauska/linear-axi";
+const backendName = "@alexshpunt/linear-axi";
 const runtimeRoots = ["src", "docs"];
 const excludedDirectories = new Set([
   "node_modules",
@@ -99,7 +99,7 @@ function safeDependencies(dependencies, internalVersion) {
   assert(isRecord(dependencies), "Dependencies must be a JSON object");
   const entries = Object.entries(dependencies).map(
     /** @returns {[string, string]} */ ([name, version]) => {
-      if (name === backendName && version === "workspace:*" && internalVersion !== undefined) {
+      if (name === backendName && internalVersion !== undefined) {
         return [name, internalVersion];
       }
       if (
@@ -144,7 +144,12 @@ export async function createPublicPackage({
     "Output must not contain the source repository",
   );
   const source = await readJsonObject(path.join(root, "package.json"));
-  const backendRoot = path.join(root, "packages/linear-axi");
+  // The installed dependency; it stays bundled, because the npm registry does not hold it.
+  const backendRoot = path.dirname(
+    await realpath(
+      createRequire(path.join(root, "package.json")).resolve(`${backendName}/package.json`),
+    ),
+  );
   const backend = await readJsonObject(path.join(backendRoot, "package.json"));
   assert.equal(source.name, "pi-agent-linear", "Unexpected source package");
   assert.equal(backend.name, backendName, "Unexpected internal backend");
@@ -153,7 +158,7 @@ export async function createPublicPackage({
   assertPackage(
     await exists(path.join(backendRoot, "dist/bin.js")),
     "AXI_NOT_BUILT",
-    "Build the internal backend before packaging",
+    "The installed backend has no build",
   );
   const dependencies = safeDependencies(source.dependencies, backendVersion);
   for (const [name, backendDependency] of Object.entries(safeDependencies(backend.dependencies))) {
@@ -177,11 +182,7 @@ export async function createPublicPackage({
   const internal = path.join(stage, "node_modules", backendName);
   for (const entry of ["bin.js", "worker.js", "usage-log.js"]) {
     const source = path.join(backendRoot, "dist", entry);
-    assertPackage(
-      await exists(source),
-      "AXI_NOT_BUILT",
-      `Build the internal backend before packaging (${entry})`,
-    );
+    assertPackage(await exists(source), "AXI_NOT_BUILT", `The installed backend has no ${entry}`);
     await copyTree(source, path.join(internal, "dist", entry));
   }
   await copyTree(path.join(backendRoot, "LICENSE"), path.join(internal, "LICENSE"));
@@ -208,7 +209,7 @@ export async function createPublicPackage({
   for (const field of ["private", "scripts", "devDependencies", "workspaces"])
     delete manifest[field];
   if (isRecord(manifest.imports)) {
-    for (const alias of ["#linear-tests/*", "#linear-scripts/*", "#linear-axi/*"]) {
+    for (const alias of ["#linear-tests/*", "#linear-scripts/*"]) {
       delete manifest.imports[alias];
     }
   }
@@ -319,12 +320,11 @@ export async function verifyInstalledPackage(report) {
     },
   );
   const installed = path.join(consumer, "node_modules", report.name);
-  const require = createRequire(path.join(installed, "package.json"));
   // Resolve as the installed extension does: it must run the built backend.
-  const { backendCli } = /** @type {{ backendCli: (directory: string) => string }} */ (
+  const { backendCli } = /** @type {{ backendCli: () => string }} */ (
     await import(pathToFileURL(path.join(installed, "src/backend.mjs")).href)
   );
-  const cli = backendCli(path.dirname(require.resolve(`${backendName}/package.json`)));
+  const cli = backendCli();
   assert(cli.startsWith(`${consumer}${path.sep}`), "Backend resolved outside clean consumer");
   assert.equal(path.basename(cli), "bin.js", "Installed backend did not resolve its build");
   const help = execFileSync(process.execPath, [cli, "--help"], { cwd: consumer, encoding: "utf8" });

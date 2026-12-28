@@ -96,9 +96,7 @@ export default defineConfig({
         // Command-line programs.
         "integrations/agent-data/bin/**",
         "integrations/herdr/src/reload-all-cli.ts",
-        "integrations/linear/packages/linear-axi/src/bin.ts",
         // Standalone services and protocol workers.
-        "integrations/github/src/broker/**",
         "src/backend/web-browser-worker.mjs",
         "src/plugins/pi-agent-ide-ast/src/ast/isolated-overflow.ts",
         "src/plugins/pi-agent-ide-lsp/src/lsp/shared-server-host.mjs",

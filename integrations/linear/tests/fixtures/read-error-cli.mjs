@@ -1,15 +1,7 @@
 import { appendFile, readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { resourceOperationCommand, StreamableHTTPError, UnauthorizedError } from "@alexshpunt/linear-axi/dist/testing.js";
 
-const { axiSource, identifier, logFile } = JSON.parse(await readFile("axi-proof.json", "utf8"));
-const require = createRequire(path.join(axiSource, "package.json"));
-const { resourceOperationCommand } = await import(pathToFileURL(path.join(axiSource, "src/commands/resource-operations.ts")).href);
-const sdkRoot = path.resolve(path.dirname(require.resolve("@modelcontextprotocol/sdk/client/index.js")), "../../..");
-// The adapter is ESM too; require.resolve of the public entry would select a separate CJS class.
-const { StreamableHTTPError } = await import(pathToFileURL(path.join(sdkRoot, "dist/esm/client/streamableHttp.js")).href);
-const { UnauthorizedError } = await import(pathToFileURL(path.join(sdkRoot, "dist/esm/client/auth.js")).href);
+const { identifier, logFile } = JSON.parse(await readFile("axi-proof.json", "utf8"));
 const privateText = "fixture-private-secret bearer and response body";
 const log = async operation => appendFile(logFile, JSON.stringify({ identifier, operation }) + "\n");
 const runtime = {
