@@ -27,12 +27,17 @@
     "./testing": {
       "types": "./tests/integration/test-stand/generate-read-extensions.ts",
       "default": "./tests/integration/test-stand/generate-read-extensions.ts"
+    },
+    "./api/script-read-source": {
+      "types": "./src/api/script-read-source.build-time.ts",
+      "default": "./src/api/script-read-source.build-time.ts"
     }
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.5.2",
     "@earendil-works/pi-tui": "1.5.2",
     "pi-agent-documentation": "workspace:^",
+    "pi-agent-image": "workspace:^",
     "pi-agent-invariant": "workspace:^",
     "pi-agent-resource": "workspace:^",
     "pi-agent-text": "workspace:^",

@@ -23,6 +23,7 @@ import {
   buildIdeDiscoveryGuidance,
   explainCodemodeDiscoveryError,
 } from "#src/composite/tool-discovery-guidance.ts";
+import { registerReadFunction } from "#src/composite/read-function.ts";
 import { createIdeScriptCatalog } from "#src/composite/codemode-only.ts";
 import { createIdeCapabilities } from "#src/composite/capabilities.ts";
 import { createNestedIdeRendering } from "#src/composite/nested-tool-rendering.ts";
@@ -137,6 +138,7 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
           ).map((tool) => tool.name);
     availability.reconcile(true, restored);
   });
+  registerReadFunction(pi);
   const describeIdeTools = createIdeScriptCatalog(pi);
   pi.on("before_agent_start", (event) => {
     availability.reconcile();

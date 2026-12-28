@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Type, type Static } from "typebox";
 
-import { textConvention } from "#src/edit/edit-text.ts";
+import { textConvention } from "pi-agent-text";
 
 const positionSchema = Type.Object({
   line: Type.Integer({ minimum: 0 }),

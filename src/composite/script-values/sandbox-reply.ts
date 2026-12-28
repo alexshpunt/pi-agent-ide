@@ -26,7 +26,7 @@ export const shellValue: ScriptValue = {
   },
 };
 
-function replyOf(outcome: unknown): JsonValue | undefined {
+export function replyOf(outcome: unknown): JsonValue | undefined {
   if (outcome === null || typeof outcome !== "object" || !("data" in outcome)) return undefined;
   const { data } = outcome;
   if (data === null || typeof data !== "object" || !("reply" in data)) return undefined;

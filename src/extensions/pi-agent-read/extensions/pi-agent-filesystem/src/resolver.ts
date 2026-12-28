@@ -11,6 +11,7 @@ import { replaceFileContent } from "./replace-file.ts";
 
 import type {
   ContentHost,
+  ResourceByteRange,
   ResourceResolutionAttempt,
   ResourceResolver,
   ResourceResolverContext,
@@ -106,8 +107,21 @@ function resolveFilesystemSource(
     },
   };
 
-  if (capability === "read" || isDirectory) {
-    return { kind: "resolved", resource };
+  if (isDirectory) return { kind: "resolved", resource };
+  if (capability === "read") {
+    return {
+      kind: "resolved",
+      resource: {
+        ...resource,
+        get sourceBytes() {
+          return sourceBytes ?? undefined;
+        },
+        get entries() {
+          return entries;
+        },
+        readBytes: (offset, limit) => readFileRange(filePath, offset, limit),
+      },
+    };
   }
 
   return {
@@ -207,6 +221,39 @@ async function convertFromPath(
     { source: filePath, path: filePath, size: stats.size, head },
     signal === undefined ? {} : { signal },
   );
+}
+
+async function readFileRange(
+  filePath: string,
+  offset: number,
+  limit: number | undefined,
+): Promise<ResourceByteRange> {
+  const stats = await stat(filePath);
+  // A pipe or a device has no size, and opening it could wait forever.
+  if (!stats.isFile()) throw new Error(`${filePath} is not a regular file`);
+  // As for the whole file: no other Pi process is in the middle of a write.
+  return withFileWriteLock(filePath, undefined, async () => {
+    const handle = await open(filePath, "r");
+    try {
+      const { size } = stats;
+      const start = Math.min(size, Math.max(0, offset < 0 ? size + offset : offset));
+      const bytes = Buffer.alloc(Math.min(limit ?? size, size - start));
+      let length = 0;
+      while (length < bytes.length) {
+        const { bytesRead } = await handle.read(
+          bytes,
+          length,
+          bytes.length - length,
+          start + length,
+        );
+        if (bytesRead === 0) break;
+        length += bytesRead;
+      }
+      return { bytes: bytes.subarray(0, length), byteOffset: start, totalBytes: size };
+    } finally {
+      await handle.close();
+    }
+  });
 }
 
 async function readFileHead(filePath: string, length: number): Promise<Uint8Array> {

@@ -820,7 +820,8 @@ for (const nested of [false, true]) {
         if (nested)
           expect(getToolResultMessage(result, `budget-${name}`).isError, name).toBe(false);
         expectBounded(output);
-        if (!nested && name !== "bash")
+        // The script function throws these failures, so the raw call has a reply.
+        if (!nested && name !== "bash" && name !== "tmux")
           expect(getToolResultMessage(result, `budget-${name}`).isError, name).toBe(true);
       }
     } finally {

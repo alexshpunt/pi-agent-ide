@@ -103,7 +103,7 @@ test("a script gets a quick fix without sending the problem, and finds symbols",
   await withTempWorkspace(async (cwd) => {
     const { output, result } = await runScript(
       cwd,
-      `await edit("extra.ts", () => "export const other = count;\\n");
+      `await write("extra.ts", "export const other = count;\\n");
 const textDocument = { uri: "extra.ts" };
 await lsp("textDocument/didOpen", { textDocument });
 const place = { line: 0, character: 21 };

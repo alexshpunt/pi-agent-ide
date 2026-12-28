@@ -115,15 +115,37 @@ interface ScriptHost extends PromptHost {
  * sandbox, so it must be self-contained.
  */
 export function registerScriptFunction(pi: ScriptHost, name: string, inputSource: string): void {
-  declareScriptFunction(pi, name);
   const source = JSON.stringify(`(${sandboxFunctionSource})`);
   const input = JSON.stringify(`(${inputSource})`);
-  const setup = `globalThis.${name}=(0,eval)(${source})("${name}",input=>tools.${name}(input),(0,eval)(${input}));`;
+  installScriptFunction(
+    pi,
+    name,
+    `(0,eval)(${source})("${name}",input=>tools.${name}(input),(0,eval)(${input}))`,
+  );
+}
+
+/**
+ * Gives scripts the global function `name` and tells the model about it. `expression` is the code
+ * that creates the function in the sandbox. With `keepTool`, `tools.name({ ... })` still calls the
+ * tool itself.
+ */
+export function installScriptFunction(
+  pi: ScriptHost,
+  name: string,
+  expression: string,
+  { keepTool = false }: { readonly keepTool?: boolean } = {},
+): void {
+  declareScriptFunction(pi, name);
+  const setup = `globalThis.${name}=${expression};`;
   pi.on("tool_call", (event) => {
     if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
     if (!pi.getAllTools().some((tool) => tool.name === name && tool.exposure !== "hidden")) return;
     event.input.code = prepareScript(event.input.code, (nodes) => {
-      const references = nodes.filter((node) => isToolReference(node, name));
+      const references = keepTool
+        ? nodes.flatMap((node) =>
+            node.type === "CallExpression" && isToolCallAsFunction(node, name) ? [node.callee] : [],
+          )
+        : nodes.filter((node) => isToolReference(node, name));
       // Without a call, as in `commands.map(bash)`, the name is a reference too.
       if (
         references.length === 0 &&

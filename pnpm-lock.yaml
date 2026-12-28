@@ -485,6 +485,9 @@ importers:
       pi-agent-documentation:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-documentation
+      pi-agent-image:
+        specifier: workspace:^
+        version: link:../../../packages/pi-agent-image
       pi-agent-invariant:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-invariant
