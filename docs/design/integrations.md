@@ -1,6 +1,6 @@
 # How other extensions work with the new tools
 
-Status: proposal of 2026-12-28. Only the command for memory and `linear-axi` are **Decided**.
+Status: proposal of 2026-12-28. **Decided** are only the commands: `linear-axi`, memory, and web search (2026-12-28).
 
 ## Today
 
@@ -27,20 +27,36 @@ An integration takes the first form that fits.
 
 An extension does not change our tools. It cannot add a view, a parameter or a selection to `read` and `edit`.
 
-| Integration                        | Form      | Result                                                                                                                    |
-| ---------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Linear                             | Command   | `linear-axi`. It exists                                                                                                   |
-| GitHub                             | Command   | `gh`, or `gh-axi`. Both exist                                                                                             |
-| Memory                             | Command   | A new command that searches, reads and writes records                                                                     |
-| `herdr:`                           | Command   | `hc` exists and lists terminals, reads them, sends text and waits. The short timeline of a Pi agent is missing there      |
-| `replicate`, `subagent` and others | Own tools | No change. They start an agent that reports to this Pi                                                                    |
-| `task://`                          | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work |
-| `session:`                         | Address   | Only text. `read` with `filter` replaces the search                                                                       |
-| `websearch:`                       | Address   | `web_search` and `image_search` stay as own tools. Their saved results are text                                           |
-| `docs:`                            | Address   | Only text                                                                                                                 |
-| Computer use                       | Own tools | It changes to its own tools without new code. 69 of 81 direct reads use views, and `computer_read` has them               |
-| Unity                              | Own tools | `unity_read`, `unity_search` and `unity_call`, on its own small code                                                      |
-| Statistics of skills               | Neither   | It needs the event "this file was read". The event stays                                                                  |
+| Integration                        | Form      | Result                                                                                                                     |
+| ---------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Linear                             | Command   | `linear-axi`. It exists                                                                                                    |
+| GitHub                             | Command   | `gh`, or `gh-axi`. Both exist                                                                                              |
+| Memory                             | Command   | A new command that searches, reads and writes records                                                                      |
+| `herdr:`                           | Command   | `hc` exists and lists terminals, reads them, sends text and waits. The short timeline of a Pi agent is missing there       |
+| `replicate`, `subagent` and others | Own tools | No change. They start an agent that reports to this Pi                                                                     |
+| `task://`                          | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work  |
+| `session:`                         | Address   | Only text. `read` with `filter` replaces the search                                                                        |
+| Web search                         | Command   | **Decided**: a new command, such as `websearch-axi`, in its own repository, as `linear-axi`. See [Web search](#web-search) |
+| `docs:`                            | Address   | Only text                                                                                                                  |
+| Computer use                       | Own tools | It changes to its own tools without new code. 69 of 81 direct reads use views, and `computer_read` has them                |
+| Unity                              | Own tools | `unity_read`, `unity_search` and `unity_call`, on its own small code                                                       |
+| Statistics of skills               | Neither   | It needs the event "this file was read". The event stays                                                                   |
+
+## Web search
+
+One command replaces `web_search`, `image_search`, `wait_for_web_searches` and the address `websearch:`.
+
+```js
+text((await bash('websearch-axi "pi extension lifecycle" --limit 20')).output);
+await bash('websearch-axi images "eiffel tower at night"');
+```
+
+- It uses Serper and the key that the user has already, from `websearch.json` or `SERPER_API_KEY`.
+- It prints all results that it received. An agent can use `rg` on them, so we need no saved results. Agents searched in saved results 2 times in 7 days.
+- Several searches at the same time are `Promise.all` or `background: true` of `bash`. Our own background work and its tool to wait go away. In 7 days it had 87 starts of 755 searches, and 4 waits.
+- The unused code for the other providers does not move to the new repository.
+
+We lose the card with the sources in the terminal interface. The user sees an ordinary `bash` call.
 
 ## What an address needs
 

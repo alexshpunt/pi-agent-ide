@@ -4,7 +4,7 @@ Status: proposal of 2026-12-28. No step has started. The other documents in this
 
 ## Goal
 
-The model gets five tools: `read`, `edit`, `bash`, `tmux` and `lsp`. All other work uses commands in `bash`.
+The model gets five tools: `read`, `edit`, `bash`, `tmux` and `lsp`. A user with a Windows machine also gets `powershell`. All other work uses commands in `bash`.
 
 ## State of the branch
 
@@ -47,7 +47,7 @@ Five commits. A trial merge has one conflict, in `CHANGELOG.md`. `linear-axi` mo
 - `bash(command, { cwd, timeoutSeconds, background, name })` returns `{ output, exit_code, session }`. We use the same way to declare a script function as `edit` and `lsp`.
 - Lines end with `\n`. An output over the limit throws with the path of the complete file. A command that cannot start throws.
 - `rg` and `ast-grep` 0.51 are at the start of `PATH`. We add `@vscode/ripgrep`.
-- `remote_powershell` stays for Windows over SSH, with 333 calls in 7 days, and gets the same form.
+- `remote_bash` and `remote_powershell` go away as names. `bash` and `powershell` have one form, and `cwd` selects the machine, see [Terminals](terminals.md#other-machines-and-powershell).
 
 Proof: tests with a real terminal for line ends, the limit, a failed start and `PATH`, also from the packed release. Three models repeat the tasks for `rg` and `ast-grep`.
 
@@ -74,6 +74,7 @@ Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files
 - Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use.
 - Memory: a new command that searches, reads and writes records. It keeps the checks and the commit in Git.
 - `herdr:`: `hc` lists terminals, reads them and sends text. We add the timeline of a Pi agent. `budget` selects the important parts and is not only a cut, so the command keeps it.
+- Web search: a new command in its own repository, see [Integrations](integrations.md#web-search).
 - The notices of these extensions stay. They name the command in place of the address.
 
 Proof: each command does the work of the ten most frequent calls of the last 7 days, on real data. Three models use it with only its name.

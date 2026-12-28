@@ -26,6 +26,30 @@ This example is part of the description of the tool. It shows that the agent pas
 - A command with an exit code other than 0 is a result and not an error. `rg` gives 1 when it finds nothing.
 - Lines end with `\n`. An output over the limit throws, see [Search](search.md#requirements).
 
+### Other machines and PowerShell
+
+Proposal of 2026-12-28. There are two shells and one form: `bash(command, options)` and `powershell(command, options)`. `cwd` says where the command runs. The names `remote_bash` and `remote_powershell` go away.
+
+```js
+await bash("make test", { cwd: "ssh://build/home/me/app" });
+await powershell("Get-Process | Select -First 5", { cwd: "ssh://windows/C:/app" });
+```
+
+- `powershell` appears only on Windows, or if the user has a Windows machine in the SSH settings. Without such a machine the model never sees it.
+- The wrong shell for a machine gives a short error that names the other one.
+- `ssh` inside `bash` still works. We do not forbid it and do not need a guide for it.
+
+We keep our own way because agents use it, and because it does more than `ssh` in `bash`. In 7 days and 381 sessions, agents ran about 2,200 commands with `bash` on another machine, about 340 with `remote_powershell` and about 170 with `ssh` in `bash`. The first number comes from at least 125 sessions.
+
+| Check of 2026-12-28                       | `cwd: "ssh://..."`        | `ssh` in `bash`                                               |
+| ----------------------------------------- | ------------------------- | ------------------------------------------------------------- |
+| Time of a short command, Linux            | 0.1 to 0.2 seconds        | 0.8 to 0.9 seconds, because each call connects again          |
+| PowerShell with `$_` and quotes           | Correct                   | `$_` was lost in double quotes. Text through stdin is correct |
+| Exit code 3 of a PowerShell script        | 3                         | 1, when the script came through stdin                         |
+| The command after `delete` of the session | Stopped on the other side | Not tested                                                    |
+
+A setting of `ssh` that keeps the connection open also removes the difference in time, but the user must set it, and we did not test it.
+
 ## Form of tmux
 
 - `tmux(command: string): Promise<string>`. The command is one string, as in `bash`.
