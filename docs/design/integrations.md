@@ -1,6 +1,6 @@
 # How other extensions work with the new tools
 
-Status: proposal of 2026-12-28. **Decided** are only the commands: `linear-axi` and web search (2026-12-28). Memory is open again.
+Status: proposal of 2026-12-28. **Decided** are only the commands: `linear-axi`, web search and `hc send` (2026-12-28). Memory is open again.
 
 ## Today
 
@@ -35,20 +35,20 @@ An integration takes one of three forms:
 
 An extension cannot add a view, a parameter or a selection to `read` and `edit`.
 
-| Integration                        | Form      | Result                                                                                                                        |
-| ---------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Linear                             | Command   | `linear-axi`. It exists                                                                                                       |
-| GitHub                             | Command   | `gh`, or `gh-axi`. Both exist                                                                                                 |
-| Memory                             | Open      | We decided on a command, because it must search all records. If one address gives all records as text, an address is enough   |
-| `herdr:`                           | Address   | The extension knows which agent reads, so it can leave out what this agent already saw. A separate command does not know this |
-| `replicate`, `subagent` and others | Own tools | No change. They start an agent that reports to this Pi                                                                        |
-| `task://`                          | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work     |
-| `session:`                         | Address   | Only text. `read` with `filter` replaces the search                                                                           |
-| Web search                         | Command   | **Decided**: a new command, such as `websearch-axi`, in its own repository, as `linear-axi`. See [Web search](#web-search)    |
-| `docs:`                            | Address   | Only text                                                                                                                     |
-| Computer use                       | Own tools | It changes to its own tools without new code. 69 of 81 direct reads use views, and `computer_read` has them                   |
-| Unity                              | Own tools | `unity_read`, `unity_search` and `unity_call`, on its own small code                                                          |
-| Statistics of skills               | Neither   | It needs the event "this file was read". The event stays                                                                      |
+| Integration                     | Form      | Result                                                                                                                                       |
+| ------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linear                          | Command   | `linear-axi`. It exists                                                                                                                      |
+| GitHub                          | Command   | `gh`, or `gh-axi`. Both exist                                                                                                                |
+| Memory                          | Open      | We decided on a command, because it must search all records. If one address gives all records as text, an address is enough                  |
+| `herdr:`                        | Command   | **Decided** for messages: `hc send`. Proposal for the rest: `hc ls`, `hc read` and `hc agents last`. See [Agents of Herdr](#agents-of-herdr) |
+| `replicate`, `subagent`, `tame` | Open      | `hc agents start`, `hc agents start --fork` and `hc agents claim` do almost the same                                                         |
+| `task://`                       | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work                    |
+| `session:`                      | Address   | Only text. `read` with `filter` replaces the search                                                                                          |
+| Web search                      | Command   | **Decided**: a new command, such as `websearch-axi`, in its own repository, as `linear-axi`. See [Web search](#web-search)                   |
+| `docs:`                         | Address   | Only text                                                                                                                                    |
+| Computer use                    | Own tools | It changes to its own tools without new code. 69 of 81 direct reads use views, and `computer_read` has them                                  |
+| Unity                           | Own tools | `unity_read`, `unity_search` and `unity_call`, on its own small code                                                                         |
+| Statistics of skills            | Neither   | It needs the event "this file was read". The event stays                                                                                     |
 
 ## Help in place of guides
 
@@ -60,6 +60,25 @@ Proposal. No guide comes by itself.
 - A rule in a guide that prevents damage moves into the error or the result that needs it. We read each guide before we remove it.
 
 In 7 days and 381 sessions, guides came by themselves 617 times and added 4.1 million characters. Agents named a guide in their calls 717 times in 162 sessions, and used `--help` 297 times in 84 sessions.
+
+## Agents of Herdr
+
+**Decided** on 2026-12-28: an agent sends a message with `hc send`.
+
+```js
+await bash('hc send t7 "Use the new config"');
+text((await bash("hc agents last t7")).output);
+```
+
+We tested it on 2026-12-28 from `bash` in a script. A small helper received the message as `<hc from="t215n">...</hc>`. This is the address of the Pi that ran the script and not of the terminal of `bash`. An earlier version of this document said that a command does not know its sender. That was wrong.
+
+`hc` also starts a helper, gives it the complete conversation with `--fork`, follows an agent that runs already, and returns the last answer. The address `herdr:` and the tools `replicate`, `subagent` and `tame` can therefore go away too. A program that a script starts with `hc run --bg` ends together with the command of `bash`. The helper from `hc agents start` lived on.
+
+Not checked:
+
+- `hc` promises a message when a helper stops. We saw no such message during the test.
+- Our extension has profiles from the settings of the user, `park` and `restore`, and a short timeline. We found no direct equivalent in the help of `hc`.
+- `--fork` and `claim` in real work.
 
 ## Web search
 

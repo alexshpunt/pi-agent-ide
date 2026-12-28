@@ -28,7 +28,7 @@ An old tool can go only after its last user has a replacement. Calls of 7 days i
 | `task://`                  | 1,895 | 210    | 2,475 | `read` and `edit`. This is the largest user, so step 3 must prove it                               |
 | `shell:`                   | 1,511 | 81     | 410   | `tmux`, step 2                                                                                     |
 | `memory://`                | 739   | 835    | 1,775 | Open: a command or an address. All calls come from 12 sessions or fewer                            |
-| `herdr:`                   | 325   | 67     | 719   | `read` and `edit`, step 3                                                                          |
+| `herdr:`                   | 325   | 67     | 719   | `hc`, step 4                                                                                       |
 | `github:`                  | 581   | 15     | 463   | A command, step 4                                                                                  |
 | `linear:`                  | 427   | 103    | 312   | `linear-axi`, step 4                                                                               |
 | `session:` of `pi-compact` | 246   | 306    | 0     | `read` with `filter`                                                                               |
@@ -73,7 +73,7 @@ Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files
 
 - Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use.
 - Memory: open, a command or an address, see [Integrations](integrations.md).
-- `herdr:` stays an address, see [Integrations](integrations.md). No new command.
+- `herdr:`: `hc`, see [Integrations](integrations.md#agents-of-herdr). Before the removal we check the messages when a helper stops, and the profiles.
 - Web search: a new command in its own repository, see [Integrations](integrations.md#web-search).
 - The notices of these extensions stay. They name the command in place of the address.
 
