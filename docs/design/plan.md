@@ -89,7 +89,7 @@ Result for the addresses on 2026-12-28: done. A script reads, edits and creates 
 ### 4. Services as commands
 
 - Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use. Their addresses stay for text and call these programs, see [Integrations](integrations.md#text-of-services). The own API clients, logins and tools go away. The old integration for GitHub is removed already, so `github:` is a small new source (**Confirmed** on 2026-12-28).
-- State on 2026-12-28: `registerSource`, `github:` and `linear:` are done, and the package `pi-agent-linear` is removed. Next is the command for web search.
+- State on 2026-12-28: `registerSource`, `github:` and `linear:` are done, and the package `pi-agent-linear` is removed. `websearch-axi` exists, and the package `pi-web-search` is removed. Next is the removal of the Herdr integration.
 - Memory keeps its address. It moves to step 3 and needs an address that gives all records, see [Integrations](integrations.md#memory).
 - `herdr:`, `replicate`, `subagent`, `tame`, `park` and `restore`: we remove the complete integration, `hc` replaces it. See [Integrations](integrations.md#agents-of-herdr). A separate task adds the profiles of the user to `hc` first.
 - Web search: a new command in its own repository, see [Integrations](integrations.md#web-search).
