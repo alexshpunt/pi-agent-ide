@@ -1,6 +1,6 @@
 # Where the new edit is worse
 
-Status: open. Measured on 2026-12-28, for a discussion with the user.
+Measured on 2026-12-28. Open: E7, E8 and E9. The user decided the other parts on the same day.
 
 The question: the old tools contained many protections against mistakes of agents. Which of them do we lose with `edit(path, text => newText)`?
 
@@ -8,12 +8,12 @@ The question: the old tools contained many protections against mistakes of agent
 
 - On the benchmark, the new `edit` is not worse. Sol solved 226 of 226 tasks with both versions. Haiku and DeepSeek solved 41 of 41 with the new version.
 - Two things are really worse: code inside a JavaScript string (E1), and the long output after a change of many files (E2).
-- Four mistakes pass without an error (E3 to E6). Models rarely make them, but `edit` can see them.
+- Four mistakes pass without an error (E3 to E6). Models rarely make them.
+- **Decided (2026-12-28):** we add nothing to the JavaScript language. No heredoc, and `replace`, `indexOf` and other standard functions work as in any JavaScript. `edit` and `read` are ordinary functions, as each other tool.
+- **Decided (2026-12-28):** after an edit, the agent gets one line for each file and only new errors.
 - One old bug refuses a new file by mistake (E8).
 
 ## What an agent needs after an edit
-
-Status: open. Measured on 2026-12-28.
 
 The question of the user: does an agent need the changed text after an edit, or only the fact that the edit was saved?
 
@@ -38,7 +38,7 @@ The question of the user: does an agent need the changed text after an edit, or 
 | The final text of each place, as now                              | 36 of 39 | $0.41             |
 | One line for each file, `src/a.ts: saved, +1 -1`                  | 37 of 39 | $0.42             |
 | Nothing                                                           | 37 of 39 | $0.39             |
-| One line, and `edit` does not change the script of the agent      | 37 of 39 | $0.34             |
+| One line, and `replace` without our checks                        | 37 of 39 | $0.34             |
 | Pi without our extension: its own `bash`, `read`, `edit`, `write` | 37 of 39 | $0.22             |
 
 - The form of the output does not change the result. The differences between the first four rows are noise.
@@ -48,7 +48,7 @@ The question of the user: does an agent need the changed text after an edit, or 
 
 **Messages about problems.** The agents got 72 of them. 9 had an error. 40 said that the language server had no free slot, because our tests ran at the same time. 23 had only hints. In two tasks, sol gave a correct answer, then got the message about the slot, and its last answer was only about the slot.
 
-**Proposal**
+**Decided (2026-12-28)**
 
 | Moment                       | What the agent gets                                                                               |
 | ---------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -57,9 +57,11 @@ The question of the user: does an agent need the changed text after an edit, or 
 | The function changed nothing | One line: `src/a.ts: nothing changed`. Not an exception, because a loop over many files is normal |
 | The edit caused new errors   | The errors. No hints, no message about a server that did not start                                |
 
-The person still sees the diff. `edit` knows all this from the old and the new text, so it does not need to change the script of the agent.
+The person still sees the diff.
 
-**What changes the script today.** Before a script runs, we add the functions `edit` and `read`, because a JavaScript function cannot leave the sandbox. We also put our own code around each `replace` in the script, to see what it found. Without the second part the result was the same: 37 of 39. Proposal: remove it, and do not build E3 to E6 or the heredoc.
+Today we also put our own check around each `replace` in the script. We remove it, because it changes how standard JavaScript works. Without it the result was the same: 37 of 39. In the benchmark, the check for a text that occurs several times never fired.
+
+The cost: `replace` with a text that occurs several times changes the first place without a message, as in all JavaScript.
 
 ## E1. Code inside a JavaScript string
 
@@ -78,32 +80,19 @@ Three models created a file, and replaced a function, with 7 lines of difficult 
 - 15 of the 18 runs with the heredoc used it.
 - In 7 days, 2,107 of 20,098 direct calls of `write`, `replace` and `insert` had a text with a backtick together with `${` or a backslash.
 
-Idea: a heredoc, as in Bash. Before the script runs, our extension changes it to an ordinary string. The prototype has 10 lines.
-
-```js
-const code = <<'EOF'
-return [`\${HOME}`, String.raw`\d+\n`];
-EOF
-await edit("a.ts", () => code);
-```
-
-Cost: one sentence in the prompt, and the script is no longer plain JavaScript. A line that is equal to the end mark ends the text too early, as in Bash.
-
-This changes the script of the agent before it runs, so it is against the principle that we do not do this. In the later test, direct calls of the own `edit` and `write` of Pi gave an exact text in 12 of 12 tasks.
-
-Other ways: a direct tool `write` (against the decision that our tools exist only in Codemode), or no change.
+**Decided (2026-12-28):** no change. We tried a heredoc, as in Bash (`<<'EOF'`). It helps, but it is not JavaScript, and we do not add our own syntax to the language.
 
 ## E2. A change of many files prints a part of each file
 
 In a project with 67 files, the text after the edits was 22,000 to 51,000 characters for one task. This was 35% to 82% of all that the model read. If a script changes one file three times, all three states are printed.
 
-Idea: one line for each file, also when there is only one, see [What an agent needs after an edit](#what-an-agent-needs-after-an-edit). The numbers also show a large deletion by mistake: a greedy regular expression that removes 180 lines gives no sign today.
+**Decided:** one line for each file, also when there is only one, see [What an agent needs after an edit](#what-an-agent-needs-after-an-edit). The numbers also show a large deletion by mistake: a greedy regular expression that removes 180 lines gives no sign today.
 
 ## E3 to E6. Mistakes without an error
 
-The ideas in this table need our code inside the script of the agent. The test above showed no gain from it, so the proposal is not to build them.
+**Decided (2026-12-28):** we do not build checks for them, because they change how standard JavaScript works.
 
-| Case                                                  | Now                     | Idea                                                              |
+| Case                                                  | Now                     | Rejected idea                                                     |
 | ----------------------------------------------------- | ----------------------- | ----------------------------------------------------------------- |
 | E3. One of several texts is missing                   | Saved, with a note      | An error, nothing is written. No message for a regular expression |
 | E4. A regular expression without `g` fits many places | Changes the first       | An error, as for a text. Empty matches do not count               |
@@ -120,7 +109,7 @@ How often:
 
 ## E7. Special spaces and quotes
 
-The old tools found a text also when the file had a special space or typographic quotes. The new `edit` shows the difference, and the model repeats the call. Three models changed a Russian text with such characters and CRLF. All results were exact in both versions.
+The old tools found a text also when the file had a special space or typographic quotes. The new `edit` only says that nothing changed. Three models changed a Russian text with such characters and CRLF. Sol and DeepSeek were exact in all 5 runs. Haiku lost some of the characters in 3 of 5 runs, in 2 of them although it got a hint about the difference. With the own `edit` of Pi, it lost them in 2 of 2 runs.
 
 ## E8. A new file is refused by mistake
 
@@ -132,4 +121,4 @@ The old tools found a text also when the file had a special space or typographic
 
 ## Not worse
 
-We ran 23 mistakes in the real `edit`. It refused and wrote nothing for: a text that occurs several times, `$&` in the new text, a forgotten `return`, and `match` without a result. CRLF and the BOM stay. If another agent changes the file at the same time, the function runs again. An old rename is refused.
+We ran 23 mistakes in the real `edit`. It refused and wrote nothing for a forgotten `return` and for `match` without a result. CRLF and the BOM stay. If another agent changes the file at the same time, the function runs again. An old rename is refused.
