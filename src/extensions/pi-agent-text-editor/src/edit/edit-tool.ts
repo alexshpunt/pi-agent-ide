@@ -40,6 +40,7 @@ export const editSchema = Type.Object(
         { minItems: 1 },
       ),
     ),
+    unchanged: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })),
     workspaceEdit: Type.Optional(Type.Unknown()),
   },
   { additionalProperties: false },
@@ -52,7 +53,7 @@ const shownSchema = Type.Object({});
 export const editMutationTool: TextMutationToolRegistration<typeof editSchema> = {
   name: "edit",
   description:
-    'Global function edit(path, text => newText): changes a file with your JavaScript function. Example: await edit("src/a.ts", text => text.replace("oldName", "newName")). A path that does not exist gives an empty text. Pass a list of paths to change several files together or not at all: edit([a, b], ([a, b]) => [newA, newB]). It also applies the WorkspaceEdit that lsp returns: edit(change).',
+    'Global function edit(path, text => newText): changes a file with your JavaScript function. Example: await edit("src/a.ts", text => text.replace("oldName", "newName")). To create a file or replace all of its text: await write("src/new.ts", text). Pass a list of paths to change several files together or not at all: edit([a, b], ([a, b]) => [newA, newB]). It also applies the WorkspaceEdit that lsp returns: edit(change).',
   parameters: editSchema,
   source: { field: "path" },
   anchors: [],
@@ -101,7 +102,7 @@ function refuseUnseenChanges(observations: FileWriteObservations) {
   return async (...snapshot: Parameters<typeof guard>): Promise<string | undefined> =>
     (await guard(...snapshot)) === undefined
       ? undefined
-      : "The file changed after you read it, and this function replaces it without looking at the text. Read it again, or change the text that the function receives.";
+      : "The file changed after you read it, and this call replaces all of its text. Read it again, or use edit(path, text => newText).";
 }
 
 /** Adds the opening of files to the generated mutation tool and answers in the sandbox protocol. */
@@ -115,6 +116,8 @@ export function createEditTool<TDetails>(
     if (!Value.Check(editSchema, input)) throw new Error(editMutationTool.description);
     const open = (paths: readonly string[]) => openTexts(core, paths, context.cwd, signal);
     if (input.open !== undefined) return replyWith(await open(input.open));
+    if (input.unchanged !== undefined)
+      return replyWith({ saved: true }, undefined, input.unchanged);
     const files =
       input.workspaceEdit === undefined
         ? input.files
@@ -224,11 +227,15 @@ function differs(files: NonNullable<EditParameters["files"]>, current: readonly 
   return files.some((file: ChangedText, index) => current[index]?.text !== file.before);
 }
 
-function replyWith(reply: EditReply, result?: AgentToolResult<unknown>): AgentToolResult<unknown> {
+function replyWith(
+  reply: EditReply,
+  result?: AgentToolResult<unknown>,
+  unchanged: readonly string[] = [],
+): AgentToolResult<unknown> {
   return {
     content: result?.content ?? [{ type: "text", text: "opened" in reply ? "Opened." : "Saved." }],
     details: result?.details ?? {},
-    structuredContent: { status: "success", data: { reply }, errors: [] },
+    structuredContent: { status: "success", data: { reply, unchanged }, errors: [] },
   } as AgentToolResult<unknown>;
 }
 

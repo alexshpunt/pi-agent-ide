@@ -37,6 +37,7 @@ import { isWholeFileInvocation } from "./file-operation-tools.ts";
 import { isResultInput } from "./result-transfer.ts";
 import { resolveResultScope } from "./result-scope.ts";
 import { FileMutationAgentResult } from "./mutation-result/file-mutation-agent-result.ts";
+import { savedLine, type SavedFile } from "./mutation-result/saved-lines.ts";
 import { writeProblemNotices } from "./write-agent-result.ts";
 import {
   EDIT_EXECUTION_TIMEOUT_MS,
@@ -134,6 +135,34 @@ interface ScriptBatch {
 function completedWriteNotices(result: FileMutationResult): string[] {
   return writeProblemNotices([result]).map((notice) => `${result.path ?? "Write"}: ${notice}`);
 }
+/** A result of the `edit` or `write` function of a script. Older tools still show the new text. */
+function isScriptEdit(result: FileMutationResult): boolean {
+  const operations = result.data.operations ?? [];
+  return (
+    result.ok && operations.length > 0 && operations.every(({ operation }) => operation === "edit")
+  );
+}
+
+/** One line for each file, from its text before the first edit of the script to the last one. */
+function savedLines(results: readonly FileMutationResult[], cwd: string): string[] {
+  const files = new Map<string, SavedFile>();
+  for (const { data, createdFiles } of results) {
+    const source = data.path;
+    if (source === undefined || data.afterContent === undefined) continue;
+    const before =
+      createdFiles.length > 0
+        ? null
+        : (data.snapshot?.content ?? data.beforeContentMap?.[source] ?? null);
+    const inside = source.startsWith(`${cwd}${path.sep}`);
+    files.set(source, {
+      path: inside ? path.relative(cwd, source) : source,
+      before: files.has(source) ? (files.get(source)?.before ?? null) : before,
+      after: data.afterContent,
+    });
+  }
+  return [...files.values()].map(savedLine);
+}
+
 function replaceScriptResult(
   script: ScriptBatch,
   previous: FileMutationResult,
@@ -841,12 +870,15 @@ class NativeTextEditBatchCoordinator {
           type: "text",
           text: `Editor batches: ${script.summaries.filter((batch) => batch.applied).length} committed.${failed ? "\n" + script.errors.join("\n") : ""}`,
         });
-      const writeNotices = script.results
-        .filter((result) => result.ok && script.completedWrites.has(result))
+      const scriptEdits = parentResults.filter(isScriptEdit);
+      const shownResults = parentResults.filter((result) => !isScriptEdit(result));
+      const notices = script.results
+        .filter((result) => result.ok && !shownResults.includes(result))
         .flatMap(completedWriteNotices);
-      if (writeNotices.length > 0) content.push({ type: "text", text: writeNotices.join("\n") });
-      if (parentResults.length > 0) {
-        content.push(new FileMutationAgentResult(parentResults).toTextContent());
+      const report = [...savedLines(scriptEdits, script.context.cwd), ...new Set(notices)];
+      if (report.length > 0) content.push({ type: "text", text: report.join("\n") });
+      if (shownResults.length > 0) {
+        content.push(new FileMutationAgentResult(shownResults).toTextContent());
       }
       const details =
         typeof event.details === "object" && event.details !== null ? event.details : {};

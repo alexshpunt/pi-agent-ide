@@ -7,6 +7,10 @@ export function fileReceipts(
 ): string[] {
   if (!record(outcome) || outcome.status !== "success" || !record(outcome.data)) return [];
   const data = outcome.data;
+  if (tool === "edit" && Array.isArray(data.unchanged))
+    return data.unchanged
+      .filter((file): file is string => typeof file === "string")
+      .map((file) => `${display(file)}: nothing changed`);
   const metadata = record(details) && record(details.metadata) ? details.metadata : undefined;
   const action = metadata && record(metadata.semanticAction) ? metadata.semanticAction : undefined;
   if (

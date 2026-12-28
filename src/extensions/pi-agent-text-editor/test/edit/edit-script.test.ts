@@ -7,7 +7,7 @@ import type { EditReply, EditRequest } from "#src/edit/sandbox-edit.ts";
 /** Runs a script as Codemode does, with the `edit` tool on files in memory. */
 async function runScript(script: string, initial: Readonly<Record<string, string>>) {
   const files = new Map(Object.entries(initial));
-  const notes: string[] = [];
+  const unchanged: string[] = [];
   const tools = {
     edit(request: EditRequest): Promise<EditReply> {
       if ("open" in request)
@@ -19,6 +19,10 @@ async function runScript(script: string, initial: Readonly<Record<string, string
           })),
         });
       if ("workspaceEdit" in request) throw new Error("This test has no language server.");
+      if ("unchanged" in request) {
+        unchanged.push(...request.unchanged);
+        return Promise.resolve({ saved: true });
+      }
       if (request.files.some(({ path, before }) => (files.get(path) ?? "") !== before))
         return Promise.resolve({ failed: { code: "STALE", message: "changed" } });
       for (const { path, after } of request.files) files.set(path, after);
@@ -27,7 +31,6 @@ async function runScript(script: string, initial: Readonly<Record<string, string
   };
   const context = createContext({
     tools,
-    text: (note: string) => notes.push(note),
     writeFile: (path: string, text: string) => files.set(path, text),
   });
   const source = `(async () => {${withEditFunction(script)}\n})()`;
@@ -38,12 +41,12 @@ async function runScript(script: string, initial: Readonly<Record<string, string
   } catch (thrown) {
     error = thrown as Error;
   }
-  return { files: Object.fromEntries(files), notes, error, value };
+  return { files: Object.fromEntries(files), unchanged, error, value };
 }
 
 describe("edit in a script", () => {
   test("saves the returned text and tells whether it changed", async () => {
-    const { files, value, notes } = await runScript(
+    const { files, value, unchanged } = await runScript(
       `return [
         await edit("a", text => text.replace("one", "two")),
         await edit("a", text => text.replaceAll(/w/g, "W")),
@@ -54,17 +57,29 @@ describe("edit in a script", () => {
 
     expect(files).toEqual({ a: "tWo" });
     expect(value).toEqual([true, true, false]);
-    expect(notes).toHaveLength(1);
+    expect(unchanged).toEqual(["a"]);
   });
 
-  test("creates a file, also an empty one", async () => {
-    const { files } = await runScript(
-      `await edit("new", text => text + "x"); await edit("empty", () => "");`,
-      {},
+  test("write creates a file, also an empty one, and replaces all text", async () => {
+    const { files, value, unchanged } = await runScript(
+      `return [await write("new", "x"), await tools.write("empty", ""), await write("a", "b"), await write("a", "b")];`,
+      { a: "old" },
     );
 
-    expect(files).toEqual({ new: "x", empty: "" });
+    expect(files).toEqual({ new: "x", empty: "", a: "b" });
+    expect(value).toEqual([true, true, true, false]);
+    expect(unchanged).toEqual(["a"]);
   });
+
+  test.each([`edit("typo", text => text + "x")`, `write("a")`, `write(["a"], "x")`])(
+    "%s is an error and writes nothing",
+    async (call) => {
+      const { files, error } = await runScript(`await ${call};`, { a: "x" });
+
+      expect(error).toBeDefined();
+      expect(files).toEqual({ a: "x" });
+    },
+  );
 
   test("accepts an async function that edits another file inside", async () => {
     const { files, error } = await runScript(
@@ -79,8 +94,6 @@ describe("edit in a script", () => {
   test.each([
     ["returns nothing", `text => { text.replace("a", "b"); }`],
     ["throws", `() => { throw new Error("stop"); }`],
-    ["replaces one of several places", `text => text.replace("same", "x")`],
-    ["uses a replacement pattern as plain text", `text => text.replace("cost", "$$5")`],
   ])("writes nothing when the function %s", async (_case, change) => {
     const before = { a: "cost same same" };
     const { files, error } = await runScript(`await edit("a", ${change});`, before);
@@ -89,48 +102,15 @@ describe("edit in a script", () => {
     expect(files).toEqual(before);
   });
 
-  test("names each of the places when the text occurs several times", async () => {
-    const { error } = await runScript(`await edit("a", text => text.replace("same", "x"));`, {
-      a: "first same\nother\nsecond same\n",
-    });
-
-    expect(error?.message).toContain("1: first same");
-    expect(error?.message).toContain("3: second same");
-  });
-
-  test("trusts regular expressions, functions and replaceAll", async () => {
-    const { files, error } = await runScript(
-      `await edit("a", text => text
-        .replace(/a/, "b")
-        .replace("cost", () => "$$5")
-        .replace(/(x)/, "[$1]")
-        .replaceAll("z", "y"));`,
-      { a: "a a cost x x z z" },
+  test("replace works as in every JavaScript", async () => {
+    const { files, error, unchanged } = await runScript(
+      `await edit("a", text => text.replace("same", "x").replace("cost", "[$&]").replace("absent", "y"));`,
+      { a: "same same cost" },
     );
 
     expect(error).toBeUndefined();
-    expect(files).toEqual({ a: "b a $$5 [x] x y y" });
-  });
-
-  test("does not judge replacements in other strings", async () => {
-    const { files, error, notes } = await runScript(
-      `await edit("a", text => text.split("\\n").map(line => line.replace("x", "y")).join("\\n"));`,
-      { a: "x x\nz" },
-    );
-
-    expect(error).toBeUndefined();
-    expect(notes).toEqual([]);
-    expect(files).toEqual({ a: "y x\nz" });
-  });
-
-  test("saves the other replacements and reports the missing one with the similar line", async () => {
-    const { files, notes } = await runScript(
-      `await edit("a", text => text.replace("one", "1").replace("say \\"two words\\"", "2"));`,
-      { a: "one\nsay \u201Ctwo\u00A0words\u201D\n" },
-    );
-
-    expect(files.a).toBe("1\nsay \u201Ctwo\u00A0words\u201D\n");
-    expect(notes.join()).toContain("\\u201ctwo\\u00a0words\\u201d");
+    expect(files).toEqual({ a: "x same [cost]" });
+    expect(unchanged).toEqual([]);
   });
 
   test("works also when it is called as a tool", async () => {
@@ -191,6 +171,7 @@ describe("the script around edit", () => {
     for (const script of [
       `return "a".replace("a", "b");`,
       `await tools.edit({ path: "a" });`,
+      `await tools.write({ path: "a", content: "x" });`,
       `return "edit(1)";`,
       "edit( is not valid {",
     ])
@@ -204,16 +185,5 @@ describe("the script around edit", () => {
     expect(lines[0]).toBe(`// @options: {"timeout_ms": 1000}`);
     expect(lines).toHaveLength(3);
     expect(lines[2]).toBe("fail();");
-  });
-
-  test("keeps replacements outside edit working", async () => {
-    const { value, error } = await runScript(
-      `await edit("a", text => text + "!");
-      return ["a a".replace("a", "b"), "a-b".replace(/(\\w)-(\\w)/, "$2-$1"), "aa".replaceAll("a", (m, at) => m + at), 'text.replace("a")'];`,
-      { a: "x" },
-    );
-
-    expect(error).toBeUndefined();
-    expect(value).toEqual(["b a", "b-a", "a0a1", 'text.replace("a")']);
   });
 });

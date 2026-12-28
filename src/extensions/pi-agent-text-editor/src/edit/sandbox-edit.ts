@@ -24,6 +24,8 @@ export type EditReply =
 export type EditRequest =
   | { readonly path: string; readonly open: readonly string[] }
   | { readonly path: string; readonly files: readonly ChangedText[] }
+  /** Files whose text the function returned as it was. The agent gets a line for each one. */
+  | { readonly path: string; readonly unchanged: readonly string[] }
   /** Changes that a language server returned, as the script got them. */
   | { readonly path: string; readonly workspaceEdit: UncheckedWorkspaceEdit };
 
@@ -33,38 +35,24 @@ interface UncheckedWorkspaceEdit {
   readonly documentChanges?: unknown;
 }
 
-type Replacement = string | ((...match: unknown[]) => string);
-type ReplaceMethod = "replace" | "replaceAll";
-
 export interface SandboxEdit {
   edit(
     target: string | readonly string[] | UncheckedWorkspaceEdit | null,
     change?: (text: string | readonly string[]) => unknown,
   ): Promise<boolean>;
-  /** Wraps the first argument of a `replace` call, so `edit` learns what the call found. */
-  observe(method: ReplaceMethod, pattern: unknown): unknown;
+  /** Creates a file, or replaces all of its text. */
+  write(target: string, text: string): Promise<boolean>;
 }
 
 /**
- * Creates `edit` inside the Codemode sandbox. Its source text is injected into scripts, so it must
+ * Creates `edit` and `write` inside the Codemode sandbox. Its source text is injected into scripts, so it must
  * stay self-contained: it may not use anything declared outside its own body.
  */
 export function createSandboxEdit(
   call: (request: EditRequest) => Promise<EditReply | null>,
-  print: (note: string) => void,
 ): SandboxEdit {
-  interface Observer {
-    readonly path: string;
-    readonly texts: Set<string>;
-    readonly mistakes: string[];
-    readonly missing: string[];
-  }
-
   // Many agents may write one file, and an attempt takes only a few milliseconds.
   const maxAttempts = 10;
-  const maxShownPlaces = 5;
-  const maxShownText = 120;
-  const observers = new Set<Observer>();
   const ownErrors = new WeakSet<Error>();
 
   /** An error of `edit` itself, unlike one that the script function throws. */
@@ -76,112 +64,26 @@ export function createSandboxEdit(
   const isStale = (error: unknown): boolean =>
     error instanceof Error && "code" in error && error.code === "STALE";
 
-  const shorten = (text: string): string =>
-    text.length > maxShownText ? `${text.slice(0, maxShownText)}…` : text;
-  const quote = (pattern: string | RegExp): string =>
-    typeof pattern === "string" ? shorten(JSON.stringify(pattern)) : shorten(String(pattern));
-
-  const placesOf = (text: string, pattern: string): number[] => {
-    if (pattern === "") return [0];
-    const places: number[] = [];
-    for (let at = text.indexOf(pattern); at >= 0; at = text.indexOf(pattern, at + pattern.length))
-      places.push(at);
-    return places;
-  };
-
-  const showPlace = (text: string, at: number): string => {
-    const line = text.slice(0, at).split("\n").length;
-    return `  ${line}: ${shorten((text.split("\n")[line - 1] ?? "").trim())}`;
-  };
-
-  /** The text as a person sees it: look-alike spaces, quotes and dashes become the plain ones. */
-  const plain = (text: string): string =>
-    text
-      .replaceAll(/[\u200B-\u200D\u2060\uFEFF]/gu, "")
-      .replaceAll(/[\u2018\u2019\u201A\u201B]/gu, "'")
-      .replaceAll(/[\u201C\u201D\u201E\u201F]/gu, '"')
-      .replaceAll(/[\u2010-\u2015\u2212]/gu, "-")
-      .replaceAll(/\s+/gu, " ")
-      .trim();
-
-  /** Shows the invisible or look-alike characters of a line, which a plain quote would hide. */
-  const reveal = (line: string): string =>
-    JSON.stringify(shorten(line)).replaceAll(
-      /[\u00A0\u2000-\u200F\u2010-\u201F\u2028-\u202F\u205F\u2060\u2212\u3000\uFEFF]/gu,
-      (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
-    );
-
-  const similarLine = (text: string, pattern: string): string | undefined => {
-    const wanted = pattern
-      .split("\n")
-      .map(plain)
-      .reduce((longest, line) => (line.length > longest.length ? line : longest), "");
-    if (wanted === "") return undefined;
-    const words = new Set(wanted.split(/\W+/u).filter(Boolean));
-    let best: { line: string; number: number; score: number } | undefined;
-    for (const [index, line] of text.split("\n").entries()) {
-      const candidate = plain(line);
-      const shared = new Set(candidate.split(/\W+/u).filter((word) => words.has(word))).size;
-      const score = candidate.includes(wanted) ? 1 : shared / Math.max(words.size, 1);
-      if (score > (best?.score ?? 0.5)) best = { line, number: index + 1, score };
-    }
-    return best && `Similar text in line ${best.number}: ${reveal(best.line)}`;
-  };
-
-  const inspect = (
-    observer: Observer,
-    method: ReplaceMethod,
-    text: string,
-    pattern: string | RegExp,
-    replacement: Replacement,
-  ): void => {
-    if (typeof pattern !== "string") {
-      if (text.search(pattern) < 0) observer.missing.push(`${quote(pattern)} was not found.`);
-      return;
-    }
-    const places = placesOf(text, pattern);
-    if (places.length === 0) {
-      const similar = similarLine(text, pattern);
-      observer.missing.push(`${quote(pattern)} was not found.${similar ? ` ${similar}` : ""}`);
-      return;
-    }
-    if (method === "replace" && places.length > 1) {
-      const shown = places.slice(0, maxShownPlaces).map((at) => showPlace(text, at));
-      if (places.length > shown.length) shown.push(`  … ${places.length - shown.length} more`);
-      observer.mistakes.push(
-        `${quote(pattern)} occurs ${places.length} times. Add text around it to select one place, or use replaceAll for all of them:\n${shown.join("\n")}`,
-      );
-    }
-    const special =
-      typeof replacement === "string" ? /\$[$&`']/u.exec(replacement)?.[0] : undefined;
-    if (special !== undefined)
-      observer.mistakes.push(
-        `JavaScript does not insert ${JSON.stringify(special)} in a replacement string as is. To insert it as is, pass a function: ${method}(${quote(pattern)}, () => newText).`,
-      );
-  };
-
-  const observe = (method: ReplaceMethod, pattern: unknown): unknown => {
-    if (observers.size === 0) return pattern;
-    if (typeof pattern !== "string" && !(pattern instanceof RegExp)) return pattern;
-    return {
-      [Symbol.replace](text: string, replacement: Replacement): string {
-        const result = text[method](pattern, replacement as string);
-        for (const observer of observers) {
-          // Only replacements in the text of the file count, not those in smaller strings.
-          if (!observer.texts.has(text)) continue;
-          inspect(observer, method, text, pattern, replacement);
-          observer.texts.add(result);
-        }
-        return result;
-      },
-    };
-  };
-
   const send = async (request: EditRequest): Promise<Exclude<EditReply, { failed: unknown }>> => {
     const reply = await call(request);
     if (reply === null) throw failure(`edit ${request.path} failed. The file may have changed.`);
     if ("failed" in reply) throw failure(reply.failed.message, reply.failed.code);
     return reply;
+  };
+
+  const open = async (paths: readonly string[], label: string): Promise<readonly OpenedText[]> => {
+    const reply = await send({ path: label, open: paths });
+    if (!("opened" in reply)) throw failure(`edit ${label} could not open the file.`);
+    return reply.opened;
+  };
+
+  const save = async (label: string, files: readonly ChangedText[]): Promise<boolean> => {
+    const isChanged = ({ exists, before, after }: ChangedText) => !exists || after !== before;
+    const changed = files.filter(isChanged);
+    const unchanged = files.filter((file) => !isChanged(file)).map(({ path }) => path);
+    if (changed.length > 0) await send({ path: label, files: changed });
+    if (unchanged.length > 0) await send({ path: label, unchanged });
+    return changed.length > 0;
   };
 
   const changeOnce = async (
@@ -190,25 +92,13 @@ export function createSandboxEdit(
     change: (text: string | readonly string[]) => unknown,
   ): Promise<boolean> => {
     const label = paths.join(", ");
-    const reply = await send({ path: label, open: paths });
-    if (!("opened" in reply)) throw failure(`edit ${label} could not open the file.`);
-    const files = reply.opened;
+    const files = await open(paths, label);
+    const missing = files.find(({ exists }) => !exists);
+    if (missing !== undefined)
+      throw failure(`${missing.path} does not exist. write(path, text) creates a file.`);
 
-    const own = files.map(({ path, text }): Observer => ({
-      path,
-      texts: new Set([text]),
-      mistakes: [],
-      missing: [],
-    }));
-    for (const observer of own) observers.add(observer);
-    let returned: unknown;
-    try {
-      const texts = files.map(({ text }) => text);
-      returned = await change(single ? (texts[0] ?? "") : texts);
-    } finally {
-      for (const observer of own) observers.delete(observer);
-    }
-
+    const texts = files.map(({ text }) => text);
+    const returned = await change(single ? (texts[0] ?? "") : texts);
     const results: readonly unknown[] = single
       ? [returned]
       : Array.isArray(returned)
@@ -218,39 +108,24 @@ export function createSandboxEdit(
       throw failure(
         `edit ${label}: the function must return an array with the new text of each of the ${files.length} files. Nothing was written.`,
       );
-    for (const [index, { path }] of files.entries()) {
-      const result = results[index];
-      if (typeof result !== "string")
+    const blind = change.length === 0;
+    const changes = files.map(({ path, text, exists }, index): ChangedText => {
+      const after = results[index];
+      if (typeof after !== "string")
         throw failure(
-          `edit ${path}: the function returned ${result === null ? "null" : typeof result}, not the new text. Nothing was written.`,
+          `edit ${path}: the function returned ${after === null ? "null" : typeof after}, not the new text. Nothing was written.`,
         );
-    }
-    const mistakes = own.flatMap(({ path, mistakes }) =>
-      mistakes.map((mistake) => `${path}: ${mistake}`),
+      return { path, before: text, after, exists, blind };
+    });
+    return save(label, changes);
+  };
+
+  const writeOnce = async (target: string, after: string): Promise<boolean> => {
+    const files = await open([target], target);
+    return save(
+      target,
+      files.map(({ path, text, exists }) => ({ path, before: text, after, exists, blind: true })),
     );
-    if (mistakes.length > 0)
-      throw failure(`edit wrote nothing.\n${[...new Set(mistakes)].join("\n")}`);
-
-    const changed: ChangedText[] = [];
-    for (const [index, file] of files.entries()) {
-      const after = results[index] as string;
-      if (after !== file.text || !file.exists)
-        changed.push({
-          path: file.path,
-          before: file.text,
-          after,
-          exists: file.exists,
-          blind: change.length === 0,
-        });
-    }
-    if (changed.length > 0) await send({ path: label, files: changed });
-
-    for (const [index, { path, missing }] of own.entries()) {
-      const unchanged = files[index]?.exists && results[index] === files[index].text;
-      if (unchanged) print(`edit ${path}: nothing changed. ${missing.join(" ")}`.trim());
-      else if (missing.length > 0) print(`edit ${path}: saved, but ${missing.join(" ")}`);
-    }
-    return changed.length > 0;
   };
 
   /** Applies what `lsp` returned. Unlike a function, it cannot run again on a changed file. */
@@ -269,35 +144,56 @@ export function createSandboxEdit(
     return true;
   };
 
+  /** Runs the work again when someone else wrote the file after it was opened. */
+  const untilSaved = async (caller: string, work: () => Promise<boolean>): Promise<boolean> => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await work();
+      } catch (error) {
+        if (isStale(error) && attempt < maxAttempts) continue;
+        // As in every QuickJS stack, the message is not a part of it.
+        if (error instanceof Error && ownErrors.has(error)) error.stack = caller;
+        throw error;
+      }
+    }
+  };
+  /** The frame of our own function comes first. The script needs the line that called it. */
+  const callerOf = (stack = ""): string =>
+    stack
+      .split("\n")
+      .filter((line) => /^\s*at /u.test(line))
+      .slice(1)
+      .join("\n");
+
   return {
-    observe,
     async edit(target, change) {
-      // The frame of `edit` itself comes first. The script needs the line that called it.
-      const frames = (new Error("").stack ?? "")
-        .split("\n")
-        .filter((line) => /^\s*at /u.test(line));
-      const caller = frames.slice(1).join("\n");
+      const caller = callerOf(new Error("").stack);
       const single = typeof target === "string";
       const paths = single
         ? [target]
         : Array.isArray(target)
           ? (target as readonly string[])
           : undefined;
-      if (paths !== undefined && typeof change !== "function")
-        throw new TypeError("Call edit(path, text => newText): a path and a function.");
-      for (let attempt = 1; ; attempt += 1) {
+      if (paths === undefined || change === undefined) {
+        if (paths !== undefined)
+          throw new TypeError("Call edit(path, text => newText): a path and a function.");
+        // Unlike a function, a change of the language server cannot run again on a changed file.
         try {
-          if (paths === undefined || change === undefined)
-            return await applyWorkspaceEdit(target as UncheckedWorkspaceEdit | null | undefined);
-          return await changeOnce(paths, single, change);
+          return await applyWorkspaceEdit(target as UncheckedWorkspaceEdit | null | undefined);
         } catch (error) {
-          // Someone else wrote the file after it was opened: run the function on the new text.
-          if (isStale(error) && paths !== undefined && attempt < maxAttempts) continue;
-          // As in every QuickJS stack, the message is not a part of it.
           if (error instanceof Error && ownErrors.has(error)) error.stack = caller;
           throw error;
         }
       }
+      if (typeof change !== "function")
+        throw new TypeError("Call edit(path, text => newText): a path and a function.");
+      return untilSaved(caller, () => changeOnce(paths, single, change));
+    },
+    async write(target, text) {
+      const caller = callerOf(new Error("").stack);
+      if (typeof target !== "string" || typeof text !== "string")
+        throw new TypeError("Call write(path, text): a path and the complete text.");
+      return untilSaved(caller, () => writeOnce(target, text));
     },
   };
 }

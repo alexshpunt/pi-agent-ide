@@ -80,7 +80,7 @@ for (const mode of ["direct", "codemode"]) {
         for (const names of declarations) expect(names).toEqual(["codemode"]);
       } else {
         expect(declarations[0]).toEqual(
-          [...settings.defaultTools, "file_search", "outline"]
+          [...settings.defaultTools, "file_search", "outline", "tmux"]
             .filter((name) => name !== "codemode")
             .sort(),
         );

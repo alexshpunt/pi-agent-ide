@@ -630,7 +630,7 @@ test("bounds real Read images and Codemode's aggregate forwarded media", async (
     await rm(cwd, { recursive: true, force: true });
   }
 }, 90000);
-test("stresses limits on HTTP text and terminal search", async () => {
+test("stresses limits on HTTP text", async () => {
   const cwd = await workspace();
   const body = Array.from(
     { length: 4000 },
@@ -682,48 +682,6 @@ test("stresses limits on HTTP text and terminal search", async () => {
         expect(count, output).toBeLessThanOrEqual(entry.arguments.limit);
       }
     }
-    const result = await new PiIntegrationTest({
-      testName: "terminal-search-limits",
-      cwd,
-      artifactsDir: testArtifactsDir(import.meta.filename, path.join(root, ".tmp/test-runs")),
-      extensions: [extension, "builtin:codemode"],
-      transport: "rpc",
-      isolateUserResources: true,
-      tools: ["bash", "search", "delete", "codemode"],
-      conversation: [
-        assistantMessage(
-          [
-            toolCall({
-              id: "terminal-limits",
-              name: "codemode",
-              arguments: {
-                code: `const started = await tools.bash({command:"for i in $(seq 1 4000); do echo needle-$i; done",timeoutSeconds:10});
-          const source = started.session;
-          if (!source) throw new Error(JSON.stringify(started));
-          for (const limit of [1,80,1000]) {
-            // Terminal output has no text selection, so its matches carry no ids.
-            const result = await tools.search({query:"needle",path:source,limit});
-            const shown = JSON.stringify(result).slice(0, 400);
-            if (result === null || typeof result !== "object" || "id" in result) throw new Error("Expected a match list without an id: " + shown);
-            const count = result.matches.length;
-            if (count === 0 || count > limit) throw new Error(shown);
-            if (!result.matches.every((match) => match.text === "needle" && !("id" in match))) throw new Error(shown);
-            text(limit + ": " + count + " matches");
-          }
-          await tools.delete({path:source});`,
-              },
-            }),
-          ],
-          { stopReason: "toolUse" },
-        ),
-        assistantMessage([text("Done", { delayMs: 0 })]),
-      ],
-    }).run("Bound terminal search output while preserving the complete log");
-    await expectProviderBudgets(result);
-    expect(
-      getToolResultMessage(result, "terminal-limits").isError,
-      getToolResultText(result, "terminal-limits"),
-    ).toBe(false);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
@@ -812,6 +770,7 @@ for (const nested of [false, true]) {
       stage: { file: hugePath, change: "CHANGE#ABCD" },
       unstage: { file: hugePath, change: "CHANGE#ABCD" },
       debug: { adapter: "debugpy", program: hugePath },
+      tmux: { command: "x".repeat(100000) },
       bash: { command: "printf '%s' '" + "x".repeat(100000) + "'", timeoutSeconds: 10 },
     };
     try {
