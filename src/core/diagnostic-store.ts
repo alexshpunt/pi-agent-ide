@@ -10,12 +10,13 @@ import type {
   IdeDiagnosticSource,
   IdeDiagnosticFileReader,
 } from "#src/api/plugin-protocol.ts";
-import type { ToolContext } from "#src/toolchain/types.ts";
+import type { Diagnostic, ToolContext } from "#src/toolchain/types.ts";
 
-/** Findings, and passing failures to check, for hidden model delivery and a UI summary of findings. */
+/** Findings of one file: all of them for the user, and only the new errors for the agent. */
 export interface DiagnosticNotification {
   readonly filePath: string;
   readonly results: readonly IdeDiagnosticResult[];
+  /** Errors that the agent has not heard of yet, one on each line. Empty when there are none. */
   readonly text: string;
   /** Visible execution that produced this exact checked snapshot, when known. */
   readonly parentToolCallId?: string;
@@ -37,6 +38,8 @@ export class DiagnosticStore {
   private readonly files = new Map<string, FileState>();
   private readonly dirty = new Set<FileState>();
   private readonly sent = new Map<string, string>();
+  /** Errors of each source that the agent knows, for each file. */
+  private readonly known = new Map<string, Map<string, readonly string[]>>();
   private readonly queue: (() => Promise<void>)[] = [];
   private running = 0;
   private disposed = false;
@@ -128,17 +131,14 @@ export class DiagnosticStore {
       for (const cleanup of cleanupWaiters) cleanup();
     });
   }
-  /**
-   * Drain current findings for delivery. Pending, unavailable and empty reports stay silent, except
-   * a passing failure: without it the agent would take the silence for a clean file.
-   */
+  /** Drain current findings for delivery. Pending, unavailable and empty reports stay silent. */
   async takeNotifications(cwd: string): Promise<DiagnosticNotification[]> {
     const notifications: DiagnosticNotification[] = [];
     for (const state of [...this.dirty]) {
       if (state.cwd !== (cwd.includes("://") ? cwd : path.resolve(cwd))) continue;
       this.dirty.delete(state);
       if (!(await this.isCurrent(state))) continue;
-      const results = [...state.results.values()].filter(reachesAgent);
+      const results = [...state.results.values()].filter(hasFindings);
       const key = this.key(state.filePath, state.cwd);
       // Fingerprint only what is delivered: empty provider updates must not resend the same report.
       const fingerprint = JSON.stringify(results);
@@ -146,16 +146,6 @@ export class DiagnosticStore {
       this.sent.set(key, fingerprint);
       // Remember the empty state so a later recurrence can notify again.
       if (results.length === 0) continue;
-      const summary = results
-        .map((result) => {
-          if (result.transient) return result.reason;
-          const counts = ["error", "warning", "info", "hint"].flatMap((severity) => {
-            const count = result.diagnostics.filter((item) => item.severity === severity).length;
-            return count > 0 ? [`${count} ${severity}`] : [];
-          });
-          return `${result.source} ${counts.join(", ")}${result.status === "snapshot" ? " (snapshot; completion unknown)" : result.status === "unversioned" ? " (unversioned)" : ""}`;
-        })
-        .join("; ");
       const source = state.filePath.includes("://")
         ? state.filePath
         : path.relative(cwd, state.filePath);
@@ -165,10 +155,33 @@ export class DiagnosticStore {
           ? {}
           : { parentToolCallId: state.parentToolCallId }),
         results,
-        text: `${JSON.stringify(source)}: ${summary}.`,
+        text: this.newErrors(key, source, results),
       });
     }
     return notifications;
+  }
+
+  /** The errors that no earlier delivery named. An edit moves lines, so the line does not count. */
+  private newErrors(key: string, file: string, results: readonly IdeDiagnosticResult[]): string {
+    const known = this.known.get(key) ?? new Map<string, readonly string[]>();
+    this.known.set(key, known);
+    const lines = results.flatMap(({ source, diagnostics }) => {
+      const errors = diagnostics.filter((item) => item.severity === "error");
+      const before = [...(known.get(source) ?? [])];
+      known.set(source, errors.map(identity));
+      return errors
+        .filter((error) => {
+          const index = before.indexOf(identity(error));
+          if (index >= 0) before.splice(index, 1);
+          return index < 0;
+        })
+        .map((error) => errorLine(file, source, error));
+    });
+    const hidden = lines.length - MAX_ERRORS;
+    return [
+      ...lines.slice(0, MAX_ERRORS),
+      ...(hidden > 0 ? [`${file}: ${hidden} more ${hidden === 1 ? "error" : "errors"}`] : []),
+    ].join("\n");
   }
 
   /** Invalidate all revision-bound callbacks and cancel session-owned work. */
@@ -179,6 +192,7 @@ export class DiagnosticStore {
     this.files.clear();
     this.dirty.clear();
     this.sent.clear();
+    this.known.clear();
     // Queued jobs drain as cancelled jobs so their waiters can finish.
     this.pump();
   }
@@ -299,7 +313,10 @@ export class DiagnosticStore {
     if (JSON.stringify(state.results.get(source)) === JSON.stringify(result)) return;
     state.results.set(source, result);
     this.dirty.add(state);
-    const findings = [...state.results.values()].some(reachesAgent);
+    // The agent repaired these errors, so it hears of them when they come back.
+    if (result.status === "ready" && result.diagnostics.length === 0)
+      this.known.get(this.key(state.filePath, state.cwd))?.delete(result.source);
+    const findings = [...state.results.values()].some(hasFindings);
     if (!findings) this.sent.delete(this.key(state.filePath, state.cwd));
     for (const listener of this.changeListeners) listener(state.cwd, findings);
   }
@@ -346,9 +363,23 @@ export class DiagnosticStore {
   }
 }
 
-/** Whether a result the agent did not ask for is delivered to it. */
-function reachesAgent(result: IdeDiagnosticResult): boolean {
-  if (result.transient) return true;
+/** How many errors of one file one message names. */
+const MAX_ERRORS = 10;
+/** Longest message of one error in the text for the agent. */
+const MAX_ERROR_LENGTH = 300;
+
+function identity({ code, message }: Diagnostic): string {
+  return JSON.stringify([code, message]);
+}
+
+function errorLine(file: string, source: string, { line, code, message }: Diagnostic): string {
+  const text = message.replaceAll(/\s+/gu, " ").trim();
+  const shown = text.length > MAX_ERROR_LENGTH ? `${text.slice(0, MAX_ERROR_LENGTH)}…` : text;
+  return `${file}:${line} ${shown} (${[source, code].filter(Boolean).join(" ")})`;
+}
+
+/** Whether a result names a problem. */
+function hasFindings(result: IdeDiagnosticResult): boolean {
   return (
     result.status !== "pending" && result.status !== "unavailable" && result.diagnostics.length > 0
   );

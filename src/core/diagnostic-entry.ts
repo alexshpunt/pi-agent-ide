@@ -22,28 +22,24 @@ export interface DiagnosticEntryBatch {
   readonly parentToolCallId?: string;
 }
 
-/** A failed check alone, such as one that found no free language server, is not a finding. */
-function hasFindings(notification: DiagnosticNotification): boolean {
-  return notification.results.some((result) => result.diagnostics.length > 0);
-}
-
 /**
- * Send one buffered delivery to the agent, with its chat summaries. A finding asks for work, so it
- * wakes an idle agent. A failed check alone waits for the next turn. During a run both are steered.
+ * Send one buffered delivery: the new errors to the agent, and the counts of all findings to the
+ * chat. An error asks for work, so it wakes an idle agent. During a run it is steered.
  */
 export function sendDiagnostics(
   pi: Pick<ExtensionAPI, "sendMessage" | "appendEntry">,
   notifications: readonly DiagnosticNotification[],
 ): void {
-  pi.sendMessage(
-    {
-      customType: "ide-diagnostics",
-      display: false,
-      content: `File diagnostics:\n${notifications.map((item) => item.text).join("\n")}`,
-    },
-    // Leave the key out: Pi holds a message with `triggerTurn: false` until the turn ends.
-    { ...(notifications.some(hasFindings) ? { triggerTurn: true } : {}), deliverAs: "steer" },
-  );
+  const errors = notifications.map((item) => item.text).filter(Boolean);
+  if (errors.length > 0)
+    pi.sendMessage(
+      {
+        customType: "ide-diagnostics",
+        display: false,
+        content: `New errors after your edit:\n${errors.join("\n")}`,
+      },
+      { triggerTurn: true, deliverAs: "steer" },
+    );
   for (const group of diagnosticEntryGroups(notifications)) {
     pi.appendEntry(DIAGNOSTIC_ENTRY_TYPE, group);
   }
@@ -54,9 +50,7 @@ export function diagnosticEntryGroups(
   notifications: readonly DiagnosticNotification[],
 ): DiagnosticEntryBatch[] {
   const groups = new Map<string | undefined, DiagnosticEntryData[]>();
-  // A file with only a failed check has nothing to show in the chat.
-  const found = notifications.filter(hasFindings);
-  for (const notification of found) {
+  for (const notification of notifications) {
     const owner = notification.parentToolCallId;
     const files = groups.get(owner) ?? [];
     files.push(diagnosticEntryData(notification));

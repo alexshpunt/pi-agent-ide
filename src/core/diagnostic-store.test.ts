@@ -168,7 +168,7 @@ test.each(["ready", "snapshot", "unversioned", "unavailable"] as const)(
   },
 );
 
-test("a passing failure reaches the agent once, and the next read checks again", async () => {
+test("a passing failure stays silent, and the next read checks again", async () => {
   const refused: IdeDiagnosticReport = {
     status: "unavailable",
     diagnostics: [],
@@ -185,7 +185,6 @@ test("a passing failure reaches the agent once, and the next read checks again",
   ]);
   const lsp = async () => (await store.read(file, { cwd })).results[1];
   expect(await lsp()).toEqual({ source: "lsp", ...refused });
-  expect((await store.takeNotifications(cwd))[0]?.text).toContain(refused.reason);
   expect(await lsp()).toEqual({ source: "lsp", ...refused });
   expect(await store.takeNotifications(cwd)).toEqual([]);
 
@@ -201,6 +200,44 @@ test("actual tool names survive storage and replace the registered wrapper ID", 
   await vi.waitFor(async () => expect((await store.read(file, { cwd })).results).toEqual([report]));
   expect((await store.takeNotifications(cwd))[0]?.results).toEqual([report]);
 });
+test("the agent gets each error once, without warnings, and again when it comes back", async () => {
+  const checker = controlled("tsc");
+  const { store, cwd, file } = await fixture([checker.source]);
+  const problem = (line: number, message: string, severity: "error" | "warning" = "error") => ({
+    line,
+    column: 1,
+    severity,
+    code: "7",
+    message,
+  });
+  let revision = 0;
+  const afterEdit = async (...diagnostics: ReturnType<typeof problem>[]) => {
+    const content = `revision ${revision++}`;
+    await writeFile(file, content);
+    store.schedule(file, content, { cwd });
+    await vi.waitFor(() => expect(checker.calls).toHaveLength(revision));
+    requiredValue(checker.calls[revision - 1]).finish({ status: "ready", diagnostics });
+    await vi.waitFor(async () =>
+      expect((await store.read(file, { cwd })).results[0]?.status).toBe("ready"),
+    );
+    return (await store.takeNotifications(cwd)).map((item) => item.text);
+  };
+
+  expect(await afterEdit(problem(3, "first"), problem(4, "untidy", "warning"))).toEqual([
+    "example.ts:3 first (tsc 7)",
+  ]);
+  // The edit moved the known error and caused the same one in a second place.
+  expect(await afterEdit(problem(5, "first"), problem(9, "first"))).toEqual([
+    "example.ts:9 first (tsc 7)",
+  ]);
+  expect(await afterEdit(problem(6, "untidy", "warning"))).toEqual([""]);
+  expect(await afterEdit(problem(5, "first"))).toEqual(["example.ts:5 first (tsc 7)"]);
+  expect(await afterEdit()).toEqual([]);
+  expect(await afterEdit(problem(5, "first"))).toEqual(["example.ts:5 first (tsc 7)"]);
+  const many = Array.from({ length: 12 }, (_, index) => problem(index + 1, `many ${index}`));
+  expect((await afterEdit(...many))[0]?.split("\n")).toHaveLength(11);
+});
+
 test("missing sources stay silent", async () => {
   const { store, cwd, file } = await fixture([]);
   expect((await store.read(file, { cwd })).results[0]?.status).toBe("unavailable");

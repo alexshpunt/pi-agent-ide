@@ -35,7 +35,7 @@ export default async function linkedDiagnostics(pi: ExtensionAPI): Promise<void>
       const deadline = Date.now() + 12_000;
       while (jobs.length < 4 && Date.now() < deadline) await delay(10);
       if (jobs.length < 4) throw Error(`Expected four diagnostic snapshots, got ${jobs.length}`);
-      for (const job of jobs) job.finish({ status: "ready", diagnostics: [{ line: 1, column: 1, severity: "warning", code: "owned", message: job.context.content }] });
+      for (const job of jobs) job.finish({ status: "ready", diagnostics: [{ line: 1, column: 1, severity: "error", code: "owned", message: job.context.content }] });
       const summaries = () => ctx.sessionManager.getBranch().filter(entry => entry.type === "custom" && entry.customType === "ide-diagnostic-summary");
       while (summaries().length < 2 && Date.now() < deadline) await delay(10);
       if (summaries().length !== 2) throw Error(`Expected two owned summaries, got ${summaries().length}`);
