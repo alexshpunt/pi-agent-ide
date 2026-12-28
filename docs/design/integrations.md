@@ -93,7 +93,7 @@ Open for the implementation:
 
 ## Search in services
 
-Proposal. An address with `?query=` gives the texts that contain the words. The service selects them, and `rg` or `filter` then does the exact search.
+**Decided** on 2026-12-28: an address with `?query=` gives the texts that contain the words. The service selects them, and `rg` or `filter` then does the exact search.
 
 ```js
 const found = await read("linear:?query=timeout");
@@ -105,6 +105,7 @@ await bash("rg 'timeout.{0,20}\\d+ ?s'", { stdin: found });
 - Each line starts with its address, as in the output of `rg`. The agent can give this address to `read` or `edit`.
 - The extension reads all pages. If there are too many results, it throws and asks for a narrower query. It never gives a part as the complete result.
 - A source on this machine, such as the memory, can also give everything with `*`.
+- Each source searches in its own way: Linear with GraphQL, GitHub with its own search, the memory and local tasks by reading the files. We build no own GraphQL and no SQL database. A database needs a copy of all data, and this copy becomes old.
 - Unity keeps `unity_search`, because it has its own tools.
 
 Checks on 2026-12-28 with prototypes on real data:
@@ -223,5 +224,4 @@ Two things need work before we remove the old tools:
 
 ## Open questions
 
-1. Do we accept the form for the search, see [Search in services](#search-in-services)?
-2. How fast is `read` with `filter` for the archive of a large session? 200 sessions on this machine have files of about 10 MB or more, and the largest has 550 MB.
+1. How fast is `read` with `filter` for the archive of a large session? 200 sessions on this machine have files of about 10 MB or more, and the largest has 550 MB.
