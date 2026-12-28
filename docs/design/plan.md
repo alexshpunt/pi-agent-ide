@@ -4,7 +4,7 @@ Status: the design was decided on 2026-12-28. No step has started. The other doc
 
 ## Goal
 
-The model gets five tools: `read`, `edit`, `bash`, `tmux` and `lsp`. A user with a Windows machine also gets `powershell`. All other work uses commands in `bash`.
+The model gets six tools: `read`, `write`, `edit`, `bash`, `tmux` and `lsp`. A user with a Windows machine also gets `powershell`. All other work uses commands in `bash`.
 
 **Decided**: our tools exist only in Codemode, and the extension itself turns Codemode on at the start of a session. The user does not have to set anything. We write no second form for direct calls.
 
@@ -72,7 +72,8 @@ Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/
 - One interface, `registerSource`, replaces the three interfaces for other extensions, see [Integrations](integrations.md#what-an-address-needs).
 - `?query=` in an address gives the complete texts that the source selected, and too many results throw, see [Integrations](integrations.md#search-in-services). Each line starts with its address. Linear and GitHub get this in step 4.
 - No guide comes by itself. The description of `read` lists the addresses, an address without a target gives a short help, and errors show the correct form, see [Integrations](integrations.md#help-in-place-of-guides).
-- Proposal, not decided: after an edit, the agent gets one line for each file, such as `src/a.ts: saved, +1 -1` or `src/a.ts: nothing changed`, and only new errors: no hints, no message about a server that did not start. The checks around `replace` go, see [Risks of edit](edit-risks.md#what-an-agent-needs-after-an-edit).
+- **Decided** on 2026-12-28: after an edit, the agent gets one line for each file with the changed lines and the counts, such as `src/a.ts:12 saved, +1 -1`. Proposal, not decided: only new errors after it, no hints, no message about a server that did not start, and no checks around `replace`, see [Risks of edit](edit-risks.md#what-an-agent-needs-after-an-edit).
+- **Decided** on 2026-12-28: `write(path, text)` stays as a function in Codemode. Proposal, not decided: `edit` with a path that does not exist is an error, see [A separate write](edit-risks.md#a-separate-write).
 - In a loop over files, "nothing changed" is a note and not a failure.
 - A file that the same script edits and then deletes is not a failure. Today the script ends with `POST_EDIT_FAILED`, because the check after the edit does not find the file. We saw this over SSH on 2026-12-28.
 
@@ -91,7 +92,7 @@ Proof: each command does the work of the ten most frequent calls of the last 7 d
 ### 5. Remove the old tools
 
 - `search`, `file_search`, `ast_search`, `outline`, `diagnostics` and `semantic_search`.
-- `write`, `replace`, `insert`, `delete`, `copy` and `move`.
+- `replace`, `insert`, `delete`, `copy` and `move`. `write` stays in its new form.
 - `debug`, `diff`, `undo` and `index_change` (**Decided** on 2026-12-28). 8 calls of `debug`, 2 of `diff` and none of the others in 7 days. Console debuggers work in a terminal, also on Windows, see [Terminals](terminals.md#evidence). `git` does most of the other work. We lose the sessions of VS Code.
 - The hooks before and after a delete, because they cannot see `rm`, see [Coverage](coverage.md#weaker-than-today).
 - `pi-agent-ide/api/standalone`, a copy of the old tools for GitHub and Unity. Unity first gets its own small tools.
@@ -100,7 +101,7 @@ Proof: each command does the work of the ten most frequent calls of the last 7 d
 
 This is the largest removal: `search` and the syntax tree plugin alone have 12,000 lines without tests.
 
-Proof: type check, lint, the affected tests, and the packed release starts in a real Pi. The catalog of the first request contains five tools.
+Proof: type check, lint, the affected tests, and the packed release starts in a real Pi. The catalog of the first request contains six tools.
 
 ### 6. Programs and the browser
 

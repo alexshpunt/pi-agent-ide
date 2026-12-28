@@ -192,7 +192,7 @@ registerSource({
 
 - The extension gives and takes complete text. `filter`, `map`, the change function, the short errors and the display are our work, one time for all sources.
 - `before` is the text that the change function received. The source compares it with its current text, so the change of another agent is not lost.
-- `write` can return an address. A new task needs this: `edit("task://new", () => text)` tells the agent which task it created.
+- `write` can return an address. A new task needs this: `write("task://new", text)` tells the agent which task it created.
 - `read` can also give the text in parts. The largest of 1,621 sessions on this machine has 550 MB in its file, and one JavaScript string cannot hold that. `filter` then works without the complete text in memory.
 - A source that throws gives an ordinary error in the script.
 - Without `write`, the address is read-only.

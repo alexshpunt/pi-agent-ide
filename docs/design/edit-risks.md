@@ -1,6 +1,6 @@
 # Where the new edit is worse
 
-Measured on 2026-12-28. All proposals are open. We discuss them one by one.
+Measured on 2026-12-28. Two points are decided: the answer after an edit, and a separate `write`. The other proposals are open. We discuss them one by one.
 
 The question: the old tools contained many protections against mistakes of agents. Which of them do we lose with `edit(path, text => newText)`?
 
@@ -11,16 +11,19 @@ The question: the old tools contained many protections against mistakes of agent
 - Four mistakes pass without an error (E3 to E6). Models rarely make them.
 - **Decided (2026-12-28):** we add nothing to the JavaScript language. No heredoc, and `replace`, `indexOf` and other standard functions work as in any JavaScript. `edit` and `read` are ordinary functions, as each other tool.
 
-| Problem                        | Proposal, not decided                                                     |
-| ------------------------------ | ------------------------------------------------------------------------- |
-| E1. Code inside a string       | Leave it                                                                  |
-| E2. Long output                | One line for each file with the changed lines: `src/a.ts:12 saved, +1 -1` |
-| E3 to E6. Silent mistakes      | The same line shows a wrong place or a missing change                     |
-| E7. Special spaces             | Leave it                                                                  |
-| E8. A new file is refused      | Repair the bug                                                            |
-| E9. Commands that change files | Leave it                                                                  |
+- **Decided (2026-12-28):** after an edit, the agent gets the file, the changed lines and the counts: `src/a.ts:12 saved, +1 -1`.
+- **Decided (2026-12-28):** a separate `write` stays, see [A separate write](#a-separate-write).
 
-The line numbers come only from the old and the new text. We have not tested them with models. They help only if the agent knows the line that it wanted to change.
+| Problem                                   | Answer                                                | State                 |
+| ----------------------------------------- | ----------------------------------------------------- | --------------------- |
+| E1. Code inside a string                  | Leave it                                              | Proposal, not decided |
+| E2. Long output                           | One line for each file with the changed lines         | **Decided**           |
+| E3 to E5. Silent mistakes                 | The same line shows a wrong place or a missing change | **Decided**           |
+| E6. `replace` before `edit` finds nothing | `src/a.ts: nothing changed`                           | Proposal, not decided |
+| E3 to E6. Our checks around `replace`     | Remove them                                           | Proposal, not decided |
+| E7. Special spaces                        | Leave it                                              | Proposal, not decided |
+| E8. A new file is refused                 | Repair the bug                                        | Proposal, not decided |
+| E9. Commands that change files            | Leave it                                              | Proposal, not decided |
 
 - One old bug refuses a new file by mistake (E8).
 
@@ -59,7 +62,21 @@ The question of the user: does an agent need the changed text after an edit, or 
 
 **Messages about problems.** The agents got 72 of them. 9 had an error. 40 said that the language server had no free slot, because our tests ran at the same time. 23 had only hints. In two tasks, sol gave a correct answer, then got the message about the slot, and its last answer was only about the slot.
 
-**Proposal, not decided**
+**Test of the line numbers.** We gave three models a finished script that changes a wrong place without an error, and told them to run it as it is. One script had a text that occurs 20 times, the other had an `indexOf` that finds nothing. 18 runs for each answer in this table.
+
+| Answer after an edit       | Noticed the wrong place | The file was correct at the end |
+| -------------------------- | ----------------------- | ------------------------------- |
+| `src/a.ts:12 saved, +1 -1` | 18 of 18                | 12 of 18                        |
+| `src/a.ts: saved, +1 -1`   | 18 of 18                | 14 of 18                        |
+
+- The line numbers do no visible harm and give no measurable gain. The models looked at the file after the script in both variants.
+- In 12 more runs for each answer, one run without line numbers did not notice the mistake and said "Done". With line numbers, all 12 noticed it. These runs used the first prototype, so the final files are not counted.
+- Sol was correct in all 12 runs, DeepSeek in 11 of 12, Haiku in 3 of 12. Haiku often stopped and asked the user, left an empty line, or repaired a wrong service.
+- When the script was only a suggestion, all three models read the file first and repaired the script before they ran it: 12 of 12.
+- Six ordinary tasks with the line numbers: 18 of 18 correct.
+- The lines must come from the text before this edit and not from the last commit. Our first prototype compared with the commit, and after a second edit it showed the lines of both.
+
+**What the agent gets.** The line for a saved edit is **decided (2026-12-28)**. The other rows are proposals.
 
 | Moment                       | What the agent gets                                                                               |
 | ---------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -73,6 +90,25 @@ The person still sees the diff.
 Today we also put our own check around each `replace` in the script. The agent that wrote the prototype added it on 2026-12-27 without an answer of the user to the question W1. Proposal: remove it, because it changes how standard JavaScript works. Without it the result was the same: 37 of 39. In the benchmark, the check for a text that occurs several times never fired.
 
 The cost: `replace` with a text that occurs several times changes the first place without a message, as in all JavaScript.
+
+## A separate write
+
+**Decided (2026-12-28):** `write` stays. It takes a text and writes it to a file.
+
+```js
+await write("src/new.ts", code); // src/new.ts saved, +40
+```
+
+Why: today `edit` also creates files. We ran `edit("src/typo.txt", (text) => text.replace("a", "b"))` with a path that does not exist. It created an empty file and said "saved".
+
+Proposal, not decided:
+
+- `write` creates missing folders and gives the same short answer as `edit`.
+- `write` can replace an existing file. It refuses if the file changed after the agent read it. The `write` of today does this already, and it protects the work of other agents.
+- `edit` with a path that does not exist gives an error and creates nothing.
+- To move a block into a new file, a script calls `write` and then `edit`. These are two saves and not one.
+
+`write` does not repair E1, because its text is also a JavaScript string. Agents that rewrite a complete file for a small change can still do it. The count in the answer, such as `+400 -398`, shows it.
 
 ## E1. Code inside a JavaScript string
 
@@ -97,11 +133,13 @@ Three models created a file, and replaced a function, with 7 lines of difficult 
 
 In a project with 67 files, the text after the edits was 22,000 to 51,000 characters for one task. This was 35% to 82% of all that the model read. If a script changes one file three times, all three states are printed.
 
-**Proposal, not decided:** one line for each file, also when there is only one, see [What an agent needs after an edit](#what-an-agent-needs-after-an-edit). The numbers also show a large deletion by mistake: a greedy regular expression that removes 180 lines gives no sign today.
+**Decided (2026-12-28):** one line for each file, also when there is only one, see [What an agent needs after an edit](#what-an-agent-needs-after-an-edit). The numbers also show a large deletion by mistake: a greedy regular expression that removes 180 lines gives no sign today.
 
 ## E3 to E6. Mistakes without an error
 
-**Proposal, not decided:** no checks inside `replace` and `indexOf`, because they change how standard JavaScript works. The answer of `edit` shows the changed lines, so the agent can see a wrong place.
+**Decided (2026-12-28):** the answer of `edit` shows the changed lines, so the agent can see a wrong place.
+
+**Proposal, not decided:** no checks inside `replace` and `indexOf`, because they change how standard JavaScript works.
 
 | Case                                                  | Now                     | Rejected idea                                                     |
 | ----------------------------------------------------- | ----------------------- | ----------------------------------------------------------------- |
