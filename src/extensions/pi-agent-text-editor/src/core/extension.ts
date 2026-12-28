@@ -27,6 +27,8 @@ export default async function registerTextEditorCore(pi: ExtensionAPI): Promise<
   const tool = createEditTool(core, new ScriptEdits(pi, core), seen);
   pi.registerTool(tool);
   declareScriptFunction(pi, tool.name);
+  // The script function `write` replaces Pi's own tool, which would write past this extension.
+  pi.registerTool({ ...tool, name: "write", label: "Write", exposure: "hidden" });
   pi.on("tool_call", (event) => {
     if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
     if (pi.getAllTools().some(({ name, exposure }) => name === "edit" && exposure !== "hidden"))

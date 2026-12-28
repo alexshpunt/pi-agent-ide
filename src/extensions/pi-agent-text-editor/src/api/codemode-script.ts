@@ -35,16 +35,11 @@ export function prepareScript(
   return options + prepared.setup + result;
 }
 
-/** A call of the global function `name`. */
-export function isGlobalCall({ callee }: CallExpression, name: string): boolean {
-  return callee.type === "Identifier" && callee.name === name;
-}
-
 /**
  * A call `tools.name(...)` with the arguments of the global function. The arguments of a tool are
  * one object literal.
  */
-export function isToolCallAsFunction(call: CallExpression, name: string): boolean {
+function isToolCallAsFunction(call: CallExpression, name: string): boolean {
   const { arguments: arguments_ } = call;
   return (
     isToolReference(call.callee, name) &&
@@ -54,7 +49,7 @@ export function isToolCallAsFunction(call: CallExpression, name: string): boolea
 }
 
 /** `tools.name` or `tools["name"]`. */
-function isToolReference(node: AnyNode, name: string): boolean {
+export function isToolReference(node: AnyNode, name: string): boolean {
   if (node.type !== "MemberExpression") return false;
   const { object, property, computed } = node;
   if (object.type !== "Identifier" || object.name !== "tools") return false;

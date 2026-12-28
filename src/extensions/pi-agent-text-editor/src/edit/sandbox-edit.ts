@@ -45,7 +45,10 @@ export interface SandboxEdit {
     change?: (text: string | readonly string[]) => unknown,
   ): Promise<boolean>;
   /** Creates a file, or replaces all of its text. Returns the address if the write created one. */
-  write(target: string, text: string): Promise<boolean | string>;
+  write(
+    target: string | { readonly path: string; readonly content: string } | null,
+    content?: string,
+  ): Promise<boolean | string>;
 }
 
 /**
@@ -203,13 +206,20 @@ export function createSandboxEdit(
       }
       if (typeof change !== "function")
         throw new TypeError("Call edit(path, text => newText): a path and a function.");
+      if (!single && change.length > 1)
+        throw new TypeError(
+          "The function gets one array: edit([a, b], ([textA, textB]) => [newA, newB]).",
+        );
       return untilSaved(caller, () => changeOnce(paths, single, change));
     },
-    async write(target, text) {
+    async write(target, content) {
       const caller = callerOf(new Error("").stack);
-      if (typeof target !== "string" || typeof text !== "string")
+      // Pi's own tool takes one object, and models know that form too.
+      const { path: file, content: text } =
+        typeof target === "object" && target !== null ? target : { path: target, content };
+      if (typeof file !== "string" || typeof text !== "string")
         throw new TypeError("Call write(path, text): a path and the complete text.");
-      return untilSaved(caller, () => writeOnce(target, text));
+      return untilSaved(caller, () => writeOnce(file, text));
     },
   };
 }
