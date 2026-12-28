@@ -17,7 +17,7 @@ test.each(["off", "on"])(
   "a streamed Codemode alias keeps native presentation and canonical execution with panels %s",
   async (panels) => {
     await withTempWorkspace(async (cwd) => {
-      await writeFile(path.join(cwd, "note.txt"), "NATIVE_ALIAS_READ\n");
+      await writeFile(path.join(cwd, "note.txt"), "native alias edit\n");
       await mkdir(path.join(cwd, ".pi/pi-agent-ide"), { recursive: true });
       await writeFile(
         path.join(cwd, ".pi/pi-agent-ide/extensions.json"),
@@ -26,7 +26,8 @@ test.each(["off", "on"])(
           preferences: { "ui.codemode": panels },
         }),
       );
-      const code = 'await tools.read({path:"note.txt"}); text("CODEMODE_SCRIPT_OUTPUT");';
+      const code =
+        'await edit("note.txt", old => old.toUpperCase()); text("CODEMODE_SCRIPT_OUTPUT");';
       const run = await new PiIntegrationTest({
         testName: `builtin-codemode-alias-${panels}`,
         artifactsDir: testArtifactsDir(import.meta.filename),
@@ -40,7 +41,7 @@ test.each(["off", "on"])(
           path.resolve("tests/integration/fixtures/builtin-codemode-alias.ts"),
         ],
         tools: [
-          "read",
+          "edit",
           "codemode",
           "mcp__fixture__codemode",
           "mcp__foreign__codemode",
@@ -81,7 +82,7 @@ test.each(["off", "on"])(
       expect(getToolResultText(run, "native-alias")).toContain("CODEMODE_SCRIPT_OUTPUT");
       expect(getToolExecutionDetails(getToolExecution(run, "native-alias"))).toHaveProperty(
         "calls.0.name",
-        "read",
+        "edit",
       );
       const executions = (await readFile(path.join(cwd, "alias-executions.jsonl"), "utf8"))
         .trim()
@@ -90,15 +91,15 @@ test.each(["off", "on"])(
       expect(executions.filter((call) => call.name === "codemode")).toEqual([
         { name: "codemode", id: "native-alias" },
       ]);
-      expect(executions.filter((call) => call.name === "read")).toEqual([
-        { name: "read", id: "native-alias/1", parent: "native-alias" },
-      ]);
+      const edits = executions.filter((call) => call.name === "edit");
+      expect(edits).not.toEqual([]);
+      expect(edits.every((call) => call.parent === "native-alias")).toBe(true);
       expect(executions.some((call) => call.name === "mcp__fixture__codemode")).toBe(false);
       expect(run.tuiRenderedOutput).not.toContain("LOCAL_CODEMODE_ALIAS_RENDERER");
       expect(run.tuiRenderedOutput).toContain('text("CODEMODE_SCRIPT_OUTPUT")');
-      expect(run.tuiRenderedOutput).toMatch(/read .*note\.txt/u);
+      expect(run.tuiRenderedOutput).toMatch(/edit .*note\.txt/u);
       expect(run.tuiRenderedOutput).toMatch(/Took \d/u);
-      expect(run.tuiRenderedOutput.includes("NATIVE_ALIAS_READ")).toBe(panels === "on");
+      expect(run.tuiRenderedOutput.includes("NATIVE ALIAS EDIT")).toBe(panels === "on");
       expect(run.tuiRenderedOutput).toContain("FOREIGN_CODEMODE_RENDERER");
       expect(run.tuiRenderedOutput).toContain("NONMATCHING_CODEMODE_RENDERER");
     });
