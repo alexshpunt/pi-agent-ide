@@ -65,7 +65,7 @@ Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/
 ### 3. `read`, and `edit` for addresses
 
 - `read` returns the value itself and accepts `filter` and `map`. `views`, `offset`, `limit`, anchors and PDF go.
-- An image that a script returns or gives to `text()` is shown as an image. Its base64 never reaches the model, see [Coverage](coverage.md#images-need-one-more-rule).
+- An image that a script returns or gives to `text()` is shown as an image, through the method `toJSON` of the value. Its base64 never reaches the model. The prototype works, see [Coverage](coverage.md#images-need-one-more-rule).
 - All tools throw. No tool returns `null` in place of an error.
 - `edit` changes the text of an address, such as `task://`. An address that cannot be written gives a short error.
 - One interface, `registerSource`, replaces the three interfaces for other extensions, see [Integrations](integrations.md#what-an-address-needs).

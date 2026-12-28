@@ -42,7 +42,24 @@ This gap was in no document. The design says that only `text()`, `image()` and `
 
 Today they still see the image, because `read` always adds it to the result. But the result then also contains the image as about 10,000 characters of base64. In the new form, only the base64 would remain, and the model would see nothing.
 
-Proposal: an image that a script returns or gives to `text()` is shown as an image, exactly as with `image()`. The base64 never reaches the model. The proof for step 3 repeats this test.
+Solution: `read` returns an image that shows itself. Its method `toJSON` calls `image()` and returns a short text. JavaScript calls this method each time a value becomes JSON, so we change nothing in Pi. Our functions already come into the script in the same way.
+
+```js
+return await read("out.png"); // [image out.png, shown], and the image itself
+```
+
+We checked these forms in the sandbox on 2026-12-28: `return img`, `return [img]`, `text({ out, img })`, `console.log(img)`, `JSON.stringify(img).slice(0, 60)` and `${img}`. Each one showed the image and a short text. `image(img)` works as before, and `img.data` still gives the bytes.
+
+Then three models did the tasks from [attach](#attach). In both variants `read` added no image by itself:
+
+| Variant                | Correct | Scripts for 9 tasks | Base64 in the context                   |
+| ---------------------- | ------- | ------------------- | --------------------------------------- |
+| The image shows itself | 9 of 9  | 20                  | None                                    |
+| An ordinary object     | 9 of 9  | 35                  | About 96,000 characters, in 6 of 9 runs |
+
+Without the solution, two runs never saw the image and worked around it with Pillow and `tesseract`. This is possible only for simple pictures.
+
+Limits: a copy with `{ ...img }` loses the method. A script that prints an image and also gives it to `image()` can show it twice. We did not test these two cases with models.
 
 ## attach
 

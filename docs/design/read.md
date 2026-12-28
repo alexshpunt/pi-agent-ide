@@ -56,7 +56,7 @@ Use a structure of JavaScript or of the web platform when one exists, so that th
 
 JSON stays a string, as in `edit`. `JSON.parse` is shorter than a rule about when we parse.
 
-**Decided** on 2026-12-27: `read` returns a complete image for `image()`. It does not give pixels and does not cut. A command in `bash` makes the part, and the rest of the image never reaches the model:
+**Decided** on 2026-12-27: `read` returns a complete image for `image()`. The image also shows itself when a script returns or prints it, see [Coverage](coverage.md#images-need-one-more-rule). It does not give pixels and does not cut. A command in `bash` makes the part, and the rest of the image never reaches the model:
 
 ```js
 await bash("convert screen.png -crop 400x300+1200+80 part.png");
