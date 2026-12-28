@@ -16,6 +16,19 @@ The agent selects the command. `grep` and `find` are as good as `rg` when they d
 
 For an address that `read` supports, such as a web page or `docs:`, the agent uses `read` with `filter`, see [Read](read.md).
 
+## Search by meaning
+
+**Decided** on 2026-12-28: `semantic_search` goes away. The command `/semantic-index` stays. After a person builds the index, the agent searches with the program of the selected engine:
+
+```js
+await bash('colgrep "remove inherited settings of the search engine"');
+```
+
+- When the project has an index, `bash` has the program in `PATH`, and one line tells the agent that the index exists and which command searches it.
+- Without an index the agent gets neither. ColGREP builds a missing index at the first search, and this can take minutes.
+- ColGREP, the default engine, updates its index at each search. It needs no wrapper.
+- Vera does not update its index. No agent in the test did it. The program in `PATH` is a wrapper that updates the index first. It also sets our environment, which keeps the code on the machine.
+
 ## Why
 
 - Models know `rg`, `grep` and `find`. `search` has its own query language and eight parameters.
@@ -75,5 +88,19 @@ Both failures ended with an error and not with a wrong answer. One script combin
 | ---------------------------------------------------------------- | ------- |
 | Calls with exactly two arguments, not in comments, on some lines | 9 of 9  |
 | Calls of an `async` function without `await`                     | 9 of 9  |
+
+**Search by meaning.** Three models got two questions about `src` of this project, one run each, with only `bash` and `read`. An example: find the code that notices that an agent replaced a whole file without a look at its old text.
+
+| What the agent had                    | Correct | Time        | Time to index 997 files |
+| ------------------------------------- | ------- | ----------- | ----------------------- |
+| `colgrep`, named in the request       | 5 of 6  | 10 to 56 s  | 6 minutes               |
+| `vera` in `PATH`, not named           | 5 of 6  | 21 to 57 s  | 8 s                     |
+| Only the directory `.vera`            | 5 of 6  | 79 to 337 s | 8 s                     |
+| No index, the agent used `rg`, `grep` | 5 of 6  | 8 to 31 s   | none                    |
+
+- The first question has two correct places: the check of `edit` and the check of the old tools. We count both.
+- Haiku failed the second question in all four rows. With `vera` it named a wrong place. In the other three rows it said that it found nothing.
+- With `colgrep`, all three models also searched by text.
+- The test is small. It shows that agents can use the commands. It does not show that search by meaning finds more than `rg`.
 
 **Without a search program.** `read` of 898 files and a `RegExp` in the sandbox took 63 to 73 seconds with the tools of today. `rg` in `bash` took 0.5 to 1 second, and `search` 0.3 to 0.4 seconds. All three found the same lines.
