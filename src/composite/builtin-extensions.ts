@@ -51,6 +51,7 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
       import("#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-text/index.ts"),
     ["read.filesystem"],
   ),
+  builtin("ide.github", () => import("#src/github/extension.ts"), ["read.core", "editor.core"]),
   builtin("read.web", () => import("#src/backend/web-registration.ts"), ["read.core"]),
   builtin(
     "read.web.html",

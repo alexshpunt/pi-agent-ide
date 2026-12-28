@@ -11,6 +11,10 @@ export const moduleLabels = {
   ],
   "ide.doctor": ["Setup doctor", "Check external tools and help configure project support."],
   "ide.languages": ["Language setup", "Discover languages and their recommended toolchains."],
+  "ide.github": [
+    "GitHub texts",
+    "Read, search and edit issues, pull requests and comments at github: addresses with gh.",
+  ],
   "ide.processes": [
     "Agent IDE processes",
     "Show active terminal and debugger sessions in one shared process surface.",

@@ -26,11 +26,21 @@ export interface ResourceErrorMetadata {
 
 const MAX_PROVIDER_REASON = 500;
 
-/** A failure's own reason followed by the provider's sentence, when it has one. */
+/**
+ * A failure's own reason followed by the provider's sentence, when it has one. A sentence that begins
+ * with the address says everything, unless the reader must know that the effect is unknown.
+ */
 export function withProviderReason(reason: string, error: unknown): string {
   const sentence = resourceErrorMetadataOf(error)?.providerReason;
   if (sentence === undefined) return reason;
   const ended = (text: string) => `${text.replace(/[.!?]+$/u, "")}.`;
+  const source = own(error, "source");
+  if (
+    typeof source === "string" &&
+    sentence.startsWith(source) &&
+    own(error, "effect") === "not-applied"
+  )
+    return ended(sentence);
   return `${ended(reason)} ${ended(sentence)}`;
 }
 

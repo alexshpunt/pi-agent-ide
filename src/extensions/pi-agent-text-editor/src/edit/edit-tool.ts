@@ -5,6 +5,7 @@ import type {
   ExtensionContext,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { withProviderReason } from "pi-agent-resource";
 import { textConvention } from "pi-agent-text";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
@@ -241,7 +242,7 @@ async function openTexts(
     paths.map((source) => ({
       source,
       read: true,
-      allowReadFailure: true,
+      allowReadFailure: "missing",
       checkSnapshot: (snapshot) => {
         existing.set(source, snapshot.existed);
         return Promise.resolve(undefined);
@@ -263,7 +264,7 @@ async function openTexts(
   );
   return outcome.kind === "completed"
     ? { opened: outcome.result }
-    : { failed: outcome.failure.message };
+    : { failed: withProviderReason(outcome.failure.message, outcome.failure.cause) };
 }
 
 function differs(files: NonNullable<EditParameters["files"]>, current: readonly OpenedText[]) {

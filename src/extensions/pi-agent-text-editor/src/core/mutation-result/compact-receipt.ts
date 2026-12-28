@@ -4,7 +4,6 @@ const RECEIPT_BYTES = 16 * 1024;
 
 export interface CompactMutationReceipt extends FileMutationBatchResult {
   readonly mutationDetailsTruncated?: true;
-  /** Guide identity metadata from the progressive-documentation result hook. */
 }
 
 /** Keep bounded machine receipts, without engine snapshots or display data. */
