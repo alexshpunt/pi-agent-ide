@@ -120,6 +120,18 @@ function shortenedDisplay(
   return { ...result, content, details };
 }
 
+/** A step of a script function that only prepares or finishes the call which changes something. */
+function isStepWithoutEffect({ result }: ChildPanel): boolean {
+  const details = result?.details;
+  return (
+    result?.isError !== true &&
+    typeof details === "object" &&
+    details !== null &&
+    "effect" in details &&
+    details.effect === "not-applied"
+  );
+}
+
 /** Keep bounded display data for nested IDE tools, separate from model context and usage. */
 export function createNestedIdeRendering(
   pi: ExtensionAPI,
@@ -304,7 +316,8 @@ export function createNestedIdeRendering(
     groups.delete(event.message.toolCallId);
     for (const [child, root] of parents) if (root === group.parentToolCallId) parents.delete(child);
     // Serializing once strips runtime classes and prevents later hooks from mutating history.
-    const { calls } = group;
+    const calls = group.calls.filter((call) => !isStepWithoutEffect(call));
+    if (calls.length === 0 && !group.retention.callsOmitted) return;
     const saved: PanelGroup = {
       ...group,
       parentToolName: event.message.toolName,

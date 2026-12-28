@@ -85,7 +85,7 @@ export function createEditTool(
       }
       if (input.unchanged !== undefined) {
         scripts.noteUnchanged(id, input.unchanged);
-        return replyWith({ saved: true });
+        return replyWith({ saved: true }, { changed: false });
       }
       const files =
         input.workspaceEdit === undefined
@@ -99,10 +99,13 @@ export function createEditTool(
         saveFiles(core, seen, files, { cwd, ...(active && { signal: active }) }),
       );
       if ("saved" in outcome)
-        return replyWith({ saved: true }, outcome.saved, savedReport(outcome.saved, cwd));
+        return replyWith(
+          { saved: true },
+          { results: outcome.saved, text: savedReport(outcome.saved, cwd) },
+        );
       const current = await open(files.map(({ path }) => path));
       const stale = "opened" in current && differs(files, current.opened);
-      return replyWith({ failed: outcome.failed, stale }, [], outcome.failed);
+      return replyWith({ failed: outcome.failed, stale }, { text: outcome.failed });
     },
   };
 }
@@ -197,12 +200,20 @@ function differs(files: NonNullable<EditParameters["files"]>, current: readonly 
 
 function replyWith(
   reply: EditReply,
-  results: readonly FileMutationResult[] = [],
-  text = "opened" in reply ? "Opened." : "Saved.",
+  {
+    results = [],
+    text = "opened" in reply ? "Opened." : "Saved.",
+    changed = !("opened" in reply),
+  }: {
+    readonly results?: readonly FileMutationResult[];
+    readonly text?: string;
+    readonly changed?: boolean;
+  } = {},
 ): AgentToolResult<FileMutationBatchResult> {
   return {
     content: [{ type: "text", text }],
-    details: { results: [...results] },
+    // The person sees only the requests that changed something.
+    details: { results: [...results], ...(!changed && { effect: "not-applied" }) },
     structuredContent: {
       status: "success",
       data: { reply: { ...reply } as JsonValue },
