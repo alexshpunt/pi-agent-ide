@@ -126,6 +126,8 @@ Checks on 2026-12-28 with the real Linear:
 - The search does not read documents, because Linear cannot do it exactly: its own document search found 35 of 408 documents with `timeout`. A complete read of 1,806 documents takes 75 seconds. The help of the address says this and names the command.
 - `linear-axi` compares the version of a description and a document directly before it writes. A title and a comment have no version, so the source reads them again before the write, as for GitHub.
 
+With a `linear-axi` that answers from a file, three models got only the address in the request: sol, Haiku and DeepSeek solved five tasks each, 15 of 15 correct (correct a description, find a word, write a comment, correct one comment, correct a document).
+
 A document has comments too. `linear:` does not read them, and `linear-axi` cannot create them.
 
 ## Search in services
