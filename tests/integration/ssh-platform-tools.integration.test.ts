@@ -65,6 +65,7 @@ describe.each(selectedDirections())("IDE tools over SSH, %s", (direction) => {
         lines: "Get-Location; 'one'; ''; ''; 'four'",
         greet: "$n = Read-Host 'name'; \"hello-$n\"",
         pause: "Start-Sleep 3",
+        echo: "$input",
         autocrlf: "true",
       }
     : {
@@ -72,6 +73,7 @@ describe.each(selectedDirections())("IDE tools over SSH, %s", (direction) => {
         lines: "printf 'Path\\n----\\n%s\\none\\n\\n\\nfour\\n' \"$PWD\"",
         greet: 'read -r n; echo "hello-$n"',
         pause: "sleep 3",
+        echo: "cat",
         autocrlf: "false",
       };
 
@@ -129,6 +131,13 @@ describe.each(selectedDirections())("IDE tools over SSH, %s", (direction) => {
         conversation: [
           call("write", "write", { path: `${root}/note.txt`, content: "alpha\r\nbeta\r\n" }),
           call("lines", shell, { command: commands.lines, cwd: root }),
+          call("stdin", "codemode", {
+            code: `
+const input = "one\\nпривет\\n";
+const { output } = await ${shell}(${JSON.stringify(commands.echo)}, { cwd: ${JSON.stringify(root)}, stdin: input });
+if (output !== input) throw Error("Another text: " + JSON.stringify(output));
+`,
+          }),
           call("files", "codemode", {
             code: `
 const root = ${JSON.stringify(root)};
@@ -186,7 +195,7 @@ text("STATUS:" + JSON.stringify((await ${shell}({ command: "git -C repo status -
         ],
       }).run(`Use the IDE tools on the ${direction} target.`);
 
-      for (const id of ["write", "lines", "files", "terminal", "git"])
+      for (const id of ["write", "lines", "stdin", "files", "terminal", "git"])
         expect(getToolExecution(run, id).isError, getToolResultText(run, id)).toBe(false);
       // A target without a configured formatter saves without a formatting failure.
       expect(formattingStatuses(getToolResultMessage(run, "write").details)).not.toContain(
