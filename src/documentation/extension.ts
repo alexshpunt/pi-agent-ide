@@ -9,7 +9,6 @@ import {
   type AgentDocumentation,
 } from "#src/api/documentation.ts";
 import { AgentDocumentationRegistry } from "#src/documentation/registry.ts";
-import { guideAttachmentPrefix } from "#src/documentation/attachment.ts";
 import { connectSearchPlugin } from "pi-agent-search/api/connect-plugin";
 import { SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-search/api/plugin-protocol";
 import { createDocumentationSearchResolver } from "#src/documentation/search.ts";
@@ -18,35 +17,18 @@ interface RegistrationRequest {
   readonly documents: readonly AgentDocumentation[];
 }
 
-const READ_RECORD = "agent-documentation-read";
-interface DocumentationHistory {
-  readonly recordType?: string;
-  readonly ownsTool?: (name: unknown) => boolean;
-}
-
-/** Exposes packaged guides and adds unread guides to results without blocking tools. */
-export default async function registerProgressiveDocumentation(
+/** Makes packaged guides readable at docs: and lists them in the system prompt. A guide never comes by itself. */
+export default async function registerDocumentation(
   pi: ExtensionAPI,
-  history: DocumentationHistory = {},
+  section = "ide_documentation",
 ): Promise<void> {
   const registry = new AgentDocumentationRegistry();
-  const claimed = new Set<string>();
-  const parents = new Map<string, string>();
-  const pendingGuides = new Map<string, readonly AgentDocumentation[]>();
-  const remember = (ids: readonly string[]): void => {
-    const unread = ids.filter((id) => !claimed.has(id));
-    if (unread.length === 0) return;
-    // Separate records survive bounded nested-call metadata and stay on their own branch.
-    pi.appendEntry(history.recordType ?? READ_RECORD, { ids: unread });
-    for (const id of unread) claimed.add(id);
-  };
   const unsubscribe = pi.events.on(DOCUMENTATION_REGISTER_EVENT, (value) => {
     if (!isRegistrationRequest(value)) throw new Error("Invalid agent documentation registration");
     registry.register(value.documents);
   });
   pi.on("session_shutdown", unsubscribe);
   pi.on("before_agent_start", (event) => {
-    const section = history.recordType?.replaceAll("/", "_") ?? "ide_documentation";
     event.systemPromptOptions.sections[section] = renderPromptGuideline(registry.list()) ?? "";
   });
 
@@ -98,84 +80,6 @@ export default async function registerProgressiveDocumentation(
       api.addResolver({ resolver: createDocumentationSearchResolver(registry), priority: -20 });
     },
   });
-  pi.on("session_start", (_event, context) => {
-    restoreClaims(context.sessionManager.getBranch(), registry, claimed, history);
-  });
-  pi.on("session_tree", (_event, context) => {
-    restoreClaims(context.sessionManager.getBranch(), registry, claimed, history);
-  });
-  pi.on("session_compact", (_event, context) => {
-    restoreClaims(context.sessionManager.getBranch(), registry, claimed, history);
-  });
-
-  pi.on("tool_call", (event) => {
-    if (event.toolCallId.includes("-preflight-")) return;
-    if (event.parentToolCallId !== undefined) parents.set(event.toolCallId, event.parentToolCallId);
-  });
-  pi.on("tool_result", (event) => {
-    if (event.toolCallId.includes("-preflight-")) return;
-    const parent = parents.get(event.toolCallId);
-    parents.delete(event.toolCallId);
-    const inherited = pendingGuides.get(event.toolCallId) ?? [];
-    pendingGuides.delete(event.toolCallId);
-    const docsSource = event.toolName === "read" ? documentationSource(event.input) : undefined;
-    if (docsSource !== undefined) {
-      const id = docsSource.slice("docs:".length);
-      const known = id.length === 0 || registry.get(id) !== undefined;
-      const document = registry.get(id);
-      if (document !== undefined && !event.isError && containsFullGuide(event.content, document))
-        remember([id]);
-      return {
-        content: event.content,
-        structuredContent: event.structuredContent,
-        details: {
-          ...(isRecord(event.details) ? event.details : {}),
-          documentation: {
-            owner: history.recordType ?? READ_RECORD,
-            ...(known
-              ? id.length === 0
-                ? { kind: "list", ids: registry.list().map((document) => document.id) }
-                : { kind: "document", id }
-              : { kind: "error", code: "UNKNOWN_DOCUMENTATION", id }),
-          },
-        },
-        isError: event.isError,
-      };
-    }
-    const documents = [
-      ...inherited,
-      ...registry
-        .matching(event.toolName, event.input)
-        .filter((document) => !claimed.has(document.id)),
-    ];
-    if (documents.length === 0) return;
-    remember(documents.map((document) => document.id));
-    // Keep nested source strings minimal and deliver guidance once on the parent result.
-    if (parent !== undefined) {
-      pendingGuides.set(parent, [...(pendingGuides.get(parent) ?? []), ...documents]);
-      return;
-    }
-    return {
-      content: [
-        ...event.content,
-        ...documents.map((document) => ({
-          type: "text" as const,
-          text: guideAttachmentPrefix(document.id) + document.markdown.trim(),
-        })),
-      ],
-      structuredContent: event.structuredContent,
-      details: {
-        ...(isRecord(event.details) ? event.details : {}),
-        documentation: {
-          owner: history.recordType ?? READ_RECORD,
-          kind: "attachment",
-          ids: documents.map((document) => document.id),
-        },
-      },
-      isError: event.isError,
-    };
-  });
-
   pi.events.emit(DOCUMENTATION_READY_EVENT, {
     protocol: DOCUMENTATION_PROTOCOL,
     apiVersion: DOCUMENTATION_API_VERSION,
@@ -194,73 +98,9 @@ function renderListing(documents: readonly AgentDocumentation[]): string {
 function renderPromptGuideline(documents: readonly AgentDocumentation[]): string | undefined {
   if (documents.length === 0) return undefined;
   return [
-    "Guides, as docs:<id> for read. The first result of a feature brings its guide, so you do not have to read it before.",
+    "Guides, as docs:<id> for read:",
     ...documents.map((document) => `  - ${document.id} — ${document.description}`),
   ].join("\n");
-}
-
-function restoreClaims(
-  branch: readonly unknown[],
-  registry: AgentDocumentationRegistry,
-  claimed: Set<string>,
-  history: DocumentationHistory,
-): void {
-  claimed.clear();
-  for (const entry of branch) {
-    if (!isRecord(entry)) continue;
-    if (
-      entry.type === "custom" &&
-      entry.customType === (history.recordType ?? READ_RECORD) &&
-      isRecord(entry.data)
-    ) {
-      addIds(entry.data.ids);
-      continue;
-    }
-    if (entry.type !== "message" || !isRecord(entry.message)) continue;
-    const message = entry.message;
-    if (history.ownsTool !== undefined && !history.ownsTool(message.toolName)) continue;
-    if (message.role !== "toolResult" || !isRecord(message.details)) continue;
-    const documentation = message.details.documentation;
-    if (!isRecord(documentation)) continue;
-    if (
-      documentation.owner !== undefined &&
-      documentation.owner !== (history.recordType ?? READ_RECORD)
-    )
-      continue;
-    if (documentation.kind === "attachment") addIds(documentation.ids);
-    if (
-      documentation.kind === "document" &&
-      !message.isError &&
-      typeof documentation.id === "string"
-    ) {
-      const document = registry.get(documentation.id);
-      if (document !== undefined && containsFullGuide(message.content, document))
-        addIds([document.id]);
-    }
-  }
-  function addIds(ids: unknown): void {
-    if (!Array.isArray(ids)) return;
-    for (const id of ids)
-      if (typeof id === "string" && registry.get(id) !== undefined) claimed.add(id);
-  }
-}
-
-function containsFullGuide(content: unknown, document: AgentDocumentation): boolean {
-  return (
-    Array.isArray(content) &&
-    content.some(
-      (part: unknown) =>
-        isRecord(part) &&
-        part.type === "text" &&
-        typeof part.text === "string" &&
-        part.text.includes(document.markdown.trim()),
-    )
-  );
-}
-function documentationSource(input: unknown): string | undefined {
-  if (!isRecord(input) || typeof input.path !== "string" || !input.path.startsWith("docs:"))
-    return undefined;
-  return input.path;
 }
 
 function isRegistrationRequest(value: unknown): value is RegistrationRequest {

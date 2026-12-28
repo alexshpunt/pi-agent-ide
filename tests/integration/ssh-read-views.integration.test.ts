@@ -177,7 +177,7 @@ for (const request of [
   {path:root+"/records.jsonl",views:["jq:.id","anchors"]},
   {path:"raw:"+root+"/bytes.bin",views:["anchors"]}
 ]) {
-  check((await tools.read(request)) === null, "Rejected Read unexpectedly succeeded");
+  check((await tools.read({...request})) === null, "Rejected Read unexpectedly succeeded");
 }
 text({note,raw,next,last,picture,pdf,readonly:true});
 `;

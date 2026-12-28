@@ -37,7 +37,6 @@ export async function registerGitChangesWithExecutor(
     await loadPackagedAgentGuide({
       id: "git-changes",
       description: "Git change anchors, staging, and safe undo",
-      triggers: ["stage", "unstage", "undo"].map((tool) => ({ tool })),
     }),
   ]);
   const transactions = new LastTextTransactionStore();

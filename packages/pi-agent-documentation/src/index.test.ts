@@ -13,7 +13,7 @@ test("a reused extension factory keeps guides it read after the package files ch
   // Pi reuses the loaded factory when it switches sessions; the checkout may have changed since.
   const files = new Map([["kept", "first"]]);
   const load = guides(files);
-  const definition = { id: "kept", description: "Kept guide", triggers: [] };
+  const definition = { id: "kept", description: "Kept guide" };
   expect((await load(definition)).markdown).toBe("first");
   files.delete("kept");
   expect((await load(definition)).markdown).toBe("first");
@@ -22,7 +22,7 @@ test("a reused extension factory keeps guides it read after the package files ch
 test("a failed guide read is retried by the next registration", async () => {
   const files = new Map<string, string>();
   const load = guides(files);
-  const definition = { id: "late", description: "Late guide", triggers: [] };
+  const definition = { id: "late", description: "Late guide" };
   await expect(load(definition)).rejects.toThrow("ENOENT");
   files.set("late", "now");
   expect((await load(definition)).markdown).toBe("now");

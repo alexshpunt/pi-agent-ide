@@ -103,8 +103,9 @@ await bash("rg 'timeout.{0,20}\\d+ ?s'", { stdin: found });
 // linear:ABC-7:3:The request ends with a timeout after 20 s
 ```
 
-- The form is the same for each source: `linear:?query=`, `github:owner/repo?query=`, `task://?query=`, `memory://?query=`. `task://` has it today, also with filters such as `status`.
-- Each line starts with its address, as in the output of `rg`. The agent can give this address to `read` or `edit`.
+- The form is the same for each source: `linear:?query=`, `github:owner/repo?query=`, `task://?query=`, `memory://?query=`. `task://` and `memory://` have it today, `task://` also with filters such as `status`.
+- Each line starts with its address, as in the output of `rg`. The agent can give this address to `read` or `edit`. A task gives `task://ID/title:1:text` and `task://ID/description:2:text`.
+- `task://` with Linear still uses the search of the present extension: it cuts a description after 500 characters and also returns tasks without the word (104 results for `codemode`, 87 of them with the word in the text that we got). A cut text says so and names the address of the complete one. Step 4 replaces this search.
 - The extension reads all pages. If there are too many results, it throws and asks for a narrower query. It never gives a part as the complete result.
 - A source on this machine, such as the memory, can also give everything with `*`.
 - Each source searches in its own way: Linear with GraphQL, GitHub with its own search, the memory and local tasks by reading the files. We build no own GraphQL and no SQL database. A database needs a copy of all data, and this copy becomes old.
@@ -205,7 +206,9 @@ On 2026-12-28 three models changed the State of a task in a local store with the
 
 Before that, claude-haiku-5-5 got the same task without the name `edit`. The guide for tasks came with the first read, and the model then used the old tool `replace`. The branch still has the old tools, so this shows only that they compete with `edit`.
 
-Not tested: two agents that change the same task at the same time, Supabase, and an address without a guide. The guides go away in any case, and we check the addresses with three models during step 3.
+After step 3 the same models solved 14 of 15 tasks with `task://` and `memory://`, see [the plan](plan.md#3-read-and-edit-for-addresses). `write` returns the address that it created. No guide comes by itself: errors show the correct form, and `memory://` shows the form of a record.
+
+Not tested: two agents that change the same task at the same time, and Supabase.
 
 ## Order
 

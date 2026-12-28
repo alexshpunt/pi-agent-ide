@@ -222,6 +222,46 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
       kind: "not-handled",
     });
   });
+
+  it("gives the complete texts of the tasks that a query finds", async () => {
+    const kit = await setup();
+    const id = await create(kit, {
+      title: "Fix the parser",
+      description: "It drops quotes.\nOnly in strings.",
+    });
+    await create(kit, { title: "Beta renderer" });
+    const { cards } = kit.state;
+    expect(await cards.list(call, parseList("task://?query=PARSER%20strings"))).toBe(
+      `task://${id}/title:1:Fix the parser\n` +
+        `task://${id}/description:1:It drops quotes.\n` +
+        `task://${id}/description:2:Only in strings.\n`,
+    );
+    expect(await cards.list(call, parseList("task://?query=parser&status=Done"))).toBe("");
+  });
+});
+
+it("says that a text is cut when Linear gives only its start", async () => {
+  const linear = new FakeLinear("FAKE");
+  const kit = await openKit("failing", linear);
+  try {
+    await executeWrite(kit.state, call, {
+      path: "task://new",
+      content: JSON.stringify({ title: "Long", description: "Start and end" }),
+    });
+    const invoke = linear.invoke.bind(linear);
+    linear.invoke = async (operation, input) => {
+      const receipt = await invoke(operation, input);
+      if (operation !== "list_issues") return receipt;
+      const { issues } = receipt.data as { issues: Record<string, unknown>[] };
+      const description = "Start… (truncated, use `get_issue` for full description)";
+      return { ...receipt, data: { issues: issues.map((issue) => ({ ...issue, description })) } };
+    };
+    const texts = await kit.state.cards.list(call, parseList("task://?query=long"));
+    expect(texts).toMatch(/^task:\/\/FAKE-1\/description:1:Start….*task:\/\/FAKE-1\/description/mu);
+    expect(texts).not.toContain("get_issue");
+  } finally {
+    await kit.dispose();
+  }
 });
 
 function prefixed(kit: Kit, number: number): string {

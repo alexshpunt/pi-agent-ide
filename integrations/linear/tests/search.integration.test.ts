@@ -95,19 +95,8 @@ test.each([false, true])(
         "web",
       ])
         expect(getToolExecution(result, id).isError, getToolResultText(result, id)).toBe(false);
-      const documentation = (id: string) => {
-        const value = getToolExecution(result, id).result as {
-          details?: { documentation?: { kind: string; ids?: string[]; id?: string } };
-        };
-        return value.details?.documentation;
-      };
-      expect(documentation("guides")?.kind).toBe("list");
-      expect(documentation("guides")?.ids).toContain("linear");
-      expect(documentation("native")?.kind).toBe("attachment");
-      expect(documentation("native")?.ids).toContain("linear");
-      expect(documentation("card")?.ids ?? []).not.toContain("linear");
+      expect(getToolResultText(result, "guides")).toContain("linear");
       expect(getToolExecution(result, "guidance").isError).toBe(false);
-      expect(documentation("guidance")).toMatchObject({ kind: "document", id: "linear" });
       expect(getToolResultText(result, "native")).toContain(issue);
       expect(getToolResultText(result, "native")).toContain("coverage is incomplete");
       expect(getToolResultText(result, "next")).toContain("End of results");

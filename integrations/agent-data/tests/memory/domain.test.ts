@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { addressOf, parseAddress } from "#agent-data/memory/address.ts";
 import { MemoryDomain } from "#agent-data/memory/domain.ts";
 import { fileAccessDenial } from "#agent-data/memory/guard.ts";
+import { RECORD_FORM } from "#agent-data/memory/record.ts";
 import { git } from "#agent-data-tests/support.ts";
 import { catalog, memoryFixture, plainStore, record } from "./support.ts";
 
@@ -31,7 +32,14 @@ describe("memory addresses", () => {
       kind: "catalog-record",
       catalog: "toys",
     });
+    expect(parseAddress("memory://?query=blue%20kite")).toEqual({
+      kind: "texts",
+      query: "blue kite",
+    });
+    expect(parseAddress("memory://toys/*")).toEqual({ kind: "texts", catalog: "toys", query: "" });
     for (const bad of [
+      "memory://toys?query=",
+      "memory://?limit=2",
       "memory://Toys",
       "memory://a/b/c",
       "memory://toys/Bad Name",
@@ -59,6 +67,39 @@ describe("memory domain over the local provider", () => {
       expect(listing).toContain("memory://toys/broken · invalid: MEMORY_FRONT_MATTER_MISSING");
       expect((await domain.read("memory://toys/kite")).text).toBe(record());
       await expectMemoryCode(domain.read("memory://toys/ball"), "MEMORY_NOT_FOUND");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("gives the complete records with all words, each line with its address", async () => {
+    const { domain, put, dispose } = await memoryFixture();
+    try {
+      await put("toys/ball.md", record("Where the round ball is stored."));
+      const address = "memory://toys/ball";
+      const complete = record("Where the round ball is stored.")
+        .trimEnd()
+        .split("\n")
+        .map((line, index) => `${address}:${index + 1}:${line}\n`)
+        .join("");
+      for (const source of ["memory://?query=CUPBOARD%20round", "memory://toys?query=ball"])
+        expect((await domain.read(source)).text).toBe(complete);
+      expect((await domain.read("memory://?query=absent")).text).toBe("");
+      const all = (await domain.read("memory://*")).text;
+      for (const name of ["_catalog", "ball", "kite"])
+        expect(all).toContain(`memory://toys/${name}:1:---\n`);
+      expect((await domain.read("memory://toys/*")).text).toBe(all);
+      await expectMemoryCode(domain.read("memory://games/*"), "MEMORY_NOT_FOUND");
+      await expectMemoryCode(domain.remove("memory://*"), "MEMORY_READ_ONLY");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("shows the form of a record where a record without it fails", async () => {
+    const { domain, dispose } = await memoryFixture();
+    try {
+      await expect(domain.write("memory://toys/ball", "no header")).rejects.toThrow(RECORD_FORM);
     } finally {
       await dispose();
     }

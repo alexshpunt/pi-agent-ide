@@ -81,6 +81,9 @@ function labelsOf(value: readonly string[] | undefined): string[] {
   return [...new Set(labels)];
 }
 
+/** Linear's lists end a long description with this note after 500 characters. */
+const CUT_NOTE = /… \(truncated, use `get_issue` for full description\)$/u;
+
 function toTask(value: unknown): Task {
   const issue = object(value);
   if (
@@ -101,12 +104,14 @@ function toTask(value: unknown): Task {
   // this code does not know is left out, so that the caller falls back to the status name.
   const statusType =
     typeof issue.statusType === "string" ? issue.statusType.toLowerCase() : undefined;
+  const description = typeof issue.description === "string" ? issue.description : "";
   return {
     id: normalizeTaskId(issue.id),
     title: issue.title,
     status: issue.status,
     ...(statusType !== undefined && isStatusType(statusType) ? { statusType } : {}),
-    description: typeof issue.description === "string" ? issue.description : "",
+    description: description.replace(CUT_NOTE, ""),
+    ...(CUT_NOTE.test(description) ? { descriptionCut: true as const } : {}),
     labels,
     ...(typeof issue.assignee === "string" && issue.assignee ? { assignee: issue.assignee } : {}),
     createdAt: issue.createdAt,

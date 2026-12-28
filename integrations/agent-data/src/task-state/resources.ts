@@ -1,31 +1,31 @@
-import { type Resource, ResourceError, type ResourceResolver } from "pi-agent-ide/api/resource";
+import type { Resource, ResourceResolver } from "pi-agent-ide/api/resource";
 import type { SearchResolver } from "pi-agent-ide/api/search";
 import type { Task } from "#agent-data/providers.ts";
 import { isTaskSource, listSource, parseTaskAddress, type TaskAddress } from "./address.ts";
 import { formatTaskList, syncSummary } from "./format.ts";
 import { resourceFailure, type TaskState, type TaskStateCall } from "./service.ts";
+import { NEW_TASK_FORM, taskError } from "./task-error.ts";
 
 type ResourceRead = NonNullable<Extract<Resource, { read: unknown }>["read"]>;
 type Blocks = Parameters<NonNullable<Extract<Resource, { write: unknown }>["write"]>>[0];
 
 function parsed(source: string): TaskAddress {
   const address = parseTaskAddress(source);
-  if (!address) throw new ResourceError("TASK_MEMORY_INVALID_ADDRESS", source, "not-applied");
+  if (!address) throw taskError("TASK_MEMORY_INVALID_ADDRESS", source);
   return address;
 }
 
 function textOf(blocks: Blocks, source: string): string {
   const block = blocks.at(0);
   if (blocks.length !== 1 || block?.type !== "text")
-    throw new ResourceError("TASK_MEMORY_TEXT_REQUIRED", source, "not-applied");
+    throw taskError("TASK_MEMORY_TEXT_REQUIRED", source);
   return block.text;
 }
 
 const WRITE_TARGET_HINT: Partial<Record<TaskAddress["kind"], string>> = {
   "milestone-new": "Write the milestone text here to add it to the issue's milestone log.",
   sync: "Write to this resource to mirror the issue's pending task memory to Linear now.",
-  "task-new":
-    'Write a JSON object here to create a task: {"title": "...", "description": "...", "status": "...", "labels": ["..."], "assignee": "..."}. Only the title is required.',
+  "task-new": NEW_TASK_FORM,
   "comment-new": "Write the comment text here to add it to the task.",
 };
 
@@ -133,9 +133,7 @@ export function createEditorResolver(state: TaskState): ResourceResolver {
               source: address.source,
               read: readOnlyRead(state, address, context.cwd),
               write() {
-                return Promise.reject(
-                  new ResourceError("TASK_MEMORY_READ_ONLY", address.source, "not-applied"),
-                );
+                return Promise.reject(taskError("TASK_MEMORY_READ_ONLY", address.source));
               },
             },
           };
@@ -198,7 +196,7 @@ export function createSearchResolver(state: TaskState): SearchResolver {
       if (address?.kind !== "list")
         return {
           kind: "failed",
-          error: new ResourceError("TASK_MEMORY_INVALID_ADDRESS", request.path, "not-applied"),
+          error: taskError("TASK_MEMORY_INVALID_ADDRESS", request.path),
         };
       try {
         const filter = {
@@ -259,7 +257,7 @@ export async function executeWrite(
 ): Promise<SemanticResult> {
   const address = parsed(String(input.path));
   if (typeof input.content !== "string" || input.image !== undefined)
-    throw new ResourceError("TASK_MEMORY_TEXT_REQUIRED", address.source, "not-applied");
+    throw taskError("TASK_MEMORY_TEXT_REQUIRED", address.source);
   try {
     switch (address.kind) {
       case "section": {
@@ -355,7 +353,7 @@ export async function executeWrite(
         };
       }
       default: {
-        throw new ResourceError("TASK_MEMORY_READ_ONLY", address.source, "not-applied");
+        throw taskError("TASK_MEMORY_READ_ONLY", address.source);
       }
     }
   } catch (error) {

@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { sandboxReadSource } from "pi-agent-read/api/script-read-source";
-import { installScriptFunction } from "pi-agent-text-editor/api/codemode-script";
+import { installScriptFunction, toolRequestSource } from "pi-agent-text-editor/api/codemode-script";
 
 /** Gives scripts `read(source, { filter, map })`, which returns ordinary JavaScript values. */
 export function registerReadFunction(pi: ExtensionAPI): void {
@@ -9,7 +9,7 @@ export function registerReadFunction(pi: ExtensionAPI): void {
   installScriptFunction(
     pi,
     "read",
-    `(0,eval)(${source})(request=>tools.read(request),value=>image(value),${media},base64=>Uint8Array.fromBase64(base64))`,
+    `(0,eval)(${source})(${toolRequestSource("read")},value=>image(value),${media},base64=>Uint8Array.fromBase64(base64))`,
     { keepTool: true },
   );
 }

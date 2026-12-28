@@ -59,6 +59,8 @@ export interface Task {
   readonly statusType?: StatusType;
   /** Markdown; empty when the task has none. */
   readonly description: string;
+  /** Set when the service gave only the start of the description, as Linear does in its lists. */
+  readonly descriptionCut?: true;
   readonly labels: readonly string[];
   readonly assignee?: string;
   readonly createdAt: string;

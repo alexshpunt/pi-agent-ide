@@ -1,4 +1,9 @@
-import { isGlobalCall, isToolCallAsFunction, prepareScript } from "#src/api/codemode-script.ts";
+import {
+  isGlobalCall,
+  isToolCallAsFunction,
+  prepareScript,
+  toolRequestSource,
+} from "#src/api/codemode-script.ts";
 import { sandboxEditSource } from "./sandbox-source.build-time.ts";
 
 const FUNCTIONS = ["edit", "write"] as const;
@@ -32,5 +37,5 @@ export function withEditFunction(script: string): string {
 function sandboxSetup(names: readonly string[]): string {
   const source = JSON.stringify(`(${sandboxEditSource})`);
   const functions = names.join(",");
-  return `(({${functions}})=>Object.assign(globalThis,{${functions}}))((0,eval)(${source})(request=>tools.edit(request)));`;
+  return `(({${functions}})=>Object.assign(globalThis,{${functions}}))((0,eval)(${source})(${toolRequestSource("edit")}));`;
 }

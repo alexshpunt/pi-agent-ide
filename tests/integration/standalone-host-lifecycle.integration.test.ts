@@ -25,17 +25,6 @@ test("standalone hosts share approval without sharing owner grants across reload
     content: "Standalone approval fixture",
     timestamp: Date.now(),
   });
-  // A guide read by the full IDE must not suppress the standalone provider's same-named guide.
-  manager.appendCustomEntry("agent-documentation-read", { ids: ["demo"] });
-  manager.appendMessage({
-    role: "toolResult",
-    toolCallId: "foreign-guide",
-    toolName: "read",
-    content: [{ type: "text", text: "An unrelated IDE guide" }],
-    details: { documentation: { kind: "attachment", ids: ["demo"] } },
-    isError: false,
-    timestamp: Date.now(),
-  });
   async function launch(sessionManager: SessionManager, mode: "tui" | "print", answer: string) {
     const loader = new DefaultResourceLoader({
       cwd,
@@ -76,20 +65,6 @@ test("standalone hosts share approval without sharing owner grants across reload
   try {
     const first = await launch(manager, "tui", "Allow for session");
     try {
-      const documented = await first.session.extensionRunner.emitToolResult({
-        type: "tool_result",
-        toolName: "demo_read",
-        toolCallId: "provider-guide",
-        input: { path: "memory://demo/note" },
-        content: [{ type: "text", text: "alpha\nomega" }],
-        isError: false,
-        details: undefined,
-      });
-      expect(
-        documented?.content?.some(
-          (block) => block.type === "text" && block.text.includes("Guide: demo"),
-        ),
-      ).toBe(true);
       await first.session.prompt("/approval_demo edit");
       await first.session.prompt("/approval_demo edit");
       expect(first.select).toHaveBeenCalledOnce();

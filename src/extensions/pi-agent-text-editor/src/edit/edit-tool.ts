@@ -1,6 +1,10 @@
 import { fileURLToPath } from "node:url";
 
-import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type {
+  AgentToolResult,
+  ExtensionContext,
+  ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
 import { textConvention } from "pi-agent-text";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
@@ -17,7 +21,9 @@ import {
   guardWholeFileWrite,
   type FileWriteObservations,
 } from "#src/core/file-write-observations.ts";
+import { structuredMutation } from "#src/core/structured-result.ts";
 import type { TextEditorCore } from "#src/core/text-editor-core.ts";
+import { executeTextMutation } from "#src/core/text-mutation.ts";
 import { textChangesBetween } from "./edit-text.ts";
 import type { ChangedText, EditReply, OpenedText } from "./sandbox-edit.ts";
 
@@ -26,6 +32,7 @@ export const editSchema = Type.Object(
   {
     path: Type.String(),
     open: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })),
+    write: Type.Optional(Type.String()),
     files: Type.Optional(
       Type.Array(
         Type.Object(
@@ -47,6 +54,15 @@ export const editSchema = Type.Object(
   { additionalProperties: false },
 );
 type EditParameters = Static<typeof editSchema>;
+
+/** What a source reports after it saved a text itself. */
+const actionSchema = Type.Object({ source: Type.String() });
+
+/** A failed mutation that wrote nothing. */
+const refusalSchema = Type.Object({
+  data: Type.Object({ effect: Type.Literal("not-applied") }),
+  errors: Type.Array(Type.Object({ message: Type.String() }), { minItems: 1 }),
+});
 
 /** What the model sees: the function itself is in the description, not the requests it sends. */
 const shownSchema = Type.Object({});
@@ -117,6 +133,10 @@ export function createEditTool<TDetails>(
     if (!Value.Check(editSchema, input)) throw new Error(editMutationTool.description);
     const open = (paths: readonly string[]) => openTexts(core, paths, context.cwd, signal);
     if (input.open !== undefined) return replyWith(await open(input.open));
+    if (input.write !== undefined) {
+      const written = await writeToAddress(core, input.path, input.write, signal, context);
+      return written ?? replyWith(await open([input.path]));
+    }
     if (input.unchanged !== undefined)
       return replyWith({ saved: true }, undefined, input.unchanged);
     const files =
@@ -131,10 +151,10 @@ export function createEditTool<TDetails>(
     const result = await mutation.execute(id, request, signal, onUpdate, context);
     if (!isFailure(result)) return replyWith({ saved: true }, result);
 
-    const message = textOf(result);
+    const failed = failureOf(result);
     const current = await open(files.map(({ path }) => path));
     const stale = "opened" in current && differs(files, current.opened);
-    return replyWith({ failed: { code: stale ? "STALE" : "EDIT_FAILED", message } }, result);
+    return replyWith({ failed, stale }, result);
   };
   return Object.defineProperties({} as ToolDefinition<TSchema, TDetails>, {
     ...Object.getOwnPropertyDescriptors(mutation),
@@ -144,14 +164,36 @@ export function createEditTool<TDetails>(
   });
 }
 
+/**
+ * Saves the text through the source that owns the address, such as `task://new`. Undefined when no
+ * source does, so the path is a file.
+ */
+async function writeToAddress(
+  core: TextEditorCore,
+  path: string,
+  content: string,
+  signal: AbortSignal | undefined,
+  context: ExtensionContext,
+): Promise<AgentToolResult<unknown> | undefined> {
+  const input = { path, content };
+  const write = core.getMutationTools().find(({ name }) => name === "write");
+  if (write === undefined || core.getSemanticMutationHandler(write.name, input) === undefined)
+    return undefined;
+
+  const saved = await executeTextMutation(core, write, input, signal, context);
+  const result = structuredMutation(saved, write.name);
+  if (isFailure(result)) return replyWith({ failed: failureOf(result) }, result);
+  const action = saved.details.metadata?.semanticAction;
+  const created = Value.Check(actionSchema, action) && action.source !== path;
+  return replyWith({ saved: true, ...(created && { address: action.source }) }, result);
+}
+
 /** The new texts of the files that a language server wants to change, or the reason to refuse. */
 async function workspaceEditFiles(
   workspaceEdit: unknown,
   open: (paths: readonly string[]) => Promise<EditReply>,
 ): Promise<NonNullable<EditParameters["files"]> | EditReply> {
-  const refuse = (message: string): EditReply => ({
-    failed: { code: "EDIT_FAILED", message: `${message} Nothing was written.` },
-  });
+  const refuse = (message: string): EditReply => ({ failed: `${message} Nothing was written.` });
   if (!Value.Check(workspaceEditSchema, workspaceEdit)) {
     const [problem] = Value.Errors(workspaceEditSchema, workspaceEdit);
     return refuse(
@@ -221,7 +263,7 @@ async function openTexts(
   );
   return outcome.kind === "completed"
     ? { opened: outcome.result }
-    : { failed: { code: outcome.failure.code, message: outcome.failure.message } };
+    : { failed: outcome.failure.message };
 }
 
 function differs(files: NonNullable<EditParameters["files"]>, current: readonly OpenedText[]) {
@@ -251,6 +293,12 @@ function isFailure(result: AgentToolResult<unknown>): boolean {
   );
 }
 
-function textOf(result: AgentToolResult<unknown>): string {
+/** The reasons alone when nothing was written, and otherwise the complete report. */
+function failureOf(result: AgentToolResult<unknown>): string {
+  const outcome: unknown = result.structuredContent;
+  if (Value.Check(refusalSchema, outcome)) {
+    const reasons = new Set(outcome.errors.map(({ message }) => message));
+    return `${[...reasons].join("\n")} Nothing was written.`;
+  }
   return result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 }

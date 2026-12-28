@@ -179,15 +179,7 @@ test.each(["ide-first", "linear-first", "standalone"] as const)(
         });
         expect(getToolResultText(result, "guides")).toContain("docs:linear-api");
       } else {
-        const guides = getToolExecutionDetails(getToolExecution(result, "guides")) as {
-          documentation?: { kind: string; ids?: string[] };
-        };
-        expect(guides.documentation?.kind).toBe("list");
-        expect(guides.documentation?.ids).toContain("linear");
-        expect(guides.documentation?.ids).toContain("linear-api");
-        expect(getToolExecutionDetails(getToolExecution(result, "api-guide"))).toMatchObject({
-          documentation: { kind: "document", id: "linear-api" },
-        });
+        expect(getToolResultText(result, "guides")).toContain("linear-api");
       }
       expect(getToolResultText(result, "schema")).toContain("operationName");
       assertProbe(getToolExecutionDetails(getToolExecution(result, "probe")), state, false);

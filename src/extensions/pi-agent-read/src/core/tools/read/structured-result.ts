@@ -3,6 +3,7 @@ import {
   ResourceError,
   resourceErrorMetadataOf,
   structuredResultSchema,
+  withProviderReason,
   withStructuredResult,
 } from "pi-agent-resource";
 import type { ReadScriptData, ReadToolResult } from "#src/api/tools/read.ts";
@@ -225,7 +226,7 @@ export function structuredRead(
                   failure?.message ?? "Read failed",
                   ...(failure === undefined ? [] : readFailureRecovery(failure)),
                 ].join("\n")
-              : `${safe.code}: ${failure?.source ?? safe.source}`,
+              : withProviderReason(`${safe.code}: ${failure?.source ?? safe.source}`, safe),
           ...(failure?.source === undefined ? {} : { source: failure.source }),
           ...(metadata === undefined ? {} : { metadata }),
         },

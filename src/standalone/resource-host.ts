@@ -128,10 +128,7 @@ export async function createStandaloneResourceHost(
     await registerExactAnchors(api);
     await registerResourceSearchSelections(api);
     if (!read) throw new Error("Standalone Read host did not initialize.");
-    await registerDocumentation(api, {
-      recordType: `agent-documentation-read/${options.namespace.name}`,
-      ownsTool: (name) => typeof name === "string" && scope.tools.includes(name),
-    });
+    await registerDocumentation(api, `agent-documentation-read_${options.namespace.name}`);
     await registerRenderer(api, {
       preferences: {},
       toolName: (name) => `${options.namespace.name}_${name}`,

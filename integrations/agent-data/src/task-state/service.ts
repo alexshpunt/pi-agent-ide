@@ -12,9 +12,13 @@ import { BOUND_MILESTONES, type BoundContext, type Part, STATE_LIMIT } from "./b
 import { readCardView } from "./card-view.ts";
 import { TaskCards } from "./cards.ts";
 import { formatHistory, formatMilestones, formatOverview } from "./format.ts";
+import {
+  MAX_MILESTONE_LENGTH,
+  MAX_SECTION_LENGTH,
+  taskError,
+  type TaskErrorCode,
+} from "./task-error.ts";
 
-export const MAX_SECTION_LENGTH = 200_000;
-export const MAX_MILESTONE_LENGTH = 4000;
 const OVERVIEW_MILESTONES = 5;
 const MILESTONE_LOG_LIMIT = 200;
 const HISTORY_LIMIT = 100;
@@ -37,7 +41,7 @@ export interface TaskStateCall {
   readonly signal?: AbortSignal | undefined;
 }
 
-const PUBLIC_CODES: Partial<Record<AgentDataErrorCode, string>> = {
+const PUBLIC_CODES: Partial<Record<AgentDataErrorCode, TaskErrorCode>> = {
   AGENT_DATA_CONFLICT: "TASK_MEMORY_CONFLICT",
   AGENT_DATA_VERSION_NOT_FOUND: "TASK_MEMORY_VERSION_NOT_FOUND",
   AGENT_DATA_TASK_NOT_FOUND: "TASK_ISSUE_NOT_FOUND",
@@ -58,13 +62,11 @@ const PUBLIC_CODES: Partial<Record<AgentDataErrorCode, string>> = {
 export function resourceFailure(error: unknown, source: string): unknown {
   if (error instanceof ResourceError) return error;
   if (error instanceof AgentDataError)
-    return new ResourceError(
-      PUBLIC_CODES[error.code] ?? "TASK_MEMORY_FAILED",
-      source,
-      error.effect,
-    );
+    return taskError(PUBLIC_CODES[error.code] ?? "TASK_MEMORY_FAILED", source, {
+      effect: error.effect,
+    });
   if (error instanceof Error && error.name === "AbortError") return error;
-  return new ResourceError("TASK_MEMORY_FAILED", source, "unknown");
+  return taskError("TASK_MEMORY_FAILED", source, { effect: "unknown" });
 }
 
 /** The public code of a failure, for a message that must name it without throwing. */
@@ -147,8 +149,7 @@ export class TaskState {
   }
 
   private checkBody(address: SectionAddress, body: string): void {
-    if (body.length > MAX_SECTION_LENGTH)
-      throw new ResourceError("TASK_MEMORY_TOO_LARGE", address.source, "not-applied");
+    if (body.length > MAX_SECTION_LENGTH) throw taskError("TASK_MEMORY_TOO_LARGE", address.source);
   }
 
   private async save(
@@ -189,8 +190,7 @@ export class TaskState {
       baseVersion,
       options.observe,
     );
-    if (saved === "conflict")
-      throw new ResourceError("TASK_MEMORY_CONFLICT", address.source, "not-applied");
+    if (saved === "conflict") throw taskError("TASK_MEMORY_CONFLICT", address.source);
     return saved;
   }
 
@@ -208,10 +208,9 @@ export class TaskState {
     const seen = this.observed.get(this.observedKey(stores, address.source));
     const saved = await this.save(stores, address, body, seen ?? 0);
     if (saved === "conflict")
-      throw new ResourceError(
+      throw taskError(
         seen === undefined ? "TASK_MEMORY_READ_FIRST" : "TASK_MEMORY_CONFLICT",
         address.source,
-        "not-applied",
       );
     return saved;
   }
@@ -245,7 +244,7 @@ export class TaskState {
   async addMilestone(call: TaskStateCall, identifier: string, source: string, content: string) {
     const body = content.trim();
     if (!body || body.length > MAX_MILESTONE_LENGTH)
-      throw new ResourceError("TASK_MEMORY_INVALID_MILESTONE", source, "not-applied");
+      throw taskError("TASK_MEMORY_INVALID_MILESTONE", source);
     const { milestones } = await this.open(call);
     const result = await milestones.append(identifier, { body, author: this.author() });
     this.changed(identifier);

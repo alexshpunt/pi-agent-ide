@@ -5,6 +5,14 @@ export const CATALOG_FILE = "_catalog.md";
 export const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 export const entryName = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/u;
 export const RECORD_KINDS = ["fact", "reading", "episode"] as const;
+/** Shown where an agent meets the store, and when a record has no valid front matter. */
+export const RECORD_FORM = `---
+kind: fact (the user's own statement), reading (an interpretation) or episode (a past event)
+summary: one line with the people, places, names and dates in it; a record is found by its summary
+date: YYYY-MM-DD, when it was said
+source_session: ID of the Pi session where it was said
+---
+Text`;
 const kinds = new Set<string>(RECORD_KINDS);
 const invisible = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const sessionId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
@@ -41,7 +49,7 @@ export function splitRecord(text: string): { readonly yaml: string; readonly bod
   if (!match || match.index !== 0) {
     throw new RecordError(
       "MEMORY_FRONT_MATTER_MISSING",
-      "A record starts with YAML front matter between --- lines.",
+      `The text needs front matter. The form of a record:\n${RECORD_FORM}\n`,
     );
   }
   return { yaml: match[1], body: text.slice(match[0].length) };
@@ -56,7 +64,7 @@ export function parseMetadata(yaml: string, catalog: boolean): RecordMetadata {
   if (!isMap(doc.contents) || doc.errors.length > 0 || doc.warnings.length > 0) {
     throw new RecordError(
       "MEMORY_FRONT_MATTER_INVALID",
-      "The front matter is not a valid YAML mapping.",
+      `The front matter is not a valid YAML mapping. The form of a record:\n${RECORD_FORM}\n`,
     );
   }
   const fields = doc.toJS({ maxAliasCount: 0 }) as Record<string, unknown>;

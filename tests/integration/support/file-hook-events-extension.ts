@@ -54,7 +54,7 @@ export default function (pi: ExtensionAPI) {
       return resources.some(
         ({ resourceSource }) =>
           resourceSource.endsWith("protected.txt") &&
-          !resourceSource.includes(`${path.sep}source${path.sep}`),
+          !path.relative(cwd, resourceSource).startsWith(`source${path.sep}`),
       )
         ? { decision: "deny", reason: editDenial }
         : { decision: "allow" };

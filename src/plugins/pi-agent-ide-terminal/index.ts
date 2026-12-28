@@ -84,7 +84,6 @@ export default async function registerTerminal(
     await loadPackagedAgentGuide({
       id: "terminal",
       description: "Commands, terminal sessions and tmux",
-      triggers: [{ tool: "read", resourcePrefixes: ["docs:terminal"] }],
     }),
   ]);
   registerIdeCapability(pi, {

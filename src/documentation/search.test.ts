@@ -11,13 +11,11 @@ function registry() {
       id: "zeta",
       description: "description-only",
       markdown: "# Zeta\nneedle",
-      triggers: [{ tool: "read" }],
     },
     {
       id: "alpha",
       description: "description-only",
       markdown: "# Alpha\nNeedle needlework needle\na.b\nПривет мир\nZinLaptop: ready\nast:$NAME",
-      triggers: [{ tool: "read" }],
     },
   ]);
   return docs;
@@ -109,9 +107,7 @@ test("reads the current registry, including guides registered after resolver set
   expect(await resolver.tryResolve({ query: "late", path: "docs:all" }, context)).toMatchObject({
     kind: "resolved",
   });
-  docs.register([
-    { id: "late", description: "Late guide", markdown: "late", triggers: [{ tool: "read" }] },
-  ]);
+  docs.register([{ id: "late", description: "Late guide", markdown: "late" }]);
   const result = await resolver.tryResolve({ query: "late", path: "docs:all" }, context);
   if (result.kind !== "resolved") throw new Error("Expected the newly registered guide");
   const data = resolver.toScriptData?.(result.payload, undefined) as {
