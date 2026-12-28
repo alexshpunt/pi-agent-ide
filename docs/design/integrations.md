@@ -218,6 +218,13 @@ await bash('websearch-axi images "eiffel tower at night"');
 
 We lose the card with the sources in the terminal interface. The user sees an ordinary `bash` call.
 
+`websearch-axi` 0.1.0 exists since 2026-12-28. It has about 330 lines and no dependencies, and the package `pi-web-search` with 9,843 lines is removed.
+
+- It gives 10 pages or 30 pictures without `--limit`, and up to 100 with it. `images --like FILE` finds similar pictures, as before.
+- Ten real searches of the last two days worked, each in 1 to 3 seconds.
+- Three models solved three tasks each with the real search, 9 of 9 correct: find a price page, find three versions at the same time, find pictures of a size. The system prompt had one sentence: "The program websearch-axi searches the web and pictures."
+- **Proposal, not decided:** this sentence goes into the instructions of the user. A model cannot know a program that nobody names.
+
 ## What an address needs
 
 One interface replaces the three of today:

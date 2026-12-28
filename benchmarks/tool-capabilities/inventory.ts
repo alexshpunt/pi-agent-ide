@@ -179,15 +179,10 @@ export async function herdrInventory(
   }
 }
 
-/** Load optional web search with the IDE and inspect its registered tool schemas. */
-export async function webSearchInventory(repository: string, command = "pi"): Promise<Inventory> {
-  return ideInventory(repository, command, "web-search");
-}
-
 async function ideInventory(
   repository: string,
   command: string,
-  integration: "ide" | "herdr" | "web-search",
+  integration: "ide" | "herdr",
 ): Promise<Inventory> {
   const runtime = await piRuntime(command);
   const sdk = (await import(pathToFileURL(runtime.sdk).href)) as typeof PiSdk;
@@ -223,9 +218,6 @@ async function ideInventory(
         ...(integration === "herdr"
           ? [path.join(repository, "integrations/herdr/src/index.ts")]
           : []),
-        ...(integration === "web-search"
-          ? [path.join(repository, "integrations/web-search/index.ts")]
-          : []),
       ],
       extensionFactories: [
         (pi) => {
@@ -254,9 +246,7 @@ async function ideInventory(
             ? ["park", "replicate", "restore", "subagent", "tame", "wait_for_agents"].includes(
                 tool.name,
               )
-            : integration === "web-search"
-              ? ["web_search", "image_search", "wait_for_web_searches"].includes(tool.name)
-              : tool.namespace?.name.startsWith("ide_") && tool.exposure !== "hidden",
+            : tool.namespace?.name.startsWith("ide_") && tool.exposure !== "hidden",
         )
         .map((tool) => ({
           name: tool.name,

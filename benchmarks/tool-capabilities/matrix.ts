@@ -15,8 +15,6 @@ import type { Capability } from "./validation.ts";
 // Batch/line-shift setup Inserts leave selector spelling free; outcomes establish their placement.
 const groups: [string[], string[]][] = [
   [["read.resource-truncation-recovery"], ["read-resource-truncation-recovery"]],
-  [["web-search.read", "web-search.search"], ["web-search-resource"]],
-  [["web-search.image-read"], ["image-search-resource"]],
   // Interrupted delivery is covered by recovered-helper.integration.test.ts, not these paid routes.
   [["herdr.read-message"], ["herdr-message"]],
   [["herdr.uncertain-message"], ["herdr-uncertain-message"]],
