@@ -126,6 +126,23 @@ await write("a.txt", "new\\n");`,
   });
 }, 90_000);
 
+test("a script that fails after an edit still finishes the work after that edit", async () => {
+  await withTempWorkspace(async (cwd) => {
+    const { output, result } = await runScript(
+      cwd,
+      `await edit("a.txt", text => text + "more\\n");
+throw new Error("own error");`,
+      { "a.txt": "text\n" },
+    );
+
+    expect(result.isError, output).toBe(true);
+    expect(await read(cwd, "a.txt")).toBe("text\nmore\n");
+    expect(output.split("\n").filter((line) => line.includes("a.txt"))).toEqual([
+      "a.txt:2 saved, +1 -0",
+    ]);
+  });
+}, 90_000);
+
 test("a file that a command removes after the edit is not a failure", async () => {
   await withTempWorkspace(async (cwd) => {
     const { output, result } = await runScript(

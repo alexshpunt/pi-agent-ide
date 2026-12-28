@@ -83,7 +83,10 @@ export function createEditTool(
         const written = await writeToAddress(core, input.path, input.write, signal, cwd);
         return replyWith(written ?? (await open([input.path])));
       }
-      if (input.unchanged !== undefined) return replyWith({ saved: true });
+      if (input.unchanged !== undefined) {
+        scripts.noteUnchanged(id, input.unchanged);
+        return replyWith({ saved: true });
+      }
       const files =
         input.workspaceEdit === undefined
           ? input.files

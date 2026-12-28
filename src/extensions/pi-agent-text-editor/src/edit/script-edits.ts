@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import type { ExtensionAPI, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 
 import { FileMutationResult } from "#src/api/mutation-result.ts";
@@ -14,13 +16,19 @@ interface SavedFileOfCall {
   result: FileMutationResult;
 }
 
+interface RunningCall {
+  readonly outcome: Promise<SaveOutcome>;
+  readonly interruption: AbortController;
+}
+
 interface RunningScript {
   readonly cwd: string;
   readonly saved: SavedFileOfCall[];
+  /** The paths, as the script wrote them, whose text a call left as it was. */
+  readonly unchanged: Set<string>;
   readonly postEdits: ReturnType<typeof createPostEditScope>;
   /** Calls that still run. The end of an interrupted script stops them. */
-  readonly running: Map<string, Promise<SaveOutcome>>;
-  readonly interruption: AbortController;
+  readonly running: Map<string, RunningCall>;
 }
 
 /** What one `edit` call did, for the script and for the person. */
@@ -47,9 +55,9 @@ export class ScriptEdits {
         this.scripts.set(toolCallId, {
           cwd,
           saved: [],
+          unchanged: new Set(),
           postEdits: createPostEditScope(cwd),
           running: new Map(),
-          interruption: new AbortController(),
         });
     });
     pi.on("tool_result", (event) => {
@@ -58,12 +66,18 @@ export class ScriptEdits {
       return script && this.finish(event, script);
     });
     const clear = () => {
-      for (const { interruption } of this.scripts.values()) interruption.abort();
+      for (const script of this.scripts.values()) interrupt(script);
       this.scripts.clear();
       this.scriptOfCall.clear();
     };
     pi.on("agent_end", clear);
     pi.on("session_shutdown", clear);
+  }
+
+  /** Remembers files that a call left as they were. The agent may have expected a change. */
+  noteUnchanged(callId: string, paths: readonly string[]): void {
+    const script = this.scripts.get(this.scriptOfCall.get(callId) ?? "");
+    for (const path of paths) script?.unchanged.add(path);
   }
 
   /** Runs one save. Outside of a script, the formatter and the checks run at once. */
@@ -77,12 +91,14 @@ export class ScriptEdits {
       const outcome = await withTextEditOrigin(this.core, callId, () => save(signal));
       return "failed" in outcome ? outcome : { saved: outcome.saved.map(resultOf) };
     }
-    const { interruption, postEdits, running } = script;
+    const { postEdits, running } = script;
+    // Its own signal: the work after an earlier, finished edit still runs when a script fails.
+    const interruption = new AbortController();
     const signals = signal ? [signal, interruption.signal] : [interruption.signal];
     const saving = withTextEditOrigin(this.core, callId, () =>
       postEdits.run(() => save(AbortSignal.any(signals))),
     );
-    running.set(callId, saving);
+    running.set(callId, { outcome: saving, interruption });
     let outcome: SaveOutcome;
     try {
       outcome = await saving;
@@ -103,7 +119,9 @@ export class ScriptEdits {
 
     // Addresses such as `task://` have no line on disk that the agent could need.
     const files = script.saved.map(({ result }) => result).filter(isFile);
-    const report = [savedReport(files, script.cwd), ...problems].filter((line) => line !== "");
+    const report = [savedReport(files, script.cwd), ...unchangedLines(script), ...problems].filter(
+      (line) => line !== "",
+    );
     if (report.length === 0) return undefined;
     return {
       content: [...event.content, { type: "text" as const, text: report.join("\n") }],
@@ -158,20 +176,29 @@ export class ScriptEdits {
   }
 }
 
+function interrupt({ running }: RunningScript): void {
+  for (const { interruption } of running.values()) interruption.abort();
+}
+
 /** The script ended before these calls, so only this report can tell how they ended. */
-async function settleRunning(
-  { interruption, running }: RunningScript,
-  interrupted: boolean,
-): Promise<string[]> {
-  if (interrupted) interruption.abort();
-  const outcomes = await Promise.allSettled(running.values());
-  return outcomes.flatMap((outcome) => {
+async function settleRunning(script: RunningScript, interrupted: boolean): Promise<string[]> {
+  if (interrupted) interrupt(script);
+  const calls = [...script.running.values()];
+  const outcomes = await Promise.allSettled(calls.map(({ outcome }) => outcome));
+  return outcomes.flatMap((outcome, index) => {
     if (outcome.status === "rejected")
-      return interrupted && interruption.signal.reason === outcome.reason
+      return calls[index]?.interruption.signal.reason === outcome.reason
         ? []
         : [`edit: ${messageOf(outcome.reason)}`];
     return "failed" in outcome.value ? [`edit: ${outcome.value.failed}`] : [];
   });
+}
+
+function unchangedLines({ cwd, saved, unchanged }: RunningScript): string[] {
+  const savedPaths = new Set(saved.map(({ result }) => result.path));
+  return [...unchanged]
+    .filter((file) => !savedPaths.has(file) && !savedPaths.has(path.resolve(cwd, file)))
+    .map((file) => `${file}: nothing changed`);
 }
 
 function isFile({ path = "" }: FileMutationResult): boolean {
