@@ -91,6 +91,33 @@ Open for the implementation:
 - The prototype takes the text of Linear from the output for people. `linear-axi` needs an output for programs.
 - Not tested: comments, documents, pull requests, a real change of a text in GitHub, and models with these addresses.
 
+## Search in services
+
+Proposal. An address with `?query=` gives the texts that contain the words. The service selects them, and `rg` or `filter` then does the exact search.
+
+```js
+const found = await read("linear:?query=timeout");
+await bash("rg 'timeout.{0,20}\\d+ ?s'", { stdin: found });
+// linear:ABC-7:3:The request ends with a timeout after 20 s
+```
+
+- The form is the same for each source: `linear:?query=`, `github:owner/repo?query=`, `task://?query=`, `memory://?query=`. `task://` has it today, also with filters such as `status`.
+- Each line starts with its address, as in the output of `rg`. The agent can give this address to `read` or `edit`.
+- The extension reads all pages. If there are too many results, it throws and asks for a narrower query. It never gives a part as the complete result.
+- A source on this machine, such as the memory, can also give everything with `*`.
+- Unity keeps `unity_search`, because it has its own tools.
+
+Checks on 2026-12-28 with prototypes on real data:
+
+| Search                                                     | Result                                                                                                                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Linear, `timeout`, GraphQL with an exact filter            | All 240 issues with complete texts, 1.4 million characters, 5 requests, 6.8 seconds. `rg` with a pattern then found 13 lines |
+| Linear, `work-list`, the same way                          | The one correct issue, 1.9 seconds                                                                                           |
+| Linear, `timeout`, `linear-axi issues list --query --full` | Not usable: each description was cut to 500 characters, and only 18 of the first 50 issues showed the word                   |
+| GitHub, `timeout`, `gh search issues`                      | The first 50 issues and pull requests with complete texts, all with the word, 1.3 seconds                                    |
+
+`linear-axi api graphql` can do the search for Linear already. The search of GitHub finds words and not parts of words, and gives 1,000 results at most. Not tested: comments, documents and more than one page in GitHub.
+
 ## Memory
 
 **Decided** on 2026-12-28: memory keeps its address. This replaces the earlier decision for a command.
@@ -196,5 +223,5 @@ Two things need work before we remove the old tools:
 
 ## Open questions
 
-1. Search in `task://`, 210 calls in 7 days: `read("task://?q=words")`, or `linear-axi` for tasks in Linear?
+1. Do we accept the form for the search, see [Search in services](#search-in-services)?
 2. How fast is `read` with `filter` for the archive of a large session? 200 sessions on this machine have files of about 10 MB or more, and the largest has 550 MB.
