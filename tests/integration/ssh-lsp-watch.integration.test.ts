@@ -70,10 +70,7 @@ test("remote language-server subscriptions observe their owner and release the w
     await expect
       .poll(async () => (await status()).watchChanges, { timeout: 5000 })
       .toContainEqual({ uri: `${root}/created.ts`, type: 1 });
-    await owner.backend.remove(
-      `${fixture.workspace}/created.ts`,
-      (await owner.backend.read(`${fixture.workspace}/created.ts`)).version,
-    );
+    await owner.backend.execute("rm", [`${fixture.workspace}/created.ts`], fixture.workspace);
     await expect
       .poll(async () => (await status()).watchChanges, { timeout: 5000 })
       .toContainEqual({ uri: `${root}/created.ts`, type: 3 });

@@ -53,14 +53,14 @@ test.skipIf(browserRoot === undefined)(
     const browser = { ...fixture.target, id: "browser", workspace: projectRoot };
     const backend = new SshBackend(browser);
     const directory = `${projectRoot}/doctor-${randomUUID()}`;
-    await backend.ensureObjectDirectory(directory, 0o700, null);
+    const powershell = (command: string) =>
+      backend.execute("powershell.exe", ["-NoProfile", "-Command", command], projectRoot);
+    await powershell(`New-Item -ItemType Directory -Force '${directory}/containers'`);
     onTestFinished(async () => {
-      const current = await backend.lstat(directory);
-      await backend.removeObject(directory, current.revision);
+      await powershell(`Remove-Item -Recurse -Force '${directory}'`);
     });
     const project = remoteLocation(browser.id, directory, "windows").source;
     const dockerFile = `${directory}/containers/dockerfile`;
-    await backend.ensureObjectDirectory(`${directory}/containers`, 0o700, null);
     const original = "FROM scratch\r\n";
     await backend.write(dockerFile, Buffer.from(original), null);
     const workspace = await createSshDoctorWorkspace(new SshBackendRegistry([browser]), project);

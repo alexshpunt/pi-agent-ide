@@ -104,37 +104,18 @@ test("a bounded read recovers when its reused master was killed", async () => {
   expect(sockets[0]).not.toBe(first);
 }, 60_000);
 
-test.each([
-  {
-    operation: "journal cleanup",
-    run: (backend: SshBackend, workspace: string) => backend.releaseJournal(workspace),
-    effect: "not-applied",
-  },
-  {
-    operation: "arbitrary Git command",
-    run: (backend: SshBackend, workspace: string) => backend.queryGit(workspace, ["--version"]),
-    effect: "not-applied",
-  },
-  {
-    operation: "directory creation",
-    run: (backend: SshBackend, workspace: string) =>
-      backend.ensureObjectDirectory(`${workspace}/new-directory`, 0o755, null),
+test("a failed reused channel does not replay a write", async () => {
+  const { fixture, backend } = await backendFor();
+  await backend.lstat(fixture.workspace);
+  const [socket = ""] = await ownSockets();
+  process.kill(await masterPid(fixture.config, socket), "SIGKILL");
+  await expect(
+    backend.write(`${fixture.workspace}/new.txt`, Buffer.from("new"), null),
+  ).rejects.toMatchObject({
+    code: expect.stringMatching(/^(TRANSPORT_FAILED|INPUT_CLOSED)$/u) as unknown,
     effect: "unknown",
-  },
-])(
-  "a failed reused channel does not replay $operation",
-  async ({ run, effect }) => {
-    const { fixture, backend } = await backendFor();
-    await backend.lstat(fixture.workspace);
-    const [socket = ""] = await ownSockets();
-    process.kill(await masterPid(fixture.config, socket), "SIGKILL");
-    await expect(run(backend, fixture.workspace)).rejects.toMatchObject({
-      code: expect.stringMatching(/^(TRANSPORT_FAILED|INPUT_CLOSED)$/u) as unknown,
-      effect,
-    });
-  },
-  60_000,
-);
+  });
+}, 60_000);
 
 test("stopping removes the socket of a master that died unnoticed", async () => {
   const { fixture, backend } = await backendFor();

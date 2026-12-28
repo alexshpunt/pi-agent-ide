@@ -116,10 +116,6 @@
       "types": "./src/api/linear-project.ts",
       "default": "./src/api/linear-project.ts"
     },
-    "./api/capabilities": {
-      "types": "./src/api/capabilities.ts",
-      "default": "./src/api/capabilities.ts"
-    },
     "./api/settings": {
       "types": "./src/api/settings.ts",
       "default": "./src/api/settings.ts"

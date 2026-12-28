@@ -23,10 +23,7 @@ test("an explicit SSH file discovers its nearest native project rather than the 
     expect(
       await resolveSshToolProject(backend, file, fixture.workspace, "lsp-servers", LSP_RECIPES),
     ).toEqual({ cwd: `ssh://fixture${fixture.workspace}`, external: false });
-    await backend.remove(
-      `${project}/tsconfig.json`,
-      (await backend.read(`${project}/tsconfig.json`)).version,
-    );
+    await backend.execute("rm", [`${project}/tsconfig.json`], fixture.workspace);
     await backend.write(
       `${project}/.pi/pi-agent-ide/lsp-servers.json`,
       Buffer.from('{"version":1,"servers":{}}'),

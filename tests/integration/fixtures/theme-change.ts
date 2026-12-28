@@ -5,7 +5,6 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Container, Image, visibleWidth } from "@earendil-works/pi-tui";
-import { ReadResultPanel } from "#src/extensions/pi-agent-read/src/core/tools/read/read-renderer.ts";
 import { MutationPanel } from "#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/src/mutation-panel.ts";
 import { createDiffModel } from "#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/src/diff-model.ts";
 import { createSettingsPanel } from "#src/composite/settings-panel.ts";
@@ -143,27 +142,6 @@ export default function themeChangeFixture(pi: ExtensionAPI): void {
     mutation.setResultResources([resource]);
     container.addChild(mutation);
     const source = `long/${"nested/".repeat(8)}unicode-界.ts`;
-    const content = 'const greeting = "hello 界 👋";';
-    const details = {
-      source,
-      resolvedBy: "theme-fixture",
-      startLine: 1,
-      endLine: 2,
-      totalLines: 2,
-      lines: [
-        { lineNumber: 1, content, lineEnding: "\n" as const },
-        { lineNumber: 2, content: "// second source line", lineEnding: "" as const },
-      ],
-    };
-    container.addChild(
-      new ReadResultPanel({
-        result: { content: [{ type: "text", text: content }], details },
-        details,
-        options: { kind: "code-view" },
-        expanded: true,
-        theme,
-      }),
-    );
     // Terminal results are rebuilt by Pi on invalidation, rather than retaining a panel cache.
     container.addChild({
       invalidate() {},

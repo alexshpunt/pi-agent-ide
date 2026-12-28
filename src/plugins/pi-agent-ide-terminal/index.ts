@@ -1,6 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectAgentDocumentation, loadPackagedAgentGuide } from "pi-agent-documentation";
-import { registerIdeCapability } from "#src/api/capabilities.ts";
 import { publishPendingWork } from "#src/api/pending-work.ts";
 import {
   forgetReloadResource,
@@ -86,12 +85,6 @@ export default async function registerTerminal(
       description: "Commands, terminal sessions and tmux",
     }),
   ]);
-  registerIdeCapability(pi, {
-    version: 1,
-    id: "terminal",
-    tools: ["bash", "powershell", "tmux"],
-    schemas: {},
-  });
 
   let removeSteeringObserver = (): void => {};
   pi.on("session_start", async (_event, context) => {
