@@ -41,7 +41,7 @@ An extension cannot add a view, a parameter or a selection to `read` and `edit`.
 | GitHub                                             | Command   | `gh`, or `gh-axi`. Both exist                                                                                               |
 | Memory                                             | Open      | We decided on a command, because it must search all records. If one address gives all records as text, an address is enough |
 | `herdr:`                                           | Command   | **Decided**: `hc`. See [Agents of Herdr](#agents-of-herdr)                                                                  |
-| `replicate`, `subagent`, `tame`, `park`, `restore` | Command   | **Decided**: `hc agents`. Profiles are still missing there                                                                  |
+| `replicate`, `subagent`, `tame`, `park`, `restore` | Command   | **Decided**: `hc agents`. A separate task adds the profiles there                                                           |
 | `task://`                                          | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work   |
 | `session:`                                         | Address   | Only text. `read` with `filter` replaces the search                                                                         |
 | Web search                                         | Command   | **Decided**: a new command, such as `websearch-axi`, in its own repository, as `linear-axi`. See [Web search](#web-search)  |
@@ -63,7 +63,7 @@ In 7 days and 381 sessions, guides came by themselves 617 times and added 4.1 mi
 
 ## Agents of Herdr
 
-**Decided** on 2026-12-28: `hc` replaces the complete integration of Herdr. What is missing is added to `hc` and not to the IDE.
+**Decided** on 2026-12-28: `hc` replaces the complete integration of Herdr. What is missing is added to `hc` and not to the IDE. Pi Agent IDE then has no integration of Herdr.
 
 ```js
 await bash('hc agents start "Review src/x.ts. Read-only."');
@@ -85,10 +85,10 @@ A program that a script starts with `hc run --bg` ends together with the command
 
 Missing in `hc`:
 
-1. **Profiles of the user.** Today the user sets the model and the thinking level for each kind of task in the settings, and `subagent` takes the profile by name. `hc agents start` knows only `--model` and `--effort`. We propose `hc agents profiles` and `hc agents start --profile NAME`.
+1. **Profiles of the user.** Today the user sets the model and the thinking level for each kind of task in the settings, and `subagent` takes the profile by name. `hc agents start` knows only `--model` and `--effort`. A separate task for `hc` started on 2026-12-28 and adds the profiles.
 2. **Stops that need nothing.** A helper that waits for its own helper also stops, and `hc` reports this stop. Our extension does not wake the owner for it. We propose the same rule in `hc`.
 
-We remove the integration after the first point works. The second point costs only some extra turns.
+We remove the integration after the task for the profiles is closed. The second point costs only some extra turns.
 
 ## Web search
 

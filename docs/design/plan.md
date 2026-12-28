@@ -73,7 +73,7 @@ Proof: `edit(path, change)` writes exactly `change(await read(path))`, for files
 
 - Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use.
 - Memory: open, a command or an address, see [Integrations](integrations.md).
-- `herdr:`, `replicate`, `subagent`, `tame`, `park` and `restore`: `hc`, see [Integrations](integrations.md#agents-of-herdr). First `hc` needs the profiles of the user.
+- `herdr:`, `replicate`, `subagent`, `tame`, `park` and `restore`: we remove the complete integration, `hc` replaces it. See [Integrations](integrations.md#agents-of-herdr). A separate task adds the profiles of the user to `hc` first.
 - Web search: a new command in its own repository, see [Integrations](integrations.md#web-search).
 - The notices of these extensions stay. They name the command in place of the address.
 
