@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@alexshpunt/desktop-axi':
-        specifier: https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz
-        version: https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz
       '@ast-grep/cli':
         specifier: ^0.51.4
         version: 0.51.4
@@ -655,12 +652,6 @@ packages:
     resolution: {integrity: sha512-9sarQzsBXqY5RqMi1ub+8IdPe6vHQMH9WaLEr3LQt2hnddsIV81EKLtXkhriAH9NbA36OWk4kb7VgTu9zs2Ydw==}
     cpu: [x64, arm64]
     os: [win32]
-
-  '@alexshpunt/desktop-axi@https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz':
-    resolution: {integrity: sha512-IQomq6r9cG2Mp5mQkVY3w+Cu5fe5Jj8QwM9IPsEmHjcEdrFd/JnEe3fB5NqYcC47CxH7pRAj+IWThiSBGg5ceQ==, tarball: https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz}
-    version: 0.1.2
-    engines: {node: '>=22'}
-    hasBin: true
 
   '@anthropic-ai/sdk@0.129.0':
     resolution: {integrity: sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw==}
@@ -3376,8 +3367,6 @@ snapshots:
 
   '@agent-browser/cli-win32-x64-msvc@0.45.1':
     optional: true
-
-  '@alexshpunt/desktop-axi@https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz': {}
 
   '@anthropic-ai/sdk@0.129.0(zod@4.6.7)':
     dependencies:
