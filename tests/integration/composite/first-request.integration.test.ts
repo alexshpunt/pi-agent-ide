@@ -1,13 +1,12 @@
+import { getCurrentTools, type Message } from "@earendil-works/pi-ai";
 import { expect, test } from "vitest";
 import { getProviderSystemPrompt } from "#integration/support/pi-runtime/native-pi-coding-agent-test.ts";
 import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
 import { runScripts } from "#integration/support/run-script.ts";
 
 /** The tools that the first request declares to the model. */
-const declared = (prompt: string): string[] => {
-  const section = /^<tools>\n([\s\S]*?)\n<\/tools>$/mu.exec(prompt)?.[1] ?? "";
-  return [...section.matchAll(/^- ([\w-]+):/gmu)].map((match) => match[1] ?? "");
-};
+const declared = (messages: unknown): string[] =>
+  getCurrentTools(messages as Message[]).map(({ name }) => name);
 /** The functions that the system prompt explains. The part about `edit` also explains `write`. */
 const explained = (prompt: string): string[] =>
   [...prompt.matchAll(/^<ide_script_(\w+)>$/gmu)].map((match) => match[1] ?? "").sort();
@@ -32,7 +31,7 @@ test.each([
         ],
       });
       const prompt = getProviderSystemPrompt(run);
-      expect(declared(prompt)).toEqual(["codemode"]);
+      expect(declared(run.providerRequests[0]?.messages)).toEqual(["codemode"]);
       expect(explained(prompt)).toEqual([...shells, "edit", "lsp", "read", "tmux"].sort());
       expect(outputs[0]?.trim().split("\n").at(-1)?.split(",")).toEqual(
         [...shells, "edit", "lsp", "read", "tmux", "write"].sort(),

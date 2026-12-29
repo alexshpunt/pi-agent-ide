@@ -59,7 +59,7 @@ values.text = await read("src/a.txt");
 values.folder = await read("src");
 values.lines = await read("src/a.txt", { filter: line => line !== "two", map: (line, index) => index + line });
 values.error = await read("src/none.txt").catch(error => error.message);
-values.old = (await tools.read({ path: "src/a.txt" })).text;
+values.old = await tools.read({ path: "src/a.txt" });
 values.image = await read("dot.png");
 return JSON.stringify(values);`,
       { "src/a.txt": "one\r\ntwo\r\nthree\r\n" },
@@ -75,7 +75,7 @@ return JSON.stringify(values);`,
       lines: ["0one", "2three"],
     });
     expect(values["error"]).toContain("src/none.txt");
-    expect(values["old"]).toContain("two");
+    expect(values["old"]).toBe(values["text"]);
     expect(values["image"]).toContain("dot.png");
     const images = getToolResultMessage(run, "script").content.filter(
       (block) => block.type === "image",
@@ -101,5 +101,50 @@ return errors.length;`,
     expect(result.isError, output).toBe(false);
     expect(output).toMatch(/^1$/mu);
     expect(await readFile(path.join(cwd, "a.txt"), "utf8")).toBe("mine\n");
+  });
+}, 90_000);
+
+test("a model that calls read without a script gets the value", async () => {
+  await withTempWorkspace(async (cwd) => {
+    await mkdir(path.join(cwd, "src"));
+    await writeFile(path.join(cwd, "src/a.txt"), "one\ntwo\n");
+    await writeFile(path.join(cwd, "src/big.txt"), "line\n".repeat(5000));
+    await writeFile(path.join(cwd, "dot.png"), Buffer.from(PNG, "base64"));
+    const call = (id: string, file: string) =>
+      toolCall({ id, name: "read", arguments: { path: file } });
+    const run = await new PiIntegrationTest({
+      testName: "direct-read",
+      artifactsDir: testArtifactsDir(import.meta.filename),
+      cwd,
+      rawMode: false,
+      isolateUserResources: true,
+      extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
+      timeoutMs: 60_000,
+      conversation: [
+        assistantMessage(
+          [
+            call("text", "src/a.txt"),
+            call("folder", "src"),
+            call("big", "src/big.txt"),
+            call("image", "dot.png"),
+            call("missing", "none.txt"),
+          ],
+          { stopReason: "toolUse" },
+        ),
+        assistantMessage([text("Done.")]),
+      ],
+    }).run("Read the files");
+
+    expect(getToolResultText(run, "text")).toBe("one\ntwo\n");
+    expect(getToolResultText(run, "folder")).toBe("a.txt\nbig.txt");
+    const big = getToolResultText(run, "big");
+    expect(big.startsWith("line\nline\n")).toBe(true);
+    expect(big.length).toBeLessThan(20_000);
+    expect(getToolResultMessage(run, "image").content).toContainEqual({
+      type: "image",
+      data: PNG,
+      mimeType: "image/png",
+    });
+    expect(getToolExecution(run, "missing").isError).toBe(true);
   });
 }, 90_000);

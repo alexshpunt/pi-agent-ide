@@ -103,9 +103,10 @@ Proof: type check, lint, the affected tests, and the packed release starts in a 
 
 ### 6. Programs and the browser
 
-- `pi-agent-doctor` gets an installer: a list of programs for each extension, a fixed version, a checksum and our own folder. The person sees the progress.
+- The module `ide.programs` installs the programs: a fixed version, a checksum and our own folder. The person sees the progress.
 - First `jq`, `ffmpeg`, the PDF commands and Pillow on Linux, then macOS and Windows.
 - `agent-browser` comes with the package.
+- State on 2026-12-28: built, see [Programs](programs.md#how-it-works). The proof in a clean container passed on 2026-12-29. Nobody has tried it on macOS.
 
 Proof: a clean container without these programs. Pi starts at once, the programs appear, and a model reads one page of a PDF and cuts an image. A second start downloads nothing.
 

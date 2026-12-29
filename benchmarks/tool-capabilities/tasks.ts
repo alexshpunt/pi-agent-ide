@@ -1,11 +1,16 @@
+import { crc32, deflateSync } from "node:zlib";
+
 /** The files of a task by their path. */
-export type Files = Readonly<Record<string, string>>;
+export type Files = Readonly<Record<string, string | Uint8Array>>;
 
 export interface Task {
   readonly prompt: string;
   readonly files: Files;
   /** Whether the folder has what the prompt asked for. */
-  readonly solved: (read: (file: string) => string) => boolean;
+  readonly solved: (
+    read: (file: string) => string,
+    readBytes: (file: string) => Uint8Array,
+  ) => boolean;
 }
 
 const LOG_LINES = 60_000;
@@ -41,6 +46,54 @@ export const names = [store.getName(1), store.getUser(2), cache.getUser(3)];
 
 /** The characters between the words are a no-break space, a zero width space and a narrow one. */
 const INVISIBLE = 'const label = "10\u00A0km\u200B per\u202Fhour"; // speed\r\n';
+
+/** A PDF with one line of text on each page. */
+function pdf(pages: readonly string[]): string {
+  const kids = pages.map((_, index) => `${4 + index * 2} 0 R`).join(" ");
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ...pages.flatMap((line, index) => {
+      const content = `BT /F1 24 Tf 60 700 Td (${line}) Tj ET`;
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + index * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+        `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+      ];
+    }),
+  ];
+  let text = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const offset = text.length;
+    text += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, "0")} 00000 n \n`;
+  });
+  const size = objects.length + 1;
+  return `${text}xref\n0 ${size}\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${text.length}\n%%EOF\n`;
+}
+
+/** A picture with another color for each place. */
+function png(width: number, height: number): Uint8Array {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const frame = Buffer.alloc(8);
+    frame.writeUInt32BE(data.length, 0);
+    frame.writeUInt32BE(crc32(body), 4);
+    return Buffer.concat([frame.subarray(0, 4), body, frame.subarray(4)]);
+  };
+  const header = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0]);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  const rows = Array.from({ length: height }, (_, y) =>
+    Buffer.from([0, ...Array.from({ length: width }, (_, x) => [x % 256, y % 256, 128]).flat()]),
+  );
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 export const tasks: Readonly<Record<string, Task>> = {
   edit: {
@@ -124,5 +177,40 @@ writeFileSync("passed.txt", "yes");
 `,
     },
     solved: (read) => read("passed.txt") === "yes" && read("check.mjs").includes("a-long-title"),
+  },
+  pdf: {
+    prompt: "Write the total of March from page 3 of report.pdf into total.txt, only the number.",
+    files: {
+      "report.pdf": pdf([
+        "Total of January: 4120",
+        "Total of February: 3875",
+        "Total of March: 5093",
+      ]),
+    },
+    solved: (read) => read("total.txt").trim() === "5093",
+  },
+  picture: {
+    prompt:
+      "Save a part of screen.png as part.png: 200 pixels wide and 100 high, from the point x 150, y 60. Then look at it.",
+    files: { "screen.png": png(400, 300) },
+    solved: (_, readBytes) => {
+      const part = Buffer.from(readBytes("part.png"));
+      return part.readUInt32BE(16) === 200 && part.readUInt32BE(20) === 100;
+    },
+  },
+  browser: {
+    prompt:
+      "Open page.html in a browser, press the button Show ticket, and write the ticket number that appears into ticket.txt.",
+    files: {
+      "page.html": `<!doctype html><button>Show ticket</button><p></p><script>
+document.querySelector("button").onclick = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  const width = Math.round(document.querySelector("button").getBoundingClientRect().left);
+  document.querySelector("p").textContent = "T-" + (7000 + width * 13);
+};
+</script>\n`,
+    },
+    // The margin of a page is 8 pixels in all browsers.
+    solved: (read) => read("ticket.txt").trim() === "T-7104",
   },
 };

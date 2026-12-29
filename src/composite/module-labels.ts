@@ -10,6 +10,10 @@ export const moduleLabels = {
     "List packaged guides for the agent and serve them at docs: addresses.",
   ],
   "ide.doctor": ["Setup doctor", "Check external tools and help configure project support."],
+  "ide.programs": [
+    "Programs for the agent",
+    "Install jq, ffmpeg, PDF commands and Python when this machine does not have them.",
+  ],
   "ide.languages": ["Language setup", "Discover languages and their recommended toolchains."],
   "ide.github": [
     "GitHub texts",

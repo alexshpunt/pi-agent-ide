@@ -321,6 +321,13 @@
       "defaultEnabled": true
     },
     {
+      "id": "ide.programs",
+      "name": "Programs for the agent",
+      "description": "Install jq, ffmpeg, PDF commands and Python when this machine does not have them.",
+      "dependencies": [],
+      "defaultEnabled": true
+    },
+    {
       "id": "search.semantic",
       "name": "Optional semantic search",
       "description": "Search indexed project code by meaning using the selected engine.",
@@ -386,6 +393,7 @@
         "read.web.html",
         "read.web.image",
         "read.web.text",
+        "ide.programs",
         "ide.formatter",
         "ide.lint",
         "ide.lsp",

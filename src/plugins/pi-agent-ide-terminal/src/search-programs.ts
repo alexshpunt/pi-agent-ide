@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { bundledAstGrepPath } from "./ast-grep-binary.ts";
+import { bundledBrowserPath } from "./browser-binary.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -12,7 +13,24 @@ export function setSemanticSearchDirectory(directory: string | undefined): void 
   semanticSearchDirectory = directory;
 }
 
-/** `environment` with the `rg` and `ast-grep` of this package in front of all others. */
+export interface InstalledProgramFolders {
+  /** For programs that the machine only offers to install. */
+  readonly first: readonly string[];
+  /** For programs that the machine can get later. Its own programs then have priority. */
+  readonly last: readonly string[];
+}
+
+let installedPrograms: InstalledProgramFolders = { first: [], last: [] };
+
+/** The folders of the programs that the IDE installs. They do not need to exist yet. */
+export function setInstalledProgramFolders(folders: InstalledProgramFolders): void {
+  installedPrograms = folders;
+}
+
+/**
+ * `environment` with the `rg` and `ast-grep` of this package in front of all others, and with its
+ * browser command and the programs that the IDE installed after them.
+ */
 export function withSearchPrograms(environment: Record<string, string>): Record<string, string> {
   const programs = [bundledRipgrepPath(), bundledAstGrepPath()].filter(
     (program): program is string => program !== undefined,
@@ -27,9 +45,19 @@ export function withSearchPrograms(environment: Record<string, string>): Record<
     !inherited?.split(path.delimiter).includes(semanticSearchDirectory)
   )
     directories.push(semanticSearchDirectory);
+  const browser = bundledBrowserPath();
+  const last = browser === undefined ? [] : [path.dirname(browser)];
   return {
     ...environment,
-    [name]: [...directories, inherited].filter(Boolean).join(path.delimiter),
+    [name]: [
+      ...directories,
+      ...installedPrograms.first,
+      inherited,
+      ...last,
+      ...installedPrograms.last,
+    ]
+      .filter(Boolean)
+      .join(path.delimiter),
   };
 }
 

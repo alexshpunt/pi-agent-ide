@@ -8,9 +8,9 @@ for (const [name, { files, solved }] of Object.entries(tasks))
   void test(`${name} is not solved before the model works`, () => {
     assert.equal(
       solvedIn(solved, (file) => {
-        const text = files[file];
-        if (text === undefined) throw new Error(`${file} does not exist`);
-        return text;
+        const content = files[file];
+        if (content === undefined) throw new Error(`${file} does not exist`);
+        return Buffer.from(content);
       }),
       false,
     );

@@ -1,4 +1,5 @@
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
+import { truncateHead, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { scriptResult } from "pi-agent-resource";
 import { toolCallHeader } from "pi-agent-tool-ui";
@@ -22,6 +23,8 @@ const readSchema = Type.Object({
 export interface ReadDetails {
   readonly source?: string;
   readonly resolvedBy?: string;
+  /** The line for the person when the content is the value itself. */
+  readonly summary?: string;
 }
 
 /** `stored` is the text as the file has it, with its line endings. */
@@ -36,6 +39,7 @@ export function createReadTool(
     name: "read",
     label: "read",
     exposure: "direct",
+    namespace: { name: "ide_files", description: "Read, create and change files." },
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -65,7 +69,7 @@ export function createReadTool(
       ),
     renderResult(result, _options, theme, context) {
       const [block] = result.content;
-      const text = block?.type === "text" ? block.text : "";
+      const text = result.details.summary ?? (block?.type === "text" ? block.text : "");
       return new Text(theme.fg(context.isError ? "error" : "muted", text), 0, 0);
     },
     async execute(toolCallId, request, signal, _onUpdate, { cwd }) {
@@ -85,12 +89,32 @@ export function createReadTool(
           complete: request.filter === undefined && request.map === undefined,
         });
       }
-      return scriptResult({ ...reply }, summaryOf(reply), {
+      const summary = summaryOf(reply);
+      const result = scriptResult({ ...reply }, summary, {
         ...(source !== undefined && { source }),
         ...(resolvedBy !== undefined && { resolvedBy }),
       });
+      const value = isScriptCall(toolCallId) ? undefined : contentOf(reply);
+      return value === undefined
+        ? result
+        : { ...result, content: value, details: { ...result.details, summary } };
     },
   };
+}
+
+/** Pi numbers the calls of a script below the call of Codemode, such as `call_x/1`. */
+function isScriptCall(toolCallId: string): boolean {
+  return toolCallId.includes("/");
+}
+
+/** The value for a model that calls the tool by habit, without a script. */
+function contentOf(reply: ReadReply): (TextContent | ImageContent)[] | undefined {
+  if ("image" in reply) return [{ type: "text", text: reply.note }, reply.image];
+  const text = "text" in reply ? reply.text : "names" in reply ? reply.names.join("\n") : undefined;
+  if (text === undefined) return undefined;
+  const { content, truncated, outputLines, totalLines } = truncateHead(text);
+  const rest = `[The first ${outputLines} of ${totalLines} lines. A script gets all of them from read(source).]`;
+  return [{ type: "text", text: truncated ? `${content}\n${rest}` : content }];
 }
 
 /** One line for the person. The script gets the reply. */
