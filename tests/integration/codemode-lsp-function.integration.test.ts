@@ -99,6 +99,22 @@ test("a position without a symbol gives an error with the positions of the names
   });
 }, 150_000);
 
+test("a script gets the problems of a file from a server that only publishes them", async () => {
+  await withTempWorkspace(async (cwd) => {
+    const { output, result } = await runScript(
+      cwd,
+      `await write("extra.ts", "const label = 1;\\nexport const other: string = label;\\n");
+const { kind, items } = await lsp("textDocument/diagnostic", { textDocument: { uri: "extra.ts" } });
+return JSON.stringify([kind, items.map(({ range, code, severity }) => [range.start, range.end, code, severity])]);`,
+    );
+
+    expect(result.isError, output).toBe(false);
+    expect(output).toContain(
+      JSON.stringify(["full", [[{ line: 1, character: 13 }, { line: 1, character: 18 }, 2322, 1]]]),
+    );
+  });
+}, 150_000);
+
 test("a script gets a quick fix without sending the problem, and finds symbols", async () => {
   await withTempWorkspace(async (cwd) => {
     const { output, result } = await runScript(

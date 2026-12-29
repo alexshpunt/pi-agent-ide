@@ -19,7 +19,7 @@ import type { LspManager } from "./lsp/index.ts";
 import { assertLspLines } from "./lsp/line-breaks.ts";
 import { hasTypeScriptProjectQueries, loadQueryProject } from "./lsp/project.ts";
 import { retryWhileSourceChanges, sourceChanged } from "./lsp/source-changes.ts";
-import type { LspPosition } from "./lsp/types.ts";
+import { DiagnosticSeverity, type LspPosition } from "./lsp/types.ts";
 import { identifierAt, renameSymbolAt } from "./rename-plan.ts";
 
 const BOM = "\uFEFF";
@@ -124,6 +124,9 @@ export class LspRequests {
         return await rename(document, position, params.newName, cwd, signal);
       // tsserver answers from the files that it has loaded, so load the whole project first.
       await loadQueryProject(client, uri, signal);
+      // Many servers only publish their problems and refuse this request.
+      if (method === "textDocument/diagnostic")
+        return { kind: "full", items: await currentProblems(document, signal) };
       const version = client.documentVersion(uri);
       result = await client.sendRequest(
         method,
@@ -176,19 +179,15 @@ export class LspRequests {
  * shows. A script does not show any, so we add the current problems of the range.
  */
 async function codeActionContext(
-  { client, uri, languageId, content }: OpenDocument,
+  document: OpenDocument,
   { context, range }: Parameters,
   signal: AbortSignal | undefined,
 ): Promise<object> {
   if (context?.diagnostics !== undefined && context.diagnostics.length > 0) return context;
-  const answer = await requestDiagnostics(client, uri, languageId, { ...(signal && { signal }) });
-  // tsserver reports its problems in a format of its own, which has no LSP diagnostics.
-  const known = hasTypeScriptProjectQueries(client)
-    ? answer.diagnostics.map((problem) => typeScriptProblem(problem, content))
-    : (client.pulledReport(uri) ?? client.diagnosticPublication(uri))?.diagnostics;
+  const known = await currentProblems(document, signal);
   const isBefore = (left: LspPosition, right: LspPosition) =>
     left.line < right.line || (left.line === right.line && left.character < right.character);
-  const diagnostics = (known ?? []).filter(
+  const diagnostics = known.filter(
     (problem) =>
       range === undefined ||
       !(isBefore(problem.range.end, range.start) || isBefore(range.end, problem.range.start)),
@@ -196,12 +195,32 @@ async function codeActionContext(
   return { ...context, diagnostics };
 }
 
+/** The problems of the document as LSP diagnostics, also from a server that only publishes them. */
+async function currentProblems(
+  { client, uri, languageId, content }: OpenDocument,
+  signal: AbortSignal | undefined,
+) {
+  const answer = await requestDiagnostics(client, uri, languageId, { ...(signal && { signal }) });
+  // tsserver reports its problems in a format of its own, which has no LSP diagnostics.
+  if (hasTypeScriptProjectQueries(client))
+    return answer.diagnostics.map((problem) => typeScriptProblem(problem, content));
+  return (client.pulledReport(uri) ?? client.diagnosticPublication(uri))?.diagnostics ?? [];
+}
+
+const SEVERITIES = {
+  error: DiagnosticSeverity.Error,
+  warning: DiagnosticSeverity.Warning,
+  info: DiagnosticSeverity.Information,
+  hint: DiagnosticSeverity.Hint,
+} as const;
+
 /** A TypeScript problem as its language server publishes it; fixes are chosen by the code. */
 function typeScriptProblem(problem: Diagnostic, content: string) {
   const start = { line: problem.line - 1, character: problem.column - 1 };
   const end = { ...start, character: start.character + identifierAt(content, start).length };
   return {
     range: { start, end },
+    severity: SEVERITIES[problem.severity],
     code: Number(problem.code),
     source: "typescript",
     message: problem.message,
