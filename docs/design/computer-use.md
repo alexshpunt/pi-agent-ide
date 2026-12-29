@@ -1,12 +1,14 @@
 # Computer use: programs, not tools
 
-Status: proposal of 2026-12-29. Nothing in this document is built. The user asked for this design on 2026-12-29, as a part of the complete update.
+Status: built on 2026-12-29 as the program [desktop-axi](https://github.com/alexshpunt/desktop-axi). The user accepted this design on the same day.
 
 **Decided** by the user:
 
 - `agent-browser` stays the command for web pages (2026-12-29), see [Browser](browser.md).
+- We build our own program over our fork of Cua Driver, and the complete version at once. There is no prototype and no comparison with `agent-desktop` before it (2026-12-29).
+- Version 2.0 comes without isolated sessions and without timed input. They come later (2026-12-29).
 
-The user also gave this direction on 2026-12-29. It is the basis of the proposal:
+The user also gave this direction on 2026-12-29. It is the basis of the design:
 
 - Computer use gets the new design too: commands that each agent can use, as with `gh-axi`, `linear-axi` and `hc`.
 - One program works with applications, and one works with web pages.
@@ -14,9 +16,9 @@ The user also gave this direction on 2026-12-29. It is the basis of the proposal
 
 ## Summary
 
-| Question                               | Proposal                                                                                              |
+| Question                               | Answer                                                                                                |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| What does an agent use for windows?    | A new program, here called `desktop-axi`. It has the same words as `agent-browser`                    |
+| What does an agent use for windows?    | A new program, `desktop-axi`. It has the same words as `agent-browser`                                |
 | What does an agent use for web pages?  | `agent-browser`, without a fork                                                                       |
 | What does the work on Windows?         | Our fork of Cua Driver. The agent does not see it                                                     |
 | Whose part is `agent-browser`?         | Neither of the IDE nor of computer use. It is a program in `PATH`. Today the IDE brings it            |
@@ -129,6 +131,14 @@ Rules:
 - `--json` gives all commands as data for scripts.
 - `desktop-axi --help` is the complete guide. No skill is necessary.
 
+These commands and options came during the work on it:
+
+- `text @e5` prints the complete text of an element, because a snapshot shortens long texts.
+- `menu WINDOW "File > Save as"` selects from the menu bar in one step. A menu closes easily between two commands.
+- `--real` uses the real mouse and keyboard at once, for programs that take background input without an effect. The answer of an action names it when Windows did not confirm the action.
+- `screenshot --full` gives every pixel, to read small text.
+- `resume` lets the agent work again after the person stopped it with Escape.
+
 ## The mouse
 
 The agent needs it: 76 of 235 clicks, all scrolls and all drags were on a point. These places have no elements.
@@ -180,8 +190,8 @@ The program makes the picture small enough that the model gets it without a seco
 | Marks of the agent on the desktop, list of active agents  | Stays. The driver draws it                                                                 |
 | Stop with Escape, foreground back to the person           | Stays, always on                                                                           |
 | Own window for an agent                                   | Automatic with the first action in a window. It ends when the agent ends or stops for long |
-| Windows on another machine                                | Stays, with `--machine NAME`. In the second step                                           |
-| Record a window                                           | Stays as `desktop-axi record`. In the second step                                          |
+| Windows on another machine                                | Stays, with `--machine HOST`                                                               |
+| Record a window                                           | Stays as `desktop-axi record`                                                              |
 | Browser pages, tabs, JavaScript, downloads                | `agent-browser`                                                                            |
 | Bridge to the browser of VS Code                          | Goes away                                                                                  |
 | Addresses `computer:`, views, viewports, names of windows | Go away                                                                                    |
@@ -201,25 +211,29 @@ The program makes the picture small enough that the model gets it without a seco
 
 ## Steps
 
-1. **Try the form.** A small `desktop-axi` with the list, `snapshot`, `click`, `fill`, `press` and `screenshot`. Three models do the same tasks with it, with the old computer use and with `agent-desktop`: a dialog in Notepad, a canvas in Paint and an Electron program. The models run in isolation on the test machine.
-2. **Complete it.** Drag, scroll, wait, windows, marks on the desktop, record, another machine.
-3. **Update the fork** to the present version of Cua Driver.
-4. **Deliver it** with Pi Agent IDE 2.0 and with Circus. Remove the extension from the setup of the user.
+1. The program with all commands of this document. Done.
+2. A check with three models without a guide. Done, see [The check with models](#the-check-with-models).
+3. Delivery with Pi Agent IDE 2.0. Done.
+4. Delivery with Circus. Circus has no way yet to bring programs for agents, so this is a separate task. Until then, `npm install --global` gives the program to all agents of a machine. Then remove the extension from the setup of the user.
+5. Update the fork to the present version of Cua Driver.
+6. Isolated sessions and timed input.
 
-If models need a guide in step 1, the form is wrong and we change it. If `agent-desktop` wins in step 1, we use it and do not build our own program.
+## The check with models
+
+On 2026-12-29, three models worked with the program in an isolated `bash` on a real Windows desktop. They got one sentence: the program `desktop-axi` controls windows of Windows programs. Each cell shows one run.
+
+| Task                                                            | claude-haiku-5-5 | gpt-6.2-sol    | deepseek-v4.1-flash |
+| --------------------------------------------------------------- | ---------------- | -------------- | ------------------- |
+| Calculator: `1234 * 5678 - 99`                                  | 31 s, $0.0023    | 39 s, $0.0130  | 37 s, $0.0011       |
+| Paint: draw a house, save it as PNG, close Paint                | 70 s, $0.0056    | 290 s, $0.1212 | 295 s, $0.0122      |
+| Windows Forms: text, check box, list item out of view, question | 30 s, $0.0020    | 23 s, $0.0117  | 28 s, $0.0012       |
+
+All results were correct. Each model read `desktop-axi --help` first and needed no other text, so there is no guide. The runs found three defects of the program, and all three are repaired. Our own check of the form found two defects of the driver, which are repaired too: a button under another window did not react, and a list did not select an item out of view.
 
 ## Risks
 
-- A driver process for each agent uses memory. We have not measured how much.
+- A driver process for each agent uses memory: 17 MB of private memory after a list of windows. We have not measured it after long work. The process ends after 30 minutes without a command.
+- The first command downloads 159 MB. On the laptop this took 16 s.
 - A call from WSL starts a Windows program. In the test, one call took 0.15 to 0.7 s.
 - The files of our driver are not signed. A machine with Smart App Control can refuse them. The same is true for `agent-desktop`.
 - The third way of a click takes the foreground. A person who types at this moment can notice it.
-
-## Decisions that remain
-
-| Question                        | Proposal                                                                        |
-| ------------------------------- | ------------------------------------------------------------------------------- |
-| The engine for windows          | Our driver behind a new small program. Step 1 checks it against `agent-desktop` |
-| Fork `agent-browser`?           | No                                                                              |
-| Does version 2.0 wait for this? | Yes for steps 1 and 2 on Windows. Isolation and timed input do not block it     |
-| The name                        | `desktop-axi`                                                                   |
