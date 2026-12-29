@@ -2,6 +2,8 @@
 
 Status: proposal of 2026-12-28. **Decided** on 2026-12-28 are the commands `linear-axi`, web search and `hc`, and the address for memory.
 
+A newer proposal replaces the tools of computer use with commands, see [Computer use](computer-use.md).
+
 ## Today
 
 An extension adds an address, such as `linear:` or `computer:`, to `read`, `search` and the editing tools. It uses three interfaces of Pi Agent IDE. It can also add its own views, selections and rules to our tools. The model must therefore learn what each address can do, and the guides explain it.
