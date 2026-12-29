@@ -205,7 +205,7 @@ The program makes the picture small enough that the model gets it without a seco
 
 - Circus brings both programs and puts them into `PATH` of each terminal. All agents of Circus then have them without an install.
 - One sentence in the text that Circus gives to each agent names them. A model cannot know the name `desktop-axi`.
-- Outside Circus, Pi Agent IDE brings the programs, as it does with `agent-browser` today. If a program is already in `PATH`, the IDE uses that one.
+- Pi Agent IDE does not depend on `desktop-axi` and does not name it. The user decided this on 2026-12-29.
 - Other people install it with `npm install --global`.
 - The first version supports Windows, and WSL on Windows. The original of Cua Driver also supports macOS and Linux, so the same commands can work there later. We have not tried this.
 
