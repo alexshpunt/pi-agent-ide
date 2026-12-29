@@ -22,6 +22,7 @@
 - `rg` and `ast-grep` work in local commands without an installed copy.
 - Pi Agent IDE installs the programs that agents expect and that the machine does not have: `jq`, `ffmpeg` with `ffprobe`, the PDF commands `pdftotext`, `pdftoppm` and `pdfinfo`, and Python with Pillow. This happens in the background after the first start and needs no administrator rights. The programs of the machine have priority. The download has up to 212 MB. To turn it off, disable the module `ide.programs`.
 - The program `agent-browser` controls a browser from `bash`. It uses the installed Chrome.
+- On Windows and in WSL, the program `desktop-axi` controls the windows of Windows programs from `bash`: an agent reads a window as text, clicks, types and takes screenshots. It takes the place of the separate extension for computer use.
 
 ### Changed
 
