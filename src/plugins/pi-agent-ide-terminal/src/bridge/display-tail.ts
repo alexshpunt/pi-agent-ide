@@ -1,3 +1,5 @@
+import { characterBoundary } from "pi-agent-text";
+
 /** Characters of recent output that can contribute to the two-line tail. */
 const TAIL_WINDOW = 4096;
 
@@ -41,10 +43,7 @@ function renderRow(row: string): string {
   return Array.from(cells, (cell) => cell ?? " ").join("");
 }
 
-/** Cut at a code point boundary, never inside a surrogate pair. */
 function clip(text: string, max: number): string {
   if (text.length <= max) return text;
-  const cut =
-    text.charCodeAt(max - 1) >= 0xd800 && text.charCodeAt(max - 1) <= 0xdbff ? max - 1 : max;
-  return `${text.slice(0, cut - 1)}…`;
+  return `${text.slice(0, characterBoundary(text, max - 1))}…`;
 }

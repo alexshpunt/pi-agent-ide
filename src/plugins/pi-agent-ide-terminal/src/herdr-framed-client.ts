@@ -20,6 +20,9 @@ export class CoreRpcError extends Error {
   }
 }
 
+/** The connection itself ended, as at a restart of Core. A fault in its data is another error. */
+export class CoreConnectionLost extends Error {}
+
 /** A framed Core connection. Credit is returned only after a stream handler consumes DATA. */
 export class HerdrFramedClient {
   readonly #input: Readable;
@@ -233,8 +236,9 @@ export class HerdrFramedClient {
     }
   }
 
-  readonly #onEnd = (): void => this.#fail(new Error("Core connection ended"));
-  readonly #onError = (error: Error): void => this.#fail(error);
+  readonly #onEnd = (): void => this.#fail(new CoreConnectionLost("Core connection ended"));
+  readonly #onError = (error: Error): void =>
+    this.#fail(new CoreConnectionLost(error.message, { cause: error }));
 
   #fail(error: Error): void {
     if (this.#mode === "closed") return;
