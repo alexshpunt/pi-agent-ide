@@ -43,8 +43,9 @@ export async function saveFiles(
         const text = snapshot && newText(snapshot, file);
         const refuse = (reason: string) => ({ refused: { source: file.path, reason } });
         if (snapshot === undefined || text === undefined) return refuse(changedMeanwhile);
-        // A function that ignores the text may not discard changes that the agent did not see.
-        if (file.blind && (await seen.isOutdated(snapshot, context.cwd)))
+        // A function that ignores the text may not discard changes that the agent did not see. A
+        // file that is gone has no text to lose.
+        if (file.blind && file.exists && (await seen.isOutdated(snapshot, context.cwd)))
           return refuse(wouldReplaceUnseen);
         texts.set(file.path, text);
       }
