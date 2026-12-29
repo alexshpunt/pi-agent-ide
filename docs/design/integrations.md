@@ -250,7 +250,8 @@ One interface replaces the three of today:
 registerSource({
   scheme: "task:",
   example: "task:ABC-1",
-  read: (address) => Promise<string | AsyncIterable<string>>,
+  read: (address) => Promise<string>,
+  file: (address) => Promise<string | undefined>, // optional
   write: (address, text, before) => Promise<string | void>, // optional
 });
 ```
@@ -258,12 +259,12 @@ registerSource({
 - The extension gives and takes complete text. `filter`, `map`, the change function, the short errors and the display are our work, one time for all sources.
 - `before` is the text that the change function received. The source compares it with its current text, so the change of another agent is not lost.
 - `write` can return an address. A new task needs this: `write("task://new", text)` tells the agent which task it created.
-- `read` can also give the text in parts. The largest of 1,621 sessions on this machine has 550 MB in its file, and one JavaScript string cannot hold that. `filter` then works without the complete text in memory.
+- `file` gives the path of a local file that has the text. The largest of 1,621 sessions on this machine has 550 MB in its file, and one JavaScript string cannot hold that. `filter` goes through such a file in 2.7 s, without the complete text in memory.
 - A source that throws gives an ordinary error in the script.
 - Without `write`, the address is read-only.
 - `example` is the address that the description of `read` shows to the model.
 
-It exists since 2026-12-28 in `src/api/source.ts`, and `github:`, `linear:`, `task://` and `memory://` use it. A text in parts comes with its first user, `session:`, in step 5.
+It exists since 2026-12-28 in `src/api/source.ts`, and `github:`, `linear:`, `task://` and `memory://` use it. Since 2026-12-29 `session:` of `pi-compact` uses it too, with `file`.
 
 ## Evidence
 
