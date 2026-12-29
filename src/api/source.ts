@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
+  readFileRange,
   ResourceError,
   type AgentContent,
   type Resource,
@@ -34,6 +35,11 @@ export interface TextSource {
    * the message says what is wrong and shows the correct form of the address.
    */
   read(address: string, context: SourceContext): Promise<string>;
+  /**
+   * The local file that has the text of an address, or undefined to use `read`. A script can then
+   * go through a text of any size with `filter`.
+   */
+  file?(address: string, context: SourceContext): Promise<string | undefined>;
   /**
    * Saves the complete text. `before` is the text that the change started from, or undefined when a
    * script replaces the text without a look at it. Compare it with the current text and throw
@@ -76,11 +82,7 @@ export async function registerSource(pi: ExtensionAPI, source: TextSource): Prom
         api.addResolver({
           priority: -200,
           example: source.example,
-          resolver: resolverOf(id, owns, (address, context) => ({
-            source: address,
-            read: async (operation) =>
-              contentOf(await source.read(address, { ...context, ...operation })),
-          })),
+          resolver: resolverOf(id, owns, (address, context) => readable(source, address, context)),
         });
       },
     }),
@@ -105,15 +107,30 @@ export async function registerSource(pi: ExtensionAPI, source: TextSource): Prom
 function resolverOf(
   id: string,
   owns: (address: unknown) => address is string,
-  resourceOf: (address: string, context: SourceContext) => Resource,
+  resourceOf: (address: string, context: SourceContext) => Resource | Promise<Resource>,
 ): ResourceResolver {
   return {
     id,
-    tryResolve(address, { cwd, signal }) {
-      if (!owns(address)) return Promise.resolve({ kind: "not-handled" });
+    async tryResolve(address, { cwd, signal }) {
+      if (!owns(address)) return { kind: "not-handled" };
       const context = { cwd, ...(signal !== undefined && { signal }) };
-      return Promise.resolve({ kind: "resolved", resource: resourceOf(address, context) });
+      return { kind: "resolved", resource: await resourceOf(address, context) };
     },
+  };
+}
+
+async function readable(
+  source: TextSource,
+  address: string,
+  context: SourceContext,
+): Promise<Resource> {
+  const file = await source.file?.(address, context);
+  return {
+    source: address,
+    read: async (operation) => contentOf(await source.read(address, { ...context, ...operation })),
+    ...(file !== undefined && {
+      readBytes: (offset: number, limit: number | undefined) => readFileRange(file, offset, limit),
+    }),
   };
 }
 
@@ -126,6 +143,7 @@ function editable(source: TextSource, address: string, context: SourceContext): 
     skipPostEdit: true,
     async read(operation) {
       try {
+        if (source.write === undefined) throw readOnly(source);
         known ??= await source.read(address, { ...context, ...operation });
       } catch (error) {
         throw failureOf(error, address, "not-applied");
@@ -148,12 +166,15 @@ async function save(
   context: SourceContext,
 ): Promise<string | undefined> {
   try {
-    if (source.write === undefined)
-      throw new SourceError(`${source.scheme} is read-only.`, "refused");
+    if (source.write === undefined) throw readOnly(source);
     return (await source.write(address, text, before, context)) ?? undefined;
   } catch (error) {
     throw failureOf(error, address);
   }
+}
+
+function readOnly(source: TextSource): SourceError {
+  return new SourceError(`${source.scheme} is read-only.`, "refused");
 }
 
 const MAX_REASON = 500;

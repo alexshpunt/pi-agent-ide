@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 
+import type { TextSource } from "#src/api/source.ts";
 import { installFakeGitHub, type FakeGitHubState } from "#integration/support/fake-github.ts";
 import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
 import { parseGitHubAddress } from "./address.ts";
@@ -19,7 +20,7 @@ const found = (number: number, title: string, body: string | null, pull = false)
 async function withGitHub(
   state: FakeGitHubState,
   work: (
-    source: Required<ReturnType<typeof createGitHubSource>>,
+    source: TextSource & Required<Pick<TextSource, "write">>,
     context: { cwd: string },
     text: (endpoint: string) => Promise<unknown>,
   ) => Promise<void>,

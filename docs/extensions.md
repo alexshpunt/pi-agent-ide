@@ -164,6 +164,7 @@ export default (pi: ExtensionAPI) =>
 - A `SourceError` tells the agent that nothing was written. Throw an ordinary error if you do not know this, for example after a lost connection.
 - An error message reaches the agent. Begin it with the address and show the correct form.
 - Without `write`, the texts are read-only.
+- If the text of an address is a local file, return its path from `file(address)`. A script can then go through a text of any size with `filter`, as in an ordinary file.
 
 `src/github/source.ts` is a complete example.
 
