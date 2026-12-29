@@ -13,7 +13,16 @@ import {
   WITHOUT_PAGER,
 } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
 import { resolveHerdrMachine } from "#src/plugins/pi-agent-ide-terminal/src/herdr-machine.ts";
-import { CoreRpcError } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
+import {
+  CoreConnectionLost,
+  CoreRpcError,
+} from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
+import {
+  missedOutput,
+  rowsText,
+  terminalRows,
+  type TerminalRows,
+} from "#src/plugins/pi-agent-ide-terminal/src/missed-output.ts";
 import {
   attachAdopted,
   listAdoptionCandidates,
@@ -47,6 +56,10 @@ const MAX_OUTPUT_CHARS = 1_000_000;
 const DEFAULT_COLS = 100;
 const DEFAULT_ROWS = 30;
 const STOP_GRACE_MS = 2_000;
+// An update of Core on a busy machine took 10 seconds, and `hc` itself waits 15 for a new Core.
+const CORE_RETURN_MS = 60_000;
+const CORE_RETRY_MS = 250;
+const OUTPUT_LOST_TEXT = "\r\n[Core terminal output was lost]\r\n";
 // Finished sessions keep their output and virtual screen in memory. Bound how many stay so a
 // long-lived Pi process does not grow with every command it has ever run.
 const MAX_FINISHED_SESSIONS = 50;
@@ -82,6 +95,15 @@ export function compactFinishedScreens(manager: TerminalSessionManager): () => v
   return unsubscribe;
 }
 type SessionListener = (session: TerminalSession) => void;
+
+/** A terminal that already runs: Core paints its screen first. */
+interface CoreTakeover {
+  /** What the session knew before the connection went, if it is not new. */
+  readonly before?: TerminalRows;
+  painted(): void;
+  /** The connection ended before the screen was complete. */
+  failed(): void;
+}
 
 /** Owns live PTYs, bounded output, virtual screens, and process-tree termination. */
 export class TerminalSessionManager {
@@ -505,7 +527,10 @@ export class TerminalSessionManager {
             const painted = new Promise<void>((resolve) => {
               ready = resolve;
             });
-            this.#listenCore(session, true, ready);
+            this.#listenCore(session, {
+              painted: ready,
+              failed: () => this.#loseCore(session, ready),
+            });
             this.#emitChanged(session);
             await painted;
           } else if (finished) {
@@ -535,44 +560,24 @@ export class TerminalSessionManager {
     }
   }
 
-  #listenCore(current: TerminalSession, adopted = false, ready?: () => void): void {
+  /** Watch a terminal. A takeover starts with the screen that Core paints of a running one. */
+  #listenCore(current: TerminalSession, takeover?: CoreTakeover): void {
     const process = current.core?.process;
     if (!process) throw new Error("Cannot observe a terminal without a Core process");
     let decoder = new StringDecoder("utf8");
-    const finish = (status: TerminalSession["status"]): void => {
-      if (isTerminalStatus(current.status)) return;
-      current.status = status;
-      current.endedAt = Date.now();
-      this.#appendOutput(current, decoder.end());
-      this.#closeOutputLog(current.id);
-      current.resolveCompletion(current);
-      ready?.();
-      this.#emitChanged(current);
-      this.#emitCompleted(current);
-    };
     process.listen({
       paint: (bytes) => {
         this.#writeScreen(current, bytes);
         return current.screenReady;
       },
-      paintEnd: adopted
-        ? async () => {
-            if (!adopted) return;
-            adopted = false;
-            await current.screenReady;
-            const buffer = current.screen.buffer.active;
-            const lines: string[] = [];
-            for (let row = 0; row < buffer.length; row++)
-              lines.push(buffer.getLine(row)?.translateToString(true) ?? "");
-            const text = lines.join("\n").replace(/\n+$/u, "");
-            current.output = text.slice(-MAX_OUTPUT_CHARS);
-            current.outputStart = Math.max(0, text.length - MAX_OUTPUT_CHARS);
-            const descriptor = this.#outputLogs.get(current.id);
-            if (descriptor !== undefined) writeSync(descriptor, text);
-            this.#emitChanged(current);
-            ready?.();
-          }
-        : undefined,
+      paintEnd: async () => {
+        if (!takeover) return;
+        const { before, painted } = takeover;
+        takeover = undefined;
+        await current.screenReady;
+        this.#takeOverOutput(current, before);
+        painted();
+      },
       data: (bytes) => {
         this.#appendOutput(current, decoder.write(bytes));
         return current.screenReady;
@@ -585,7 +590,7 @@ export class TerminalSessionManager {
       outputLost: () => {
         this.#appendOutput(current, decoder.end());
         decoder = new StringDecoder("utf8");
-        this.#appendOutput(current, "\r\n[Core terminal output was lost]\r\n");
+        this.#appendOutput(current, OUTPUT_LOST_TEXT);
         current.outputLost = true;
       },
       inputElsewhere: () => {
@@ -599,31 +604,144 @@ export class TerminalSessionManager {
         this.#emitChanged(current);
       },
       end: (code, signal) => {
-        if (code !== null) current.exitCode = code;
-        if (code === 124 || code === 137) current.completionReason = "timeout";
-        if (signal !== null && signal !== 0) current.signal = signal;
-        if (
-          current.userInput &&
-          current.status !== "stopping" &&
-          ([1, 2, 15].includes(signal ?? 0) ||
-            ((signal === null || signal === 0) && [129, 130, 143].includes(code ?? 0)))
-        ) {
-          current.stoppedByUser = true;
-        }
-        const status =
-          current.status === "stopping" || current.stoppedByUser
-            ? "stopped"
-            : code === 0
-              ? "completed"
-              : "failed";
-        finish(status);
+        this.#appendOutput(current, decoder.end());
+        this.#endCore(current, code, signal);
+        takeover?.painted();
       },
       disconnect: (error) => {
-        if (current.status === "stopping") delete current.stoppedByUser;
+        if (isTerminalStatus(current.status)) return;
+        if (takeover) {
+          takeover.failed();
+          return;
+        }
+        this.#appendOutput(current, decoder.end());
+        if (error instanceof CoreConnectionLost) {
+          this.#reconnectCore(current, error);
+          return;
+        }
         current.error = error.message;
-        finish("lost");
+        this.#loseCore(current);
       },
     });
+  }
+
+  #endCore(session: TerminalSession, code: number | null, signal: number | null): void {
+    if (code !== null) session.exitCode = code;
+    if (code === 124 || code === 137) session.completionReason = "timeout";
+    if (signal !== null && signal !== 0) session.signal = signal;
+    if (
+      session.userInput &&
+      session.status !== "stopping" &&
+      ([1, 2, 15].includes(signal ?? 0) ||
+        ((signal === null || signal === 0) && [129, 130, 143].includes(code ?? 0)))
+    ) {
+      session.stoppedByUser = true;
+    }
+    this.#finishCore(
+      session,
+      session.status === "stopping" || session.stoppedByUser
+        ? "stopped"
+        : code === 0
+          ? "completed"
+          : "failed",
+    );
+  }
+
+  #loseCore(session: TerminalSession, done?: () => void): void {
+    if (session.status === "stopping") delete session.stoppedByUser;
+    this.#finishCore(session, "lost");
+    done?.();
+  }
+
+  #finishCore(session: TerminalSession, status: TerminalSession["status"]): void {
+    if (isTerminalStatus(session.status)) return;
+    session.status = status;
+    session.endedAt = Date.now();
+    this.#closeOutputLog(session.id);
+    session.resolveCompletion(session);
+    this.#emitChanged(session);
+    this.#emitCompleted(session);
+  }
+
+  /** The programs run on while Core restarts, so attach to the terminal again when Core is back. */
+  #reconnectCore(session: TerminalSession, cause: Error): void {
+    const { core } = session;
+    if (!core) return;
+    const reconnecting = this.#waitForCore(session, cause).finally(() => {
+      if (core.reconnecting === reconnecting) delete core.reconnecting;
+    });
+    core.reconnecting = reconnecting;
+  }
+
+  async #waitForCore(session: TerminalSession, cause: Error): Promise<void> {
+    await session.screenReady;
+    const before = terminalRows(session.screen);
+    const deadline = Date.now() + CORE_RETURN_MS;
+    while (!this.#disposed && !isTerminalStatus(session.status)) {
+      if (await this.#attachAgain(session, before)) return;
+      if (Date.now() >= deadline) break;
+      await delay(CORE_RETRY_MS);
+    }
+    if (isTerminalStatus(session.status)) return;
+    session.error = cause.message;
+    this.#loseCore(session);
+  }
+
+  async #attachAgain(session: TerminalSession, before: TerminalRows): Promise<boolean> {
+    const parent = globalThis.process.env.HC_TERMINAL_ID;
+    const address = session.core?.process.address;
+    if (!session.core || !parent || address === undefined) return false;
+    const client = await this.coreBackend.connect();
+    if (!client) return false;
+    try {
+      const { cols, rows } = session;
+      const process = await attachAdopted(client, { address, cols, rows }, parent);
+      const finished = process ? undefined : await readFinished(client, address, parent);
+      if (isTerminalStatus(session.status)) {
+        client.close();
+        return true;
+      }
+      await session.screenReady;
+      session.screen.reset();
+      if (process) {
+        session.core.process = process;
+        const back = await new Promise<boolean>((resolve) => {
+          this.#listenCore(session, {
+            before,
+            painted: () => resolve(true),
+            failed: () => resolve(false),
+          });
+        });
+        if (back) this.#updateCoreLabel(session);
+        return back;
+      }
+      client.close();
+      if (!finished) return false;
+      this.#writeScreen(session, finished.text.replaceAll("\n", "\r\n"));
+      await session.screenReady;
+      this.#takeOverOutput(session, before);
+      this.#endCore(session, finished.record.exit_code ?? null, finished.record.signal ?? null);
+      return true;
+    } catch {
+      client.close();
+      return false;
+    }
+  }
+
+  /** Continue the plain output from a painted screen: all of it, or what came after `before`. */
+  #takeOverOutput(session: TerminalSession, before?: TerminalRows): void {
+    const after = terminalRows(session.screen);
+    const { cursorX: col, cursorY: row } = session.screen.buffer.active;
+    this.#outputText.set(session, this.#textStream(session, { row, col }));
+    if (before) {
+      const missed = missedOutput(before, after);
+      if (missed.gap) session.outputLost = true;
+      this.#appendPlain(session, (missed.gap ? OUTPUT_LOST_TEXT : "") + missed.text);
+    } else {
+      session.output = "";
+      this.#appendPlain(session, rowsText(after.rows));
+    }
+    this.#emitChanged(session);
   }
 
   #createSession(options: {
@@ -861,6 +979,8 @@ export class TerminalSessionManager {
   /** Deliver input locally or await its remote OS acknowledgement. */
   public write(sourceOrId: string, data: string): void | Promise<void> {
     const session = this.requiredRunning(sourceOrId);
+    if (session.core?.reconnecting)
+      return session.core.reconnecting.then(() => this.write(sourceOrId, data));
     if (session.core) return session.core.process.write(data);
     if (session.remote) {
       return session.remote.process.write(Buffer.from(data)).catch((error: unknown) => {
@@ -896,7 +1016,8 @@ export class TerminalSessionManager {
       session.completion.then(() => true),
       delay(STOP_GRACE_MS).then(() => false),
     ]);
-    if (!graceful && session.core) {
+    await session.core?.reconnecting;
+    if (!graceful && session.core && !isTerminalStatus(session.status)) {
       session.core.process.close();
       delete session.stoppedByUser;
       session.status = "lost";
@@ -908,7 +1029,7 @@ export class TerminalSessionManager {
       this.#emitChanged(session);
       return session;
     }
-    if (!graceful) {
+    if (!graceful && !session.core) {
       await terminateProcessTree(session, true);
       await Promise.race([session.completion, delay(1_000)]);
     }
@@ -1012,6 +1133,8 @@ export class TerminalSessionManager {
     };
     session.core.label = label;
     void session.core.process.updateLabel(label).catch((error: unknown) => {
+      // The label goes to Core again after the connection is back.
+      if (session.core?.reconnecting) return;
       session.error = errorMessage(error);
       this.#emitChanged(session);
     });
@@ -1021,11 +1144,22 @@ export class TerminalSessionManager {
     session.lastActivityAt = Date.now();
     let text = this.#outputText.get(session);
     if (!text) {
-      const { screen } = session;
-      text = new TerminalTextStream(() => ({ cols: screen.cols, rows: screen.rows }));
+      text = this.#textStream(session);
       this.#outputText.set(session, text);
     }
-    const plain = text.write(data);
+    this.#appendPlain(session, text.write(data));
+    this.#writeScreen(session, data);
+    this.#emitChanged(session);
+  }
+
+  #textStream(
+    { screen }: TerminalSession,
+    start?: { readonly row: number; readonly col: number },
+  ): TerminalTextStream {
+    return new TerminalTextStream(() => ({ cols: screen.cols, rows: screen.rows }), start);
+  }
+
+  #appendPlain(session: TerminalSession, plain: string): void {
     const descriptor = this.#outputLogs.get(session.id);
     if (descriptor !== undefined) writeSync(descriptor, plain);
     session.output += plain;
@@ -1034,13 +1168,6 @@ export class TerminalSessionManager {
       session.output = session.output.slice(removed);
       session.outputStart += removed;
     }
-    session.screenReady = session.screenReady.then(
-      () =>
-        new Promise<void>((resolve) => {
-          session.screen.write(data, resolve);
-        }),
-    );
-    this.#emitChanged(session);
   }
 
   #closeOutputLog(id: string): void {
@@ -1200,9 +1327,26 @@ function encodeTerminalKey(value: string): string {
   throw new Error(`Unsupported terminal key ${value}`);
 }
 
+/** A restart of Core can take the stop with it, so ask again when the connection is back. */
+async function stopCore(
+  session: TerminalSession,
+  core: NonNullable<TerminalSession["core"]>,
+): Promise<void> {
+  for (;;) {
+    await core.reconnecting;
+    if (isTerminalStatus(session.status)) return;
+    try {
+      await core.process.stop();
+      return;
+    } catch (error) {
+      if (!core.reconnecting) throw error;
+    }
+  }
+}
+
 async function terminateProcessTree(session: TerminalSession, force: boolean): Promise<void> {
   if (session.core) {
-    await session.core.process.stop();
+    await stopCore(session, session.core);
     return;
   }
   if (session.remote) {

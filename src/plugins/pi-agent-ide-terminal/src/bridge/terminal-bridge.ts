@@ -2,6 +2,8 @@ import { createConnection, type Socket } from "node:net";
 import { open, stat } from "node:fs/promises";
 import { statSync } from "node:fs";
 
+import { characterBoundary } from "pi-agent-text";
+
 import {
   BRIDGE_LIMITS,
   BRIDGE_SOCKET_ENV,
@@ -641,7 +643,5 @@ function signature(item: BridgeItem): string {
 
 function clip(text: string, max: number): { text: string; clipped: boolean } {
   if (text.length <= max) return { text, clipped: false };
-  const cut =
-    text.charCodeAt(max - 1) >= 0xd800 && text.charCodeAt(max - 1) <= 0xdbff ? max - 1 : max;
-  return { text: `${text.slice(0, cut - 1)}…`, clipped: true };
+  return { text: `${text.slice(0, characterBoundary(text, max - 1))}…`, clipped: true };
 }

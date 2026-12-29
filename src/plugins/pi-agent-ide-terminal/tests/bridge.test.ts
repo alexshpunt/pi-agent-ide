@@ -32,10 +32,10 @@ test("backspace and tab are applied and other controls dropped", () => {
   expect(displayTail("ab\bc\tx\u0001y", 1, 100)).toEqual(["ac  xy"]);
 });
 
-test("a long line is cut at a code point boundary", () => {
-  const [line] = displayTail(`${"a".repeat(9)}😀tail`, 1, 10);
-  expect(line).toBe(`${"a".repeat(8)}…`);
-  expect(/[\ud800-\udbff](?![\udc00-\udfff])/u.test(line ?? "")).toBe(false);
+test.each([8, 9, 10])("a long line is cut at a code point boundary (emoji after %i)", (length) => {
+  const line = displayTail(`${"a".repeat(length)}😀 and more text`, 1, 10)[0] ?? "";
+  expect(line).toMatch(/^a+…$/u);
+  expect(line.length).toBeLessThanOrEqual(10);
 });
 
 test("the endpoint is read once and removed from the environment", () => {

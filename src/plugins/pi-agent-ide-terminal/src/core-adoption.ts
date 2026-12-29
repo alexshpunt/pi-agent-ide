@@ -89,7 +89,7 @@ export async function listAdoptionCandidates(
 /** Attach as a writable observer, or report a finish that raced the attach. */
 export async function attachAdopted(
   client: CoreConnection,
-  record: CoreTerminalRecord,
+  record: Pick<CoreTerminalRecord, "address" | "cols" | "rows">,
   parent: string,
 ): Promise<HerdrTerminal | undefined> {
   let result: unknown;
