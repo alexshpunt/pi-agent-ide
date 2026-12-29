@@ -39,6 +39,7 @@ export function createReadTool(
     name: "read",
     label: "read",
     exposure: "direct",
+    namespace: { name: "ide_files", description: "Read, create and change files." },
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
