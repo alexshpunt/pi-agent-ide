@@ -15,7 +15,7 @@ image(await read("phone.png"));
 
 - It has 26 MB on Linux, and it works after an install without install scripts. Its license is Apache 2.0.
 - It uses the installed Chrome. A machine without Chrome needs a download of the browser.
-- It does not replace the computer use extension, which controls windows of other programs.
+- It does not control windows of other programs. For these, see [Computer use](computer-use.md).
 
 ## Measured
 
