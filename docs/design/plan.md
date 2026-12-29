@@ -10,9 +10,9 @@ The model gets six tools: `read`, `write`, `edit`, `bash`, `tmux` and `lsp`. A u
 
 ## State of the branch
 
-Steps 1 to 5 are done. The old tools and the packages for Linear, web search and Herdr are gone. The first request lists only `codemode` with the six functions. `pi-agent-doctor` checks programs and gives instructions, but it cannot install them.
+Steps 1 to 6 are done. The old tools and the packages for Linear, web search and Herdr are gone. The first request lists only `codemode` with the six functions. The module `ide.programs` installs missing programs.
 
-The old tools served these addresses in 7 days of 380 sessions. The replacement of each one is in place, except for the last two rows. They live in other packages and follow in step 7.
+The old tools served these addresses in 7 days of 380 sessions. The replacement of each one is in place. The last two rows live in other packages, on branches that wait for version 2.0.
 
 | Address                    | Calls | Replacement                                          |
 | -------------------------- | ----- | ---------------------------------------------------- |
@@ -112,7 +112,7 @@ Proof: a clean container without these programs. Pi starts at once, the programs
 
 ### 7. Move to the new version
 
-- Update `pi-compact`, and the version range in `pi-agent-computer-use`, which then uses its own tools.
+- Update `pi-compact` and `pi-agent-computer-use`. State on 2026-12-29: both work with the new version on their branches `agent-ide-2`. `pi-compact` gives `session:` with `registerSource`. Computer use has only its own tools and no longer depends on Pi Agent IDE. We merge these branches when the user moves to version 2.0, because the current version cannot load them.
 - Run the edit benchmark on three models and compare it with `develop`. This is a paid run and needs a separate agreement.
 - The user works with the branch as the main Pi. After that we merge it into `develop` as version 2.0, because the public interface for extensions changes.
 - Remove the copies and the login data of the experiment from the test machine.

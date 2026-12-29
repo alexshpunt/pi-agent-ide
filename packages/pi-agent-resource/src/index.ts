@@ -17,6 +17,7 @@ export {
   FILE_TEXT_READ_EVENT,
   type FileTextRead,
 } from "./file-text-read.ts";
+export { readFileRange } from "./file-range.ts";
 export { ResourceError } from "./resource-error.ts";
 export { withProviderReason, type ResourceErrorMetadata } from "./provider-reason.ts";
 export type {
