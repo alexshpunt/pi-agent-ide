@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { createFormatter } from "./formatter.ts";
@@ -198,6 +199,25 @@ test("uses an external project's local formatter and project directory", async (
     formatter: path.basename(process.execPath),
   });
   expect(await readFile(cwdRecord, "utf8")).toBe(externalProject);
+});
+
+test("a file that the formatter ignores is not a failure", async () => {
+  // Outside this repository, because its .gitignore would hide both files from oxfmt.
+  const cwd = await mkdtemp(path.join(tmpdir(), "formatter-ignored-"));
+  directories.push(cwd);
+  await symlink(path.resolve("node_modules"), path.join(cwd, "node_modules"), "junction");
+  await writeFile(
+    path.join(cwd, ".oxfmtrc.json"),
+    JSON.stringify({ ignorePatterns: ["generated.ts"] }),
+  );
+  const format = async (name: string) => {
+    const filePath = path.join(cwd, name);
+    await writeFile(filePath, "export const value=1\n");
+    return createFormatter().format({ filePath }, { cwd });
+  };
+
+  expect(await format("generated.ts")).toMatchObject({ ok: true, edits: 0, formatter: "oxfmt" });
+  expect(await format("value.ts")).toMatchObject({ ok: true, edits: 1, formatter: "oxfmt" });
 });
 
 test("does not apply a global formatter to an unrelated external file", async () => {

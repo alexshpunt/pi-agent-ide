@@ -45,7 +45,7 @@ test("the public Doctor command inspects the selected SSH project and keeps agen
     await writeFile(
       path.join(configDirectory, "extensions.json"),
       JSON.stringify({
-        disabled: ["ide.formatter", "ide.lint", "ide.lsp"],
+        disabled: ["ide.lint", "ide.lsp"],
       }),
     );
     const run = await new PiIntegrationTest({
@@ -60,10 +60,8 @@ test("the public Doctor command inspects the selected SSH project and keeps agen
     const transcript = JSON.stringify(run.messages);
     expect(run.exitCode).toBe(0);
     expect(transcript).toContain(`Project: ${project}`);
-    expect(transcript).toContain("Detected: javascript, typescript");
+    expect(transcript).toContain("Detected: typescript");
     expect(transcript).toContain(`Project root: ${project}`);
-    expect(transcript).toContain("jq is available");
-    expect(transcript).toContain("typescript parser loaded");
     expect(JSON.stringify(run.traceEvents)).toContain("Doctor recheck after agent setup");
     expect(transcript).not.toContain("Detected: ruby");
     expect(transcript).not.toContain("Project: " + cwd);

@@ -126,27 +126,7 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   const describeIdeTools = createIdeScriptCatalog(pi);
   pi.on("before_agent_start", (event) => {
     availability.reconcile();
-    const options = event.systemPromptOptions;
-    if (options.toolSnippets.bash)
-      options.toolSnippets.bash = options.toolSnippets.bash.replace(
-        "Execute bash commands (ls, grep, find, etc.)",
-        "Execute Bash commands",
-      );
-    // A prior extension can force the complete prompt, making section overrides ineffective.
-    const rules = /^<rules>\n([\s\S]*?)\n<\/rules>$/mu.exec(event.systemPrompt)?.[1];
-    const bashRule = /(?:^|\n)- Use bash for file operations like ls, rg, find(?=\n|$)/u;
-    if (rules && bashRule.test(rules)) {
-      const corrected = rules.replace(bashRule, "").replace(/^\n/u, "");
-      if (options.forceSystemPrompt !== undefined) {
-        options.forceSystemPrompt = options.forceSystemPrompt.replace(
-          `<rules>\n${rules}\n</rules>`,
-          `<rules>\n${corrected}\n</rules>`,
-        );
-      } else {
-        options.sections.rules = corrected;
-      }
-    }
-    options.sections.ide_tools = describeIdeTools();
+    event.systemPromptOptions.sections.ide_tools = describeIdeTools();
   });
   const flags = createFeatureFlags(pi, {
     "pi-agent-ide-no-animations": config.noAnimations ?? false,

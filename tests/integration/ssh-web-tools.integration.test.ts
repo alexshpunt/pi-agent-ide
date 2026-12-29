@@ -52,7 +52,7 @@ test("a machine loads the pages and pictures of web:ssh:// addresses, and plain 
         `text("machine: " + await read("web:ssh://fixture/${host}/static?value=42#section"));
 text("local: " + await read("${local}/static"));
 await read("web:ssh://missing/${host}/static").catch(error => text("STOP " + error.message));
-await read("web:ssh://fixture/${host}/media.png");`,
+image(await read("web:ssh://fixture/${host}/media.png"));`,
       ],
     });
     expect(failed, outputs[0]).toEqual([false]);

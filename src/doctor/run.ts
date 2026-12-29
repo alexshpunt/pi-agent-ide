@@ -173,6 +173,7 @@ export function formatDoctorReport(run: DoctorRun): string {
   const lines = ["Agent IDE doctor", ""];
 
   for (const section of run.sections) {
+    if (section.findings.length === 0) continue;
     lines.push(`${section.title} (${section.pluginId})`);
 
     for (const finding of section.findings) {

@@ -55,6 +55,7 @@
 
 - The model no longer hears of the `powershell` tool of Pi on a machine without Windows.
 - After an edit over SSH, the agent gets the new errors of the file.
+- An edit of a file that `oxfmt` ignores is no longer reported as failed formatting.
 - An edit is no longer applied twice when an SSH target saved the file but its answer got lost.
 - A new file is no longer refused as changed when the system gave it the inode of a file that the agent read before.
 - An edit of a file that a later command of the same script removes is no longer reported as a failure.
