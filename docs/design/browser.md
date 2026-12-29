@@ -1,8 +1,8 @@
 # Browser: a command in bash
 
-Status: **Decided** on 2026-12-28 that the agent gets a browser as a command. The choice of `agent-browser` is a proposal, and it is implemented. See also [Programs](programs.md).
+Status: **Decided** on 2026-12-28 that the agent gets a browser as a command. **Decided** on 2026-12-29: this command is `agent-browser`. It is implemented. See also [Programs](programs.md).
 
-## Proposal
+## How it works
 
 The package contains `agent-browser`, and our `bash` has it at the end of `PATH`. One sentence in the description of `bash` tells the agent that the command controls a browser.
 
