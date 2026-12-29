@@ -25,8 +25,8 @@ try {
     );
   }
   if (errors.length > 0) throw new Error("Configured startup errors: " + JSON.stringify(errors));
-  if (session.getToolDefinition("search") === undefined)
-    throw new Error("Search failed to register.");
+  const missing = ["lsp", "tmux"].filter((name) => session.getToolDefinition(name) === undefined);
+  if (missing.length > 0) throw new Error(`Failed to register: ${missing.join(", ")}`);
   console.log(
     JSON.stringify(
       {

@@ -203,7 +203,7 @@ jobs:
         run: >-
           pnpm dev:export-agent-interface --
           --transport rpc
-          --tools read,search,select,diff,write,replace,insert,delete,copy,move,undo,bash,codemode,tool_search
+          --tools read,write,edit,bash,tmux,lsp,codemode
 
       - name: Retain agent interface
         if: needs.plan.outputs.full == 'true' && (always() && hashFiles('.tmp/prompt-snapshots/*.md') != '')
