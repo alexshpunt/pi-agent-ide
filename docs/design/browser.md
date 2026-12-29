@@ -32,3 +32,18 @@ Three models got the standard Pi with `bash` and `read`, and only the name of th
 - The first `open` of `chrome-devtools-axi` failed with "No page is currently selected" in our check. This is a known issue of the project.
 - Without a command, the agents used Chrome and copies of Playwright that other projects had left on this machine. A clean machine does not have them.
 - Pages with a login, downloads and Windows were not tested.
+
+### Compared with the computer use extension
+
+Measured on 2026-12-29 on another machine, so compare the times only inside this table. The same two tasks and three models, two runs each. The models got the standard Pi with `bash` and `read`, and either `agent-browser` or the computer use extension with its skill. Each row is the sum of six runs.
+
+| Task           | Tool            | Correct | Time  | Cost   | Calls |
+| -------------- | --------------- | ------- | ----- | ------ | ----- |
+| Order a ticket | `agent-browser` | 6 of 6  | 116 s | $0.027 | 50    |
+| Order a ticket | Computer use    | 6 of 6  | 366 s | $0.155 | 120   |
+| Phone screen   | `agent-browser` | 6 of 6  | 77 s  | $0.061 | 28    |
+| Phone screen   | Computer use    | 5 of 6  | 866 s | $0.194 | 93    |
+
+- The rows for the phone screen do not measure computer use alone. In all six runs, the model used another browser through `bash` for the screenshot, or tried to. One of these runs reached the limit of 400 s.
+- Computer use controls a real window, so it also works with other programs, with browser menus and with an open desktop. `agent-browser` cannot do this.
+- The models called the computer tools directly. Scripts in Codemode were not measured.

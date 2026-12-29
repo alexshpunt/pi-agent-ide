@@ -6,7 +6,7 @@ The question: the old tools contained many protections against mistakes of agent
 
 ## Summary
 
-- On the benchmark, the new `edit` is not worse. Sol solved 226 of 226 tasks with both versions. Haiku and DeepSeek solved 41 of 41 with the new version.
+- On the benchmark, the new version is not worse. Three models solved all 226 tasks with both versions, and the new version costs 36 to 57% less. See [The benchmark](#the-benchmark).
 - Two things are really worse: code inside a JavaScript string (E1), and the long output after a change of many files (E2).
 - Four mistakes pass without an error (E3 to E6). Models rarely make them.
 - **Decided (2026-12-28):** we add nothing to the JavaScript language. No heredoc, and `replace`, `indexOf` and other standard functions work as in any JavaScript. `edit` and `read` are ordinary functions, as each other tool.
@@ -179,3 +179,17 @@ The old tools found a text also when the file had a special space or typographic
 ## Not worse
 
 We ran 23 mistakes in the real `edit`. It refused and wrote nothing for a forgotten `return` and for `match` without a result. CRLF and the BOM stay. If another agent changes the file at the same time, the function runs again. An old rename is refused.
+
+## The benchmark
+
+Measured on 2026-12-29: `develop` at `209f8be4` against `modern-axi` at `de448a65`. Each model did each of the 226 tasks one time with each version. All 1356 runs passed. The first number is `develop`, the second is the new version.
+
+| Model                     | Solved at the first attempt | Cost         | Sum of the task times | Model requests | Failed calls |
+| ------------------------- | --------------------------- | ------------ | --------------------- | -------------- | ------------ |
+| gpt-6.2-sol, low          | 225, 226                    | $2.88, $1.33 | 4678 s, 3306 s        | 632, 512       | 56, 18       |
+| claude-haiku-5-5, medium  | 224, 226                    | $0.50, $0.22 | 4854 s, 2938 s        | 896, 672       | 57, 10       |
+| deepseek-v4.1-flash, high | 225, 225                    | $0.33, $0.22 | 6400 s, 4298 s        | 966, 864       | 25, 27       |
+
+- Most of the difference in cost comes from the input: the first request is smaller, and there are fewer requests.
+- DeepSeek changed files through Bash 57 times with the new version and 35 times with `develop`. Haiku did it 0 times and 50 times, Sol 15 times and 0 times.
+- The tasks are mechanical edits with exact instructions, most in one file and some in up to about 100 files. They do not measure how well a model solves a problem, long work, terminals or language servers.
