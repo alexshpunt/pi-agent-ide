@@ -343,7 +343,7 @@ function shellDescription(scope: ShellToolScope, profile: ShellProfile): string 
   const desktop =
     scope.remoteOnly || desktopProgramFolder() === undefined
       ? ""
-      : " The program desktop-axi controls windows of Windows programs.";
+      : " The program desktop-axi controls windows of Windows programs, and records the screen and the sound. Run it on this machine, also for another computer: --machine HOST.";
   const example =
     scope.targetOs === "windows"
       ? `await powershell("Get-Process | Select -First 5", { cwd: "${scope.remoteOnly ? "ssh://machine/" : ""}C:/app" })`

@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@alexshpunt/desktop-axi':
-        specifier: https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.1/desktop-axi.tgz
-        version: https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.1/desktop-axi.tgz
+        specifier: https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz
+        version: https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz
       '@ast-grep/cli':
         specifier: ^0.51.4
         version: 0.51.4
@@ -656,9 +656,9 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
-  '@alexshpunt/desktop-axi@https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.1/desktop-axi.tgz':
-    resolution: {integrity: sha512-eSAsXEc9oSYjrXH6yy0D1eoVptzRe5ywnT2hKRorjbIxPjQOGZFZbR4eXDjQAHWQvRNGWLDGALv+E3Dcfsm8Zg==, tarball: https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.1/desktop-axi.tgz}
-    version: 0.1.1
+  '@alexshpunt/desktop-axi@https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz':
+    resolution: {integrity: sha512-IQomq6r9cG2Mp5mQkVY3w+Cu5fe5Jj8QwM9IPsEmHjcEdrFd/JnEe3fB5NqYcC47CxH7pRAj+IWThiSBGg5ceQ==, tarball: https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz}
+    version: 0.1.2
     engines: {node: '>=22'}
     hasBin: true
 
@@ -3377,7 +3377,7 @@ snapshots:
   '@agent-browser/cli-win32-x64-msvc@0.45.1':
     optional: true
 
-  '@alexshpunt/desktop-axi@https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.1/desktop-axi.tgz': {}
+  '@alexshpunt/desktop-axi@https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz': {}
 
   '@anthropic-ai/sdk@0.129.0(zod@4.6.7)':
     dependencies:
