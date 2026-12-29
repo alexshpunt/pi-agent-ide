@@ -40,15 +40,28 @@ const answerSchema = Type.Object({
 
 const MAX_OUTPUT = 256 * 1024 * 1024;
 
+/** Circus brings `linear-axi` only as a command of `hc`. */
+const COMMANDS = [["linear-axi"], ["hc", "linear"]] as const;
+
 /** Runs `linear-axi` and returns its output. */
 export function runLinearAxi(
   args: readonly string[],
-  { cwd, signal, usageSource = "pi-agent-ide" }: LinearAxiContext,
+  context: LinearAxiContext,
+  [command, ...others]: readonly (typeof COMMANDS)[number][] = COMMANDS,
 ): Promise<string> {
+  if (command === undefined)
+    return Promise.reject(
+      new LinearAxiError(
+        "The program linear-axi is missing. Install it from https://github.com/alexshpunt/linear-axi.",
+        "LINEAR_AXI_NOT_FOUND",
+      ),
+    );
+  const { cwd, signal, usageSource = "pi-agent-ide" } = context;
+  const [program, ...words] = command;
   return new Promise((resolve, reject) => {
     execFile(
-      "linear-axi",
-      [...args],
+      program,
+      [...words, ...args],
       {
         cwd,
         env: { ...process.env, LINEAR_USAGE_SOURCE: usageSource },
@@ -59,13 +72,7 @@ export function runLinearAxi(
       (error, stdout, stderr) => {
         if (error === null) resolve(stdout);
         else if (error.name === "AbortError") reject(error);
-        else if (error.code === "ENOENT")
-          reject(
-            new LinearAxiError(
-              "The program linear-axi is missing. Install it from https://github.com/alexshpunt/linear-axi.",
-              "LINEAR_AXI_NOT_FOUND",
-            ),
-          );
+        else if (error.code === "ENOENT") resolve(runLinearAxi(args, context, others));
         else {
           const { error: message, code, effect } = toonFields(stdout);
           // Some errors are only a code. The help below it then says what the code means.
