@@ -1,10 +1,14 @@
 # Browser: a command in bash
 
-Status: **Decided** on 2026-12-28 that the agent gets a browser as a command. **Decided** on 2026-12-29: this command is `agent-browser`. It is implemented. See also [Programs](programs.md).
+Status: **Decided** on 2026-12-28 that the agent gets a browser as a command, and on 2026-12-29 that this command is `agent-browser`. **Decided** later on 2026-12-29: Pi Agent IDE does not bring it. Circus brings it to all agents.
 
-## How it works
+## What belongs where
 
-The package contains `agent-browser`, and our `bash` has it at the end of `PATH`. One sentence in the description of `bash` tells the agent that the command controls a browser.
+- **Pi Agent IDE works with text:** files, code, pages and other addresses. `read("https://example.com")` gives a page as text. This needs no `agent-browser`: the IDE loads the page itself, with the installed Chrome if necessary.
+- **Programs do actions:** they click in a page, control a window, merge a pull request. They are commands, so each agent can use them, not only Pi.
+- **Circus brings the programs** and tells the agents about them. The IDE does not install or name them.
+
+## The command
 
 ```js
 await bash("agent-browser open http://localhost:3000");
@@ -13,7 +17,6 @@ await bash("agent-browser screenshot phone.png");
 image(await read("phone.png"));
 ```
 
-- It has 26 MB on Linux, and it works after an install without install scripts. Its license is Apache 2.0.
 - It uses the installed Chrome. A machine without Chrome needs a download of the browser.
 - It does not control windows of other programs. For these, see [Computer use](computer-use.md).
 

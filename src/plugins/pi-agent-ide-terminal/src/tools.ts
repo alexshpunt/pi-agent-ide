@@ -14,7 +14,6 @@ import { Type } from "typebox";
 import { Text } from "@earendil-works/pi-tui";
 
 import { scriptResult } from "pi-agent-resource";
-import { bundledBrowserPath } from "#src/plugins/pi-agent-ide-terminal/src/browser-binary.ts";
 import { COMPACT_ROWS } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
 import {
   formatAgentTerminalSnapshot,
@@ -335,15 +334,11 @@ function shellDescription(scope: ShellToolScope, profile: ShellProfile): string 
   const where = scope.remoteOnly
     ? ` on a ${osLabel[scope.targetOs]} machine; cwd is required`
     : "; cwd can also be a directory on another machine, such as ssh://build/home/me/app";
-  const browser =
-    scope.remoteOnly || bundledBrowserPath() === undefined
-      ? ""
-      : " The program agent-browser controls a browser.";
   const example =
     scope.targetOs === "windows"
       ? `await powershell("Get-Process | Select -First 5", { cwd: "${scope.remoteOnly ? "ssh://machine/" : ""}C:/app" })`
       : 'await bash("rg -n timeout | head -20", { cwd: "src" })';
-  return `Global function ${tool}(command, { cwd, stdin, timeoutSeconds, background, name }): runs a command in ${profile.displayName}${where}. Example: const { output, exit_code } = ${example}. The text stdin goes to the command. After timeoutSeconds, 60 by default, or with background: true, the command goes on, exit_code is missing, and tmux controls the returned session.${browser}`;
+  return `Global function ${tool}(command, { cwd, stdin, timeoutSeconds, background, name }): runs a command in ${profile.displayName}${where}. Example: const { output, exit_code } = ${example}. The text stdin goes to the command. After timeoutSeconds, 60 by default, or with background: true, the command goes on, exit_code is missing, and tmux controls the returned session.`;
 }
 
 function terminalPreview(snapshot: TerminalSessionSnapshot) {
