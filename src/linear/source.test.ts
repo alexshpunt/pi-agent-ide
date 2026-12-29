@@ -1,3 +1,6 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+
 import { afterEach, expect, test, vi } from "vitest";
 
 import { installFakeLinear, type FakeLinearState } from "#integration/support/fake-linear.ts";
@@ -105,6 +108,19 @@ test("a write without a known text replaces the current one", async () => {
       expect(await text("0123456789ab")).toEqual({ title: "D", text: "content" });
     },
   );
+});
+
+test.skipIf(process.platform === "win32")("the program can be a command of hc", async () => {
+  await withTempWorkspace(async (cwd) => {
+    const answer = {
+      graphql: { ok: true, data: { issue: { title: "A", text: "from $1" } } },
+    };
+    // `$1` is the first word after `hc`.
+    const program = `#!/bin/sh\necho "${JSON.stringify(answer).replaceAll('"', '\\"')}"\n`;
+    await writeFile(path.join(cwd, "hc"), program, { mode: 0o755 });
+    vi.stubEnv("PATH", cwd);
+    expect(await linearSource.read("linear:ENG-1", { cwd })).toContain("from linear");
+  });
 });
 
 test("a missing program says how to install it", async () => {
