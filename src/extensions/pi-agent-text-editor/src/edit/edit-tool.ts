@@ -68,6 +68,7 @@ export function createEditTool(
     parameters: shownSchema,
     outputSchema: {},
     exposure: "codemode",
+    namespace: { name: "ide_files", description: "Read, create and change files." },
     renderShell: "self",
     renderCall(...call) {
       return core.editRenderer()?.renderCall?.(...call) ?? new Container();
