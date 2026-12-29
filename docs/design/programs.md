@@ -67,6 +67,7 @@ We do not put `ffmpeg` into the npm package. Its license is GPL, and ours is MIT
 
 ## Checked
 
+- A clean Debian container with only Node and Pi, on 2026-12-29: Pi was visible and all programs were installed 29 s after the start. The programs worked, and a second start of Pi installed nothing.
 - Linux x64: the packed release on a machine without the programs. Three models solved 9 of 9 tasks with a PDF, a picture and a browser.
 - Windows x64: all programs install and run. `ffmpeg` does not open `https` addresses there, because it does not know the certificates of Windows. The variable `SSL_CERT_FILE` would repair it, but it would also replace the certificates of other programs. The agent can download the file first.
 - macOS and Linux arm64: not checked.
