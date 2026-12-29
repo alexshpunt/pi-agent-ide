@@ -94,7 +94,7 @@
         ".toml"
       ],
       "run": {
-        "command": ["oxfmt", "--write", "{file}"]
+        "command": ["oxfmt", "--write", "--no-error-on-unmatched-pattern", "{file}"]
       },
       "output": "in-place"
     },

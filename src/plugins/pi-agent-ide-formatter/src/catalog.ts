@@ -128,7 +128,7 @@ export const FORMATTER_RECIPES: readonly ToolRecipe[] = [
     ["oxfmt"],
     [".oxfmtrc.json", ".oxfmtrc.jsonc", "oxfmt.config.ts", "oxfmt.config.mts"],
     oxfmtExtensions,
-    ["oxfmt", "--write", "{file}"],
+    ["oxfmt", "--write", "--no-error-on-unmatched-pattern", "{file}"],
     "https://oxc.rs/docs/guide/usage/formatter.html",
     ["oxfmt"],
   ),
