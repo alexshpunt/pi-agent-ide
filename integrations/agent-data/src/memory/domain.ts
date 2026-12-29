@@ -33,6 +33,13 @@ export interface MemoryReadResult {
   readonly version?: string;
 }
 
+/** A record that contains all words of a search, with its lines that contain one of them. */
+export interface MemoryMatch {
+  readonly address: string;
+  readonly summary: string;
+  readonly lines: readonly { readonly number: number; readonly text: string }[];
+}
+
 export interface MemorySaved {
   readonly source: string;
   readonly created?: boolean;
@@ -40,21 +47,6 @@ export interface MemorySaved {
   readonly version?: string;
   readonly commit?: string;
   readonly from?: string;
-}
-
-export interface SearchMatch {
-  readonly source: string;
-  readonly lineNumber: number;
-  readonly startColumn: number;
-  readonly endColumn: number;
-  readonly matchedText: string;
-  readonly lineText: string;
-}
-
-export interface SearchOptions {
-  readonly caseSensitive?: boolean;
-  readonly wholeWord?: boolean;
-  readonly limit?: number;
 }
 
 function summaryOf(text: string, catalog: boolean): string {
@@ -234,21 +226,53 @@ export class MemoryDomain {
 
   /** The complete records with all words of the query. Each line starts with its address. */
   private async texts(target: Extract<Target, { readonly kind: "texts" }>): Promise<string> {
-    const { catalog, source } = target;
+    let texts = "";
+    for (const { address, text } of await this.recordsWith(target))
+      texts += addressLines(address, text);
+    return texts;
+  }
+
+  /** The records of the store or of one catalog that contain all words. */
+  async search(query: string, catalog?: string): Promise<readonly MemoryMatch[]> {
+    const words = wordsOf(query);
+    const source = SCHEME + (catalog ?? "");
+    const records = await this.recordsWith({
+      kind: "texts",
+      query,
+      source,
+      ...(catalog === undefined ? {} : { catalog }),
+    });
+    return records.map(({ ref, address, text }) => ({
+      address,
+      summary: summaryOf(text, ref.name === CATALOG_NAME),
+      lines: text
+        .split(/\r?\n/u)
+        .map((line, index) => ({ number: index + 1, text: line }))
+        .filter(({ text: line }) => words.some((word) => containsWords(line, [word]))),
+    }));
+  }
+
+  private async recordsWith({
+    catalog,
+    query,
+    source,
+  }: Extract<Target, { readonly kind: "texts" }>): Promise<
+    { readonly ref: MemoryRef; readonly address: string; readonly text: string }[]
+  > {
     if (catalog !== undefined && !(await this.catalogNames()).includes(catalog))
       throw new MemoryError(
         "MEMORY_NOT_FOUND",
         source,
         `There is no catalog ${catalog}. Read memory:// for the catalogs.`,
       );
-    const words = wordsOf(target.query);
-    let texts = "";
-    for (const ref of await this.refsOf(target)) {
+    const words = wordsOf(query);
+    const records = [];
+    for (const ref of await this.refsOf(catalog)) {
       const address = addressOf(pathOf(ref));
       const text = (await this.current(ref))?.text ?? "";
-      if (containsWords(`${address}\n${text}`, words)) texts += addressLines(address, text);
+      if (containsWords(`${address}\n${text}`, words)) records.push({ ref, address, text });
     }
-    return texts;
+    return records;
   }
 
   private async indexText(): Promise<string> {
@@ -303,6 +327,13 @@ export class MemoryDomain {
 
   /** Check a record's text against the record rules; throws MemoryError naming the problem. */
   private validate(target: RecordTarget, text: string): void {
+    if (text.trim() === "") {
+      throw new MemoryError(
+        "MEMORY_EMPTY_RECORD",
+        target.source,
+        `${target.source}: a record cannot be empty. The command memory-axi rm ${target.source} deletes it.`,
+      );
+    }
     try {
       validateRecord(text, target.isCatalog);
     } catch (error) {
@@ -368,13 +399,6 @@ export class MemoryDomain {
     }
     if (current.text === text) {
       return { source: target.source, unchanged: true, version: baseVersion };
-    }
-    if (text.trim() === "") {
-      throw new MemoryError(
-        "MEMORY_EMPTY_RECORD",
-        target.source,
-        `To remove ${target.source}, delete it with path alone.`,
-      );
     }
     this.validate(target, text);
     const saved = await guarded(target.source, "write", () =>
@@ -449,71 +473,14 @@ export class MemoryDomain {
     };
   }
 
-  /** The refs of the records under a scope target. */
-  private async refsOf(target: Target): Promise<MemoryRef[]> {
-    if (target.kind === "record") return [target.ref];
-    if (target.kind !== "store" && target.catalog !== undefined) {
-      return [
-        { catalog: target.catalog, name: CATALOG_NAME },
-        ...(await this.provider.listRecords(target.catalog)),
-      ];
-    }
+  /** The refs of the records of one catalog or of the whole store. */
+  private async refsOf(catalog?: string): Promise<MemoryRef[]> {
+    if (catalog !== undefined)
+      return [{ catalog, name: CATALOG_NAME }, ...(await this.provider.listRecords(catalog))];
     const refs: MemoryRef[] = [...(await this.provider.listRecords())];
-    for (const catalog of await this.catalogNames()) {
-      refs.push({ catalog, name: CATALOG_NAME }, ...(await this.provider.listRecords(catalog)));
+    for (const name of await this.catalogNames()) {
+      refs.push({ catalog: name, name: CATALOG_NAME }, ...(await this.provider.listRecords(name)));
     }
     return refs;
-  }
-
-  /** Find literal or `regex:` matches line by line in the records under a scope address. */
-  async search(
-    scope: string,
-    query: string,
-    options: SearchOptions = {},
-  ): Promise<{
-    readonly source: string;
-    readonly matches: SearchMatch[];
-    readonly complete: boolean;
-  }> {
-    const { caseSensitive = false, wholeWord = false, limit = 50 } = options;
-    const target = await this.target(scope);
-    const refs = await this.refsOf(target);
-    let pattern: RegExp;
-    try {
-      const body = query.startsWith("regex:")
-        ? query.slice(6)
-        : query.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-      pattern = new RegExp(wholeWord ? `\\b(?:${body})\\b` : body, caseSensitive ? "gu" : "giu");
-    } catch {
-      throw new MemoryError(
-        "MEMORY_SEARCH_INVALID",
-        target.source,
-        "The regular expression is invalid.",
-      );
-    }
-    const matches: SearchMatch[] = [];
-    let complete = true;
-    scan: for (const ref of refs) {
-      const record = await this.current(ref).catch(() => undefined);
-      if (!record) continue;
-      for (const [index, lineText] of record.text.split(/\r?\n/u).entries()) {
-        for (const match of lineText.matchAll(pattern)) {
-          if (!match[0]) continue;
-          if (matches.length >= limit) {
-            complete = false;
-            break scan;
-          }
-          matches.push({
-            source: addressOf(pathOf(ref)),
-            lineNumber: index + 1,
-            startColumn: match.index,
-            endColumn: match.index + match[0].length,
-            matchedText: match[0],
-            lineText,
-          });
-        }
-      }
-    }
-    return { source: target.source, matches, complete };
   }
 }

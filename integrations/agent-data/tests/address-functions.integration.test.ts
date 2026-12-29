@@ -1,17 +1,8 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {
-  assistantMessage,
-  getToolExecution,
-  getToolResultText,
-  PiIntegrationTest,
-  testArtifactsDir,
-  text,
-  toolCall,
-} from "pi-coding-agent-test/base";
 import { expect, test } from "vitest";
-import { currentIde } from "./fixtures/current-ide.ts";
+import { runScript } from "./run-script.ts";
 
 // Contract: a script uses task:// and memory:// with the same read, edit and write as files, and a
 // call that fails throws an error that names the next step.
@@ -52,7 +43,6 @@ return JSON.stringify(values);
 `;
 
 test("a script reads, edits and writes tasks and memory records like files", async () => {
-  const ide = await currentIde();
   const folder = path.join(root, ".tmp");
   await mkdir(folder, { recursive: true });
   const cwd = await mkdtemp(path.join(folder, "address-functions-"));
@@ -74,26 +64,14 @@ test("a script reads, edits and writes tasks and memory records like files", asy
         },
       }),
     );
-    const result = await new PiIntegrationTest({
+    const { output, failed } = await runScript({
       testName: "address-functions",
-      artifactsDir: testArtifactsDir(import.meta.filename),
+      testFile: import.meta.filename,
       cwd,
-      isolateUserResources: true,
+      script,
       environment: { PI_AGENT_DATA_CONFIG: config },
-      extensions: [ide.extension, path.join(root, "src/index.ts"), "builtin:codemode"],
-      timeoutMs: 90_000,
-      conversation: [
-        assistantMessage(
-          [toolCall({ id: "flow", name: "codemode", arguments: { code: script } })],
-          { stopReason: "toolUse" },
-        ),
-        assistantMessage([text("Done.")]),
-      ],
-    }).run("Work with tasks and memory.");
-    await ide.record(result.artifacts.directory);
-
-    const output = getToolResultText(result, "flow");
-    expect(getToolExecution(result, "flow").isError, output).toBe(false);
+    });
+    expect(failed, output).toBe(false);
     const values = JSON.parse(/^\{.*\}$/mu.exec(output)?.[0] ?? "null") as Record<string, unknown>;
     expect(values).toMatchObject({
       task: "task://TEST-1",
@@ -112,7 +90,7 @@ test("a script reads, edits and writes tasks and memory records like files", asy
     expect(values.readOnly).toMatch(/^TASK_MEMORY_READ_ONLY: task:\/\/TEST-1\./u);
     expect(values.badTask).toMatch(/^TASK_INVALID_FIELD: task:\/\/new\..*"title"/u);
     expect(values.badRecord).toMatch(/^MEMORY_FRONT_MATTER_MISSING: .*source_session:/su);
-    expect(values.missing).toMatch(/^MEMORY_NOT_FOUND: memory:\/\/toys\/none\./u);
+    expect(values.missing).toMatch(/^memory:\/\/toys\/none /u);
     expect(await readFile(path.join(toys, "kite.md"), "utf8")).toContain("garage");
   } finally {
     await rm(cwd, { recursive: true, force: true });

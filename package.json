@@ -1,7 +1,7 @@
 {
   "name": "pi-agent-ide",
   "version": "1.2.1",
-  "description": "Agent-native IDE extension for Pi Coding Agent with guarded editing, search, LSP, terminals, debugging, and observability",
+  "description": "Agent-native IDE extension for Pi Coding Agent with guarded editing, search, LSP, terminals, and observability",
   "keywords": [
     "agent-ide",
     "agent-tools",
@@ -21,8 +21,6 @@
     "coding-assistant",
     "coding-tools",
     "cross-platform",
-    "debug-adapter-protocol",
-    "debugger",
     "developer-tools",
     "diagnostics",
     "diff",
@@ -41,7 +39,6 @@
     "lsp",
     "nodejs",
     "observability",
-    "pdf",
     "pi",
     "pi-agent",
     "pi-coding-agent",
@@ -100,8 +97,6 @@
     "#pi-agent-text-anchor-exact/*": "./src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-exact/*",
     "#pi-agent-text-editor-renderer/*": "./src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/*",
     "#pi-agent-text-editor/*": "./src/extensions/pi-agent-text-editor/src/*",
-    "#test-fixtures/pdf": "./packages/pi-agent-pdf/test/pdf-fixture.ts",
-    "#capabilities/*": "./benchmarks/tool-capabilities/*",
     "#scripts/*": "./scripts/*"
   },
   "exports": {
@@ -121,14 +116,6 @@
       "types": "./src/api/linear-project.ts",
       "default": "./src/api/linear-project.ts"
     },
-    "./api/standalone": {
-      "types": "./src/api/standalone.ts",
-      "default": "./src/api/standalone.ts"
-    },
-    "./api/capabilities": {
-      "types": "./src/api/capabilities.ts",
-      "default": "./src/api/capabilities.ts"
-    },
     "./api/settings": {
       "types": "./src/api/settings.ts",
       "default": "./src/api/settings.ts"
@@ -140,10 +127,6 @@
     "./api/approval": {
       "types": "./src/api/approval.ts",
       "default": "./src/api/approval.ts"
-    },
-    "./api/code-view": {
-      "types": "./src/api/code-view.ts",
-      "default": "./src/api/code-view.ts"
     },
     "./api/connect-plugin": {
       "types": "./src/api/connect-plugin.ts",
@@ -205,10 +188,6 @@
       "types": "./src/api/resource.ts",
       "default": "./src/api/resource.ts"
     },
-    "./api/search": {
-      "types": "./src/api/search.ts",
-      "default": "./src/api/search.ts"
-    },
     "./api/text": {
       "types": "./src/api/text.ts",
       "default": "./src/api/text.ts"
@@ -220,12 +199,10 @@
   },
   "scripts": {
     "prepare": "husky install",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:paths && pnpm check:boundaries && pnpm check:imports && pnpm check:test-runners && pnpm check:catalog && pnpm check:capabilities && pnpm check:byte-exact-edit && pnpm check:package",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:paths && pnpm check:boundaries && pnpm check:imports && pnpm check:test-runners && pnpm check:catalog && pnpm check:package",
     "check:boundaries": "oxnode scripts/check-package-boundaries.ts",
     "check:imports": "oxnode scripts/check-import-extensions.ts",
     "check:catalog": "oxnode scripts/generate-tool-catalog.ts --check",
-    "check:capabilities": "node benchmarks/tool-capabilities/cli.ts --check",
-    "check:byte-exact-edit": "node benchmarks/byte-exact-edit/cli.ts --check",
     "check:package": "oxnode scripts/build-public-package.ts",
     "check:paths": "oxnode scripts/check-no-machine-paths.ts && node --experimental-strip-types scripts/check-no-task-evidence.ts",
     "check:test-runners": "oxnode scripts/check-test-runners.ts",
@@ -239,7 +216,7 @@
     "test": "pnpm test:unit",
     "security:scan": "oxnode scripts/security-scan.ts",
     "snapshot:system-prompt": "oxnode scripts/snapshot-system-prompt.ts --output .tmp/prompt-snapshots/system-prompt.txt",
-    "validate:tools:models": "node benchmarks/tool-capabilities/cli.ts",
+    "validate:tools:models": "node benchmarks/tool-capabilities/run.ts",
     "test:unit": "pnpm test:benchmarks && vitest run",
     "test:benchmarks": "node --test \"benchmarks/**/*.test.ts\"",
     "test:unit:report": "vitest run --reporter=default --reporter=junit --outputFile.junit=.agents/tmp/test-results/unit.xml",
@@ -252,8 +229,7 @@
     "typecheck": "oxlint -A all --type-aware --type-check src packages scripts benchmarks tests && pnpm --filter \"./integrations/*\" -r --if-present run typecheck",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "bench:tool-load": "node benchmarks/tool-load/cli.ts",
-    "bench:byte-exact-edit": "node benchmarks/byte-exact-edit/cli.ts"
+    "bench:tool-load": "node benchmarks/tool-load/cli.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.0.9",
@@ -263,20 +239,15 @@
     "acorn": "^8.19.0",
     "cross-spawn": "^7.0.6",
     "diff": "^9.0.0",
-    "fast-fuzzy": "1.12.0",
     "node-pty": "1.2.0-beta.18",
     "pi-agent-doctor": "workspace:^",
     "pi-agent-documentation": "workspace:^",
-    "pi-agent-filesystem-jq": "workspace:^",
     "pi-agent-image": "workspace:^",
     "pi-agent-invariant": "workspace:^",
-    "pi-agent-pdf": "workspace:^",
     "pi-agent-read": "workspace:^",
     "pi-agent-resource": "workspace:^",
-    "pi-agent-search": "workspace:^",
     "pi-agent-text": "workspace:^",
     "pi-agent-text-editor": "workspace:^",
-    "pi-agent-tool-call-interception": "workspace:^",
     "pi-agent-tool-ui": "workspace:^",
     "pi-problem-report": "workspace:^",
     "playwright-core": "^1.62.1",
@@ -298,10 +269,6 @@
     "oxlint": "^1.87.0",
     "oxlint-tsgolint": "^7.0.2003",
     "oxnode": "^0.0.34",
-    "pi-agent-ide-changes": "workspace:^",
-    "pi-agent-search-text": "workspace:^",
-    "pi-agent-text-anchor-exact": "workspace:^",
-    "pi-agent-text-anchor-line-hash": "workspace:^",
     "pi-coding-agent-test": "0.1.8",
     "typebox": "^1.3.27",
     "typescript": "^6.0.3",

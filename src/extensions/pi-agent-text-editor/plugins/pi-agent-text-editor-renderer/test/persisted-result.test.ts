@@ -2,10 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { initTheme, type Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import { MutationPanel } from "#src/mutation-panel.ts";
-import { FileMutationResult } from "pi-agent-text-editor/api/mutation-result";
-import { createTextDocument } from "pi-agent-text";
+import type { SavedChange } from "pi-agent-text-editor/api/mutation-result";
 import { compactMutationDetails } from "#src/persisted-result.ts";
-import { resolveMutationResultResources } from "#src/mutation-result.ts";
+import { mutationResources } from "#src/mutation-result.ts";
 
 // The diff gives up after a wall-clock budget, so a loaded machine can build the live and the
 // restored model with different outcomes. These tests compare the two, not the budget: freeze
@@ -18,81 +17,58 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function result(lines: number) {
+function change(lines: number): SavedChange {
   const before = Array.from(
     { length: lines },
     (_, index) => `unchanged document line ${index}`,
   ).join("\n");
-  const after = before.replace("line 5\n", "line five\n");
   return {
-    results: [
-      new FileMutationResult({
-        ok: true,
-        path: "large.txt",
-        files: [{ path: "large.txt", action: "edited" }],
-        beforeContentMap: { "large.txt": before },
-        afterContent: after,
-        afterDocument: createTextDocument("large.txt", after),
-      }),
-    ],
+    path: "large.txt",
+    created: false,
+    before,
+    after: before.replace("line 5\n", "line five\n"),
+    changes: [],
+    formatting: { status: "not-reported" },
+    diffStatuses: [],
   };
 }
+
+const result = (lines: number) => ({ results: [change(lines)] });
 
 test("stores the same diff model without whole-file snapshots or size-dependent untouched text", () => {
   const rich = result(10000);
   const compact = compactMutationDetails(rich);
   const serialized = JSON.stringify(compact);
   const restored = JSON.parse(serialized) as ReturnType<typeof compactMutationDetails>;
-  expect(resolveMutationResultResources(restored, undefined).map(({ model }) => model)).toEqual(
-    resolveMutationResultResources(rich, undefined).map(({ model }) => model),
+  expect(mutationResources(restored).map(({ model }) => model)).toEqual(
+    mutationResources(rich).map(({ model }) => model),
   );
-  expect(serialized).not.toMatch(/beforeContentMap|afterContent|afterDocument|snapshot|rawChanges/);
+  expect(serialized).not.toMatch(/"(?:before|after|changes)":/);
   expect(serialized).not.toContain("unchanged document line 9999");
   expect(serialized.length).toBeLessThan(2000);
   expect(serialized.length).toBe(JSON.stringify(compactMutationDetails(result(100))).length);
 });
 
 test("bounds the final display across resources and marks a shortened window", () => {
-  const rich = result(100);
-  const data = rich.results[0]?.data;
-  if (data === undefined) throw new Error("Missing fixture result");
   const crowded = {
-    results: Array.from({ length: 500 }, (_, index) => {
-      const path = `file-${index}.txt`;
-      const before = data.beforeContentMap?.["large.txt"] ?? "";
-      return new FileMutationResult({
-        ...data,
-        path,
-        files: [{ path, action: "edited" }],
-        beforeContentMap: { [path]: before },
-      });
-    }),
+    results: Array.from({ length: 500 }, (_, index) => ({
+      ...change(100),
+      path: `file-${index}.txt`,
+    })),
   };
   const compact = compactMutationDetails(crowded);
   expect(Buffer.byteLength(JSON.stringify(compact))).toBeLessThan(33 * 1024);
   expect(compact.mutationDetailsTruncated).toBe(true);
-  expect(compact.mutationRender?.[0]?.model.rows.some((row) => row.changed)).toBe(true);
-  expect(compact.mutationRender?.some(({ path }) => path === "file-499.txt")).toBe(false);
+  expect(compact.mutationRender[0]?.model.rows.some((row) => row.changed)).toBe(true);
+  expect(compact.mutationRender.some(({ path }) => path === "file-499.txt")).toBe(false);
 });
 
-test("preserves the formatter outcome in a saved diff resource", () => {
-  const formatting = { status: "unchanged", formatter: "fixture" } as const;
-  const status = { text: "Fixture status", tone: "success", formatter: "fixture" } as const;
-  const rich = {
-    results: [
-      new FileMutationResult({
-        ...result(100).results[0]?.data,
-        formatting,
-        diffStatuses: [status],
-      }),
-    ],
-  };
-  const restored = JSON.parse(JSON.stringify(compactMutationDetails(rich))) as ReturnType<
-    typeof compactMutationDetails
-  >;
-  expect(restored.mutationRender?.[0]?.diffStatuses).toEqual([
-    { ...status, formattingStatus: formatting.status },
-  ]);
+test("keeps the statuses of a saved diff", () => {
+  const diffStatuses = [{ text: "Fixture status", tone: "success" }] as const;
+  const restored = JSON.parse(
+    JSON.stringify(compactMutationDetails({ results: [{ ...change(100), diffStatuses }] })),
+  ) as ReturnType<typeof compactMutationDetails>;
+  expect(restored.mutationRender[0]?.diffStatuses).toEqual(diffStatuses);
 });
 
 test("keeps restored panels identical through width and expansion changes", () => {
@@ -111,8 +87,8 @@ test("keeps restored panels identical through width and expansion changes", () =
   >;
   const before = new MutationPanel(theme);
   const after = new MutationPanel(theme);
-  before.setResultResources(resolveMutationResultResources(rich, undefined));
-  after.setResultResources(resolveMutationResultResources(restored, undefined));
+  before.setResultResources(mutationResources(rich));
+  after.setResultResources(mutationResources(restored));
   for (const expanded of [false, true, false]) {
     before.setExpanded(expanded);
     after.setExpanded(expanded);

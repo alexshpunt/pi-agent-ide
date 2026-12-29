@@ -1,8 +1,6 @@
 import { access, readFile } from "node:fs/promises";
 import { afterEach, describe, expect, test } from "vitest";
-import { loadImage } from "@napi-rs/canvas";
 
-import { renderTerminalScreen } from "#src/plugins/pi-agent-ide-terminal/src/screen-image.ts";
 import {
   compactFinishedScreens,
   encodeTerminalKeys,
@@ -302,29 +300,6 @@ describe.runIf(process.platform !== "win32")("terminal session manager", () => {
     await manager.wait(session.source);
 
     expect(manager.snapshot(session).output).toContain("received:hello");
-  });
-
-  test("renders the virtual terminal screen as a PNG", async () => {
-    const manager = createManager();
-    const session = manager.start({
-      command: "printf '\\033[2J\\033[Hscreen-ok'",
-      background: false,
-      cwd: process.cwd(),
-      shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
-    });
-    await manager.wait(session.source);
-
-    const image = Buffer.from(await renderTerminalScreen(manager, session.source), "base64");
-    expect(image.subarray(0, 8)).toEqual(
-      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    );
-    expect(await manager.screenLines(session.source)).toContain("screen-ok");
-    const full = await loadImage(image);
-    const scaled = await loadImage(
-      Buffer.from(await renderTerminalScreen(manager, session.source, undefined, 0.5), "base64"),
-    );
-    expect(scaled.width).toBe(Math.round(full.width * 0.5));
-    expect(scaled.height).toBe(Math.round(full.height * 0.5));
   });
 
   test("deletes one process without affecting another", async () => {

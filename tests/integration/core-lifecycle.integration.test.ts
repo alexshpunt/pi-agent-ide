@@ -69,7 +69,6 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
             "ide.lint",
             "ide.changes",
             "ide.diagnostics",
-            "ide.debugger",
           ],
         }),
       );

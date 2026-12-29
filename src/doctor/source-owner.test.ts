@@ -3,11 +3,7 @@ import { expect, test } from "vitest";
 import { DoctorCore } from "./core.ts";
 import { runDoctor } from "./run.ts";
 import { formatterDoctorPlugin } from "#src/plugins/pi-agent-ide-formatter/src/doctor-plugin.ts";
-import { debuggerDoctorPlugin } from "#src/plugins/pi-agent-ide-debugger/src/doctor-plugin.ts";
-import { astDoctorPlugin } from "#src/plugins/pi-agent-ide-ast/src/doctor-plugin.ts";
-import { changesDoctorPlugin } from "#src/plugins/pi-agent-ide-changes/src/doctor-plugin.ts";
 import { webDoctorPlugin } from "#src/extensions/pi-agent-read/extensions/pi-agent-web/src/doctor-plugin.ts";
-import { textSearchDoctorPlugin } from "#src/extensions/pi-agent-search/plugins/pi-agent-search-text/src/doctor-plugin.ts";
 import type { DoctorWorkspace } from "#src/api/doctor.ts";
 import { vi } from "vitest";
 
@@ -97,120 +93,6 @@ test("Doctor selects and probes the formatter through the same project owner", a
   );
 });
 
-test("Doctor probes Python and JavaScript adapters through the project owner", async () => {
-  const workspace = workspaceFixture();
-  vi.spyOn(workspace, "files").mockResolvedValue([`${project}/note.py`, `${project}/note.ts`]);
-  vi.spyOn(workspace, "toNativeUri").mockImplementation((source) =>
-    source.replace("ssh://fixture", "file://"),
-  );
-  vi.spyOn(workspace, "fromNativeUri").mockImplementation(
-    (uri) => `ssh://fixture${decodeURIComponent(new URL(uri).pathname)}`,
-  );
-  vi.spyOn(workspace, "executableAvailability").mockImplementation(async (configs) =>
-    configs.map(() => true),
-  );
-  const exists = vi.spyOn(workspace, "exists").mockResolvedValue(true);
-  const run = vi.spyOn(workspace, "run").mockResolvedValue({
-    ok: true,
-    exitCode: 0,
-    stdout: "Owned debugger version 42\n",
-    stderr: "",
-  });
-  const core = new DoctorCore();
-  await core.registerPlugin({
-    protocol: "pi-agent-ide-doctor",
-    apiVersion: 1,
-    id: "languages",
-    setup(api) {
-      api.addLanguage({ id: "python", name: "Python", extensions: [".py"] });
-      api.addLanguage({ id: "typescript", name: "TypeScript", extensions: [".ts"] });
-    },
-  });
-  await core.registerPlugin(debuggerDoctorPlugin);
-  const result = await runDoctor(core.snapshot(), project, {}, undefined, workspace);
-  expect(result.sections.find((section) => section.pluginId === "debugger")?.findings).toEqual([
-    { status: "pass", message: "debugpy: available", detail: "Owned debugger version 42" },
-    {
-      status: "pass",
-      message: "vscode-js-debug: available",
-      detail: "Owned debugger version 42",
-    },
-  ]);
-  expect(run).toHaveBeenCalledWith(
-    { command: ["python3", "-c", "import debugpy; print(debugpy.__version__)"], timeoutMs: 5_000 },
-    project,
-    undefined,
-  );
-  expect(run.mock.calls.some(([recipe]) => recipe.command[0] === "node")).toBe(true);
-  expect(exists).toHaveBeenCalledWith(
-    "ssh://fixture/opt/pi-debug-adapters/js-debug/src/dapDebugServer.js",
-    undefined,
-  );
-});
-
-test("Doctor parses the owned snapshot and checks structural search on its owner", async () => {
-  const workspace = workspaceFixture();
-  const readText = vi.spyOn(workspace, "readText").mockResolvedValue('const label = "café";\n');
-  vi.spyOn(workspace, "executableAvailability").mockImplementation(async (configs) =>
-    configs.map(() => true),
-  );
-  const run = vi
-    .spyOn(workspace, "run")
-    .mockResolvedValue({ ok: true, exitCode: 0, stdout: "owned ast-grep 42\n", stderr: "" });
-  const core = new DoctorCore();
-  await core.registerPlugin({
-    protocol: "pi-agent-ide-doctor",
-    apiVersion: 1,
-    id: "languages",
-    setup: (api) => api.addLanguage({ id: "typescript", name: "TypeScript", extensions: [".ts"] }),
-  });
-  await core.registerPlugin(astDoctorPlugin);
-  const result = await runDoctor(core.snapshot(), project, {}, undefined, workspace);
-  expect(result.sections.find((section) => section.title === "AST")?.findings).toEqual([
-    { status: "pass", message: "typescript parser loaded", detail: `${project}/note.ts` },
-  ]);
-  expect(
-    result.sections.find((section) => section.title === "Structural search")?.findings,
-  ).toEqual([{ status: "pass", message: "ast-grep is available", detail: "owned ast-grep 42" }]);
-  expect(readText).toHaveBeenCalledWith(`${project}/note.ts`, undefined);
-  expect(run).toHaveBeenCalledWith(
-    { command: ["ast-grep", "--version"], timeoutMs: 5_000 },
-    project,
-    undefined,
-  );
-});
-
-test("Doctor checks Git and text search on their project owner rather than the controller", async () => {
-  const workspace = workspaceFixture();
-  const exists = vi.spyOn(workspace, "exists").mockResolvedValue(true);
-  vi.spyOn(workspace, "executableAvailability").mockImplementation(async (configs) =>
-    configs.map(() => true),
-  );
-  const run = vi
-    .spyOn(workspace, "run")
-    .mockResolvedValue({ ok: true, exitCode: 0, stdout: "Owned native version 42\n", stderr: "" });
-  const core = new DoctorCore();
-  await core.registerPlugin(changesDoctorPlugin);
-  await core.registerPlugin(textSearchDoctorPlugin);
-  const result = await runDoctor(core.snapshot(), project, {}, undefined, workspace);
-  expect(exists).toHaveBeenCalledWith(`${project}/.git`, undefined);
-  for (const id of ["changes", "search-text"]) {
-    expect(result.sections.find((section) => section.pluginId === id)?.findings).toMatchObject([
-      { status: "pass", detail: "Owned native version 42" },
-    ]);
-  }
-  expect(run).toHaveBeenCalledWith(
-    { command: ["git", "--version"], timeoutMs: 5_000 },
-    project,
-    undefined,
-  );
-  expect(run).toHaveBeenCalledWith(
-    { command: ["rg", "--version"], timeoutMs: 5_000 },
-    project,
-    undefined,
-  );
-});
-
 test("Doctor browser readiness comes from its owner and never a controller installation", async () => {
   const probeBrowser = vi.fn(async () => ({
     ok: true,
@@ -241,60 +123,6 @@ test("Doctor browser readiness comes from its owner and never a controller insta
     broken.sections.find((section) => section.pluginId === "web-browser")?.findings,
   ).toMatchObject([{ status: "warn", detail: failure.detail }]);
   expect(broken.actions).toMatchObject([{ id: "browser-unavailable", pluginId: "web-browser" }]);
-});
-
-test.each([
-  ["/native/adapter#café.js", "ssh://fixture/native/adapter#café.js"],
-  ["adapter#café.js", `${project}/adapter#café.js`],
-])("Doctor uses its native managed adapter path %s", async (adapter, source) => {
-  const workspace = {
-    ...workspaceFixture(),
-    toolPaths: { PI_PYTHON_PATH: "owned-python", PI_JS_DEBUG_PATH: adapter },
-  };
-  vi.spyOn(workspace, "files").mockResolvedValue([`${project}/note.py`, `${project}/note.ts`]);
-  vi.spyOn(workspace, "toNativeUri").mockImplementation((source) =>
-    source.replace("ssh://fixture", "file://"),
-  );
-  vi.spyOn(workspace, "fromNativeUri").mockImplementation(
-    (uri) => `ssh://fixture${decodeURIComponent(new URL(uri).pathname)}`,
-  );
-  vi.spyOn(workspace, "executableAvailability").mockImplementation(async (configs) =>
-    configs.map(() => true),
-  );
-  const exists = vi.spyOn(workspace, "exists").mockResolvedValue(true);
-  const run = vi
-    .spyOn(workspace, "run")
-    .mockResolvedValue({ ok: true, exitCode: 0, stdout: "native version", stderr: "" });
-  const core = new DoctorCore();
-  await core.registerPlugin({
-    protocol: "pi-agent-ide-doctor",
-    apiVersion: 1,
-    id: "languages",
-    setup(api) {
-      api.addLanguage({ id: "python", name: "Python", extensions: [".py"] });
-      api.addLanguage({ id: "typescript", name: "TypeScript", extensions: [".ts"] });
-    },
-  });
-  await core.registerPlugin(debuggerDoctorPlugin);
-  await runDoctor(
-    core.snapshot(),
-    project,
-    { PI_PYTHON_PATH: "/controller/python" },
-    undefined,
-    workspace,
-  );
-  expect(run).toHaveBeenCalledWith(
-    {
-      command: ["owned-python", "-c", "import debugpy; print(debugpy.__version__)"],
-      timeoutMs: 5_000,
-    },
-    project,
-    undefined,
-  );
-  expect(exists).toHaveBeenCalledWith(source, undefined);
-  expect(run.mock.calls.some(([recipe]) => recipe.command.includes("/controller/python"))).toBe(
-    false,
-  );
 });
 
 test("Doctor does not use controller environment overrides for a remote project", async () => {

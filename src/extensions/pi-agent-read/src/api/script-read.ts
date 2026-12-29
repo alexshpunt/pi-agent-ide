@@ -1,5 +1,6 @@
 /** What the script function `read` asks for: a whole value, or its elements through functions. */
-export interface ReadFunctions {
+export interface ReadRequest {
+  readonly path: string;
   /** Source text of the function. It runs next to the data, without the variables of the script. */
   readonly filter?: string;
   readonly map?: string;
@@ -24,11 +25,6 @@ export type ReadReply =
   | { readonly unfiltered: readonly string[] }
   | { readonly failed: string };
 
-export interface ReadRequestOfScript {
-  readonly path: string;
-  readonly value: ReadFunctions;
-}
-
 export interface ReadOptions {
   readonly filter?: (element: string, index: number) => unknown;
   readonly map?: (element: string, index: number) => unknown;
@@ -39,7 +35,7 @@ export interface ReadOptions {
  * stay self-contained: it may not use anything declared outside its own body.
  */
 export function createSandboxRead(
-  call: (request: ReadRequestOfScript) => Promise<ReadReply | null>,
+  call: (request: ReadRequest) => Promise<ReadReply>,
   show: (image: ReadImage) => void,
   mediaTools: () => readonly string[],
   decode: (base64: string) => Uint8Array,
@@ -94,21 +90,24 @@ export function createSandboxRead(
     return options;
   };
 
-  return async (source: string, options?: ReadOptions | number | string): Promise<unknown> => {
+  return async (
+    input: string | { readonly path: string },
+    second?: ReadOptions | number | string,
+  ): Promise<unknown> => {
     // The frame of this function comes first. The script needs the line that called it.
     const frames = (new Error("").stack ?? "").split("\n").filter((line) => /^\s*at /u.test(line));
+    // Pi's own tool takes one object. Models call it that way as `tools.read({ path })`.
+    const { path: source, ...rest } = typeof input === "object" ? { ...input } : { path: input };
     if (typeof source !== "string")
       throw new TypeError("Call read(source) with a path or an address.");
-    const functions = optionsOf(options);
+    const functions = optionsOf(second ?? rest);
     const { filter, map } = functions;
     const reply = await call({
       path: source,
-      value: {
-        ...(filter !== undefined && { filter: filter.toString() }),
-        ...(map !== undefined && { map: map.toString() }),
-      },
+      ...(filter !== undefined && { filter: filter.toString() }),
+      ...(map !== undefined && { map: map.toString() }),
     });
-    if (reply !== null && !("failed" in reply)) {
+    if (!("failed" in reply)) {
       if ("text" in reply) return reply.text;
       if ("names" in reply) return reply.names;
       if ("image" in reply) return imageOf(reply.image, reply.note);
@@ -116,7 +115,7 @@ export function createSandboxRead(
       if ("elements" in reply) return reply.elements;
       return through(reply.unfiltered, functions);
     }
-    const error = new Error(reply === null ? `read ${source} failed.` : reply.failed);
+    const error = new Error(reply.failed);
     // As in every QuickJS stack, the message is not a part of it.
     error.stack = frames.slice(1).join("\n");
     throw error;

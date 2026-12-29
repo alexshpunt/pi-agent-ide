@@ -19,15 +19,11 @@ import {
 import { connectAgentDocumentation } from "#src/api/documentation.ts";
 import { createIdeSettingsDocumentation } from "#src/composite/settings-documentation.ts";
 import { createIdeToolAvailability } from "#src/composite/tool-availability.ts";
-import {
-  buildIdeDiscoveryGuidance,
-  explainCodemodeDiscoveryError,
-} from "#src/composite/tool-discovery-guidance.ts";
+import { explainCodemodeDiscoveryError } from "#src/composite/tool-discovery-guidance.ts";
 import { registerReadFunction } from "#src/composite/read-function.ts";
 import { createIdeScriptCatalog } from "#src/composite/codemode-only.ts";
-import { createIdeCapabilities } from "#src/composite/capabilities.ts";
 import { createNestedIdeRendering } from "#src/composite/nested-tool-rendering.ts";
-import { createIdeTextResults } from "#src/composite/text-results.ts";
+import { withToolDeadlines } from "#src/composite/tool-deadlines.ts";
 import { registerDetachedResults } from "#src/composite/detached-results.ts";
 import { preserveResponsesToolOmission } from "#src/composite/responses-tools.ts";
 import { explainDirectOnlyDiscovery } from "#src/composite/direct-only-discovery.ts";
@@ -40,8 +36,7 @@ import { createIdeProblemReports } from "#src/composite/problem-reports.ts";
 import { saveModuleChoices } from "#src/composite/module-settings-store.ts";
 import { registerBuiltinModules } from "#src/composite/module-registration.ts";
 import { staleReloadNotice } from "#src/composite/stale-package.ts";
-import { VERSION } from "@earendil-works/pi-coding-agent";
-import { getCurrentTools } from "@earendil-works/pi-ai";
+import { createCodemodeExtension, VERSION } from "@earendil-works/pi-coding-agent";
 import { assertSupportedHost, hostOwnsToolLoadout } from "#src/composite/host-version.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -71,7 +66,7 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   const pi = problems.guard(host, { id: "core" });
   pi.on("session_start", staleReloadNotice());
   const livePreferences: Record<string, string> = { ...config.preferences };
-  for (const id of ["ui.codemode", "ui.read", "ui.search", "ui.diffs", "ui.terminal"]) {
+  for (const id of ["ui.codemode", "ui.diffs", "ui.terminal"]) {
     listenPresentationPreference(pi, id, (value) => {
       if (value === undefined) delete livePreferences[id];
       else livePreferences[id] = value;
@@ -95,9 +90,10 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
     pi,
     () => livePreferences["ui.codemode"] !== "on",
   );
-  const textResults = createIdeTextResults(nestedRendering.api);
-  const availability = createIdeToolAvailability(textResults.api);
-  const capabilities = createIdeCapabilities(availability.api);
+  const availability = createIdeToolAvailability(
+    withToolDeadlines(nestedRendering.api),
+    () => void createCodemodeExtension()(pi),
+  );
   // Pi can still run an in-flight request's payload hook after it disposed the session that
   // issued it. Its context is stale then, and the request is being cancelled anyway.
   let shutDown = false;
@@ -121,22 +117,10 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
       ? explainDirectOnlyDiscovery(payload)
       : payload;
   });
-  pi.on("session_start", (event, context) => {
+  pi.on("session_start", () => {
     shutDown = false;
     // Pi 1.3 restores transcript tools and applies defaultTools and CLI +/- selections itself.
-    if (hostOwnsToolLoadout(VERSION)) {
-      availability.reconcile(true, [], true);
-      return;
-    }
-    const restored =
-      event.reason === "reload"
-        ? []
-        : getCurrentTools(
-            context.sessionManager
-              .getBranch()
-              .flatMap((entry) => (entry.type === "message" ? [entry.message] : [])),
-          ).map((tool) => tool.name);
-    availability.reconcile(true, restored);
+    availability.reconcile(true, hostOwnsToolLoadout(VERSION));
   });
   registerReadFunction(pi);
   const describeIdeTools = createIdeScriptCatalog(pi);
@@ -163,10 +147,6 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
       }
     }
     options.sections.ide_tools = describeIdeTools();
-    options.sections.ide_discovery = buildIdeDiscoveryGuidance(
-      pi.getAllTools(),
-      pi.getActiveTools(),
-    );
   });
   const flags = createFeatureFlags(pi, {
     "pi-agent-ide-no-animations": config.noAnimations ?? false,
@@ -212,13 +192,10 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   // One module that fails to register must not take the others down with it.
   await registerBuiltinModules(
     enabled,
-    capabilities.api,
+    availability.api,
     { preferences: livePreferences, animationsEnabled: () => !staticEditPreviews() },
     problems,
   );
-  capabilities.finalize(() => availability.reconcile(true, [], true));
-  nestedRendering.finalize();
   pi.on("tool_result", explainCodemodeDiscoveryError);
-  textResults.finalize();
   registerDetachedResults(pi);
 }

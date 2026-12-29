@@ -18,21 +18,18 @@ const REASONS = {
   TASK_MEMORY_CONFIG_INVALID: "The agent data config of the project is not valid. Tell the user",
   TASK_MEMORY_CONFLICT: "Someone changed the text after you read it. Read it again",
   TASK_MEMORY_CORRUPT_FILE: "A stored file cannot be read. Tell the user",
-  TASK_MEMORY_DELETE_UNSUPPORTED: "A section cannot be deleted",
   TASK_MEMORY_FAILED: "The call failed. Read the address before you retry",
   TASK_MEMORY_FUNCTION_FAILED: "The service failed. Read the address before you retry",
   TASK_MEMORY_INVALID_ADDRESS:
     "Valid addresses are task://, task://new, task://ID, task://ID/description, task://ID/comments/new, task://ID/milestones/new and task://ID/<section>, such as task://ID/state. A section name has lowercase letters, digits and -",
   TASK_MEMORY_INVALID_MILESTONE: `A milestone has 1 to ${MAX_MILESTONE_LENGTH} characters`,
   TASK_MEMORY_LOCK_TIMEOUT: "Another process used the store for too long. Retry once",
-  TASK_MEMORY_MOVE_UNSUPPORTED: "A section cannot be moved",
   TASK_MEMORY_NOT_CONFIGURED: "The store of the project has no valid settings. Tell the user",
   TASK_MEMORY_READ_FIRST: "The address has a text that you did not read. Read it first",
   TASK_MEMORY_READ_ONLY:
     "This address is read-only. Edit the description or a section, or write to comments/new or milestones/new of the task",
   TASK_MEMORY_REQUEST_FAILED:
     "The service answered with an error. Read the address before you retry",
-  TASK_MEMORY_TEXT_REQUIRED: "Only text can be written here",
   TASK_MEMORY_TOO_LARGE: `A section has at most ${MAX_SECTION_LENGTH} characters`,
   TASK_MEMORY_UNAUTHORIZED: "The service refused the credentials. Tell the user",
   TASK_MEMORY_UNAVAILABLE: "The service did not answer. Read the address before you retry",

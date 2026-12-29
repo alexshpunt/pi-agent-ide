@@ -29,12 +29,9 @@ export interface AgentConfig extends AgentFiles {
 
 export interface StepOutcome {
   readonly id: string;
-  readonly tool: string;
   readonly isError: boolean;
   readonly problem?: string;
-  /** A cold-start diagnostics read found a checker still pending; see `Step.allowsPending`. */
-  readonly pending?: boolean;
-  /** Start of the result text, kept for failed and pending steps. */
+  /** Start of the result text of a failed step. */
   readonly excerpt?: string;
 }
 
@@ -52,20 +49,7 @@ export interface AgentResult {
   readonly harnessCpuMs: number;
 }
 
-const TOOLS = [
-  "read",
-  "outline",
-  "search",
-  "replace",
-  "insert",
-  "delete",
-  "copy",
-  "move",
-  "write",
-  "ast_search",
-  "lsp",
-  "codemode",
-];
+const TOOLS = ["read", "edit", "bash", "tmux", "lsp", "codemode"];
 
 async function main(): Promise<void> {
   const configPath = process.argv[2];
@@ -104,7 +88,6 @@ async function runAgent(config: AgentConfig): Promise<AgentResult> {
       tools: TOOLS,
       environment: {
         PI_SKIP_VERSION_CHECK: "1",
-        PI_AGENT_IDE_TEST_SKIP_GUIDE_GATE: "1",
         [PROBE_FILE_ENVIRONMENT]: path.join(config.agentDir, "probe.jsonl"),
         ...(config.profile && {
           NODE_OPTIONS: `--cpu-prof --cpu-prof-dir=${path.join(config.agentDir, "profile")}`,
@@ -120,8 +103,8 @@ async function runAgent(config: AgentConfig): Promise<AgentResult> {
               }),
               toolCall({
                 id: step.id,
-                name: step.tool,
-                arguments: step.arguments,
+                name: "codemode",
+                arguments: { code: step.script },
                 chunks: { kind: "fixed", size: 256 },
                 delayMs: 1,
               }),
@@ -143,30 +126,23 @@ async function runAgent(config: AgentConfig): Promise<AgentResult> {
     }
     const outcomes = steps.map((step): StepOutcome => {
       const found = results.get(step.id);
-      if (found === undefined)
-        return { id: step.id, tool: step.tool, isError: true, problem: "no tool result" };
-      const expectsError = step.expectsError === true;
-      const problem =
-        found.isError === expectsError
-          ? step.check(found.text)
-          : found.isError
-            ? "tool error"
-            : "the tool accepted a call it should refuse";
-      const excerpt = found.text.slice(0, 1200);
-      if (
-        problem !== undefined &&
-        step.allowsPending === true &&
-        /(?:^|\. )[\w-]+: pending\b/m.test(found.text)
-      )
-        return { id: step.id, tool: step.tool, isError: found.isError, pending: true, excerpt };
+      if (found === undefined) return { id: step.id, isError: true, problem: "no tool result" };
+      const problem = found.isError ? "the script failed" : step.check(found.text);
       return {
         id: step.id,
-        tool: step.tool,
         isError: found.isError,
-        ...(problem !== undefined && { problem, excerpt }),
+        ...(problem !== undefined && { problem, excerpt: found.text.slice(0, 1200) }),
       };
     });
     const fileProblems = await checkFiles(config);
+    // A server that starts can miss the first cycle, and a shared file can change before its check.
+    const errorsArrived = run.traceEvents.some(
+      ({ type, event }) =>
+        type === "message_end" &&
+        (event as { message?: { customType?: string } }).message?.customType === "ide-diagnostics",
+    );
+    if (!errorsArrived && config.cycles > 1 && config.sharedWith === 0)
+      fileProblems.push("the errors of the wrong lines were never reported");
     const failed =
       outcomes.some((outcome) => outcome.problem !== undefined) || fileProblems.length > 0;
     return {
@@ -226,10 +202,6 @@ async function checkFiles(config: AgentConfig): Promise<string[]> {
     `BROKEN_${config.agent.toUpperCase()}_`,
   ]) {
     if (content.includes(temporary)) problems.push(`${temporary} is still in the file`);
-  }
-  for (let cycle = 1; cycle <= config.cycles; cycle += 1) {
-    if (!content.includes(`total + ${cycle} + `))
-      problems.push(`symbol replacement of cycle ${cycle} is missing`);
   }
   return problems.slice(0, 20);
 }

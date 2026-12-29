@@ -7,15 +7,12 @@
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.5.2",
-    "pi-agent-image": "workspace:^",
-    "pi-agent-invariant": "workspace:^",
     "pi-agent-read": "workspace:^",
     "pi-agent-resource": "workspace:^",
     "pi-agent-text": "workspace:^",
     "pi-agent-text-editor": "workspace:^"
   },
   "devDependencies": {
-    "pi-coding-agent-test": "^0.1.1",
     "vitest": "^4.1.10"
   },
   "pi": {

@@ -291,30 +291,6 @@ describe("memory domain over the local provider", () => {
     }
   });
 
-  it("searches records line by line under a scope", async () => {
-    const { domain, dispose } = await memoryFixture();
-    try {
-      await domain.write("memory://toys/ball", record("Where the ball is."));
-      const all = await domain.search("memory://", "cupboard");
-      expect(all.matches.map(({ source, lineNumber }) => [source, lineNumber])).toEqual([
-        ["memory://toys/ball", 8],
-        ["memory://toys/kite", 8],
-      ]);
-      expect(
-        (await domain.search("memory://toys/kite", "regex:blue \\w+")).matches[0]?.matchedText,
-      ).toBe("blue kite");
-      expect(
-        (await domain.search("memory://toys", "CUPBOARD", { caseSensitive: true })).matches,
-      ).toHaveLength(0);
-      const limited = await domain.search("memory://", "cupboard", { limit: 1 });
-      expect(limited.matches).toHaveLength(1);
-      expect(limited.complete).toBe(false);
-      await expectMemoryCode(domain.search("memory://", "regex:("), "MEMORY_SEARCH_INVALID");
-    } finally {
-      await dispose();
-    }
-  });
-
   it("works in a folder that is not in Git: files are saved and no commit is named", async () => {
     const { provider, root, dispose } = await plainStore();
     try {

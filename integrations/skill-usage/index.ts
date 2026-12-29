@@ -66,8 +66,8 @@ export default function (pi: ExtensionAPI) {
           skill: match.skill,
           file: match.file,
           path: event.resourceSource,
-          nested: event.nested,
-          ...(event.text !== undefined && { complete: event.text.complete }),
+          nested: true,
+          complete: event.complete,
         };
         try {
           await mkdir(dirname(logPath), { recursive: true });

@@ -26,7 +26,7 @@ interface WorkflowJob {
   strategy?: { "fail-fast": boolean; matrix: { shard: number[] } };
 }
 
-test("requires real debugger jobs and keeps them out of shared CI statistics", () => {
+test("requires the jobs of the shared CI statistics", () => {
   const workflow = parse(
     readFileSync(
       path.join(findRepositoryRoot(import.meta.url), ".github/workflows/ci.yml"),
@@ -37,29 +37,6 @@ test("requires real debugger jobs and keeps them out of shared CI statistics", (
     expect(workflow.jobs[name]?.["continue-on-error"], name).not.toBe(true);
   const integration = workflow.jobs.integration;
   expect(integration?.steps.some((step) => step.name === "Run integration shard")).toBe(true);
-  for (const name of ["debugger-core", "java-debugger-lifecycle", "debugger-matrix"]) {
-    const job = workflow.jobs[name];
-    expect(job, name).toBeDefined();
-    expect(job?.["continue-on-error"], name).not.toBe(true);
-    // CI tooling does not report a failed job whose name says "non-blocking".
-    expect(job?.name, name).not.toContain("non-blocking");
-    expect(
-      job?.steps.some((step) => step["continue-on-error"] === true),
-      name,
-    ).toBe(false);
-    expect(
-      job?.steps.some((step) => step.run?.includes("debugger")),
-      name,
-    ).toBe(true);
-    expect(
-      job?.steps.some((step) => step.with?.path?.includes(".agents/tmp/test-results/")),
-      name,
-    ).toBe(false);
-  }
-  expect(
-    workflow.jobs["debugger-core"]?.steps.find((step) => step.name === "Run debugger integration")
-      ?.run,
-  ).toContain("tests/integration/debugger*.integration.test.ts");
 });
 
 test("runs the AST tests on Windows and fails on each failed command of that step", () => {
@@ -75,7 +52,6 @@ test("runs the AST tests on Windows and fails on each failed command of that ste
   expect(contracts?.["continue-on-error"]).not.toBe(true);
   // Bash stops at the first failure; PowerShell would hide a failed type check behind later tests.
   expect(contracts?.shell).toBe("bash");
-  expect(contracts?.run).toContain("src/plugins/pi-agent-ide-ast/tests");
 });
 
 // Files that a condition may name although Git does not track them. Each one is written
@@ -193,21 +169,6 @@ test("retains failures while every integration shard runs on its own runner", ()
   expect(integrationReport.step.if).toBe(
     "always() && hashFiles('.agents/tmp/test-results/integration-*.xml') != ''",
   );
-  for (const name of [
-    "Retain failed anchor Pi traces",
-    "Retain failed composition Pi traces",
-    "Retain failed semantic rename Pi traces",
-    "Retain failed native Codemode Pi traces",
-  ]) {
-    const retained = find("integration", name);
-    expect(retained.index).toBeGreaterThan(shard.index);
-    expect(retained.step.if).toBe("failure()");
-    expect(retained.step.with?.["include-hidden-files"]).toBe(true);
-  }
-  const nativeTraces = find("integration", "Retain failed native Codemode Pi traces");
-  expect(nativeTraces.step.with?.path).toBe(
-    ".tmp/test-runs/tests/integration/native-codemode.integration.test.ts/",
-  );
   const candidate = find("validate", "Build and install reproducible release candidate");
   expect(candidate.index).toBeGreaterThan(report.index);
   expect(candidate.step.if).toContain("success()");
@@ -304,21 +265,11 @@ test("runs each configured-startup and interface check once and records only ful
     "integration",
     "integration-namespaces",
     "integration-report",
-    "debugger-core",
-    "java-debugger-lifecycle",
-    "debugger-matrix",
   ]);
   expect(record?.if).toContain("needs.plan.outputs.full == 'true'");
   expect(record?.if).toContain("needs.validate.result == 'success'");
   expect(record?.if).toContain("needs['validate-windows-core'].result == 'success'");
-  for (const name of [
-    "integration",
-    "integration-namespaces",
-    "integration-report",
-    "debugger-core",
-    "java-debugger-lifecycle",
-    "debugger-matrix",
-  ]) {
+  for (const name of ["integration", "integration-namespaces", "integration-report"]) {
     expect(record?.needs).toContain(name);
     expect(record?.if).toContain(
       name === "integration"

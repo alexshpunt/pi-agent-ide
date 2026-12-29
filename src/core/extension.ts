@@ -62,9 +62,11 @@ export default async function registerPiAgentIde(pi: ExtensionAPI): Promise<void
     setup(api) {
       api.onDidEdit((completion) => {
         if (skipPostProcessing() || completion.postProcessing === "deferred") return;
-        if (path.isAbsolute(completion.resourceSource)) {
+        const source = completion.resourceSource;
+        // Other addresses, such as `task://`, hold no code.
+        if (path.isAbsolute(source) || source.startsWith("ssh://")) {
           afterPostEditScope(() =>
-            core.diagnostics.schedule(completion.resourceSource, completion.after.content, {
+            core.diagnostics.schedule(source, completion.after.content, {
               cwd: completion.cwd,
               ...(completion.parentToolCallId === undefined
                 ? {}

@@ -67,12 +67,4 @@ export const AGENT_IDE_SETTING_FLAGS: readonly FeatureFlag[] = [
     default: false,
     labels: { on: "on", off: "off" },
   },
-  {
-    id: "pi-agent-ide-filesystem-yolo",
-    name: "YOLO: filesystem operations",
-    description:
-      "Skip filesystem operation confirmations. Default inherits common YOLO; Off disables persistent permission, not remembered session grants. Protected paths stay protected.",
-    default: false,
-    labels: { on: "on", off: "off" },
-  },
 ];

@@ -59,7 +59,7 @@ test.each([false, true])(
     registerTerminalTools(
       {
         registerTool(definition) {
-          tool = definition as ToolDefinition;
+          if (definition.name === "bash") tool = definition as ToolDefinition;
         },
       },
       manager,
@@ -108,7 +108,7 @@ test.runIf(process.platform !== "win32").each(["timeout", "abort"] as const)(
     registerTerminalTools(
       {
         registerTool: (definition) => {
-          tool = definition as ToolDefinition;
+          if (definition.name === "bash") tool = definition as ToolDefinition;
         },
       },
       manager,
@@ -164,6 +164,7 @@ test.runIf(process.platform !== "win32")(
     const context = { cwd: process.cwd() } as ExtensionToolContext;
     let execute: (() => Promise<unknown>) | undefined;
     const registerTool: ExtensionAPI["registerTool"] = (definition) => {
+      if (definition.name !== "bash") return;
       const tool = definition as ToolDefinition;
       execute = async () =>
         tool.execute(

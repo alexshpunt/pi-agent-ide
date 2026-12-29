@@ -2,15 +2,12 @@ import { appendFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
-import { READ_API_VERSION, READ_PROTOCOL } from "pi-agent-read/api/plugin-protocol";
 
 interface BackgroundCase {
   mode: "terminal" | "review" | "queue" | "abort";
-  view: string;
 }
 
-/** Exercises real custom-run boundaries with a late Read plugin and observable file effects. */
+/** Exercises real custom-run boundaries with observable file effects. */
 export default async function backgroundRunProbe(pi: ExtensionAPI): Promise<void> {
   // The shared Pi runner loads extensions before it copies the case workspace.
   let config: BackgroundCase | undefined;
@@ -55,33 +52,10 @@ export default async function backgroundRunProbe(pi: ExtensionAPI): Promise<void
     await record({ type: "settled", aborted, idle: context.isIdle() });
     if (firstSettlement) {
       firstSettlement = false;
-      await connectReadPlugin(pi, {
-        protocol: READ_PROTOCOL,
-        apiVersion: READ_API_VERSION,
-        id: "background-late-view",
-        setup(api) {
-          api.addView({
-            view: current().view,
-            presenter: {
-              id: "background-generation",
-              present(document) {
-                return {
-                  ...document,
-                  lines: document.lines.map((line) => ({
-                    ...line,
-                    presentation: { ...line.presentation, prefix: `${current().view}|` },
-                  })),
-                };
-              },
-            },
-          });
-          api.describe({ views: current().view });
-        },
-      });
       await writeFile(path.join(context.cwd, "background-release"), "released");
       if (current().mode === "queue" || current().mode === "abort") {
         pi.sendMessage(
-          { customType: "fixture-wakeup", content: "Inspect the late view", display: true },
+          { customType: "fixture-wakeup", content: "Continue", display: true },
           { triggerTurn: true, deliverAs: "followUp" },
         );
       }

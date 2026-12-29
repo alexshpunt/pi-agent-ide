@@ -1,9 +1,11 @@
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { chmod, copyFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 const { findRepositoryRoot } = (await import(
   pathToFileURL(path.resolve("scripts/repository-root.ts")).href
@@ -16,21 +18,6 @@ const { withTempWorkspace } = (await import(
 )) as {
   withTempWorkspace: <T>(callback: (directory: string) => Promise<T>) => Promise<T>;
 };
-const { piRuntime } = (await import(
-  pathToFileURL(path.join(repository, "benchmarks/tool-capabilities/inventory.ts")).href
-)) as {
-  piRuntime: () => Promise<{ cli: string }>;
-};
-const { runProcess } = (await import(
-  pathToFileURL(path.join(repository, "benchmarks/tool-capabilities/sandbox.ts")).href
-)) as {
-  runProcess: (
-    command: string,
-    args: string[],
-    options: { cwd: string; timeoutMs: number; env: NodeJS.ProcessEnv },
-  ) => Promise<{ timedOut: boolean; code: number | null; stdout: string; stderr: string }>;
-};
-
 interface Schema {
   type?: string;
   required?: string[];
@@ -51,7 +38,7 @@ const calls = [
   {
     id: "discover",
     name: "unity_search",
-    arguments: { path: `unity://project/${encodeURIComponent(project)}/tools`, query: "fixture" },
+    arguments: { project, query: "fixture" },
   },
   {
     id: "invoke",
@@ -205,11 +192,10 @@ test.each([
             retry: { enabled: false, maxRetries: 0 },
           }),
         );
-        const runtime = await piRuntime();
-        const result = await runProcess(
-          process.execPath,
+        // A run that fails or takes too long rejects with the output of Pi.
+        const running = promisify(execFile)(
+          process.env.PI_COMMAND ?? "pi",
           [
-            runtime.cli,
             "--approve",
             "--offline",
             "--mode",
@@ -234,7 +220,8 @@ test.each([
           ],
           {
             cwd,
-            timeoutMs: 60000,
+            timeout: 60000,
+            maxBuffer: 32 * 1024 * 1024,
             env: {
               ...process.env,
               PI_CODING_AGENT_DIR: agentDir,
@@ -244,8 +231,8 @@ test.each([
             },
           },
         );
-        expect(result.timedOut).toBe(false);
-        expect(result.code, result.stderr || result.stdout).toBe(0);
+        running.child.stdin?.end();
+        const { stdout } = await running;
         expect(requests).toHaveLength(3);
         const schemas = (request: WireRequest) =>
           new Map(
@@ -277,7 +264,7 @@ test.each([
           limit: { type: "integer", minimum: 1 },
         });
         expect(args?.additionalProperties).toBe(false);
-        const events = result.stdout
+        const events = stdout
           .split("\n")
           .filter((line) => line.startsWith("{"))
           .map(

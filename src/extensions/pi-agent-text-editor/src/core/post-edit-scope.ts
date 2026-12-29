@@ -7,10 +7,9 @@ import {
   resourceAccesses,
   runWithinToolDeadline,
 } from "pi-agent-resource";
-import type { TextResourceEditOutcome } from "./text-editor-core.ts";
+import type { SavedTextResource } from "./text-resources.ts";
 
-type Completed = Exclude<TextResourceEditOutcome<unknown>, { readonly kind: "failed" }>;
-type Finalize = (signal: AbortSignal) => Promise<Completed>;
+type Finalize = (signal: AbortSignal) => Promise<SavedTextResource>;
 const active = new AsyncLocalStorage<{
   readonly pending: Map<string, Finalize>;
   readonly immediate: boolean;
@@ -73,12 +72,12 @@ export function createPostEditScope(cwd = process.cwd()) {
     },
     /** Report each final resource outcome; a failed finalization does not undo its write. */
     async finish(
-      onCompleted?: (outcome: Completed) => void,
+      onCompleted?: (outcome: SavedTextResource) => void,
       onFailed?: (source: string, error: unknown) => void,
-    ): Promise<Completed[]> {
+    ): Promise<SavedTextResource[]> {
       const work = [...pending];
       pending.clear();
-      const completed: Completed[] = [];
+      const completed: SavedTextResource[] = [];
       const errors: unknown[] = [];
       await collectPostEditNotifications(async () => {
         const scheduler = new ResourceScheduler();

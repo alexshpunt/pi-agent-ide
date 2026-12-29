@@ -76,7 +76,7 @@ test("the TypeScript server of an SSH target finds references and renames them t
       JSON.stringify({
         noAnimations: true,
         noPostProcessing: true,
-        disabled: ["ide.ast", "ide.formatter", "ide.lint", "ide.debugger", "ide.diagnostics"],
+        disabled: ["ide.ast", "ide.formatter", "ide.lint", "ide.diagnostics"],
       }),
     );
     const inspect = [
@@ -95,9 +95,8 @@ test("the TypeScript server of an SSH target finds references and renames them t
 const position = { line: 0, character: 16 };
 const places = await lsp("textDocument/references", { textDocument, position, context: { includeDeclaration: true } });
 await edit(await lsp("textDocument/rename", { textDocument, position, newName: "welcome" }));
-const inspected = await tools.bash({ command: ${JSON.stringify(command)}, cwd: ${JSON.stringify(root)} });
-text("places: " + places.map(({ uri }) => uri).join(" ") + "\\n" + inspected.output);
-await tools.delete({ path: inspected.session });`;
+const inspected = await bash(${JSON.stringify(command)}, { cwd: ${JSON.stringify(root)} });
+text("places: " + places.map(({ uri }) => uri).join(" ") + "\\n" + inspected.output);`;
     const run = await new PiIntegrationTest({
       testName: "ssh-lsp-native-rename",
       artifactsDir: testArtifactsDir(import.meta.filename, path.resolve(".tmp/test-runs")),
@@ -105,7 +104,7 @@ await tools.delete({ path: inspected.session });`;
       rawMode: false,
       isolateUserResources: true,
       extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-      tools: ["codemode", "lsp", "edit", "bash", "delete"],
+      tools: ["codemode", "lsp", "edit", "bash"],
       timeoutMs: 90000,
       conversation: [
         assistantMessage([

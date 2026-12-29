@@ -40,9 +40,7 @@ describe("built-in extension catalog", () => {
     expect(disabled).not.toContain("ide.ast");
 
     expect(disabled).toContain("ide.terminal");
-    expect(disabled).toContain("ide.debugger");
     expect(disabled).not.toContain("ide.vision");
-    expect(disabled).toContain("ide.diagnostics");
     expect(disabled).toContain("ide.lsp");
     expect(disabledByPreset(BUILTIN_EXTENSIONS, "full")).toEqual([]);
   });

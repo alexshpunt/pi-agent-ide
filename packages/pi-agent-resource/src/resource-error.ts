@@ -1,4 +1,4 @@
-import { resourceErrorMetadataOf, type ResourceErrorMetadata } from "./resource-error-metadata.ts";
+import { resourceErrorMetadataOf, type ResourceErrorMetadata } from "./provider-reason.ts";
 
 const resourceErrorBrand = Symbol.for("pi-agent-resource.ResourceError");
 /**

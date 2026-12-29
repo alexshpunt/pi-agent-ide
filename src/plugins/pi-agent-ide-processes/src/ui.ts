@@ -36,7 +36,7 @@ export class AgentIdeProcessesUi {
   ) {
     registry.onDidChange(() => this.#render());
     pi.registerCommand("agent-ide-processes", {
-      description: "Show active terminal and debugger processes created by Agent IDE",
+      description: "Show active terminal processes created by Agent IDE",
       handler: async (_args, context) => {
         this.bind(context);
         if (context.mode !== "tui") {

@@ -6,15 +6,15 @@ import { createLocalProviders } from "#agent-data/local/index.ts";
 import { LinearTaskProvider } from "#agent-data/linear/provider.ts";
 import type { TaskProvider } from "#agent-data/providers.ts";
 import { parseTaskAddress } from "#agent-data/task-state/address.ts";
-import {
-  createEditorResolver,
-  createReadResolver,
-  createSearchResolver,
-  executeWrite,
-} from "#agent-data/task-state/resources.ts";
 import { resourceFailure, TaskState } from "#agent-data/task-state/service.ts";
+import { taskSource } from "#agent-data/task-state/source.ts";
 
 const call = { cwd: "/project" };
+
+const readText = (state: TaskState, address: string) => taskSource(state).read(address, call);
+/** Without `before`, the text is replaced without a look at it. */
+const writeText = async (state: TaskState, address: string, text: string, before?: string) =>
+  taskSource(state).write?.(address, text, before, call);
 
 async function code(promise: Promise<unknown>): Promise<string> {
   try {
@@ -67,8 +67,7 @@ describe("task writes that Linear saved only in part", () => {
       const linear = new FakeLinear("FAKE");
       const kit = await openKit("failing", linear);
       try {
-        const create = () =>
-          executeWrite(kit.state, call, { path: "task://new", content: '{"title":"Partial"}' });
+        const create = () => writeText(kit.state, "task://new", '{"title":"Partial"}');
         if (write === "field") await create();
         const invoke = linear.invoke.bind(linear);
         linear.invoke = async (operation, input) => {
@@ -78,12 +77,16 @@ describe("task writes that Linear saved only in part", () => {
           return { ...receipt, data: { id, uuid: "uuid", incomplete: "Not saved: the labels." } };
         };
 
-        const result = await (write === "create"
-          ? create()
-          : executeWrite(kit.state, call, { path: "task://FAKE-1/status", content: "Done" }));
+        const written =
+          write === "create" ? create() : writeText(kit.state, "task://FAKE-1/status", "Done");
 
-        expect(result.source).toBe(write === "create" ? "task://FAKE-1" : "task://FAKE-1/status");
-        expect(result.summary).toContain("Not saved: the labels.");
+        await expect(written).rejects.toMatchObject({
+          code: "TASK_MEMORY_FUNCTION_FAILED",
+          effect: "applied",
+          metadata: {
+            providerReason: expect.stringMatching(/FAKE-1.*Not saved: the labels\./su) as unknown,
+          },
+        });
       } finally {
         await kit.dispose();
       }
@@ -102,11 +105,8 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
     return kit;
   }
   async function create(kit: Kit, body: Record<string, unknown>) {
-    const result = await executeWrite(kit.state, call, {
-      path: "task://new",
-      content: JSON.stringify(body),
-    });
-    return String(result.script.id);
+    const address = await writeText(kit.state, "task://new", JSON.stringify(body));
+    return String(address).replace("task://", "");
   }
 
   it("creates a task from JSON and shows the card with its memory and comments", async () => {
@@ -117,8 +117,8 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
       labels: ["bug"],
     });
     expect(id).toBe(`${kit.prefix}-1`);
-    await executeWrite(kit.state, call, { path: `task://${id}/milestones/new`, content: "Began" });
-    await executeWrite(kit.state, call, { path: `task://${id}/comments/new`, content: "A note" });
+    await writeText(kit.state, `task://${id}/milestones/new`, "Began");
+    await writeText(kit.state, `task://${id}/comments/new`, "A note");
     const overview = await kit.state.overview(call, id);
     expect(overview).toContain("Fix the parser");
     expect(overview).toContain("bug");
@@ -131,72 +131,51 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
   it("edits fields like files and refuses a stale description write", async () => {
     const kit = await setup();
     const id = await create(kit, { title: "Old", labels: ["a"] });
-    const read = createReadResolver(kit.state);
-    const editor = createEditorResolver(kit.state);
-    const resolved = await read.tryResolve(`task://${id}/title`, call);
-    if (resolved.kind !== "resolved" || !resolved.resource.read) throw new Error("not resolved");
-    expect(await resolved.resource.read({})).toEqual([{ type: "text", text: "Old" }]);
-    const status = await executeWrite(kit.state, call, {
-      path: `task://${id}/status`,
-      content: "Done\n",
-    });
-    expect(status.data).toMatchObject({ kind: "task-field", effect: "applied", unchanged: false });
-    await executeWrite(kit.state, call, { path: `task://${id}/title`, content: "New\n" });
-    await executeWrite(kit.state, call, { path: `task://${id}/labels`, content: "b\nc\n" });
+    expect(await readText(kit.state, `task://${id}/title`)).toBe("Old");
+    await writeText(kit.state, `task://${id}/status`, "Done\n");
+    await writeText(kit.state, `task://${id}/title`, "New\n");
+    await writeText(kit.state, `task://${id}/labels`, "b\nc\n");
     expect(await kit.tasks?.get(id)).toMatchObject({
       title: "New",
       status: "Done",
       labels: ["b", "c"],
     });
-    // Appending a label with the editor resolves the file and saves on its version.
-    const labels = await editor.tryResolve(`task://${id}/labels`, call);
-    if (labels.kind !== "resolved" || !labels.resource.write) throw new Error("not resolved");
-    await labels.resource.write([{ type: "text", text: "b\nc\nd\n" }], {});
+    await writeText(
+      kit.state,
+      `task://${id}/labels`,
+      "b\nc\nd\n",
+      await readText(kit.state, `task://${id}/labels`),
+    );
     expect((await kit.tasks?.get(id))?.labels).toEqual(["b", "c", "d"]);
     // A description write needs a read, and a foreign change after it conflicts.
     const description = `task://${id}/description`;
-    expect(await code(executeWrite(kit.state, call, { path: description, content: "x" }))).toBe(
-      "TASK_MEMORY_READ_FIRST",
-    );
-    const opened = await editor.tryResolve(description, call);
-    if (opened.kind !== "resolved" || !opened.resource.write) throw new Error("not resolved");
-    await kit.tasks?.update(id, { title: "Foreign" });
-    expect(await code(opened.resource.write([{ type: "text", text: "mine" }], {}))).toBe(
+    expect(await code(writeText(kit.state, description, "x"))).toBe("TASK_MEMORY_READ_FIRST");
+    const before = await readText(kit.state, description);
+    await kit.tasks?.update(id, { description: "Foreign" });
+    expect(await code(writeText(kit.state, description, "mine", before))).toBe(
       "TASK_MEMORY_CONFLICT",
     );
-    await read.tryResolve(description, call).then((attempt) => {
-      if (attempt.kind !== "resolved" || !attempt.resource.read) throw new Error("not resolved");
-      return attempt.resource.read({});
-    });
-    expect(
-      (await executeWrite(kit.state, call, { path: description, content: "Fresh body" })).data,
-    ).toMatchObject({ effect: "applied", unchanged: false });
+    expect(await code(writeText(kit.state, description, "mine"))).toBe("TASK_MEMORY_CONFLICT");
+    await readText(kit.state, description);
+    await writeText(kit.state, description, "Fresh body");
     expect((await kit.tasks?.get(id))?.description).toBe("Fresh body");
   });
 
   it("refuses invalid fields with their own code and clears the assignee", async () => {
     const kit = await setup();
     const id = await create(kit, { title: "T", assignee: "alex" });
-    expect(
-      await code(
-        executeWrite(kit.state, call, { path: `task://${id}/title`, content: "two\nlines" }),
-      ),
-    ).toBe("TASK_INVALID_FIELD");
-    expect(
-      await code(executeWrite(kit.state, call, { path: "task://new", content: "not json" })),
-    ).toBe("TASK_INVALID_FIELD");
-    expect(
-      await code(
-        executeWrite(kit.state, call, { path: "task://new", content: '{"title":"x","bogus":1}' }),
-      ),
-    ).toBe("TASK_INVALID_FIELD");
-    await executeWrite(kit.state, call, { path: `task://${id}/assignee`, content: "" });
+    expect(await code(writeText(kit.state, `task://${id}/title`, "two\nlines"))).toBe(
+      "TASK_INVALID_FIELD",
+    );
+    expect(await code(writeText(kit.state, "task://new", "not json"))).toBe("TASK_INVALID_FIELD");
+    expect(await code(writeText(kit.state, "task://new", '{"title":"x","bogus":1}'))).toBe(
+      "TASK_INVALID_FIELD",
+    );
+    await writeText(kit.state, `task://${id}/assignee`, "");
     expect((await kit.tasks?.get(id))?.assignee).toBeUndefined();
-    expect(
-      await code(
-        executeWrite(kit.state, call, { path: `task://${prefixed(kit, 99)}/title`, content: "x" }),
-      ),
-    ).toBe("TASK_ISSUE_NOT_FOUND");
+    expect(await code(writeText(kit.state, `task://${prefixed(kit, 99)}/title`, "x"))).toBe(
+      "TASK_ISSUE_NOT_FOUND",
+    );
   });
 
   it("lists with filters and pages, and searches by words", async () => {
@@ -211,16 +190,6 @@ describe.each(["local", "linear"] as const)("task cards on the %s provider", (mo
     expect(filtered).not.toContain(third);
     const paged = await kit.state.cards.list(call, parseList("task://?limit=2"));
     expect(paged).toContain("task://?limit=2&cursor=");
-    const resolver = createSearchResolver(kit.state);
-    const found = await resolver.tryResolve({ query: "parser", path: "task://" }, call);
-    if (found.kind !== "resolved") throw new Error("not resolved");
-    const text = JSON.stringify(await resolver.format(found.payload, call));
-    expect(text).toContain(first);
-    expect(text).toContain(third);
-    expect(text).not.toContain("Beta");
-    expect(await resolver.tryResolve({ query: "parser", path: "src" }, call)).toEqual({
-      kind: "not-handled",
-    });
   });
 
   it("gives the complete texts of the tasks that a query finds", async () => {
@@ -256,7 +225,7 @@ describe("task cards when the tasks domain is not served here", () => {
     try {
       expect(await kit.state.overview(call, "APP-1")).toContain("APP-1");
       for (const path of ["task://new", "task://APP-1/title", "task://APP-1/comments/new"])
-        expect(await code(executeWrite(kit.state, call, { path, content: '{"title":"x"}' }))).toBe(
+        expect(await code(writeText(kit.state, path, '{"title":"x"}'))).toBe(
           "TASK_PROVIDER_NOT_CONFIGURED",
         );
       expect(await code(kit.state.cards.list(call, parseList("task://")))).toBe(
@@ -273,10 +242,7 @@ describe("task cards when the task provider fails", () => {
     const linear = new FakeLinear("FAKE");
     const kit = await openKit("failing", linear);
     try {
-      await executeWrite(kit.state, call, {
-        path: "task://FAKE-1/state",
-        content: "Current step: one",
-      });
+      await writeText(kit.state, "task://FAKE-1/state", "Current step: one");
       linear.failNext = { effect: "not-applied", error: "LINEAR_AUTH_REQUIRED" };
       const overview = await kit.state.overview(call, "FAKE-1");
       expect(overview).toContain("AGENT_DATA_UNAUTHORIZED");

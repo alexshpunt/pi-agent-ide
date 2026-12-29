@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
-import { READ_API_VERSION, READ_PROTOCOL } from "pi-agent-read/api/plugin-protocol";
+import { READ_API_VERSION, READ_PROTOCOL } from "pi-agent-read/api/read-plugin";
 import {
   DOCUMENTATION_API_VERSION,
   DOCUMENTATION_PROTOCOL,
@@ -9,9 +9,6 @@ import {
   type AgentDocumentation,
 } from "#src/api/documentation.ts";
 import { AgentDocumentationRegistry } from "#src/documentation/registry.ts";
-import { connectSearchPlugin } from "pi-agent-search/api/connect-plugin";
-import { SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-search/api/plugin-protocol";
-import { createDocumentationSearchResolver } from "#src/documentation/search.ts";
 
 interface RegistrationRequest {
   readonly documents: readonly AgentDocumentation[];
@@ -62,24 +59,9 @@ export default async function registerDocumentation(
           },
         },
       });
-      api.describe({
-        path: () =>
-          registry.list().length === 0
-            ? undefined
-            : "docs: — list of guides; docs:<id> — one guide.",
-      });
     },
   });
 
-  await connectSearchPlugin(pi, {
-    protocol: SEARCH_PROTOCOL,
-    apiVersion: SEARCH_API_VERSION,
-    id: "agent-documentation",
-    setup(api) {
-      // Claim docs: scopes before filesystem query-protocol resolvers.
-      api.addResolver({ resolver: createDocumentationSearchResolver(registry), priority: -20 });
-    },
-  });
   pi.events.emit(DOCUMENTATION_READY_EVENT, {
     protocol: DOCUMENTATION_PROTOCOL,
     apiVersion: DOCUMENTATION_API_VERSION,

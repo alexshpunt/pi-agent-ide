@@ -111,11 +111,8 @@ def run_session(platform):
 
 # Streaming has a binary response and cannot share this newline-framed session.
 SESSION_OPERATIONS = frozenset((
-    "stat", "lstat", "temporary-environment", "object-snapshot", "mkdir-object",
-    "symlink-object", "chmod-object", "move-object", "journal", "journal-release",
-    "read", "read-range", "list", "write", "copy", "restore", "move", "realpath", "git-query",
-    "delete-object", "unlink", "remove", "formatter-config-paths", "formatter-executables",
-    "formatter-evidence",
+    "stat", "lstat", "read", "read-range", "list", "write", "copy", "realpath",
+    "formatter-config-paths", "formatter-executables", "formatter-evidence",
 ))
 
 

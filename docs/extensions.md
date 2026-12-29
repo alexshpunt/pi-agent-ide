@@ -10,26 +10,25 @@ The connection helpers support either load order. A provider connector that regi
 
 Agent IDE recognizes an unnamespaced `mcp__*` tool as a local forwarding alias when its description and schema match exactly one visible IDE tool. Do not use that same metadata for a wrapper with different behavior: conflicting local extensions are the user's responsibility. Agent IDE does not keep a package allowlist and does not take over tools owned by a foreign MCP namespace.
 
-For a matching alias, Agent IDE uses the native renderer and forwards execution to the original tool. Returned references, structured provider receipts and error outcomes keep their native contracts. A direct alias does not add a duplicate child panel.
+For a matching alias, Agent IDE uses the native renderer and forwards execution to the original tool. Values and errors keep their form.
 
-Streaming edit guards preserve a connector's native provider registration, including OAuth and model discovery. When the guard is removed, it restores its transport hook without deleting that provider or replacing another extension's later transport.
-
-A connector still owns authentication and model transport. Keeping Pi tools working does not add Claude Code's own tools or guarantee subscription billing. Test connectors one at a time; do not stack request patchers. See the [capability runner](https://github.com/alexshpunt/pi-agent-ide/blob/main/benchmarks/tool-capabilities/README.md) for isolated verification.
+A connector still owns authentication and model transport. Keeping Pi tools working does not add Claude Code's own tools or guarantee subscription billing. Test connectors one at a time; do not stack request patchers.
 
 ## Choose a protocol
 
-| You want to add                                          | Umbrella API                                                                                         |
+| You want to add                                          | API                                                                                                  |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Texts of a service that scripts read, edit and create    | `pi-agent-ide/api/source`                                                                            |
-| A readable source or read presentation                   | `pi-agent-ide/api/read`, `pi-agent-ide/api/resource`                                                 |
-| Isolated resource tools without the full IDE             | `pi-agent-ide/api/standalone`                                                                        |
-| A search backend                                         | `pi-agent-ide/api/search`                                                                            |
-| A writable source, anchor, mutation, guard, or renderer  | `pi-agent-ide/api/text-editor`, `pi-agent-ide/api/text`                                              |
+| Values that are no text, such as images                  | `pi-agent-ide/api/read`, `pi-agent-ide/api/resource`                                                 |
+| A policy for reads and edits                             | `pi-agent-ide/api/hooks`, see [File hooks](./user-hooks.md)                                          |
 | A formatter, compiler, or linter                         | `pi-agent-ide/api/connect-plugin`, `pi-agent-ide/api/toolchain`                                      |
 | Doctor language knowledge, setup recipe, or health check | `pi-agent-ide/api/connect-doctor-plugin`, `pi-agent-ide/api/doctor`, `pi-agent-ide/api/tool-catalog` |
 | Boolean, choice or text settings in the shared menu      | `pi-agent-ide/api/settings`                                                                          |
 | A user decision before a policy-gated operation          | `pi-agent-ide/api/approval`                                                                          |
+| Guides for the agent                                     | `pi-agent-ide/api/documentation`                                                                     |
 | Startup tip provider                                     | `pi-agent-ide/api/tips`                                                                              |
+
+Search in a service is a program that the agent runs in `bash`, or a `?query=` address of your source.
 
 The internal packages are bundled into Pi Agent IDE and are not published separately. External extensions import their public contracts through the umbrella package.
 
@@ -51,85 +50,6 @@ A typical Pi package manifest starts like this:
 ```
 
 Use a `pi-agent-ide` range compatible with the release you target.
-
-## Standalone resource tools
-
-Use `createStandaloneResourceHost` from `pi-agent-ide/api/standalone` when your extension needs its own resource tools without loading the full IDE. Declare `pi-agent-ide` as a package dependency, but do not add it to Pi's package list unless you also want the full IDE extension. Keep Pi's host packages and `typebox` as peers.
-
-Create the host during extension registration. Connect your Read, Search, editor and documentation plugins to `host.api`, not the original `pi`. The host reuses those kernels on its own protocol bus and result store.
-
-This complete example holds one writable note in memory:
-
-```ts
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { createStandaloneResourceHost } from "pi-agent-ide/api/standalone";
-import { connectReadPlugin, READ_PROTOCOL, READ_API_VERSION } from "pi-agent-ide/api/read";
-import {
-  connectTextEditorPlugin,
-  TEXT_EDITOR_PROTOCOL,
-  TEXT_EDITOR_API_VERSION,
-} from "pi-agent-ide/api/text-editor";
-import type { ResourceResolver } from "pi-agent-ide/api/resource";
-
-export default async function notes(pi: ExtensionAPI): Promise<void> {
-  let text = "alpha\nomega\n";
-  const source = "memory://notes/note";
-  const host = await createStandaloneResourceHost(pi, {
-    namespace: { name: "notes", description: "Read and edit the note." },
-    ownsSource: (value) => value === source,
-  });
-  const resolver: ResourceResolver = {
-    id: "note",
-    async tryResolve(value) {
-      if (value !== source) return { kind: "not-handled" };
-      let snapshot = text;
-      return {
-        kind: "resolved",
-        resource: {
-          source,
-          sourceBytes: Buffer.from(snapshot),
-          skipPostEdit: true,
-          read: async () => [{ type: "text", text: snapshot }],
-          async write(blocks) {
-            if (text !== snapshot) throw new Error("The note changed; read it again.");
-            if (blocks.length !== 1 || blocks[0].type !== "text")
-              throw new Error("The note accepts text only.");
-            text = snapshot = blocks[0].text;
-          },
-        },
-      };
-    },
-  };
-  await connectReadPlugin(host.api, {
-    protocol: READ_PROTOCOL,
-    apiVersion: READ_API_VERSION,
-    id: "note",
-    setup(api) {
-      api.addResolver({ resolver });
-    },
-  });
-  await connectTextEditorPlugin(host.api, {
-    protocol: TEXT_EDITOR_PROTOCOL,
-    apiVersion: TEXT_EDITOR_API_VERSION,
-    id: "note",
-    setup(api) {
-      api.addResolver({ resolver });
-    },
-  });
-}
-```
-
-For direct calls, discover `notes` through `tool_search`. In Codemode, call known `notes` tools through `tools` or look them up with `searchTools(query, { namespace: "notes" })`. The deferred tools are `notes_read`, `notes_search`, `notes_write`, `notes_replace`, `notes_insert`, `notes_delete`, `notes_copy`, `notes_move` and `notes_diff`. Set `tools`, such as `["read", "search", "replace"]`, to expose a smaller subset. A namespace must be a unique lowercase identifier starting with a letter; digits and underscores are allowed after it.
-
-Read a text window, pass its unchanged result to Search to narrow it, then pass the Search result to an editor. Native Codemode uses the same contracts: Read returns `{ text, id }` and Search returns `{ id, complete, matches }`; each value, a Search match or an `id` is a reusable source. A resource that reads a directory listing can set `entries` to its entry names, with `/` after directory names, so scripts get `{ entries }`. Result scopes and provenance stay private to the host; another host or the full IDE cannot reuse them. Changed snapshots and reloads retire references. Known host edits retire old URI snapshots even when later edits restore the same text. Your provider still owns concurrency checks and evidence for changes made outside the host.
-
-The built-in text and regex Search resolvers search issued scopes only. Register a Search resolver on `host.api` for provider discovery or searches by URI. Package guides with `connectAgentDocumentation(host.api, documents)` to expose them through `notes_read` and `notes_search` on `docs:` sources.
-
-`ownsSource` limits provider URI ownership. Local paths, `file:` resources, foreign references and filesystem image writes are refused. The host installs no filesystem, process, web or Git backends, and a provider's refusal does not enable them. This is a tool boundary, not an operating-system sandbox: your extension still runs with Pi's permissions. Existing Pi or IDE tools remain separate and keep their own capabilities.
-
-The host installs the shared operation approval service once per session bus and preserves an existing policy. It does not automatically gate every mutation or install the full settings menu. Use `confirmOperation(host.api.events, context, request)` for operations your provider classifies as gated, passing the operation's actual signal. Use the public `registerOperationApproval(pi, { isAllowed })` installer if your extension supplies host policy. Keep authorization, exact-target checks and dispatch in the provider. See [Operation approval](#operation-approval) for refusals, session grants and policy rules.
-
-Session shutdown and reload dispose the host automatically. To retire it earlier, call `await host.dispose(context)` from a callback with a current extension context. Disposal aborts and drains active tool executions, hides its tools and releases its runtime state without shutting down sibling hosts. Providers must honor cancellation and release their own network clients or other resources.
 
 ## Settings
 
@@ -247,64 +167,9 @@ export default (pi: ExtensionAPI) =>
 
 `src/github/source.ts` is a complete example.
 
-## Search plugin
-
-A search plugin contributes one or more resolvers. A resolver returns `not-handled` when a query belongs to another backend.
-
-```ts
-import {
-  connectSearchPlugin,
-  SEARCH_API_VERSION,
-  SEARCH_PROTOCOL,
-  type SearchPlugin,
-  type SearchResolver,
-} from "pi-agent-ide/api/search";
-
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-
-const resolver: SearchResolver = {
-  id: "tickets",
-
-  async tryResolve(request) {
-    if (!request.query.startsWith("ticket:")) {
-      return { kind: "not-handled" };
-    }
-
-    const ticket = request.query.slice("ticket:".length).trim();
-    return { kind: "resolved", payload: { ticket } };
-  },
-
-  format(payload) {
-    const { ticket } = payload as { ticket: string };
-    return {
-      content: [{ type: "text", text: `Ticket ${ticket}` }],
-      details: { ticket },
-    };
-  },
-};
-
-const plugin: SearchPlugin = {
-  protocol: SEARCH_PROTOCOL,
-  apiVersion: SEARCH_API_VERSION,
-  id: "tickets",
-  setup(api) {
-    api.addResolver({ resolver });
-    api.describe("Use `ticket:<id>` to find an issue tracker ticket.");
-  },
-};
-
-export default function register(pi: ExtensionAPI): void | Promise<void> {
-  return connectSearchPlugin(pi, plugin);
-}
-```
-
-The search core validates the plugin and owns resolver ordering. Keep network clients and source-specific formatting inside your plugin.
-
-`api.describe()` adds one short description of the plugin's sources to the description of the search `path` field, after the core text. It appears only while the plugin is active. Say which sources the plugin searches and what to pass; explain a specific situation in the result instead.
-
 ## Read plugin
 
-A read plugin usually contributes a `ResourceResolver`. The resolver recognizes a source and returns a Resource with explicit capabilities.
+Use `registerSource` for texts. A read plugin is for sources with other values. It contributes a `ResourceResolver`. The resolver recognizes a source and returns a Resource with explicit capabilities.
 
 ```ts
 import {
@@ -343,8 +208,7 @@ const plugin: ReadPlugin = {
   apiVersion: READ_API_VERSION,
   id: "notes",
   setup(api) {
-    api.addResolver({ resolver });
-    api.describe("Reads `note:<id>` sources.");
+    api.addResolver({ resolver, example: "note:42" });
   },
 };
 
@@ -353,95 +217,7 @@ export default function register(pi: ExtensionAPI): void | Promise<void> {
 }
 ```
 
-Use `ResourceError` for provider failures with a public code and source. Its optional bounded rate-limit metadata survives Read sanitization; see [safe provider error metadata](./structured-results.md#safe-provider-error-metadata).
-
-A read Resource does not become writable automatically. Register a matching resolver with the text-editor protocol only when writes are safe and well defined.
-
-Read plugins can also add pipeline handlers, text presenters, and resolver-specific TUI renderers. See the [read plugin contract](https://github.com/alexshpunt/pi-agent-ide/blob/main/src/extensions/pi-agent-read/docs/plugins/plugin-protocol.md).
-
-## Typed text targets
-
-Use the public typed target contract when one opaque value should select ranges in one or more text Resources. Import it from the umbrella text API:
-
-```ts
-import type {
-  TextSelectionRange,
-  TextTarget,
-  TextTargetResolutionAttempt,
-  TextTargetResolver,
-} from "pi-agent-ide/api/text";
-```
-
-A `TextTarget` contains a non-empty Resource `source` and optional half-open character `ranges`. Positions use one-based lines and zero-based columns. When `ranges` is omitted, read synthesizes a first-line chunk, while the editor treats the source as the target scope. Set `linewise: true` only when a range represents complete lines and mutation tools should preserve whole-line behavior at file edges.
-
-The resolver owns its value syntax and returns `not-handled`, `resolved`, `rejected`, or `failed`. Consumers validate the result and must not parse strings such as `SEARCH#...` themselves.
-
-A read plugin registers this contract with `api.addTargetResolver({ resolver })`. The read core returns one ordered line chunk per selected range, with `offset` and `limit` applied to each chunk before the aggregate output cap.
-
-An editor anchor registration can expose the same resolver through its `resources` field. This lets a value in `path`, `target`, or an anchor field supply Resource sources and ranges before mutation. The editor resolves compatible explicit anchors in every selected Resource and unions the ranges. It rejects incompatible Resource sets, overlaps, stale selections, and malformed results before writing.
-
-## Anchor plugin
-
-Anchor resolvers recognize opaque values against the current text snapshot. Resolve only in `context.content`, the text the caller reads and edits; do not read the source again, because another process may write it in between. A resolver that holds ranges of an earlier or later text of the source places them in `context.content` with `rangesInText` from `pi-agent-ide/api/resource`, and rejects the anchor as stale when that returns `undefined`. A Resource target in `resources` carries the text it was resolved on as `expectedContent`; when the edit finds a different text, it runs again and resolves the value anew. This example adds a constant `middle` position.
-
-```ts
-import { TextAnchor, type TextAnchorResolver } from "pi-agent-ide/api/text";
-import {
-  connectTextEditorPlugin,
-  TEXT_EDITOR_API_VERSION,
-  TEXT_EDITOR_PROTOCOL,
-  TEXT_POSITION_ANCHOR_KIND,
-  type TextEditorPlugin,
-} from "pi-agent-ide/api/text-editor";
-
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-
-class MiddleAnchor extends TextAnchor {
-  constructor(lineNumber: number) {
-    super("middle", lineNumber);
-  }
-}
-
-const resolver: TextAnchorResolver = {
-  id: "middle",
-  description: "`middle` selects the middle line.",
-
-  async tryResolve(value, context) {
-    if (value !== "middle") {
-      return { kind: "not-handled" };
-    }
-    if (context.lines.length === 0) {
-      return { kind: "failed", error: new Error("middle cannot resolve in an empty file") };
-    }
-
-    return {
-      kind: "resolved",
-      anchor: new MiddleAnchor(Math.ceil(context.lines.length / 2)),
-    };
-  },
-};
-
-const plugin: TextEditorPlugin = {
-  protocol: TEXT_EDITOR_PROTOCOL,
-  apiVersion: TEXT_EDITOR_API_VERSION,
-  id: "middle-anchor",
-  setup(api) {
-    api.addAnchorResolver({
-      resolver,
-      kind: TEXT_POSITION_ANCHOR_KIND,
-      type: "constant",
-    });
-  },
-};
-
-export default function register(pi: ExtensionAPI): void | Promise<void> {
-  return connectTextEditorPlugin(pi, plugin);
-}
-```
-
-Use `major` for the main per-line anchor format, `auxiliary` for additional displayed formats, and `constant` for symbolic positions that need no line marker. The core allows only one active major resolver.
-
-More advanced anchors can return exact text selections, reject stale values with recovery context, or resolve one value to several Resource sources. See the [text-editor plugin contract](https://github.com/alexshpunt/pi-agent-ide/blob/main/src/extensions/pi-agent-text-editor/docs/plugins/plugin-protocol.md).
+Use `ResourceError` for failures of a service with a public code and source.
 
 ## IDE toolchain plugin
 
@@ -545,10 +321,7 @@ pi install npm:my-pi-agent-ide-plugin
 
 Test protocol behavior in both load orders when ordering matters. For behavior that crosses Pi's loader, event bus, tools, sessions, filesystem, or terminal, use a real-Pi integration test rather than only calling `setup` in isolation.
 
-The repository's external plugin integration fixture is a small working example:
-
-- [`external-search-plugin.ts`](https://github.com/alexshpunt/pi-agent-ide/blob/main/tests/integration/composite/support/external-search-plugin.ts);
-- [`unified-extension.integration.test.ts`](https://github.com/alexshpunt/pi-agent-ide/blob/main/tests/integration/composite/unified-extension.integration.test.ts).
+`tests/integration/composite/support/release-probe.ts` in the repository is a small working example.
 
 ## Keep boundaries clear
 

@@ -186,7 +186,7 @@ test("a module's effective state matches Agent IDE's own selection for every com
   });
   const presets = [undefined, ...AGENT_IDE_PRESET_OPTIONS.map((item) => item.value)];
   const lists = [[], ["ide.lsp"], ["read.core"], ["search.core", "ide.processes"], ["editor.core"]];
-  const enabledLists = [[], ["ide.lsp"], ["search.semantic"], ["ide.debugger", "read.ssh"]];
+  const enabledLists = [[], ["ide.lsp"], ["search.semantic"], ["ide.terminal", "read.ssh"]];
   let cases = 0;
   for (const globalPreset of presets)
     for (const projectPreset of presets)
@@ -269,12 +269,12 @@ test("saving a row writes the file exactly as /agent-ide-settings does", async (
 test("a change written by the page is what /agent-ide-settings and startup read, and the reverse", async () => {
   const f = await fixture();
   await set(f, "global", "module.ide.lsp", "disabled");
-  await set(f, "global", "ui.read", "disabled");
+  await set(f, "global", "ui.terminal", "disabled");
   await set(f, "project", "pi-agent-ide-yolo", true);
   const paths = { globalPath: f.globalPath, projectPath: f.projectPath };
   const config = await readPiAgentIdeExtensionsConfig(paths);
   expect(config.disabled).toEqual(["ide.lsp"]);
-  expect(config.preferences?.["ui.read"]).toBe("disabled");
+  expect(config.preferences?.["ui.terminal"]).toBe("disabled");
   expect(config.flags?.["pi-agent-ide-yolo"]).toBe(true);
 
   // The command saves; the page shows it.
@@ -365,12 +365,14 @@ test("flags and preferences follow Project over Global over default, with the le
 
 test("a saved value Agent IDE would reject is shown as the default and can be reset", async () => {
   const f = await fixture();
-  await f.write("global", { preferences: { "ui.read": "sideways", "lsp.idle-timeout": "soon" } });
+  await f.write("global", {
+    preferences: { "ui.terminal": "sideways", "lsp.idle-timeout": "soon" },
+  });
   const { values } = await read(f, "global");
-  expect(values["ui.read"]).toMatchObject({ value: "compact", overridden: true });
-  expect(values["ui.read"]?.note).toBeTruthy();
+  expect(values["ui.terminal"]).toMatchObject({ value: "compact", overridden: true });
+  expect(values["ui.terminal"]?.note).toBeTruthy();
   expect(values["lsp.idle-timeout"]).toMatchObject({ value: 1.5, overridden: true });
-  await reset(f, "global", "ui.read");
+  await reset(f, "global", "ui.terminal");
   expect((await f.json("global"))?.preferences).toEqual({ "lsp.idle-timeout": "soon" });
 });
 
@@ -396,7 +398,7 @@ test("a write refuses a stale revision and an invalid file, and changes nothing"
   await f.write("global", { flags: { "pi-agent-ide-yolo": true } });
   await expect(
     adapter.set(f.ctx, {
-      rowId: "ui.read",
+      rowId: "ui.terminal",
       scope: "global",
       value: "full",
       expectedRevision: revision,
@@ -406,7 +408,7 @@ test("a write refuses a stale revision and an invalid file, and changes nothing"
 
   await f.write("project", { disabled: "ide.lsp" });
   await expect(read(f, "global")).rejects.toMatchObject({ code: "STORE_INVALID" });
-  await expect(set(f, "global", "ui.read", "full")).rejects.toMatchObject({
+  await expect(set(f, "global", "ui.terminal", "full")).rejects.toMatchObject({
     code: "STORE_INVALID",
   });
   expect(await f.json("global")).toEqual({ flags: { "pi-agent-ide-yolo": true } });
@@ -420,10 +422,10 @@ test("without a project the page reads and writes the global file only", async (
     origin: "default",
     overridden: false,
   });
-  await set(f, "global", "ui.read", "full");
+  await set(f, "global", "ui.terminal", "full");
   await set(f, "global", "module.ide.lsp", "disabled");
   expect(await f.json("global")).toMatchObject({
-    preferences: { "ui.read": "full" },
+    preferences: { "ui.terminal": "full" },
     disabled: ["ide.lsp"],
   });
   expect(await f.json("project")).toBeUndefined();
@@ -434,7 +436,7 @@ test("a section reset removes only that section's values and keeps everything el
   await f.write("global", {
     disabled: ["ide.lsp", "gone.module"],
     preferences: {
-      "ui.read": "full",
+      "ui.terminal": "full",
       "ui.diffs": "full",
       "search.semantic.engine": "vera",
       "other.setting": "keep",
@@ -470,7 +472,7 @@ test("the shared lock serialises the command's save and the page's write", async
   await Promise.all(writes);
   const { revision } = await read(f, "global");
   await adapter.set(f.ctx, {
-    rowId: "ui.read",
+    rowId: "ui.terminal",
     scope: "global",
     value: "full",
     expectedRevision: revision,
@@ -507,7 +509,7 @@ test("a file another program changes reaches the running session like a save", a
     {},
     { cwd: f.projectRoot, hasUI: true, ui: { setStatus, notify: vi.fn() } },
   );
-  await set(f, "global", "ui.read", "full");
+  await set(f, "global", "ui.terminal", "full");
   await set(f, "global", "module.ide.lsp", "disabled");
   await vi.waitFor(
     () =>
@@ -521,7 +523,7 @@ test("a file another program changes reaches the running session like a save", a
     emitted.some(
       (item) =>
         item.name === "pi-agent-ide/presentation-changed/v1" &&
-        JSON.stringify(item.data).includes('"ui.read":"full"'),
+        JSON.stringify(item.data).includes('"ui.terminal":"full"'),
     ),
   ).toBe(true);
   await set(f, "global", "module.ide.lsp", "default");

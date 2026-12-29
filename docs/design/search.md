@@ -1,10 +1,10 @@
 # Search: rg in bash
 
-Status: **Decided** on 2026-12-27. Nothing here is implemented.
+Status: **Decided** on 2026-12-27, implemented on 2026-12-28.
 
 ## Decision
 
-`search`, `file_search` and `ast_search` go away. The agent runs commands in `bash`:
+`search`, `file_search` and `ast_search` are gone. The agent runs commands in `bash`:
 
 ```js
 await bash("rg -n -g '!*.test.ts' 'timeout:\\s*[0-9]{4,}' src"); // text

@@ -49,8 +49,6 @@ const workerFiles = [
   "ssh_worker_windows.py",
   "ssh_paths.py",
   "ssh_windows_files.py",
-  "ssh-transfer-worker.py",
-  "ssh-transfer-worker-windows.py",
 ] as const;
 type WorkerFile = (typeof workerFiles)[number];
 // Every worker is read with this module, so the workers always match the loaded TypeScript.
@@ -135,33 +133,6 @@ export function sshWorkerBundle(os: SshTargetOs, kind: keyof typeof workers): Pr
           : { ssh_formatter_discovery: formatterDiscovery }),
       }),
     );
-    bundles.set(key, bundle);
-  }
-  return bundle;
-}
-
-/** The program that receives a streamed file on a target and publishes it after its checksum.
- * Linux runs the standalone worker; Windows bundles it with the shared file primitives.
- */
-export function sshTransferProgram(os: SshTargetOs): Promise<string> {
-  const key = `${os}:transfer`;
-  let bundle = bundles.get(key);
-  if (!bundle) {
-    bundle =
-      os === "windows"
-        ? Promise.all([
-            workerSource("ssh-transfer-worker-windows.py"),
-            workerSource("ssh_worker_common.py"),
-            workerSource("ssh_paths.py"),
-            workerSource(`${windowsFiles}.py`),
-          ]).then(([entry, common, paths, files]) =>
-            bundlePython(entry, {
-              ssh_worker_common: common,
-              ssh_paths: paths,
-              [windowsFiles]: files,
-            }),
-          )
-        : workerSource("ssh-transfer-worker.py");
     bundles.set(key, bundle);
   }
   return bundle;

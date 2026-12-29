@@ -8,14 +8,6 @@
     "#tests/*": "./tests/*"
   },
   "exports": {
-    "./api/anchor-excerpt": {
-      "types": "./src/api/anchor-excerpt.ts",
-      "default": "./src/api/anchor-excerpt.ts"
-    },
-    "./api/anchor-inspection": {
-      "types": "./src/api/anchor-inspection.ts",
-      "default": "./src/api/anchor-inspection.ts"
-    },
     "./api/codemode-script": {
       "types": "./src/api/codemode-script.ts",
       "default": "./src/api/codemode-script.ts"
@@ -32,33 +24,13 @@
       "types": "./src/api/edit-completion.ts",
       "default": "./src/api/edit-completion.ts"
     },
-    "./api/edit-pipeline": {
-      "types": "./src/api/edit-pipeline.ts",
-      "default": "./src/api/edit-pipeline.ts"
-    },
     "./api/plugin-protocol": {
       "types": "./src/api/plugin-protocol.ts",
       "default": "./src/api/plugin-protocol.ts"
     },
-    "./api/stale-anchor-message": {
-      "types": "./src/api/stale-anchor-message.ts",
-      "default": "./src/api/stale-anchor-message.ts"
-    },
-    "./api/text-selection-anchor": {
-      "types": "./src/api/text-selection-anchor.ts",
-      "default": "./src/api/text-selection-anchor.ts"
-    },
-    "./api/pi-edit-text": {
-      "types": "./src/api/pi-edit-text.ts",
-      "default": "./src/api/pi-edit-text.ts"
-    },
     "./api/post-edit": {
       "types": "./src/api/post-edit.ts",
       "default": "./src/api/post-edit.ts"
-    },
-    "./api/native-edit-batch-event": {
-      "types": "./src/api/native-edit-batch-event.ts",
-      "default": "./src/api/native-edit-batch-event.ts"
     },
     "./api/mutation-result": {
       "types": "./src/api/mutation-result.ts",
@@ -68,51 +40,27 @@
       "types": "./src/api/mutation-guard.ts",
       "default": "./src/api/mutation-guard.ts"
     },
-    "./api/text-selector-fields": {
-      "types": "./src/api/text-selector-fields.ts",
-      "default": "./src/api/text-selector-fields.ts"
-    },
-    "./api/mutation-tool": {
-      "types": "./src/api/mutation-tool.ts",
-      "default": "./src/api/mutation-tool.ts"
-    },
-    "./api/mutation-preview": {
-      "types": "./src/api/mutation-preview.ts",
-      "default": "./src/api/mutation-preview.ts"
-    },
-    "./api/last-resolved-resource": {
-      "types": "./src/api/last-resolved-resource.ts",
-      "default": "./src/api/last-resolved-resource.ts"
-    },
     "./api/tool-renderer": {
       "types": "./src/api/tool-renderer.ts",
       "default": "./src/api/tool-renderer.ts"
+    },
+    "./api/script-edit-event": {
+      "types": "./src/api/script-edit-event.ts",
+      "default": "./src/api/script-edit-event.ts"
     }
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.5.2",
     "@earendil-works/pi-coding-agent": "1.5.2",
     "@earendil-works/pi-tui": "1.5.2",
-    "@lezer/common": "^1.5.2",
-    "@lezer/javascript": "^1.5.4",
-    "@types/fs-extra": "^11.0.4",
     "acorn": "^8.19.0",
     "diff": "^9.0.0",
-    "fs-extra": "^11.4.0",
-    "oxfmt": "0.75.0",
     "pi-agent-invariant": "workspace:^",
-    "pi-agent-read": "workspace:^",
     "pi-agent-resource": "workspace:^",
-    "pi-agent-search": "workspace:*",
     "pi-agent-text": "workspace:^",
-    "pi-agent-tool-call-interception": "workspace:^",
     "pi-agent-tool-ui": "workspace:*",
-    "pi-problem-report": "workspace:^",
-    "typebox": "^1.3.27",
-    "typebox-guard": "npm:typebox@^1.3.27"
+    "typebox": "^1.3.27"
   },
   "devDependencies": {
-    "pi-coding-agent-test": "^0.1.1",
     "vitest": "^4.1.10"
   },
   "pi": {

@@ -12,7 +12,7 @@ import {
   type ToolCallHeaderDetail,
 } from "pi-agent-tool-ui";
 
-import { createDiffModel, type DiffModel, type DiffRow } from "./diff-model.ts";
+import { type DiffModel, type DiffRow } from "./diff-model.ts";
 import { type DiffPanelResource, MAX_ROW_CHARACTERS, renderDiffPanel } from "./diff-renderer.ts";
 
 import type { MutationRenderResource } from "./render-resource.ts";
@@ -131,18 +131,9 @@ export class MutationPanel implements Component {
     this.invalidate();
   }
 
-  public setPreviewResources(resources: readonly MutationRenderResource[]): void {
-    this.resources = resources;
-    this.rebuildPanels();
-  }
-
   public setResultResources(resources: readonly MutationRenderResource[]): void {
     this.resources = resources;
     this.rebuildPanels();
-  }
-
-  public hasResources(): boolean {
-    return this.resources.length > 0;
   }
 
   public invalidate(): void {
@@ -151,38 +142,27 @@ export class MutationPanel implements Component {
 
   private rebuildPanels(): void {
     const previous = this.diffPanels;
-    this.diffPanels = this.resources
-      .filter(
-        (resource) =>
-          resource.model !== undefined || resource.beforeContent !== resource.afterContent,
-      )
-      .flatMap((resource) => {
-        const completeModel =
-          resource.model ??
-          createDiffModel(resource.beforeContent, resource.afterContent, resource.ranges);
+    this.diffPanels = this.resources.flatMap((resource) => {
+      const completeModel = resource.model;
 
-        if (
-          completeModel.added === 0 &&
-          completeModel.modified === 0 &&
-          completeModel.removed === 0
-        ) {
-          return [];
-        }
+      if (
+        completeModel.added === 0 &&
+        completeModel.modified === 0 &&
+        completeModel.removed === 0
+      ) {
+        return [];
+      }
 
-        const cached = previous.find((panel) => panel.path === resource.path);
+      const cached = previous.find((panel) => panel.path === resource.path);
 
-        return [
-          {
-            path: resource.path,
-            ...(resource.link !== undefined && { link: resource.link }),
-            model: completeModel,
-            highlightedRows: highlightRows(resource.path, completeModel, cached?.highlightedRows),
-            ...(resource.cursorOffset !== undefined && {
-              cursor: cursorPosition(resource.afterContent, resource.cursorOffset),
-            }),
-          },
-        ];
-      });
+      return [
+        {
+          path: resource.path,
+          model: completeModel,
+          highlightedRows: highlightRows(resource.path, completeModel, cached?.highlightedRows),
+        },
+      ];
+    });
     this.invalidate();
   }
 
@@ -272,7 +252,7 @@ function renderTail(
       path: resource.path,
       diffStatuses: [
         ...(resource.diffStatuses ?? []),
-        ...(resource.model?.rows.some((row) => row.inlineUnavailable)
+        ...(resource.model.rows.some((row) => row.inlineUnavailable)
           ? [
               {
                 text: "Inline diff unavailable: comparison limit reached",
@@ -280,7 +260,7 @@ function renderTail(
               },
             ]
           : []),
-        ...(resource.model?.omittedChanges === undefined
+        ...(resource.model.omittedChanges === undefined
           ? []
           : [
               {
@@ -343,9 +323,7 @@ function renderCounts(
   let hasChanges = false;
 
   for (const resource of resources) {
-    const model =
-      resource.model ??
-      createDiffModel(resource.beforeContent, resource.afterContent, resource.ranges);
+    const { model } = resource;
     totals.added += model.added;
     totals.modified += model.modified;
     totals.removed += model.removed;
@@ -436,13 +414,4 @@ function sourceLine(row: DiffRow): number | undefined {
 
 function isBeforeRow(row: DiffRow): boolean {
   return row.kind === "removed";
-}
-
-function cursorPosition(
-  content: string,
-  offset: number,
-): { readonly line: number; readonly column: number } {
-  const prefix = content.slice(0, offset).replaceAll("\r\n", "\n");
-  const lines = prefix.split("\n");
-  return { line: lines.length, column: lines.at(-1)?.length ?? 0 };
 }

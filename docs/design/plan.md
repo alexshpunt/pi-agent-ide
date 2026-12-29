@@ -10,31 +10,20 @@ The model gets six tools: `read`, `write`, `edit`, `bash`, `tmux` and `lsp`. A u
 
 ## State of the branch
 
-| Part              | State                                                                                         |
-| ----------------- | --------------------------------------------------------------------------------------------- |
-| Codemode only     | Done. The first request has 13,400 characters. On `develop` it has 31,500                     |
-| `edit`, `write`   | Done for files, also over SSH. Short answers and only new errors. No proof for addresses yet  |
-| `lsp`             | Done                                                                                          |
-| `bash`            | Done, also `powershell`                                                                       |
-| `tmux`            | Done. The picture of a terminal waits for a decision of the user                              |
-| `read`            | Old form, with `views`, `offset`, `limit` and anchors                                         |
-| Old tools         | Still registered. Old editing tools are hidden from the catalog, but they serve all addresses |
-| `pi-agent-doctor` | Checks programs and gives instructions. It cannot install                                     |
+Steps 1 to 5 are done. The old tools and the packages for Linear, web search and Herdr are gone. The first request lists only `codemode` with the six functions. `pi-agent-doctor` checks programs and gives instructions, but it cannot install them.
 
-## Who still needs the old tools
+The old tools served these addresses in 7 days of 380 sessions. The replacement of each one is in place, except for the last two rows. They live in other packages and follow in step 7.
 
-An old tool can go only after its last user has a replacement. Calls of 7 days in 380 sessions, direct and in scripts. The count for scripts is a lower limit, because it finds only addresses that are written in the call.
-
-| Address                    | Read  | Search | Write | Replacement                                                                                        |
-| -------------------------- | ----- | ------ | ----- | -------------------------------------------------------------------------------------------------- |
-| `task://`                  | 1,895 | 210    | 2,475 | `read` and `edit`. This is the largest user, so step 3 must prove it                               |
-| `shell:`                   | 1,511 | 81     | 410   | `tmux`, step 2                                                                                     |
-| `memory://`                | 739   | 835    | 1,775 | `read` and `edit`, step 3. All calls come from 12 sessions or fewer                                |
-| `herdr:`                   | 325   | 67     | 719   | `hc`, step 4                                                                                       |
-| `github:`                  | 581   | 15     | 463   | `read` and `edit` for text, `gh` for actions, step 4                                               |
-| `linear:`                  | 427   | 103    | 312   | `read` and `edit` for text, `linear-axi` for actions, step 4                                       |
-| `session:` of `pi-compact` | 246   | 306    | 0     | `read` with `filter`                                                                               |
-| `computer:`                | 99    | 34     | 27    | Its own tools `computer_read` and others, which exist already. See [Integrations](integrations.md) |
+| Address                    | Calls | Replacement                                          |
+| -------------------------- | ----- | ---------------------------------------------------- |
+| `task://`                  | 4,580 | `read`, `edit` and `write`                           |
+| `memory://`                | 3,349 | `read` and `edit` for text, `memory-axi` for actions |
+| `shell:`                   | 2,002 | `tmux`                                               |
+| `herdr:`                   | 1,111 | `hc`                                                 |
+| `github:`                  | 1,059 | `read` and `edit` for text, `gh` for actions         |
+| `linear:`                  | 842   | `read` and `edit` for text, `linear-axi` for actions |
+| `session:` of `pi-compact` | 552   | `read` with `filter`                                 |
+| `computer:`                | 160   | Its own tools, see [Integrations](integrations.md)   |
 
 ## Steps
 
@@ -59,7 +48,7 @@ Result on 2026-12-28: done. The packed release gave the correct values on this m
 ### 2. `tmux`
 
 - The commands and the rules for waiting are in [Terminals](terminals.md).
-- `capture-pane` can save a PNG. The code for the picture of the screen exists already.
+- `capture-pane` gives only text. **Decided** on 2026-12-28: there is no picture of the screen.
 - `shell:` leaves `read`, `search`, `write`, `insert`, `delete` and `move`.
 
 Proof: the echo rule on Bash, zsh, Python, Node and pdb. Tests for `(Pdb)`, `[y/N]`, a stopped server and a session over SSH. Three models repeat the task with the debugger, now with the real tool.
@@ -102,6 +91,7 @@ Proof: each command does the work of the ten most frequent calls of the last 7 d
 - `search`, `file_search`, `ast_search`, `outline`, `diagnostics` and `semantic_search`.
 - `replace`, `insert`, `delete`, `copy` and `move`. `write` stays in its new form.
 - `debug`, `diff`, `undo` and `index_change` (**Decided** on 2026-12-28). 8 calls of `debug`, 2 of `diff` and none of the others in 7 days. Console debuggers work in a terminal, also on Windows, see [Terminals](terminals.md#evidence). `git` does most of the other work. We lose the sessions of VS Code.
+- `memory-axi` deletes, renames and searches memory records (**Decided** on 2026-12-28). In all sessions of the user, agents deleted 1,194 records and moved 43.
 - The hooks before and after a delete, because they cannot see `rm`, see [Coverage](coverage.md#weaker-than-today).
 - `pi-agent-ide/api/standalone`, a copy of the old tools for GitHub and Unity. Unity first gets its own small tools.
 - Their code, settings, guides and views in the terminal interface. `edit` and the problems after an edit keep the parts that they use.

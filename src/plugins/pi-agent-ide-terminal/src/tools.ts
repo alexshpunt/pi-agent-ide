@@ -13,12 +13,13 @@ import {
 import { Type } from "typebox";
 import { Text } from "@earendil-works/pi-tui";
 
-import { COMPACT_READ_ROWS } from "#src/extensions/pi-agent-read/src/core/tools/read/read-renderer.ts";
+import { scriptResult } from "pi-agent-resource";
+import { COMPACT_ROWS } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
 import {
   formatAgentTerminalSnapshot,
   terminalOutputTail,
 } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
-import { shellReply, type ShellReply } from "#src/plugins/pi-agent-ide-terminal/src/shell-reply.ts";
+import { shellReply } from "#src/plugins/pi-agent-ide-terminal/src/shell-reply.ts";
 import { shellWithInput } from "#src/plugins/pi-agent-ide-terminal/src/stdin.ts";
 import { renderRunCall, renderRunResult } from "#src/plugins/pi-agent-ide-terminal/src/renderer.ts";
 
@@ -40,16 +41,16 @@ const shellOf = { linux: "bash", windows: "powershell" } as const satisfies Reco
   string
 >;
 
-/** Replace Pi's built-in `bash` with a hidden placeholder that never executes. */
-function hideBuiltinBash(pi: Pick<ExtensionAPI, "registerTool">): void {
+/** Replace a built-in shell tool of Pi with a hidden placeholder that never executes. */
+function hideBuiltinShell(pi: Pick<ExtensionAPI, "registerTool">, name: string): void {
   pi.registerTool({
-    name: "bash",
-    label: "bash",
+    name,
+    label: name,
     description: "",
     exposure: "hidden",
     parameters: Type.Object({}, { additionalProperties: false }),
     execute() {
-      throw new Error("Hidden bash must never execute.");
+      throw new Error(`Hidden ${name} must never execute.`);
     },
   });
 }
@@ -146,9 +147,9 @@ export function registerTerminalTools(
   const otherOs: SshTargetOs = hostOs === "windows" ? "linux" : "windows";
   if (targets.hasTargetOs(otherOs))
     registerShellTool({ targetOs: otherOs, remoteOnly: true }, remoteShellProfile(otherOs));
-  // Pi's built-in `bash` is active by default and runs Git Bash on Windows. Withdraw it, as
-  // `edit` is withdrawn, so a native Windows session offers PowerShell and nothing else local.
-  else if (hostOs === "windows") hideBuiltinBash(pi);
+  // Pi has both shells built in on every OS. Without this, the model would hear of the other one:
+  // Git Bash on Windows, and a PowerShell that does not exist here on Linux.
+  else hideBuiltinShell(pi, shellOf[otherOs]);
 
   function registerShellTool(scope: ShellToolScope, toolProfile: ShellProfile): void {
     const toolName = shellOf[scope.targetOs];
@@ -173,9 +174,10 @@ export function registerTerminalTools(
         promptSnippet: scope.remoteOnly
           ? `Run ${toolProfile.displayName} commands on ${osLabel[scope.targetOs]} machines over SSH`
           : `Run ${toolProfile.displayName} commands in terminal sessions`,
-        promptGuidelines: [`Edit files with the edit tools, not ${toolName}.`],
+        promptGuidelines: [`Change text files with edit and write, not ${toolName}.`],
         description: shellDescription(scope, toolProfile),
         parameters: runParameters,
+        outputSchema: {},
         async execute(toolCallId, input, signal, onUpdate, context) {
           try {
             ui.bind(context);
@@ -353,19 +355,9 @@ function terminalPreview(snapshot: TerminalSessionSnapshot) {
   };
 }
 
-/** The structured content of a tool that a script function calls. */
-function replyContent(reply: ShellReply) {
-  return { status: "success", data: { reply }, errors: [] };
-}
-
 /** The command has no session: a script throws and a direct call is an error. */
 function notStarted(failed: string) {
-  return {
-    content: [{ type: "text" as const, text: failed }],
-    details: {},
-    isError: true,
-    structuredContent: replyContent({ failed }),
-  };
+  return scriptResult({ failed }, failed, {});
 }
 
 async function shellToolResult(snapshot: TerminalSessionSnapshot, routingNotice?: string) {
@@ -381,7 +373,7 @@ async function shellToolResult(snapshot: TerminalSessionSnapshot, routingNotice?
               text: `${routingNotice}\n\n${preview.content[0]?.text ?? ""}`,
             },
           ],
-    structuredContent: replyContent(await shellReply(snapshot)),
+    structuredContent: await shellReply(snapshot),
   };
 }
 async function captureInitialBackgroundPreview(
@@ -407,7 +399,7 @@ async function captureInitialBackgroundPreview(
         .replaceAll("\r", "")
         .split("\n")
         .filter((line) => line.length > 0).length;
-      if (rows >= COMPACT_READ_ROWS || snapshot.status !== "running") finish();
+      if (rows >= COMPACT_ROWS || snapshot.status !== "running") finish();
     };
     unsubscribe = manager.onDidChange((changed) => {
       if (changed.id === session.id) publish();

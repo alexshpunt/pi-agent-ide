@@ -6,7 +6,6 @@ import { DoctorCore } from "#src/doctor/core.ts";
 import { runDoctor } from "#src/doctor/run.ts";
 import type { RecipeCandidate } from "#src/doctor/discovery.ts";
 import { webDoctorPlugin } from "#src/extensions/pi-agent-read/extensions/pi-agent-web/src/doctor-plugin.ts";
-import { debuggerDoctorPlugin } from "#src/plugins/pi-agent-ide-debugger/src/doctor-plugin.ts";
 import { startSshFixture } from "./ssh-fixture.ts";
 import { startSshWebFixture } from "./ssh-web-fixture.ts";
 
@@ -114,63 +113,6 @@ export async function probeOwnedDoctorBrowser(missing: boolean) {
       root: fixture.root,
       project,
       findings: result.sections.find((section) => section.pluginId === "web-browser")?.findings,
-    };
-  } finally {
-    await fixture.stop();
-  }
-}
-
-/** Check native managed adapter paths and a missing interpreter without controller fallbacks. */
-export async function probeOwnedDoctorDebugger() {
-  const fixture = await startSshFixture(
-    {},
-    {
-      PI_JS_DEBUG_PATH: "{workspace}/adapter#café.js",
-      PI_PYTHON_PATH: "{workspace}/missing-python",
-      PI_IDE_UNUSED_ENV: "not-a-tool-path",
-    },
-  );
-  try {
-    const registry = new SshBackendRegistry([
-      { id: "fixture", host: "fixture", workspace: fixture.workspace, configFile: fixture.config },
-    ]);
-    const project = `ssh://fixture${fixture.workspace}`;
-    const owner = requiredValue(registry.resolve(project));
-    for (const [name, content] of [
-      ["adapter#café.js", "// Native adapter path used by the existing Doctor Node probe.\n"],
-      ["note.ts", 'const label = "café";\n'],
-      ["note.py", 'label = "café"\n'],
-    ])
-      await owner.backend.write(
-        `${fixture.workspace}/${name}`,
-        Buffer.from(requiredValue(content)),
-        null,
-      );
-    const workspace = await createSshDoctorWorkspace(registry, project);
-    const core = new DoctorCore();
-    await core.registerPlugin({
-      protocol: "pi-agent-ide-doctor",
-      apiVersion: 1,
-      id: "languages",
-      setup(api) {
-        api.addLanguage({ id: "typescript", name: "TypeScript", extensions: [".ts"] });
-        api.addLanguage({ id: "python", name: "Python", extensions: [".py"] });
-      },
-    });
-    await core.registerPlugin(debuggerDoctorPlugin);
-    const result = await runDoctor(
-      core.snapshot(),
-      project,
-      { PI_PYTHON_PATH: "/controller/python", PI_JS_DEBUG_PATH: "/controller/adapter.js" },
-      undefined,
-      workspace,
-    );
-    return {
-      root: fixture.root,
-      project,
-      toolPaths: workspace.toolPaths,
-      findings: result.sections.find((section) => section.pluginId === "debugger")?.findings,
-      actions: result.actions,
     };
   } finally {
     await fixture.stop();

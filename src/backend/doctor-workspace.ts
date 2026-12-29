@@ -3,7 +3,6 @@ import { requiredValue } from "pi-agent-invariant";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import type { DoctorWorkspace } from "#src/api/doctor.ts";
-import { DOCTOR_TOOL_PATH_KEYS } from "#src/api/doctor.ts";
 import { createSshToolConfigAccess } from "./tool-config-access.ts";
 import { createSshConfiguredProcessAccess } from "./configured-process.ts";
 import { createSshLspTransport } from "./lsp-transport.ts";
@@ -74,26 +73,6 @@ export async function createSshDoctorWorkspace(
       throw new SshBackendError("UNSUPPORTED_SOURCE", resource, "not-applied");
     return location.location.path;
   };
-  const pathReceipt = await readOwnedSshCommand(
-    target,
-    remotePython(
-      "import json,os,sys; keys=json.loads(sys.argv[1]); print(json.dumps({k:os.environ[k] for k in keys if k in os.environ}))",
-    ),
-    [JSON.stringify(DOCTOR_TOOL_PATH_KEYS)],
-    root.source,
-    { signal, timeoutMs: 5_000, maxBytes: 128 * 1024 },
-  );
-  if (pathReceipt.exitCode !== 0)
-    throw new SshBackendError("DEPENDENCY_UNAVAILABLE", root.source, "not-applied");
-  const toolPaths: unknown = JSON.parse(pathReceipt.stdout.toString("utf8"));
-  const toolPathsSchema = Type.Object(
-    Object.fromEntries(
-      DOCTOR_TOOL_PATH_KEYS.map((key) => [key, Type.Optional(Type.String({ maxLength: 4096 }))]),
-    ),
-    { additionalProperties: false },
-  );
-  if (!Value.Check(toolPathsSchema, toolPaths))
-    throw new SshBackendError("INVALID_RESPONSE", root.source, "not-applied");
   const layerAccess = createSshToolConfigAccess(registry);
   const processAccess = createSshConfiguredProcessAccess(registry);
   const transport = createSshLspTransport(registry, root.source);
@@ -244,7 +223,6 @@ export async function createSshDoctorWorkspace(
   return {
     source: root.source,
     platform: os === "windows" ? "win32" : "linux",
-    toolPaths,
     async probeBrowser(requestSignal) {
       await probeSshBrowser(target, root.source, requestSignal);
       return { ok: true, detail: "Target Playwright and Chromium started without navigation" };

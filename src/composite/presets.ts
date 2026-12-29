@@ -17,7 +17,7 @@ export const AGENT_IDE_PRESET_OPTIONS: readonly {
   {
     value: "text-editor",
     label: "Text Editor",
-    description: "Load text read, search, editing, anchors, and AST only.",
+    description: "Load only the tools that read and change text.",
   },
 ];
 
@@ -27,15 +27,9 @@ const TEXT_EDITOR_EXTENSION_IDS = new Set([
   "read.core",
   "read.filesystem",
   "read.filesystem.text",
-  "search.core",
-  "search.text",
   "search.semantic",
   "editor.core",
   "editor.renderer",
-  "editor.anchor.constant",
-  "editor.anchor.line-hash",
-  "editor.anchor.exact",
-  "ide.ast",
 ]);
 
 /** Return the built-in IDs disabled by a preset before explicit user choices are applied. */

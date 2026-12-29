@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { textConvention } from "pi-agent-text";
 
-import { textChangesBetween } from "#src/edit/edit-text.ts";
+import { changesBetween } from "#src/core/changes-between.ts";
 
 /** Every text of up to three lines from a small alphabet, with and without a last line break. */
 const texts = (() => {
@@ -16,10 +16,10 @@ const texts = (() => {
   return all.map((parts) => parts.join("\n"));
 })();
 
-function apply(text: string, changes: ReturnType<typeof textChangesBetween>): string {
+function apply(text: string, changes: ReturnType<typeof changesBetween>): string {
   let result = text;
-  for (const { from, to, insert } of changes.toReversed())
-    result = result.slice(0, from) + insert + result.slice(to);
+  for (const { fromA, toA, insertedText } of changes.toReversed())
+    result = result.slice(0, fromA) + insertedText + result.slice(toA);
   return result;
 }
 
@@ -48,7 +48,7 @@ describe("textConvention", () => {
   });
 });
 
-test("textChangesBetween leads from any text to any other", () => {
+test("changesBetween leads from any text to any other", () => {
   for (const before of texts)
-    for (const after of texts) expect(apply(before, textChangesBetween(before, after))).toBe(after);
+    for (const after of texts) expect(apply(before, changesBetween(before, after))).toBe(after);
 });

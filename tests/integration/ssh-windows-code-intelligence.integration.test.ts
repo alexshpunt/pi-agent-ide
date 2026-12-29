@@ -1,21 +1,9 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
-import { afterAll, expect, test } from "vitest";
-import {
-  assistantMessage,
-  getToolExecution,
-  getToolResultText,
-  PiIntegrationTest,
-  testArtifactsDir,
-  text,
-  toolCall,
-} from "#integration/support/pi-runtime/native-pi-coding-agent-test.ts";
-import { forceStandaloneIntegrationFile } from "#integration/support/pi-runtime/standalone.ts";
+import { expect, test } from "vitest";
+import { runScripts } from "#integration/support/run-script.ts";
 import { selectedDirections, startTargetFixture } from "#integration/support/ssh-target-fixture.ts";
 import { remoteLocation } from "#src/backend/identity.ts";
-import { enableNativeCodemode } from "#integration/support/pi-runtime/fixtures.ts";
-
-afterAll(forceStandaloneIntegrationFile());
 
 // Point this at a target directory with TypeScript and typescript-language-server installed
 // under node_modules. ast-grep must also be on the Windows SSH account's PATH.
@@ -24,7 +12,7 @@ const helpersRoot = process.env.PI_SSH_WINDOWS_HELPERS_ROOT;
 test.skipIf(
   !helpersRoot || !selectedDirections().some((direction) => direction.endsWith(">windows")),
 )(
-  "Windows SSH owns TypeScript diagnostics and symbol locations, AST search and outline",
+  "the TypeScript server of a Windows machine finds symbols and reports the errors of an edit",
   async () => {
     if (!helpersRoot) throw new Error("PI_SSH_WINDOWS_HELPERS_ROOT is required");
     const fixture = await startTargetFixture("windows");
@@ -46,7 +34,7 @@ test.skipIf(
     ).source;
     const code = [
       "export function helloOwner(): number {",
-      '  const value = "café";',
+      "  const value = 1; // café",
       "  console.log(value);",
       "  return value;",
       "}",
@@ -92,87 +80,24 @@ test.skipIf(
           },
         }),
       );
-      const config = path.join(cwd, ".pi/pi-agent-ide");
-      await mkdir(config, { recursive: true });
-      await writeFile(path.join(config, "ssh.json"), JSON.stringify({ targets: [fixture.target] }));
-      await writeFile(
-        path.join(config, "extensions.json"),
-        JSON.stringify({
-          noAnimations: true,
-          noPostProcessing: true,
-          disabled: ["ide.formatter", "ide.lint", "ide.debugger", "ide.terminal"],
-        }),
-      );
-      await enableNativeCodemode(cwd);
-      const run = await new PiIntegrationTest({
-        testName: "ssh-windows-code-intelligence",
-        artifactsDir: testArtifactsDir(import.meta.filename, path.resolve(".tmp/test-runs")),
+      const { run, outputs, failed } = await runScripts({
+        testFile: import.meta.filename,
         cwd,
-        rawMode: false,
-        isolateUserResources: true,
-        extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-        tools: ["codemode", "lsp", "diagnostics", "read", "ast_search", "outline"],
+        disabled: ["ide.formatter", "ide.lint"],
+        targets: [fixture.target],
         timeoutMs: 240_000,
-        conversation: [
-          assistantMessage([
-            toolCall({
-              id: "symbols",
-              name: "codemode",
-              arguments: {
-                code: `const symbols = await lsp("textDocument/documentSymbol", { textDocument: { uri: ${JSON.stringify(note)} } });
-text(symbols.map(({ name }) => name).join(" "));`,
-              },
-            }),
-          ]),
-          ...["start-diagnostics", "wait-diagnostics", "diagnostics"].map((id) =>
-            assistantMessage([toolCall({ id, name: "diagnostics", arguments: { path: note } })]),
-          ),
-          assistantMessage([
-            toolCall({
-              id: "diagnostic-view",
-              name: "read",
-              arguments: { path: note, views: ["diagnostics"] },
-            }),
-          ]),
-          assistantMessage([
-            toolCall({
-              id: "structural",
-              name: "ast_search",
-              arguments: { path: note, pattern: "console.log($VALUE)" },
-            }),
-          ]),
-          assistantMessage([
-            toolCall({ id: "ast", name: "read", arguments: { path: note, views: ["ast"] } }),
-          ]),
-          assistantMessage([
-            toolCall({ id: "outline", name: "outline", arguments: { path: note } }),
-          ]),
-          ...["start-missing", "wait-missing", "missing"].map((id) =>
-            assistantMessage([
-              toolCall({ id, name: "diagnostics", arguments: { path: unavailable } }),
-            ]),
-          ),
-          assistantMessage([text("Checked the Windows project.")]),
+        scripts: [
+          `const symbols = await lsp("textDocument/documentSymbol", { textDocument: { uri: ${JSON.stringify(note)} } });
+text(symbols.map(({ name }) => name).join(" "));
+await edit(${JSON.stringify(note)}, text => text.replace("value = 1", 'value = "1"'));`,
+          'await bash("sleep 30");',
+          `await lsp("textDocument/documentSymbol", { textDocument: { uri: ${JSON.stringify(unavailable)} } });`,
         ],
-      }).run("Inspect the Windows project's types, diagnostics and structure.");
-      for (const id of [
-        "symbols",
-        "diagnostics",
-        "diagnostic-view",
-        "structural",
-        "ast",
-        "outline",
-      ])
-        expect(getToolExecution(run, id).isError, getToolResultText(run, id)).toBe(false);
-      expect(getToolResultText(run, "symbols")).toContain("helloOwner");
-      expect(getToolResultText(run, "diagnostics")).toContain("2322");
-      expect(getToolResultText(run, "diagnostic-view")).toContain("2322");
-      expect(getToolResultText(run, "structural")).toContain("console.log(value)");
-      expect(getToolResultText(run, "ast")).toContain("scope-begin-");
-      expect(getToolResultText(run, "outline")).toContain("helloOwner");
-      expect(getToolResultText(run, "missing")).toContain(command);
-      expect(run.tuiRenderedOutput).toContain("helloOwner");
-      expect((await fixture.get(`${project}/${file}`)).toString("utf8")).toBe(code);
+      });
+      expect(failed, outputs.join("\n")).toEqual([false, false, true]);
+      expect(outputs[0]).toContain("helloOwner");
+      expect(JSON.stringify(run.providerRequests.at(-1)?.messages)).toContain("2322");
+      expect(outputs[2]).toContain(command);
     } finally {
       await fixture.stop();
       await rm(cwd, { recursive: true, force: true });

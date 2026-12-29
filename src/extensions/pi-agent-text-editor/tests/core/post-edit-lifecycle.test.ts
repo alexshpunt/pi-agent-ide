@@ -4,6 +4,7 @@ import {
   type AgentContent,
   type ResourceResolver,
 } from "pi-agent-resource";
+import { requiredValue } from "pi-agent-invariant";
 import { expect, test, vi } from "vitest";
 
 import {
@@ -11,9 +12,25 @@ import {
   TEXT_EDITOR_PROTOCOL,
   type TextEditorPlugin,
 } from "#src/api/plugin-protocol.ts";
-import { createTextEditorCore } from "#src/core/text-editor-core.ts";
+import { createTextEditorCore, type TextEditorCore } from "#src/core/text-editor-core.ts";
+import type { TextResourcesEditContext } from "#src/core/text-resources.ts";
 import { createPostEditScope, deferPostEdit } from "#src/core/post-edit-scope.ts";
 import { withTextEditOrigin } from "#src/core/text-edit-origin.ts";
+
+/** Saves one text and returns the saved file, or the failure. */
+async function editText(
+  core: TextEditorCore,
+  source: string,
+  context: TextResourcesEditContext,
+  newText: () => string,
+) {
+  const outcome = await core.editTexts([source], context, () => ({
+    texts: new Map([[source, newText()]]),
+  }));
+  return outcome.kind === "completed"
+    ? { kind: outcome.kind, ...requiredValue(outcome.resources[0]) }
+    : outcome;
+}
 
 test("deferred processing times out without losing the applied edit receipt", async () => {
   vi.useFakeTimers();
@@ -91,15 +108,12 @@ test("waits for post-edit work after writing and rereads the final text", async 
   });
 
   let completed = false;
-  const editing = core
-    .editText("notes.md", { cwd: "/workspace" }, () => ({
-      text: "requested\n",
-      result: { changed: true },
-    }))
-    .then((outcome) => {
+  const editing = editText(core, "notes.md", { cwd: "/workspace" }, () => "requested\n").then(
+    (outcome) => {
       completed = true;
       return outcome;
-    });
+    },
+  );
 
   await Promise.resolve();
   expect(completed).toBe(false);
@@ -134,7 +148,7 @@ test("deferred processing accepts the observed saved text after provider canonic
   });
   const scope = createPostEditScope();
   const outcome = await scope.run(() =>
-    core.editText("notes.md", { cwd: "/workspace" }, () => ({ text: "requested", result: null })),
+    editText(core, "notes.md", { cwd: "/workspace" }, () => "requested"),
   );
   expect(outcome).toMatchObject({ kind: "completed", after: { content: "REQUESTED" } });
   const final = await scope.finish();
@@ -183,14 +197,9 @@ test.each(["provider", "transport"])(
         postEdits.push(transaction);
       },
     });
-    const outcome = await core.editTexts(
-      [{ source: savedSource, read: true }],
-      { cwd: "/workspace" },
-      () => ({
-        changes: new Map([[savedSource, [{ from: 0, to: 6, insert: "requested" }]]]),
-        result: undefined,
-      }),
-    );
+    const outcome = await core.editTexts([savedSource], { cwd: "/workspace" }, () => ({
+      texts: new Map([[savedSource, "requested"]]),
+    }));
     expect(outcome).toMatchObject({
       kind: "failed",
       failure: {
@@ -253,7 +262,7 @@ test.each(["provider", "invalid-content", "after-post-edit"])(
       },
     });
     await expect(
-      core.editText(source, { cwd: "/workspace" }, () => ({ text: "requested", result: null })),
+      editText(core, source, { cwd: "/workspace" }, () => "requested"),
     ).resolves.toMatchObject({
       kind: "failed",
       failure: {
@@ -299,13 +308,11 @@ test("keeps a saved resource separate from interrupted post-edit work", async ()
   core.onDidEdit((completion) => {
     completions.push(completion);
   });
-  const result = await core.editText(
+  const result = await editText(
+    core,
     "notes.md",
     { cwd: "/workspace", signal: cancellation.signal },
-    () => ({
-      text: "saved\n",
-      result: undefined,
-    }),
+    () => "saved\n",
   );
   expect(result.kind).toBe("completed");
   expect(text).toBe("saved\n");
@@ -322,67 +329,6 @@ test("keeps a saved resource separate from interrupted post-edit work", async ()
         },
       }),
     );
-});
-test("presents the content reread after post-edit work", async () => {
-  const core = createTextEditorCore();
-  let text = "before";
-
-  await core.registerPlugin({
-    ...resourcePlugin(
-      mutableResolver(
-        () => text,
-        (next) => {
-          text = next;
-        },
-      ),
-    ),
-    id: "resource-and-presenter",
-    setup(api) {
-      api.addResolver({
-        resolver: mutableResolver(
-          () => text,
-          (next) => {
-            text = next;
-          },
-        ),
-      });
-      api.addTextPresenter({
-        presenter: {
-          id: "final-content-presenter",
-          present(document) {
-            expect(document.content).toBe("fixed");
-            return {
-              ...document,
-              lines: document.lines.map((line) => ({
-                ...line,
-                presentation: { prefix: "FINAL#" },
-              })),
-            };
-          },
-        },
-      });
-    },
-  });
-  core.registerPostEditHandler({
-    id: "fixer",
-    handler() {
-      text = "fixed";
-    },
-  });
-
-  await expect(
-    core.editText("notes.md", { cwd: "/workspace" }, () => ({
-      text: "requested",
-      result: undefined,
-      presentedLines: () => [1],
-    })),
-  ).resolves.toMatchObject({
-    kind: "completed",
-    after: {
-      content: "fixed",
-      lines: [{ content: "fixed", presentation: { prefix: "FINAL#" } }],
-    },
-  });
 });
 
 test("does not run post-edit work when writing fails", async () => {
@@ -415,7 +361,7 @@ test("does not run post-edit work when writing fails", async () => {
   });
 
   await expect(
-    core.editText("notes.md", { cwd: "/workspace" }, () => ({ text: "after", result: undefined })),
+    editText(core, "notes.md", { cwd: "/workspace" }, () => "after"),
   ).resolves.toMatchObject({ kind: "failed", failure: { code: "WRITE_FAILED" } });
   expect(postEditCalls).toBe(0);
 });
@@ -489,16 +435,10 @@ test("stateful resources can skip file post-edit processing inside a scope", asy
   const scope = createPostEditScope();
 
   await scope.run(() =>
-    core.editText("shell:fixture", { cwd: "/workspace" }, () => ({
-      text: "first input",
-      result: null,
-    })),
+    editText(core, "shell:fixture", { cwd: "/workspace" }, () => "first input"),
   );
   await scope.run(() =>
-    core.editText("shell:fixture", { cwd: "/workspace" }, () => ({
-      text: "second input",
-      result: null,
-    })),
+    editText(core, "shell:fixture", { cwd: "/workspace" }, () => "second input"),
   );
 
   expect(writes).toBe(2);
@@ -543,9 +483,7 @@ test("final processing of independent resources overlaps and returns outcomes in
   });
   const scope = createPostEditScope();
   for (const source of ["first.txt", "second.txt"]) {
-    await scope.run(() =>
-      core.editText(source, { cwd: "/workspace" }, () => ({ text: "after", result: null })),
-    );
+    await scope.run(() => editText(core, source, { cwd: "/workspace" }, () => "after"));
   }
   const finishing = scope.finish();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -588,9 +526,7 @@ test.each([undefined, "original-edit"])(
     });
     const scope = createPostEditScope();
     const edit = () =>
-      scope.run(() =>
-        core.editText("notes.md", { cwd: "/workspace" }, () => ({ text: "saved", result: null })),
-      );
+      scope.run(() => editText(core, "notes.md", { cwd: "/workspace" }, () => "saved"));
     await (owner === undefined ? edit() : withTextEditOrigin(core, owner, edit));
     await withTextEditOrigin(core, "unrelated-call", () => scope.finish());
     expect(
@@ -627,13 +563,9 @@ test("a post-edit scope writes immediately and processes each final file once", 
     },
   });
   const scope = createPostEditScope();
-  await scope.run(() =>
-    core.editText("notes.md", { cwd: "/workspace" }, () => ({ text: "first", result: null })),
-  );
+  await scope.run(() => editText(core, "notes.md", { cwd: "/workspace" }, () => "first"));
   expect(text).toBe("first");
-  await scope.run(() =>
-    core.editText("notes.md", { cwd: "/workspace" }, () => ({ text: "final", result: null })),
-  );
+  await scope.run(() => editText(core, "notes.md", { cwd: "/workspace" }, () => "final"));
   expect(processed).toEqual([]);
   const outcomes = await scope.finish();
   expect(processed).toEqual(["final"]);
@@ -668,10 +600,7 @@ test.each(["cancel", "external-write"])(
     const controller = new AbortController();
     const scope = createPostEditScope();
     await scope.run(() =>
-      core.editText("notes.md", { cwd: "/workspace", signal: controller.signal }, () => ({
-        text: "written",
-        result: null,
-      })),
+      editText(core, "notes.md", { cwd: "/workspace", signal: controller.signal }, () => "written"),
     );
     if (mode === "cancel") {
       controller.abort();
@@ -681,7 +610,7 @@ test.each(["cancel", "external-write"])(
       // Another process wrote after this edit; the edit stays saved and reports the skip.
       text = "external";
       const outcomes = await scope.finish();
-      expect(outcomes.map((outcome) => outcome.kind)).toEqual(["completed"]);
+      expect(outcomes).toHaveLength(1);
       expect(JSON.stringify(outcomes[0]?.postEditContributions)).toContain(
         "Another process changed the file",
       );

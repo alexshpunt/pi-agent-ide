@@ -17,7 +17,7 @@ async function runScript(cwd: string, script: string, files: Readonly<Record<str
   await mkdir(path.join(cwd, ".pi/pi-agent-ide"), { recursive: true });
   await writeFile(
     path.join(cwd, ".pi/pi-agent-ide/extensions.json"),
-    JSON.stringify({ disabled: ["ide.lsp", "ide.lint", "ide.formatter", "ide.debugger"] }),
+    JSON.stringify({ disabled: ["ide.lsp", "ide.lint", "ide.formatter"] }),
   );
   for (const [file, content] of Object.entries(files))
     await writeFile(path.join(cwd, file), content);
@@ -123,6 +123,23 @@ await write("a.txt", "new\\n");`,
     expect(await read(cwd, "a.txt")).toBe("mine\ntheirs\n");
     // The error names the line of the script that called edit.
     expect(output).toMatch(/codemode\.js:3:/u);
+  });
+}, 90_000);
+
+test("a script that fails after an edit still finishes the work after that edit", async () => {
+  await withTempWorkspace(async (cwd) => {
+    const { output, result } = await runScript(
+      cwd,
+      `await edit("a.txt", text => text + "more\\n");
+throw new Error("own error");`,
+      { "a.txt": "text\n" },
+    );
+
+    expect(result.isError, output).toBe(true);
+    expect(await read(cwd, "a.txt")).toBe("text\nmore\n");
+    expect(output.split("\n").filter((line) => line.includes("a.txt"))).toEqual([
+      "a.txt:2 saved, +1 -0",
+    ]);
   });
 }, 90_000);
 

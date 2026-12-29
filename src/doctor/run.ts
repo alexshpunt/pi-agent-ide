@@ -64,7 +64,7 @@ export async function inspectDoctorSetup(
     files,
     detectedLanguageIds,
     detectedLanguages,
-    env: workspace ? { ...workspace.toolPaths } : environment,
+    env: workspace ? {} : environment,
     signal,
     workspace,
   };
@@ -73,7 +73,7 @@ export async function inspectDoctorSetup(
       cwd,
       detectedLanguageIds,
       snapshot.recipes,
-      workspace ? { ...workspace.toolPaths } : environment,
+      workspace ? {} : environment,
       signal,
       workspace,
     ),
@@ -139,7 +139,7 @@ export async function runDoctor(
     files: setup.files,
     detectedLanguageIds,
     detectedLanguages: setup.detectedLanguages,
-    env: workspace ? { ...workspace.toolPaths } : environment,
+    env: workspace ? {} : environment,
     signal,
     workspace,
   };

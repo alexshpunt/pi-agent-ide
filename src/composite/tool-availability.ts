@@ -1,11 +1,9 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { CODEMODE, isIdeTool, throughCodemode } from "#src/composite/codemode-only.ts";
 
-const DEFERRED_IDE_TOOLS = new Set(["ast_search", "diff", "undo"]);
-
-function withExposure<
+function hiddenTool<
   T extends Pick<ToolDefinition, "description" | "promptGuidelines" | "parameters">,
->(definition: T, exposure: "deferred" | "hidden") {
+>(definition: T) {
   return {
     ...definition,
     get description() {
@@ -17,7 +15,7 @@ function withExposure<
     get parameters() {
       return definition.parameters;
     },
-    exposure,
+    exposure: "hidden" as const,
   };
 }
 
@@ -48,28 +46,21 @@ function resolveToolSelection(entries: readonly string[]) {
 }
 
 /** Keep explicit settings exclusions out of every native IDE execution path. */
-export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi) {
+export function createIdeToolAvailability<TApi extends AvailabilityApi>(
+  pi: TApi,
+  loadCodemode: () => void,
+) {
   const definitions = new Map<string, ToolAvailability>();
   const hidden = new Set<string>();
+  let loadedCodemode = false;
   const registerTool: ExtensionAPI["registerTool"] = (registered) => {
     const ideTool = isIdeTool(registered);
-    const exposed =
-      ideTool && registered.exposure !== "hidden" && DEFERRED_IDE_TOOLS.has(registered.name)
-        ? withExposure(registered, "deferred")
-        : registered;
-    const definition = ideTool ? throughCodemode(exposed) : exposed;
-    const capabilityLoader = definition.name.startsWith("ide_capability_");
-    if (ideTool || capabilityLoader) {
+    const definition = ideTool ? throughCodemode(registered) : registered;
+    if (ideTool) {
       definitions.set(definition.name, {
-        hide: () => pi.registerTool(withExposure(definition, "hidden")),
+        hide: () => pi.registerTool(hiddenTool(definition)),
         restore: () => pi.registerTool(definition),
       });
-    }
-    // Capability loaders register after startup; enforce their settings before exposing them.
-    if (capabilityLoader) {
-      if (resolveToolSelection(pi.getSettings().defaultTools ?? []).excluded.has(definition.name))
-        hidden.add(definition.name);
-      else hidden.delete(definition.name);
     }
     if (hidden.has(definition.name)) definitions.get(definition.name)?.hide();
     else pi.registerTool(definition);
@@ -79,14 +70,10 @@ export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi
     api: { ...pi, registerTool },
     /**
      * Enforce exclusions. At session startup, also activate Codemode, through which the model uses
-     * the IDE tools, or tool_search when there is no Codemode, and activate configured or restored
-     * tools unless the host already owns that loadout (`hostLoadout`).
+     * the IDE tools, and configured tools unless the host already owns that loadout
+     * (`hostLoadout`).
      */
-    reconcile(
-      activateDefaults = false,
-      restoredTools: readonly string[] = [],
-      hostLoadout = false,
-    ): void {
+    reconcile(activateDefaults = false, hostLoadout = false): void {
       const { excluded, requested } = resolveToolSelection(pi.getSettings().defaultTools ?? []);
       for (const [name, definition] of definitions) {
         if (excluded.has(name) === hidden.has(name)) continue;
@@ -98,8 +85,13 @@ export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi
           hidden.delete(name);
         }
       }
-      // The host registry already applies CLI allowlists and exclusions. Never
-      // activate a tool absent from it, or infer deferred availability from active tools.
+      if (activateDefaults && !loadedCodemode && !excluded.has(CODEMODE)) {
+        // Pi started with `--no-extensions` has no Codemode, and the IDE tools are functions for it.
+        loadedCodemode = true;
+        if (!pi.getAllTools().some(({ name }) => name === CODEMODE)) loadCodemode();
+      }
+      // The host registry already applies CLI allowlists and exclusions. Never activate a tool
+      // absent from it.
       const available = pi.getAllTools().filter((tool) => tool.exposure !== "hidden");
       const active = new Set(pi.getActiveTools());
       for (const tool of available) {
@@ -107,21 +99,12 @@ export function createIdeToolAvailability<TApi extends AvailabilityApi>(pi: TApi
           activateDefaults &&
           !hostLoadout &&
           definitions.has(tool.name) &&
-          (requested.has(tool.name) ||
-            (tool.exposure === "deferred" && restoredTools.includes(tool.name)))
+          requested.has(tool.name)
         )
           active.add(tool.name);
       }
       const codemode = !excluded.has(CODEMODE) && available.some((tool) => tool.name === CODEMODE);
       if (activateDefaults && codemode) active.add(CODEMODE);
-      if (
-        activateDefaults &&
-        !codemode &&
-        !excluded.has("tool_search") &&
-        available.some((tool) => tool.name === "tool_search") &&
-        available.some((tool) => definitions.has(tool.name) && tool.exposure === "deferred")
-      )
-        active.add("tool_search");
       const previous = pi.getActiveTools();
       // Pi activates its own `edit` by name. Ours is a function for scripts: a direct call of it
       // can only fail, and Codemode reaches it without activation.

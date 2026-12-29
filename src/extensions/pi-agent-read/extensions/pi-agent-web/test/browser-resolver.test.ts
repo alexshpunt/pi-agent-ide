@@ -21,9 +21,6 @@ async function read(f: ReturnType<typeof fixture>, signal?: AbortSignal, timeout
   return attempt.resource.read({ signal });
 }
 
-const textOf = (content: AgentContent): string =>
-  content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
-
 test.each([403, 503])("retries HTTP %s in the browser once", async (status) => {
   const f = fixture(vi.fn(async () => new Response("blocked", { status })));
   await expect(read(f)).resolves.toEqual(rendered);
@@ -76,7 +73,7 @@ test("preserves empty plain text and non-HTML conversion errors", async () => {
   expect(f.browser.load).not.toHaveBeenCalled();
 });
 
-test("hands audio and video to the converters and previews what none of them takes", async () => {
+test("hands audio and video to the converters and refuses what none of them takes", async () => {
   const video = () =>
     new Response("media bytes", { headers: { "content-type": "video/mp4; codecs=avc1" } });
   const f = fixture(vi.fn(async () => video()));
@@ -90,89 +87,25 @@ test("hands audio and video to the converters and previews what none of them tak
   f.host.convert.mockRejectedValueOnce(
     new UnsupportedContentError(source, { provider: "web", capability: "read" }),
   );
-  expect(textOf(await read(f))).toContain("video/mp4");
+  await expect(read(f)).rejects.toThrow("video/mp4");
   expect(f.browser.load).not.toHaveBeenCalled();
 });
 
-test("previews audio or video too large to convert without downloading it", async () => {
-  const oversized = 33 * 1024 * 1024;
-  const f = fixture(
-    vi.fn(
-      async () =>
-        new Response("media bytes", {
-          headers: { "content-type": "audio/mpeg", "content-length": `${oversized}` },
-        }),
-    ),
-  );
+test.each(["audio/mpeg", "application/pdf", "application/octet-stream"])(
+  "refuses %s that it cannot give as text without downloading it",
+  async (type) => {
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(4096));
+      },
+    });
+    const headers = { "content-type": type, "content-length": String(33 * 1024 * 1024) };
+    const f = fixture(vi.fn(async () => new Response(body, { headers })));
 
-  expect(textOf(await read(f))).toContain(`${oversized}`);
-  expect(f.host.convert).not.toHaveBeenCalled();
-});
-
-test("returns bounded metadata and preview without downloading an unsupported attachment", async () => {
-  let cancelled = false;
-  let pulls = 0;
-  const body = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      pulls += 1;
-      controller.enqueue(new Uint8Array(4096).fill(pulls));
-    },
-    cancel() {
-      cancelled = true;
-    },
-  });
-  const response = new Response(body, {
-    headers: {
-      "content-disposition": 'attachment; filename="tool.AppImage"',
-      "content-length": "178163117",
-      "content-type": "application/octet-stream",
-      "x-release-id": "42",
-    },
-  });
-  Object.defineProperty(response, "url", {
-    value: "https://release-assets.example.test/asset?signature=secret",
-  });
-  const f = fixture(vi.fn(async () => response));
-
-  const result = await read(f);
-  const text = result.map((block) => (block.type === "text" ? block.text : "")).join("\n");
-
-  expect(text).toContain("Unsupported binary response");
-  expect(text).not.toContain("the remaining body was not downloaded");
-  expect(text.match(/application\/octet-stream/gu)).toHaveLength(1);
-  expect(text.match(/178163117/gu)).toHaveLength(1);
-  expect(text).toContain('content-disposition: attachment; filename="tool.AppImage"');
-  expect(text).toContain(source);
-  expect(text).toContain("tool.AppImage");
-  expect(text).toContain("application/octet-stream");
-  expect(text).toContain("178163117");
-  expect(text).toContain("x-release-id: 42");
-  expect(text).toContain("Preview");
-  expect(text).not.toContain("signature=secret");
-  expect(cancelled).toBe(true);
-  expect(pulls).toBeLessThan(10);
-  expect(f.host.convert).not.toHaveBeenCalled();
-  expect(f.browser.load).not.toHaveBeenCalled();
-});
-
-test.each(["", "PK-small-preview"])(
-  "does not claim an unreturned remainder for a complete binary body %j",
-  async (body) => {
-    const f = fixture(
-      vi.fn(
-        async () =>
-          new Response(body, {
-            headers: { "content-type": "application/zip", "content-length": String(body.length) },
-          }),
-      ),
-    );
-    const result = await read(f);
-    const text = result.map((block) => (block.type === "text" ? block.text : "")).join("\n");
-    expect(text).toContain(`Preview: first ${body.length} bytes (hex).`);
-    expect(text).not.toContain("remaining body");
-    expect(text).not.toContain("Headers:");
-    if (body.length === 0) expect(text).toContain("(empty body)");
-    else expect(text).toContain("|PK-small-preview|");
+    await expect(read(f)).rejects.toThrow(type);
+    expect(pulls).toBeLessThan(3);
     expect(f.host.convert).not.toHaveBeenCalled();
     expect(f.browser.load).not.toHaveBeenCalled();
   },

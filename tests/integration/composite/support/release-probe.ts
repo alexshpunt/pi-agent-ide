@@ -1,33 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { Type } from "typebox";
 import { resolveToolConfigPaths } from "pi-agent-ide/api/tool-config";
-import { connectSearchPlugin, SEARCH_API_VERSION, SEARCH_PROTOCOL } from "pi-agent-ide/api/search";
+import { registerSource } from "pi-agent-ide/api/source";
 import { VERSION, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /** Exercises only the installed public API, including reload and external registration. */
 export default async function registerReleaseProbe(pi: ExtensionAPI): Promise<void> {
-  await connectSearchPlugin(pi, {
-    protocol: SEARCH_PROTOCOL,
-    apiVersion: SEARCH_API_VERSION,
-    id: "release-probe",
-    setup(api) {
-      api.addResolver({
-        resolver: {
-          id: "release-probe",
-          tryResolve(request) {
-            return request.query === "external:package"
-              ? { kind: "resolved", payload: "external package connected" }
-              : { kind: "not-handled" };
-          },
-          toScriptData(payload) {
-            return { kind: "custom", resolverId: "release-probe", value: payload };
-          },
-          format(payload) {
-            return { content: [{ type: "text", text: String(payload) }], details: {} };
-          },
-        },
-      });
-    },
+  await registerSource(pi, {
+    scheme: "probe:",
+    example: "probe:text",
+    read: () => Promise.resolve("external package connected"),
   });
   pi.registerTool({
     name: "package_config_probe",

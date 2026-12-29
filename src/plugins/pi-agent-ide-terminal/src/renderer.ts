@@ -5,7 +5,7 @@ import { truncateLine } from "@earendil-works/pi-coding-agent";
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { Text, type Component } from "@earendil-works/pi-tui";
 
-import { COMPACT_READ_ROWS } from "#src/extensions/pi-agent-read/src/core/tools/read/read-renderer.ts";
+import { COMPACT_ROWS } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
 import { terminalOutputTail } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
 import type {
   ShellProfile,
@@ -65,7 +65,7 @@ export function renderTerminalResult(
   theme: TerminalTheme,
   action?: string,
 ): Component {
-  const lines = terminalCardLines(snapshot, COMPACT_READ_ROWS, theme);
+  const lines = terminalCardLines(snapshot, COMPACT_ROWS, theme);
   if (action !== undefined) lines.splice(1, 1, theme.fg("accent", action));
   // A stored card keeps only the end of the output; the expanded card points to the full log.
   if (expanded && snapshot.truncated === true && snapshot.fullOutputPath !== undefined)
@@ -92,7 +92,7 @@ export function renderRunResult(
         0,
         0,
       );
-    const window = outputWindow(snapshot.output ?? "", COMPACT_READ_ROWS);
+    const window = outputWindow(snapshot.output ?? "", COMPACT_ROWS);
     const lines = [
       ...(window.omission === undefined ? [] : [`  ${theme.fg("muted", window.omission)}`]),
       ...window.lines.map((line) => `  ${theme.fg("dim", line)}`),
@@ -105,7 +105,7 @@ export function renderRunResult(
     const lines = terminalCardLines(snapshot, Number.POSITIVE_INFINITY, theme).slice(2);
     return new Text(lines.join("\n"), 0, 0);
   }
-  const window = outputWindow(snapshot.output ?? "", COMPACT_READ_ROWS);
+  const window = outputWindow(snapshot.output ?? "", COMPACT_ROWS);
   const lines = [
     ...(window.omission === undefined ? [] : [`  ${theme.fg("muted", window.omission)}`]),
     ...window.lines.map((line) => `  ${theme.fg("dim", line)}`),

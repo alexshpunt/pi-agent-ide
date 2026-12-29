@@ -1,6 +1,6 @@
 # Read: give the data, not instructions
 
-Status: implemented for scripts as `read(source, { filter, map })` on 2026-12-28. The old form `tools.read({ ... })` with `views`, `offset` and `limit` stays until step 5 of the [plan](plan.md).
+Status: implemented on 2026-12-28. The old form with `views`, `offset` and `limit` is gone. Proposal, not decided: a web file that is no text, such as an archive, gives an error with a `curl` command.
 
 ## Principle
 
@@ -180,7 +180,7 @@ The PDF tasks took 3 to 17 seconds with the commands and 7 to 30 seconds without
 
 ## Open questions
 
-1. **Pictures.** The picture of a terminal (126 calls in 7 days) comes from a command of `tmux`, see [Terminals](terminals.md). For browser pages (141 calls) we propose a command, see [Browser](browser.md). Windows of other programs stay with the computer use extension.
+1. **Pictures.** There is no picture of a terminal, see [Terminals](terminals.md). For browser pages (141 calls) we propose a command, see [Browser](browser.md). Windows of other programs stay with the computer use extension.
 2. **`budget` of a `herdr:` timeline** (66 calls). Find out whether it only cuts the text or selects the important parts. `slice` replaces only a cut.
 
 **Decided** on 2026-12-27: `read` has no terminals, see [Terminals](terminals.md). Linear and GitHub keep their addresses for text, and their actions are commands for `bash`. Memory keeps its address `memory://` (**Decided** on 2026-12-28).

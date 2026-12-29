@@ -12,7 +12,7 @@
 # RUNNER to the versioned remote-machines tools directory, and JOB_ID to a unique job name:
 #   PI_WORKER_LOCK=/home/user/.tmp/pi-worker/locks/pi-agent-ide-integration.lock \
 #     bash "$RUNNER/start-job.sh" "$CHECKOUT" "$JOB_ID" env 'PI_SSH_COVERAGE_DIRECTIONS=linux>linux' \
-#     bash scripts/test-integration-shards.sh --parallel tests/integration/empty-replace.integration.test.ts
+#     bash scripts/test-integration-shards.sh --parallel tests/integration/ssh-files.integration.test.ts
 # Check free memory before launch and the recorded job exit code when it finishes.
 set -uo pipefail
 

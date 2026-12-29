@@ -7,28 +7,20 @@ import {
   sshBootstrapCommand,
   sshBootstrapInput,
   sshFailureCode,
-  sshTransferProgram,
   sshWorkerBundle,
   WORKER_HANDSHAKE,
 } from "./ssh-transport.ts";
 
-test("the Windows file and transfer workers carry their primitives; Linux workers do not", async () => {
-  for (const program of [
-    await sshWorkerBundle("windows", "file"),
-    await sshTransferProgram("windows"),
-  ])
-    expect(program).toContain('"ssh_windows_files"');
+test("the Windows file worker carries its primitives; other workers do not", async () => {
+  expect(await sshWorkerBundle("windows", "file")).toContain('"ssh_windows_files"');
   expect(await sshWorkerBundle("windows", "channel")).not.toContain("ssh_windows_files");
   expect(await sshWorkerBundle("linux", "file")).not.toContain("ssh_windows_files");
-  expect(await sshTransferProgram("linux")).not.toContain("ssh_windows_files");
 });
 
 test("every Windows worker source is valid Python", () => {
-  const sources = [
-    "ssh_windows_files.py",
-    "ssh_worker_windows.py",
-    "ssh-transfer-worker-windows.py",
-  ].map((name) => fileURLToPath(new URL(name, import.meta.url)));
+  const sources = ["ssh_windows_files.py", "ssh_worker_windows.py"].map((name) =>
+    fileURLToPath(new URL(name, import.meta.url)),
+  );
   for (const source of sources) {
     const result = spawnSync("python3", [
       "-c",

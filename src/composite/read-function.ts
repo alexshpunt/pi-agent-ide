@@ -10,6 +10,5 @@ export function registerReadFunction(pi: ExtensionAPI): void {
     pi,
     "read",
     `(0,eval)(${source})(${toolRequestSource("read")},value=>image(value),${media},base64=>Uint8Array.fromBase64(base64))`,
-    { keepTool: true },
   );
 }

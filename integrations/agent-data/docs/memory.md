@@ -21,7 +21,13 @@ await edit("memory://toys/top", (text) => text.replace("top drawer", "red box"))
 await write("memory://toys/kite", record); // creates it, or replaces a record that you read
 ```
 
-`move` renames a record or moves it to another catalog. `delete` removes a record, or an empty catalog given as `memory://<catalog>`. Copy is not supported: read a record and write a new one.
+The command `memory-axi` does the rest in the shell, also for agents without `memory://`:
+
+```sh
+memory-axi search "red box"        # the records with all the words, and the lines that match
+memory-axi mv toys/top toys/spinning-top
+memory-axi rm toys/kite            # a record, or an empty catalog
+```
 
 ## Record format
 

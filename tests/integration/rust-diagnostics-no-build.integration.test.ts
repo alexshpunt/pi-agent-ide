@@ -5,7 +5,6 @@ import path from "node:path";
 import {
   assistantMessage,
   getToolExecution,
-  getToolExecutionDetails,
   getToolResultText,
   PiIntegrationTest,
   testArtifactsDir,
@@ -139,10 +138,16 @@ process.exit(spawnSync(rustc, args, { stdio: "inherit" }).status ?? 1);
             RAYON_NUM_THREADS: "4",
           },
           extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-          tools: ["diagnostics", "read", "codemode"],
+          tools: ["codemode"],
           conversation: [
             assistantMessage(
-              [toolCall({ id: "plain", name: "read", arguments: { path: "src/main.rs" } })],
+              [
+                toolCall({
+                  id: "plain",
+                  name: "codemode",
+                  arguments: { code: 'await read("src/main.rs");' },
+                }),
+              ],
               { stopReason: "toolUse" },
             ),
             assistantMessage(
@@ -151,7 +156,7 @@ process.exit(spawnSync(rustc, args, { stdio: "inherit" }).status ?? 1);
                   id: "diagnostics",
                   name: "codemode",
                   arguments: {
-                    code: 'await tools.read({path:"src/main.rs",views:["diagnostics"]}); await tools.diagnostics({path:"src/main.rs"});',
+                    code: 'await edit("src/main.rs", text => text + "// edited\\n"); text(JSON.stringify(await lsp("textDocument/diagnostic", {textDocument:{uri:"src/main.rs"}})));',
                   },
                 }),
               ],
@@ -169,20 +174,10 @@ process.exit(spawnSync(rustc, args, { stdio: "inherit" }).status ?? 1);
               ],
               { stopReason: "toolUse" },
             ),
-            assistantMessage(
-              [
-                toolCall({
-                  id: "native-diagnostics",
-                  name: "diagnostics",
-                  arguments: { path: "src/main.rs" },
-                }),
-              ],
-              { stopReason: "toolUse" },
-            ),
             assistantMessage([text("Done")]),
           ],
         }).run("Inspect Rust source and diagnostics without compiling the workspace.");
-        for (const id of ["plain", "diagnostics", "symbols", "native-diagnostics"])
+        for (const id of ["plain", "diagnostics", "symbols"])
           expect(getToolExecution(result, id).isError, getToolResultText(result, id)).toBe(false);
         // Retain subprocess evidence even when the safety assertion fails.
         await writeFile(path.join(result.artifacts.directory, "cargo.jsonl"), await readFile(log));
@@ -194,10 +189,6 @@ process.exit(spawnSync(rustc, args, { stdio: "inherit" }).status ?? 1);
         // Toolchain proxies can bypass the Cargo wrapper for metadata. Prove that
         // the real server loaded the project through its symbol result instead.
         expect(getToolResultText(result, "symbols")).toContain("main");
-        const details = getToolExecutionDetails(getToolExecution(result, "native-diagnostics")) as {
-          diagnosticCheck?: { sources: readonly string[] };
-        };
-        expect(details.diagnosticCheck?.sources).toContain("rust-analyzer");
         if (optIn) {
           expect(
             calls.some((args) => args.includes("clippy")),

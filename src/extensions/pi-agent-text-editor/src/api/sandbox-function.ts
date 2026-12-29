@@ -7,16 +7,15 @@ export type ScriptReply = { readonly result: unknown } | { readonly failed: stri
  * declared outside its own body.
  */
 export function createSandboxFunction(
-  name: string,
-  call: (input: unknown) => Promise<ScriptReply | null>,
+  call: (input: unknown) => Promise<ScriptReply>,
   input: (...args: readonly unknown[]) => unknown,
 ) {
   return async (...args: readonly unknown[]): Promise<unknown> => {
     // The frame of this function comes first. The script needs the line that called it.
     const frames = (new Error("").stack ?? "").split("\n").filter((line) => /^\s*at /u.test(line));
     const reply = await call(input(...args));
-    if (reply !== null && "result" in reply) return reply.result;
-    const error = new Error(reply === null ? `${name} failed.` : reply.failed);
+    if ("result" in reply) return reply.result;
+    const error = new Error(reply.failed);
     // As in every QuickJS stack, the message is not a part of it.
     error.stack = frames.slice(1).join("\n");
     throw error;

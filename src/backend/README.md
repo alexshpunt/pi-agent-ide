@@ -34,7 +34,7 @@ Other IDE Python programs run as `remotePython(source)` commands. The channel wo
 
 The Windows channel supports pipe services and PTY sessions. A PTY session runs behind a ConPTY pseudoconsole with resize, and Ctrl+C written to its input reaches the shell; the child gets null standard handles and Ctrl+C handling restored, because the worker's own stdio is redirected and may have Ctrl+C ignored. Every process is created inside a Job Object: PTY children through the job-list attribute, pipe children suspended until assigned. So descendants are owned from their first instruction and end with the leader, a stop request or the channel. Pipe commands are resolved through PATH and PATHEXT without the current directory, so `.cmd` shims such as `npm` start by bare name; an npm-style shim runs as its Node script, and any other batch file runs through cmd.exe and refuses arguments with batch metacharacters. The terminal provider runs Windows PowerShell (`powershell.exe -NoLogo -NoProfile -Command`) on Windows targets.
 
-The Windows file worker supports every operation the POSIX worker does, including `git-query` and the guarded `gitIndex` write (Git's `index.lock`, then `os.replace`). It takes `ssh_windows_files.py` as an extra module. A Windows target receives `ssh-transfer-worker-windows.py` for streamed transfers, bundled with the same module.
+The Windows file worker supports every operation the POSIX worker does. It takes `ssh_windows_files.py` as an extra module. A Windows target receives `ssh-transfer-worker-windows.py` for streamed transfers, bundled with the same module.
 
 Windows file semantics:
 

@@ -74,3 +74,6 @@ export function formatAgentTerminalSnapshot(snapshot: TerminalSessionSnapshot): 
   const notice = `[Earlier output omitted: showing the last ${truncation.outputLines} of ${truncation.totalLines} lines (${limit}). Full output: ${snapshot.fullOutputPath}]`;
   return `${metadata.join("\n")}\noutput:\n${notice}${output.length === 0 ? "" : `\n${output}`}`;
 }
+
+/** Rows of output that a collapsed panel shows. */
+export const COMPACT_ROWS = 12;

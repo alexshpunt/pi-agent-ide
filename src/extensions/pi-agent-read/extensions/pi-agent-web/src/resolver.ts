@@ -10,7 +10,6 @@ import { type BrowserHtmlLoader, createSystemBrowserHtmlLoader } from "./browser
 
 type WebContentHost = Pick<ContentHost, "convert">;
 
-const BINARY_PREVIEW_BYTES = 4096;
 /** Largest audio or video body that is downloaded whole to convert it. */
 const MEDIA_CONVERSION_BYTES = 32 * 1024 * 1024;
 
@@ -173,8 +172,8 @@ async function readWebContent(
 }
 
 /**
- * A response that is not a document: audio and video go to the content converters, which may
- * describe them. Everything else, and media no converter takes, gets a preview of the bytes.
+ * A response that is not a document. A content converter may describe audio and video. A script
+ * gets all other files with a command in bash, and the error says so.
  */
 async function readBinaryContent(
   url: URL,
@@ -183,31 +182,30 @@ async function readBinaryContent(
   contentHost: WebContentHost,
   signal: AbortSignal,
 ): Promise<AgentContent> {
-  const convertible =
+  const length = response.headers.get("content-length");
+  if (
     /^(?:audio|video)\//iu.test(mediaType ?? "") &&
-    Number(response.headers.get("content-length") ?? 0) <= MEDIA_CONVERSION_BYTES;
-  const body = await readBoundedBody(
-    response,
-    convertible ? MEDIA_CONVERSION_BYTES + 1 : BINARY_PREVIEW_BYTES,
-    signal,
-  );
-
-  if (convertible && body.length <= MEDIA_CONVERSION_BYTES) {
+    Number(length ?? 0) <= MEDIA_CONVERSION_BYTES
+  ) {
+    const bytes = await readBoundedBody(response, MEDIA_CONVERSION_BYTES + 1, signal);
     const source = response.url.length === 0 ? url.href : response.url;
     try {
-      return await contentHost.convert(
-        { source, bytes: body, ...(mediaType !== undefined && { mediaType }) },
-        { signal },
-      );
+      if (bytes.length <= MEDIA_CONVERSION_BYTES)
+        return await contentHost.convert(
+          { source, bytes, ...(mediaType !== undefined && { mediaType }) },
+          { signal },
+        );
     } catch (error) {
       if (!(error instanceof UnsupportedContentError)) throw error;
     }
+  } else {
+    await response.body?.cancel().catch(() => undefined);
   }
-
-  const preview = body.subarray(0, BINARY_PREVIEW_BYTES);
-  return [
-    { type: "text", text: formatUnsupportedBinaryResponse(url, response, mediaType, preview) },
-  ];
+  const type = mediaType?.split(";", 1)[0] ?? "binary";
+  const size = length === null ? "" : ` with ${length} bytes`;
+  throw new Error(
+    `${url.href} is ${type}${size}, not text. Download it in bash with curl -L -o FILE.`,
+  );
 }
 
 async function readBrowserContent(
@@ -259,13 +257,12 @@ function isUnsupportedBinaryMediaType(mediaType: string | undefined): boolean {
     type.endsWith("+json") ||
     type === "application/xml" ||
     type.endsWith("+xml") ||
-    type === "application/xhtml+xml" ||
-    type === "application/pdf"
+    type === "application/xhtml+xml"
   );
 }
 
 function hasSupportedDocumentExtension(url: URL): boolean {
-  return /\.(?:avif|bmp|gif|jpe?g|pdf|png|webp)$/iu.test(url.pathname);
+  return /\.(?:avif|bmp|gif|jpe?g|png|webp)$/iu.test(url.pathname);
 }
 
 async function readBoundedBody(
@@ -291,75 +288,13 @@ async function readBoundedBody(
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-  const preview = new Uint8Array(length);
+  const body = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) {
-    preview.set(chunk, offset);
+    body.set(chunk, offset);
     offset += chunk.length;
   }
-  return preview;
-}
-
-function formatUnsupportedBinaryResponse(
-  requestedUrl: URL,
-  response: Response,
-  mediaType: string | undefined,
-  preview: Uint8Array,
-): string {
-  const lines = [
-    "Unsupported binary response",
-    "Read cannot convert this Content-Type. Showing response metadata and a byte preview, not document text.",
-    `URL: ${requestedUrl.href}`,
-    `HTTP: ${response.status} ${response.statusText}`.trimEnd(),
-    `Content-Type: ${mediaType ?? "unknown"}`,
-  ];
-  const disposition = response.headers.get("content-disposition");
-  const filename = disposition === null ? undefined : attachmentFilename(disposition);
-  if (filename !== undefined) lines.push(`Filename: ${filename}`);
-  const length = response.headers.get("content-length");
-  if (length !== null) lines.push(`Content-Length: ${length}`);
-  const headers = [...response.headers]
-    .filter(
-      ([name]) =>
-        !isSensitiveRedirectHeader(name) && name !== "content-type" && name !== "content-length",
-    )
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([name, value]) => `${name}: ${value}`);
-  if (headers.length > 0) lines.push("", "Headers:", ...headers);
-  lines.push("", `Preview: first ${preview.length} bytes (hex).`, formatHexPreview(preview));
-  return lines.join("\n");
-}
-
-function attachmentFilename(disposition: string): string | undefined {
-  const encoded = /filename\*=UTF-8''([^;]+)/iu.exec(disposition)?.[1];
-  if (encoded !== undefined) {
-    try {
-      return decodeURIComponent(encoded).replaceAll(/[\r\n]/gu, "");
-    } catch {
-      return encoded.replaceAll(/[\r\n]/gu, "");
-    }
-  }
-  return /filename=(?:"([^"]+)"|([^;]+))/iu.exec(disposition)?.slice(1).find(Boolean)?.trim();
-}
-
-function isSensitiveRedirectHeader(name: string): boolean {
-  return ["content-location", "link", "location", "refresh", "set-cookie"].includes(
-    name.toLowerCase(),
-  );
-}
-
-function formatHexPreview(bytes: Uint8Array): string {
-  if (bytes.length === 0) return "(empty body)";
-  const rows: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += 16) {
-    const chunk = bytes.subarray(offset, offset + 16);
-    const hex = [...chunk].map((byte) => byte.toString(16).padStart(2, "0")).join(" ");
-    const text = [...chunk]
-      .map((byte) => (byte >= 32 && byte <= 126 ? String.fromCodePoint(byte) : "."))
-      .join("");
-    rows.push(`${offset.toString(16).padStart(8, "0")}  ${hex.padEnd(47)}  |${text}|`);
-  }
-  return rows.join("\n");
+  return body;
 }
 
 function isHtml(bytes: Uint8Array, mediaType: string | undefined): boolean {

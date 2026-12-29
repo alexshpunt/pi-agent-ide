@@ -5,14 +5,13 @@ import {
   CONTENT_FILE_HEAD_BYTES,
   type AgentContent,
   type Resource,
-  type ResourceResolver,
   type ResourceResolverContext,
   withProviderReason,
 } from "pi-agent-resource";
 import { textConvention } from "pi-agent-text";
 
-import type { ReadFunctions, ReadReply } from "#src/api/script-read.ts";
-import type { ReadResourceGuardRegistration } from "#src/api/tools/read.ts";
+import type { ReadReply, ReadRequest } from "#src/api/script-read.ts";
+import type { ReadPlugins } from "#src/core/plugins.ts";
 import { binaryType } from "./file-type.ts";
 import { runLineWorker, type FileBytes } from "./run-line-worker.ts";
 
@@ -20,11 +19,6 @@ import { runLineWorker, type FileBytes } from "./run-line-worker.ts";
 export const MAX_VALUE_BYTES = 32 * 1024 * 1024;
 /** Below this size, the way into the sandbox takes less time than a worker thread. */
 const MAX_UNFILTERED_BYTES = 128 * 1024;
-
-export interface ReadValueRequest {
-  readonly path: string;
-  readonly value: ReadFunctions;
-}
 
 export interface ReadValueResult {
   readonly reply: ReadReply;
@@ -36,15 +30,14 @@ export interface ReadValueResult {
 
 /** The value of a source for a script, or the reason why there is none. */
 export async function readValue(
-  request: ReadValueRequest,
+  request: ReadRequest,
   context: ResourceResolverContext,
-  resolvers: readonly ResourceResolver[],
-  guards: readonly ReadResourceGuardRegistration[],
+  { resolvers, guards }: Pick<ReadPlugins, "resolvers" | "guards">,
 ): Promise<ReadValueResult> {
   let resolvedBy: string | undefined;
   let source: string | undefined;
   try {
-    for (const resolver of resolvers) {
+    for (const { resolver } of resolvers) {
       context.signal?.throwIfAborted();
       const attempt = await resolver.tryResolve(request.path, context);
       if (attempt.kind === "not-handled") continue;
@@ -58,8 +51,6 @@ export async function readValue(
           resourceSource: resource.source,
           resolvedBy,
           cwd: context.cwd,
-          request: { path: request.path },
-          audience: "script",
           ...(context.signal !== undefined && { signal: context.signal }),
         });
         if (outcome.kind === "rejected") throw new Error(`${request.path}: ${outcome.reason}`);
@@ -85,10 +76,10 @@ function reasonOf(error: unknown, requested: string): string {
 
 async function valueOf(
   resource: Resource,
-  request: ReadValueRequest,
+  request: ReadRequest,
   context: ResourceResolverContext,
 ): Promise<Pick<ReadValueResult, "reply" | "stored">> {
-  const byElement = request.value.filter !== undefined || request.value.map !== undefined;
+  const byElement = request.filter !== undefined || request.map !== undefined;
   if (resource.readBytes !== undefined) return valueOfFile(resource, request, byElement, context);
   if (resource.read === undefined) throw new Error(`${request.path} cannot be read.`);
 
@@ -108,7 +99,7 @@ async function valueOf(
 
 async function valueOfFile(
   resource: Resource,
-  request: ReadValueRequest,
+  request: ReadRequest,
   byElement: boolean,
   context: ResourceResolverContext,
 ): Promise<Pick<ReadValueResult, "reply" | "stored">> {
@@ -157,14 +148,14 @@ async function valueOfFile(
 /** Goes through the lines next to the data, or gives them to the sandbox if it must do it. */
 async function elementsOf(
   file: FileBytes,
-  { path: requested, value }: ReadValueRequest,
+  { path: requested, ...functions }: ReadRequest,
   signal: AbortSignal | undefined,
 ): Promise<ReadReply> {
   const lines = async (): Promise<ReadReply> => ({
     unfiltered: linesOf(Buffer.from(await file.read(0, file.size)).toString("utf8")),
   });
   if (file.size <= MAX_UNFILTERED_BYTES) return lines();
-  const outcome = await runLineWorker(file, { ...value, maxResult: MAX_VALUE_BYTES }, signal);
+  const outcome = await runLineWorker(file, { ...functions, maxResult: MAX_VALUE_BYTES }, signal);
   if ("json" in outcome) return { elements: JSON.parse(outcome.json) as unknown[] };
   if ("tooLarge" in outcome)
     throw new Error(

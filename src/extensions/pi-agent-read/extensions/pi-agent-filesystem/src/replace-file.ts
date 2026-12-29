@@ -17,7 +17,11 @@ export async function replaceFileContent(
   bytes: Uint8Array,
   signal: AbortSignal | undefined,
 ): Promise<void> {
-  const writeInPlace = () => writeFile(filePath, bytes, signal === undefined ? {} : { signal });
+  const writeInPlace = () =>
+    writeFile(filePath, bytes, signal === undefined ? {} : { signal }).catch((error: unknown) => {
+      // The system refused to open the file, so its content is still the old one.
+      throw isSystemError(error) && error.syscall === "open" ? notApplied(error) : error;
+    });
   const target = await realpath(filePath).catch(() => undefined);
   const existing = target === undefined ? undefined : await stat(target).catch(() => undefined);
   if (target === undefined || existing === undefined) return writeInPlace();
@@ -43,11 +47,25 @@ export async function replaceFileContent(
     signal?.throwIfAborted();
     // A file that cannot be replaced still gets its new content, as before.
     if (isRenameRefusal(error)) return writeInPlace();
-    throw error;
+    throw notApplied(error);
   }
 }
 
+function isSystemError(error: unknown): error is NodeJS.ErrnoException {
+  return error instanceof Error && "syscall" in error;
+}
+
+/** Says that the file kept its content. The path of the temporary file is of no use to a reader. */
+function notApplied(error: unknown): unknown {
+  if (!isSystemError(error)) return error;
+  const reason = error.message.replace(/, \w+(?: '.*)?$/su, "");
+  return Object.assign(new Error(reason, { cause: error }), {
+    code: error.code,
+    effect: "not-applied" as const,
+  });
+}
+
 function isRenameRefusal(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException | null)?.code;
+  const code = isSystemError(error) ? error.code : undefined;
   return code === "EPERM" || code === "EACCES" || code === "EBUSY" || code === "EXDEV";
 }

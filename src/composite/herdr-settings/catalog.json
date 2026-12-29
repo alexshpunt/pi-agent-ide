@@ -63,21 +63,13 @@
       "default": false,
       "group": "features",
       "reload": "live"
-    },
-    {
-      "id": "pi-agent-ide-filesystem-yolo",
-      "name": "YOLO: filesystem operations",
-      "description": "Skip filesystem operation confirmations. Default inherits common YOLO; Off disables persistent permission, not remembered session grants. Protected paths stay protected.",
-      "default": false,
-      "group": "features",
-      "reload": "live"
     }
   ],
   "preferences": [
     {
       "id": "search.semantic.engine",
       "name": "Semantic search engine",
-      "description": "Choose the engine used by /semantic-index and semantic_search.",
+      "description": "Choose the engine used by /semantic-index.",
       "default": "colgrep",
       "group": "features",
       "reload": "live",
@@ -102,38 +94,6 @@
       "id": "ui.diffs",
       "name": "Diffs",
       "description": "Choose how mutation and comparison diffs are displayed.",
-      "default": "compact",
-      "group": "ui",
-      "reload": "live",
-      "control": {
-        "type": "enum",
-        "choices": [
-          { "value": "full", "label": "Full" },
-          { "value": "compact", "label": "Compact" },
-          { "value": "disabled", "label": "Disabled" }
-        ]
-      }
-    },
-    {
-      "id": "ui.read",
-      "name": "Read",
-      "description": "Choose how Read calls and results are displayed.",
-      "default": "compact",
-      "group": "ui",
-      "reload": "live",
-      "control": {
-        "type": "enum",
-        "choices": [
-          { "value": "full", "label": "Full" },
-          { "value": "compact", "label": "Compact" },
-          { "value": "disabled", "label": "Disabled" }
-        ]
-      }
-    },
-    {
-      "id": "ui.search",
-      "name": "Search",
-      "description": "Choose how Search calls and results are displayed.",
       "default": "compact",
       "group": "ui",
       "reload": "live",
@@ -265,14 +225,14 @@
     {
       "id": "read.core",
       "name": "Read tools",
-      "description": "Read sources through the configured readers and views.",
+      "description": "Read files, folders and addresses in scripts.",
       "dependencies": [],
       "defaultEnabled": true
     },
     {
       "id": "ide.documentation",
       "name": "Progressive agent documentation",
-      "description": "Expose packaged guides and attach them on first relevant tool use.",
+      "description": "List packaged guides for the agent and serve them at docs: addresses.",
       "dependencies": ["read.core"],
       "defaultEnabled": true
     },
@@ -291,23 +251,9 @@
       "defaultEnabled": true
     },
     {
-      "id": "read.filesystem.jq",
-      "name": "JSON queries",
-      "description": "Query local JSON files through jq read views.",
-      "dependencies": ["read.filesystem", "ide.documentation", "ide.doctor"],
-      "defaultEnabled": true
-    },
-    {
       "id": "read.filesystem.image",
       "name": "Local images",
       "description": "Read local images as visual content.",
-      "dependencies": ["read.filesystem"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "read.filesystem.pdf",
-      "name": "Local PDFs",
-      "description": "Extract readable content from local PDF documents.",
       "dependencies": ["read.filesystem"],
       "defaultEnabled": true
     },
@@ -354,13 +300,6 @@
       "defaultEnabled": true
     },
     {
-      "id": "read.web.pdf",
-      "name": "Web PDFs",
-      "description": "Extract text from remote PDF documents.",
-      "dependencies": ["read.web"],
-      "defaultEnabled": true
-    },
-    {
       "id": "read.web.text",
       "name": "Web text",
       "description": "Read remote plain-text sources.",
@@ -368,29 +307,8 @@
       "defaultEnabled": true
     },
     {
-      "id": "search.core",
-      "name": "Search tools",
-      "description": "Run searches through the configured search providers.",
-      "dependencies": [],
-      "defaultEnabled": true
-    },
-    {
-      "id": "search.semantic",
-      "name": "Optional semantic search",
-      "description": "Search indexed project code by meaning using the selected engine.",
-      "dependencies": ["search.core"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "search.text",
-      "name": "Text search",
-      "description": "Find text and files and register reusable search selections.",
-      "dependencies": ["search.core"],
-      "defaultEnabled": true
-    },
-    {
       "id": "editor.renderer",
-      "name": "Edit previews",
+      "name": "Edit diffs",
       "description": "Display changes in the shared colored diff panels.",
       "dependencies": ["editor.core"],
       "defaultEnabled": true
@@ -398,36 +316,15 @@
     {
       "id": "editor.core",
       "name": "Editing tools",
-      "description": "Make guarded text and whole-file changes, directly or through native Codemode.",
+      "description": "Change files and other resources from scripts.",
       "dependencies": [],
       "defaultEnabled": true
     },
     {
-      "id": "editor.anchor.constant",
-      "name": "File boundary selectors",
-      "description": "Use begin and end to select file boundaries.",
-      "dependencies": ["read.core", "editor.core"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "editor.anchor.line-hash",
-      "name": "Line anchors",
-      "description": "Select lines by content-derived anchors that stay valid while other lines change.",
-      "dependencies": ["read.core", "editor.core"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "editor.anchor.exact",
-      "name": "Exact text selectors",
-      "description": "Locate edit ranges using unique source text.",
-      "dependencies": ["editor.core"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "ide.ast",
-      "name": "Structural code support",
-      "description": "Read code outlines and search or edit exact syntax-tree nodes.",
-      "dependencies": ["ide.core", "read.core", "search.core", "editor.core"],
+      "id": "search.semantic",
+      "name": "Optional semantic search",
+      "description": "Search indexed project code by meaning using the selected engine.",
+      "dependencies": [],
       "defaultEnabled": true
     },
     {
@@ -445,51 +342,24 @@
       "defaultEnabled": true
     },
     {
-      "id": "ide.changes",
-      "name": "Git changes",
-      "description": "Inspect and manage uncommitted changes and undo history.",
-      "dependencies": ["ide.core", "read.core", "editor.core"],
-      "defaultEnabled": true
-    },
-    {
       "id": "ide.lsp",
       "name": "Language servers",
       "description": "Resolve symbols, rename references and collect language-server diagnostics.",
-      "dependencies": ["ide.core", "read.core", "search.core"],
+      "dependencies": ["ide.core", "read.core"],
       "defaultEnabled": true
     },
     {
       "id": "ide.processes",
       "name": "Agent IDE processes",
-      "description": "Show active terminal and debugger sessions in one shared process surface.",
+      "description": "Show active terminal sessions in one shared process surface.",
       "dependencies": [],
-      "defaultEnabled": true
-    },
-    {
-      "id": "ide.debugger",
-      "name": "Debugger sessions",
-      "description": "Debug local programs through addressable DAP sessions and anchored breakpoints.",
-      "dependencies": ["ide.processes", "read.core", "editor.core"],
       "defaultEnabled": true
     },
     {
       "id": "ide.terminal",
       "name": "Terminal sessions",
       "description": "Run and manage local interactive and background terminal processes.",
-      "dependencies": [
-        "ide.processes",
-        "read.core",
-        "search.core",
-        "editor.core",
-        "editor.anchor.constant"
-      ],
-      "defaultEnabled": true
-    },
-    {
-      "id": "ide.diagnostics",
-      "name": "Diagnostic views",
-      "description": "Show diagnostic findings through read views and sources.",
-      "dependencies": ["ide.core", "read.core"],
+      "dependencies": ["ide.processes", "read.core", "editor.core"],
       "defaultEnabled": true
     }
   ],
@@ -503,30 +373,24 @@
     {
       "value": "text-editor",
       "label": "Text Editor",
-      "description": "Load text read, search, editing, anchors, and AST only.",
+      "description": "Load only the tools that read and change text.",
       "disabled": [
         "ide.doctor",
         "ide.languages",
         "ide.documentation",
         "read.ssh",
-        "read.filesystem.jq",
         "read.filesystem.image",
-        "read.filesystem.pdf",
         "ide.github",
         "ide.linear",
         "read.web",
         "read.web.html",
         "read.web.image",
-        "read.web.pdf",
         "read.web.text",
         "ide.formatter",
         "ide.lint",
-        "ide.changes",
         "ide.lsp",
         "ide.processes",
-        "ide.debugger",
-        "ide.terminal",
-        "ide.diagnostics"
+        "ide.terminal"
       ]
     }
   ]

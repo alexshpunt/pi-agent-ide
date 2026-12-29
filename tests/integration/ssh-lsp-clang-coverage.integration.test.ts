@@ -79,7 +79,7 @@ test("a C/C++ rename on an SSH target opens the files that name the symbol and r
       JSON.stringify({
         noAnimations: true,
         noPostProcessing: true,
-        disabled: ["ide.ast", "ide.formatter", "ide.lint", "ide.debugger", "ide.diagnostics"],
+        disabled: ["ide.ast", "ide.formatter", "ide.lint", "ide.diagnostics"],
       }),
     );
     await enableNativeCodemode(cwd);

@@ -181,7 +181,7 @@ The shared commit code is `applyChanges` in `src/storage/change-set.ts`.
 Memory is the domain that serves `memory://`: records with front matter, grouped in catalogs, read and edited with the ordinary tools. The agent guide is `docs:memory` ([memory.md](memory.md)). Code is in `src/memory`:
 
 - `domain.ts` is the memory domain over a `MemoryProvider`: address parsing (`address.ts`), the record rules (`record.ts`: front matter, kinds, summaries, dates), whole-write-needs-a-read, search, and the mapping of provider codes (`AGENT_DATA_*`) to the `MEMORY_*` codes the agent sees. The provider stores text and checks placement only.
-- `resources.ts` registers the `memory://` read, search and text-editor resources, the guide, and a guard that refuses file tools on the store's files.
+- `source.ts` registers the `memory://` texts for `read`, `edit` and `write`, `command.ts` is the program `memory-axi`, and `guard.ts` refuses edits of the files of the store.
 - `recall.ts`, `turns.ts` and `extension.ts` look up relevant records when the user sends a message and put `<memory-pointers>` after the message. A record's summary is all a classifier sees. See the recall notes at the top of `recall.ts`.
 - `notion-sync.ts` and `bin/notion-sync.ts` mirror the records committed in the store's Git repository to a Notion data source.
 

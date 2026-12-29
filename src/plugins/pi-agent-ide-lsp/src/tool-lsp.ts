@@ -1,4 +1,5 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { scriptResult } from "pi-agent-resource";
 import { registerScriptFunction, type ScriptReply } from "pi-agent-text-editor/api/codemode-script";
 import { toolCallHeader } from "pi-agent-tool-ui";
 import { Type } from "typebox";
@@ -32,6 +33,7 @@ export function registerLspTool(pi: ExtensionAPI, managerFor: LspManagerProvider
     description:
       'Global function lsp(method, params): sends a Language Server Protocol request to the server of the document and returns its result. Servers and open documents are managed for you, and uri can be a path. Example: const change = await lsp("textDocument/rename", { textDocument: { uri: "src/a.ts" }, position: { line: 11, character: 16 }, newName: "total" }); await edit(change).',
     parameters: lspSchema,
+    outputSchema: {},
     renderCall: ({ method }, theme, context) =>
       toolCallHeader(
         context.lastComponent,
@@ -56,9 +58,5 @@ export function registerLspTool(pi: ExtensionAPI, managerFor: LspManagerProvider
 
 function replyWith(reply: ScriptReply): AgentToolResult<unknown> {
   const text = "failed" in reply ? reply.failed : JSON.stringify(reply.result);
-  return {
-    content: [{ type: "text", text }],
-    details: {},
-    structuredContent: { status: "success", data: { reply }, errors: [] },
-  } as AgentToolResult<unknown>;
+  return scriptResult(reply, text, {});
 }

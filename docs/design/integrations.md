@@ -39,7 +39,7 @@ An extension cannot add a view, a parameter or a selection to `read` and `edit`.
 | -------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------- |
 | Linear                                             | Command   | `linear-axi`. It exists                                                                                                    |
 | GitHub                                             | Command   | `gh`, or `gh-axi`. Both exist                                                                                              |
-| Memory                                             | Address   | **Decided**: `read` and `edit`, as for tasks. See [Memory](#memory)                                                        |
+| Memory                                             | Address   | **Decided**: `read` and `edit` for text, `memory-axi` for actions. See [Memory](#memory)                                   |
 | `herdr:`                                           | Command   | **Decided**: `hc`. See [Agents of Herdr](#agents-of-herdr)                                                                 |
 | `replicate`, `subagent`, `tame`, `park`, `restore` | Command   | **Decided**: `hc agents`. A separate task adds the profiles there                                                          |
 | `task://`                                          | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work  |
@@ -171,7 +171,18 @@ const hits = await read("memory://*", { filter: (line) => line.includes("timeout
 
 The extension checks each change and saves it in Git, as today.
 
-Proposal: `memory://*` gives all records as one text, and `memory://technology/*` gives one catalog. Each line starts with the address of its record, as in the output of `rg`: `memory://technology/pi:12:text`. The result of `filter` or `rg` then shows where a line comes from. `await bash("rg timeout", { stdin: await read("memory://*") })` does the same with `rg`. The store of the user has 783 records with 1.9 million characters. This is small for a script and too much for the context of a model, so a script must filter it. We have not built or tested this.
+**Decided** on 2026-12-28: `memory://` is only for text. Search, rename, delete and all other actions are commands of a separate program, `memory-axi`, as with GitHub and Linear. Agents without our extension then also have access to the memory.
+
+```sh
+memory-axi search "red box"            # the records with all the words, and the lines that match
+memory-axi mv toys/top toys/spinning-top
+memory-axi rm toys/kite
+memory-axi write toys/ball < ball.md   # for agents without memory://
+```
+
+The program is in the package `pi-agent-data`, because it uses the same code for the configuration, the rules of a record, the lock and the commits. The extension puts it into the `PATH` of the shells of Pi. A global install gives it to all other agents.
+
+`memory://*` gives all records as one text, and `memory://technology/*` gives one catalog. Each line starts with the address of its record, as in the output of `rg`: `memory://technology/pi:12:text`. The result of `filter` or `rg` then shows where a line comes from. `await bash("rg timeout", { stdin: await read("memory://*") })` does the same with `rg`. The store of the user has 783 records with 1.9 million characters. This is small for a script and too much for the context of a model, so a script must filter it. `memory-axi search` does the ordinary search without a script.
 
 ## Agents of Herdr
 
@@ -206,7 +217,7 @@ These parts are gone:
 
 - **Stops that need nothing.** `hc` also reports the stop of a helper that only waits for its own helper. Our extension did not wake the owner for it. This costs some extra turns. We propose the same rule in `hc`.
 - **Open questions of a helper.** Our extension told the owner that a helper waits for an answer of the user.
-- **`pi-reload-all` and `pi-restart-all`**, two commands for the user that reloaded all Pi agents of one machine.
+- **`pi-reload-all` and `pi-restart-all`**, two commands for the user that reloaded all Pi agents of one machine. **Decided** on 2026-12-28: they have no replacement. The user restarts a chat himself.
 
 ## Web search
 
@@ -252,7 +263,7 @@ registerSource({
 - Without `write`, the address is read-only.
 - `example` is the address that the description of `read` shows to the model.
 
-It exists since 2026-12-28 in `src/api/source.ts`. A text in parts comes with its first user, `session:`, in step 5.
+It exists since 2026-12-28 in `src/api/source.ts`, and `github:`, `linear:`, `task://` and `memory://` use it. A text in parts comes with its first user, `session:`, in step 5.
 
 ## Evidence
 

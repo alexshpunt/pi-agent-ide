@@ -11,7 +11,6 @@ import { SshBackendRegistry } from "#src/backend/registry.ts";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
 import { startSshFixture } from "./support/ssh-fixture.ts";
 import { probeOwnedDoctorApply, probeOwnedDoctorBrowser } from "./support/ssh-doctor-probe.ts";
-import { probeOwnedDoctorDebugger } from "./support/ssh-doctor-probe.ts";
 function gate() {
   const callbacks: { resolve?: () => void; reject?: (reason?: unknown) => void } = {};
   const promise = new Promise<void>((resolve, reject) => {
@@ -218,20 +217,3 @@ test("overlapping native Doctor probes keep their sibling and remove only their 
     await fixture.stop();
   }
 });
-
-test("Doctor uses only native managed debugger paths and reports a missing native interpreter", async () => {
-  const proof = await probeOwnedDoctorDebugger();
-  expect(proof.toolPaths).toEqual({
-    PI_JS_DEBUG_PATH: `${proof.root}/workspace/adapter#café.js`,
-    PI_PYTHON_PATH: `${proof.root}/workspace/missing-python`,
-  });
-  expect(proof.findings).toHaveLength(2);
-  const available = proof.findings?.find((finding) => finding.status === "pass");
-  expect(available?.detail).toMatch(/^v\d+/u);
-  const missing = proof.findings?.find((finding) => finding.status === "fail");
-  expect(missing?.detail).toContain(`${proof.root}/workspace/missing-python`);
-  expect(proof.actions.find((action) => action.category === "missing-runtime")?.message).toContain(
-    `${proof.root}/workspace/missing-python`,
-  );
-  expect(JSON.stringify(proof)).not.toContain("/controller/");
-}, 30_000);

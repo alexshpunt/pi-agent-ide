@@ -1,6 +1,6 @@
 import path from "node:path";
 
-/** Compare debugger paths using the target platform's path identity rules. */
+/** Compare paths using the target platform's path identity rules. */
 export function sameFilePath(
   left: string,
   right: string,
