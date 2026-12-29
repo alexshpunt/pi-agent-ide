@@ -1,6 +1,6 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { SEARCH_HIGHLIGHT_CLOSE, SEARCH_HIGHLIGHT_OPEN } from "pi-agent-text";
+import { characterBoundary, SEARCH_HIGHLIGHT_CLOSE, SEARCH_HIGHLIGHT_OPEN } from "pi-agent-text";
 import {
   attachFileTextWindows,
   snapshotOnToolDeadline,
@@ -344,7 +344,7 @@ function createMatchResolver(
                     .slice(0, 20)
                     .map(
                       (match) =>
-                        `${displaySource(match.source, context.cwd)}:${match.lineNumber}: ${match.matchedText.slice(0, 240)}`,
+                        `${displaySource(match.source, context.cwd)}:${match.lineNumber}: ${match.matchedText.slice(0, characterBoundary(match.matchedText, 240))}`,
                     );
                   return withStructuredResult(
                     {
@@ -639,7 +639,7 @@ function formatSearchSession(
             start: { lineNumber: first.lineNumber, column: 0 },
             end: {
               lineNumber: first.lineNumber,
-              column: Math.min(first.lineText.length, compactPreviewLength),
+              column: compactPreviewEnd(first.lineText),
             },
           });
         lines.push(
@@ -700,7 +700,7 @@ const compactPreviewLength = 129;
 function previewMatch(match: TextSearchMatch): { text: string; range: ResultRange } {
   const context = 64;
   const lineNumber = match.lineNumber;
-  const from = Math.max(0, match.startColumn - context);
+  const from = characterBoundary(match.lineText, Math.max(0, match.startColumn - context));
   const start = { lineNumber, column: from };
   if (match.endLineNumber !== undefined) {
     // Show the matched lines themselves, bounded; continuation lines keep the preview indent.
@@ -720,15 +720,23 @@ function previewMatch(match: TextSearchMatch): { text: string; range: ResultRang
       text: `${from > 0 ? "…" : ""}${match.lineText.slice(from, match.startColumn)}${SEARCH_HIGHLIGHT_OPEN}${shown.join("\n  ")}${more > 0 ? `\n  … ${String(more)} more lines` : ""}${SEARCH_HIGHLIGHT_CLOSE}`,
     };
   }
-  const to = Math.min(match.lineText.length, match.endColumn + context);
+  const to = characterBoundary(
+    match.lineText,
+    Math.min(match.lineText.length, match.endColumn + context),
+  );
   return {
     range: { start, end: { lineNumber, column: to } },
     text: `${from > 0 ? "…" : ""}${match.lineText.slice(from, match.startColumn)}${SEARCH_HIGHLIGHT_OPEN}${match.lineText.slice(match.startColumn, match.endColumn)}${SEARCH_HIGHLIGHT_CLOSE}${match.lineText.slice(match.endColumn, to)}${to < match.lineText.length ? "…" : ""}`,
   };
 }
 
+function compactPreviewEnd(text: string): number {
+  return characterBoundary(text, Math.min(text.length, compactPreviewLength));
+}
+
 function previewLine(text: string): string {
-  return `${text.slice(0, compactPreviewLength)}${text.length > compactPreviewLength ? "…" : ""}`;
+  const end = compactPreviewEnd(text);
+  return `${text.slice(0, end)}${end < text.length ? "…" : ""}`;
 }
 
 function plural(count: number, singular: string, pluralForm: string): string {

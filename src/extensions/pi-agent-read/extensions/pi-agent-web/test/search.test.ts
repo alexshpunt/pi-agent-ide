@@ -166,6 +166,19 @@ describe("web search", () => {
     expect(Buffer.byteLength(block.text)).toBeLessThan(50 * 1024);
     expect(block.text).toContain("Output shortened");
   });
+  it.each(["", "a"])("keeps emoji whole in a shortened row (offset %j)", async (offset) => {
+    const flags = "🇮🇳".repeat(100);
+    const search = resolver(`${flags}${offset}needle${offset}${flags}`);
+    const result = await search.tryResolve(
+      { query: "needle", path: "https://example.test/" },
+      context,
+    );
+    if (result.kind !== "resolved") throw new Error("Expected a result");
+    const block = (await search.format(result.payload, context)).content[0];
+    if (block?.type !== "text") throw new Error("Expected text");
+    expect(block.text).toContain(`🇳${offset}needle${offset}🇮`);
+    expect(block.text).not.toMatch(/\p{Surrogate}/u);
+  });
   it("does not claim local paths", async () => {
     expect(
       await resolver("text").tryResolve({ query: "text", path: "README.md" }, context),
