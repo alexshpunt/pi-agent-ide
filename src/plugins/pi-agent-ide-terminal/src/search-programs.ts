@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { bundledAstGrepPath } from "./ast-grep-binary.ts";
 import { bundledBrowserPath } from "./browser-binary.ts";
+import { desktopProgramFolder } from "./desktop-program.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -29,7 +30,7 @@ export function setInstalledProgramFolders(folders: InstalledProgramFolders): vo
 
 /**
  * `environment` with the `rg` and `ast-grep` of this package in front of all others, and with its
- * browser command and the programs that the IDE installed after them.
+ * commands for a browser and for windows, and the programs that the IDE installed, after them.
  */
 export function withSearchPrograms(environment: Record<string, string>): Record<string, string> {
   const programs = [bundledRipgrepPath(), bundledAstGrepPath()].filter(
@@ -46,7 +47,7 @@ export function withSearchPrograms(environment: Record<string, string>): Record<
   )
     directories.push(semanticSearchDirectory);
   const browser = bundledBrowserPath();
-  const last = browser === undefined ? [] : [path.dirname(browser)];
+  const last = [browser && path.dirname(browser), desktopProgramFolder()];
   return {
     ...environment,
     [name]: [

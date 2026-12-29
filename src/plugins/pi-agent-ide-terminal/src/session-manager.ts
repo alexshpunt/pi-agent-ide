@@ -1129,6 +1129,8 @@ function cleanEnvironment(environment: Record<string, string | undefined>): Reco
       ),
     ),
     ...WITHOUT_PAGER,
+    // Without this, the agents of two Pi processes in one terminal program use the same windows.
+    DESKTOP_AXI_SESSION: environment.HC_TERMINAL_ID ?? `pi-${process.pid}`,
   };
 }
 
