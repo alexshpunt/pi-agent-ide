@@ -5,6 +5,7 @@ import {
   type SearchResolver,
   type SearchSelectionMatch,
 } from "pi-agent-search/api/search";
+import { characterBoundary } from "pi-agent-text";
 import type { AgentDocumentationRegistry } from "#src/documentation/registry.ts";
 
 interface DocumentationSearchResult {
@@ -144,8 +145,11 @@ function notices(result: DocumentationSearchResult): string[] {
 }
 
 function matchRow(match: SearchSelectionMatch): string {
-  const from = Math.max(0, match.startColumn - 64);
-  const to = Math.min(match.lineText.length, match.startColumn + 192);
+  const from = characterBoundary(match.lineText, Math.max(0, match.startColumn - 64));
+  const to = characterBoundary(
+    match.lineText,
+    Math.min(match.lineText.length, match.startColumn + 192),
+  );
   const preview = `${from > 0 ? "…" : ""}${match.lineText.slice(from, to)}${to < match.lineText.length ? "…" : ""}`;
   return `${match.source}:${match.lineNumber}:${match.startColumn + 1} ${preview}`;
 }

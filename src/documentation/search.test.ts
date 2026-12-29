@@ -127,6 +127,23 @@ test("requires an explicit all-guides selector for Search", async () => {
   if (result.kind !== "failed") throw new Error("Expected an explicit selector error");
   expect(String(result.error)).toContain("docs:all");
 });
+test.each(["", "a"])("a shortened row keeps emoji whole (offset %j)", async (offset) => {
+  const flags = "🇮🇳".repeat(100);
+  const docs = new AgentDocumentationRegistry();
+  docs.register([
+    {
+      id: "flags",
+      description: "Flags",
+      markdown: `${flags}${offset}needle${offset}${flags}`,
+      triggers: [{ tool: "read" }],
+    },
+  ]);
+  const { result } = await search({ query: "needle", path: "docs:flags" }, docs);
+  const [block] = result.content;
+  if (block?.type !== "text") throw new Error("Expected text");
+  expect(block.text).toContain(`🇳${offset}needle${offset}🇮`);
+  expect(block.text).not.toMatch(/\p{Surrogate}/u);
+});
 test("leaves unowned scopes alone and rejects invalid owned requests", async () => {
   const resolver = createDocumentationSearchResolver(registry());
   expect(await resolver.tryResolve({ query: "needle", path: "notes.md" }, context)).toEqual({

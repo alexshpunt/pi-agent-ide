@@ -7,6 +7,8 @@ import {
 } from "pi-agent-search/api/search";
 import { pathToFileURL } from "node:url";
 
+import { characterBoundary } from "pi-agent-text";
+
 import type { PathReport, UnreadablePaths } from "#src/ripgrep.ts";
 import type { TextSearchMatch } from "#src/search-session.ts";
 import { planSearchPresentation } from "#src/search-presentation.ts";
@@ -124,8 +126,11 @@ export function createFuzzyPresentation(
       );
       const files = preview.files.map((file) => {
         const lines = file.lines.map((line) => {
-          const from = Math.max(0, (line.ranges[0]?.from ?? 0) - 64);
-          const to = Math.min(line.text.length, (line.ranges[0]?.to ?? 0) + 64);
+          const from = characterBoundary(line.text, Math.max(0, (line.ranges[0]?.from ?? 0) - 64));
+          const to = characterBoundary(
+            line.text,
+            Math.min(line.text.length, (line.ranges[0]?.to ?? 0) + 64),
+          );
           const prefix = from > 0 ? "…" : "";
           const ranges = line.ranges
             .filter((range) => range.from >= from && range.to <= to)

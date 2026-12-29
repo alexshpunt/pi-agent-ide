@@ -1,4 +1,5 @@
 import type { ResourceResolver } from "pi-agent-resource";
+import { characterBoundary } from "pi-agent-text";
 import {
   selectionData,
   renderSearchMatches,
@@ -208,8 +209,11 @@ function searchFuzzyText(
   return candidates.length === 0 ? undefined : { status: "ready", candidates };
 }
 function previewMatch(match: SearchSelectionMatch): string {
-  const from = Math.max(0, match.startColumn - 64);
-  const to = Math.min(match.lineText.length, match.startColumn + 192);
+  const from = characterBoundary(match.lineText, Math.max(0, match.startColumn - 64));
+  const to = characterBoundary(
+    match.lineText,
+    Math.min(match.lineText.length, match.startColumn + 192),
+  );
   return `${from > 0 ? "…" : ""}${match.lineText.slice(from, to)}${to < match.lineText.length ? "…" : ""}`;
 }
 function searchPattern(request: SearchRequest): RegExp {

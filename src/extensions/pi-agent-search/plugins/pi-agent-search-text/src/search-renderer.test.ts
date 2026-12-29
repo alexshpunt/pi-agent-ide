@@ -50,6 +50,27 @@ test("bounds user previews and counts shared files once, including files outside
         expect(line.text.slice(line.ranges[0]?.from, line.ranges[0]?.to)).toBe("hintStrings");
       }
 });
+test.each(["", "a"])("keeps emoji whole in a possible-name preview (offset %j)", (offset) => {
+  const before = "🇮🇳".repeat(100) + offset;
+  const match = {
+    source: "/workspace/flags.js",
+    lineNumber: 1,
+    lineText: `${before}needle${offset}${"🇮🇳".repeat(100)}`,
+    matchedText: "needle",
+    startColumn: before.length,
+    endColumn: before.length + "needle".length,
+  };
+  const candidate = {
+    identifier: "needle",
+    kind: "component" as const,
+    reason: "remove leading component",
+    matches: [match],
+    complete: true,
+  };
+  const line = createFuzzyPresentation([candidate], "/workspace").groups[0]?.files[0]?.lines[0];
+  expect(line?.text).not.toMatch(/\p{Surrogate}/u);
+  expect(line?.text.slice(line.ranges[0]?.from, line.ranges[0]?.to)).toBe("needle");
+});
 test("wraps a full search match line with one aligned line-number gutter", () => {
   const text = `prefix ${"alpha ".repeat(5)}MATCH ${"https://example.com/".repeat(8)} suffix`;
   const matchStart = text.indexOf("MATCH");
