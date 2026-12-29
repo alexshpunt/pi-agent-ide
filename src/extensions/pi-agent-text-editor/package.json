@@ -54,6 +54,7 @@
     "@earendil-works/pi-tui": "1.5.2",
     "acorn": "^8.19.0",
     "diff": "^9.0.0",
+    "pi-agent-documentation": "workspace:^",
     "pi-agent-invariant": "workspace:^",
     "pi-agent-resource": "workspace:^",
     "pi-agent-text": "workspace:^",

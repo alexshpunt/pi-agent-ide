@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { writePromptSection } from "#src/api/documentation.ts";
 import { connectTextEditorPlugin } from "pi-agent-text-editor/api/connect-plugin";
 import {
   TEXT_EDITOR_API_VERSION,
@@ -55,7 +56,11 @@ export default async function registerCodeReview(pi: ExtensionAPI): Promise<void
   });
   pi.on("before_agent_start", (event) => {
     if (!captureEnabled()) return;
-    event.systemPromptOptions.sections.ide_rule_capture = `Jev rule capture: enabled. Use the capture-code-review-rule skill when the user gives a reusable code-review requirement. Propose the rule and wait for confirmation before saving it to ${REVIEW_RULES_PATH}.`;
+    writePromptSection(
+      event.systemPromptOptions,
+      "ide_rule_capture",
+      `Jev rule capture: enabled. Use the capture-code-review-rule skill when the user gives a reusable code-review requirement. Propose the rule and wait for confirmation before saving it to ${REVIEW_RULES_PATH}.`,
+    );
   });
   pi.registerMessageRenderer("ide-code-review", (message, options, theme) => {
     const content =

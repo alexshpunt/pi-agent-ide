@@ -16,7 +16,7 @@ import {
   AGENT_IDE_SETTING_FLAGS,
   PROBLEM_REPORTS_FLAG,
 } from "#src/composite/agent-ide-flags.ts";
-import { connectAgentDocumentation } from "#src/api/documentation.ts";
+import { connectAgentDocumentation, writePromptSection } from "#src/api/documentation.ts";
 import { createIdeSettingsDocumentation } from "#src/composite/settings-documentation.ts";
 import { createIdeToolAvailability } from "#src/composite/tool-availability.ts";
 import { explainCodemodeDiscoveryError } from "#src/composite/tool-discovery-guidance.ts";
@@ -126,7 +126,7 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   const describeIdeTools = createIdeScriptCatalog(pi);
   pi.on("before_agent_start", (event) => {
     availability.reconcile();
-    event.systemPromptOptions.sections.ide_tools = describeIdeTools();
+    writePromptSection(event.systemPromptOptions, "ide_tools", describeIdeTools());
   });
   const flags = createFeatureFlags(pi, {
     "pi-agent-ide-no-animations": config.noAnimations ?? false,
