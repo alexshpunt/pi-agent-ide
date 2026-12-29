@@ -469,6 +469,9 @@ importers:
       diff:
         specifier: ^9.0.0
         version: 9.0.0
+      pi-agent-documentation:
+        specifier: workspace:^
+        version: link:../../../packages/pi-agent-documentation
       pi-agent-invariant:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-invariant

@@ -4,6 +4,7 @@ import type {
   ExtensionContext,
   ExtensionEvent,
 } from "@earendil-works/pi-coding-agent";
+import { writePromptSection } from "pi-agent-ide/api/documentation";
 import { isAgentDataError } from "#agent-data/errors.ts";
 import { addressOf } from "./address.ts";
 import { MemoryDomain } from "./domain.ts";
@@ -151,13 +152,16 @@ export async function installMemory(pi: ExtensionAPI): Promise<void> {
   pi.on("session_tree", reset);
   pi.on("before_agent_start", (event, ctx) => {
     if (!memory) return;
-    event.systemPromptOptions.sections.memory =
+    writePromptSection(
+      event.systemPromptOptions,
+      "memory",
       "The user's memory store is memory://: read it for the catalogs and the form of a record. " +
-      "Each change is checked and saved, and committed when the store is in Git. " +
-      "The command memory-axi searches, renames and deletes records. " +
-      "Each user message is looked up in the store when it is sent; the records found for it follow that message " +
-      "in a <memory-pointers> block. A user message without such a block got no pointers. " +
-      `The current Pi session ID for source_session is ${ctx.sessionManager.getSessionId()}.`;
+        "Each change is checked and saved, and committed when the store is in Git. " +
+        "The command memory-axi searches, renames and deletes records. " +
+        "Each user message is looked up in the store when it is sent; the records found for it follow that message " +
+        "in a <memory-pointers> block. A user message without such a block got no pointers. " +
+        `The current Pi session ID for source_session is ${ctx.sessionManager.getSessionId()}.`,
+    );
   });
   pi.on("session_shutdown", (_event, ctx) => {
     widget(ctx, undefined);

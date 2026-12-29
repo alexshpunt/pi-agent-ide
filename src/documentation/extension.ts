@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
 import { READ_API_VERSION, READ_PROTOCOL } from "pi-agent-read/api/read-plugin";
+import { writePromptSection } from "pi-agent-documentation";
 import {
   DOCUMENTATION_API_VERSION,
   DOCUMENTATION_PROTOCOL,
@@ -26,7 +27,11 @@ export default async function registerDocumentation(
   });
   pi.on("session_shutdown", unsubscribe);
   pi.on("before_agent_start", (event) => {
-    event.systemPromptOptions.sections[section] = renderPromptGuideline(registry.list()) ?? "";
+    writePromptSection(
+      event.systemPromptOptions,
+      section,
+      renderPromptGuideline(registry.list()) ?? "",
+    );
   });
 
   await connectReadPlugin(pi, {

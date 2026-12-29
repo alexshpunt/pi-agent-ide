@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { writePromptSection } from "#src/api/documentation.ts";
 import { connectTipProvider, TIP_API_VERSION, TIP_PROTOCOL } from "#src/api/tips.ts";
 import { setSemanticSearchDirectory } from "#src/plugins/pi-agent-ide-terminal/src/search-programs.ts";
 import { semanticEngine, type SemanticEngine } from "./engine.ts";
@@ -106,7 +107,11 @@ export function createSemanticExtension(
     pi.on("before_agent_start", async (event, context) => {
       const backend = await refresh(context.cwd);
       if (backend === undefined) return;
-      event.systemPromptOptions.sections.semantic_search = `This project has an index for search by meaning. In Bash: ${backend.command} "what the code does"`;
+      writePromptSection(
+        event.systemPromptOptions,
+        "semantic_search",
+        `This project has an index for search by meaning. In Bash: ${backend.command} "what the code does"`,
+      );
     });
   };
 }

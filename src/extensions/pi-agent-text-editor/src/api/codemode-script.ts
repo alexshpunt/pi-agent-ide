@@ -1,5 +1,6 @@
 import type { ToolCallEvent, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { parse, type AnyNode } from "acorn";
+import { writePromptSection, type PromptOptions } from "pi-agent-documentation";
 
 import { sandboxFunctionSource } from "./sandbox-function-source.build-time.ts";
 
@@ -77,7 +78,7 @@ interface PromptHost {
   getActiveTools(): readonly string[];
   on(
     event: "before_agent_start",
-    handler: (event: { systemPromptOptions: { sections: Record<string, string> } }) => void,
+    handler: (event: { systemPromptOptions: PromptOptions }) => void,
   ): void;
 }
 
@@ -85,7 +86,7 @@ interface PromptHost {
 interface ScriptHost extends PromptHost {
   on(
     event: "before_agent_start",
-    handler: (event: { systemPromptOptions: { sections: Record<string, string> } }) => void,
+    handler: (event: { systemPromptOptions: PromptOptions }) => void,
   ): void;
   on(event: "tool_call", handler: (event: ToolCallEvent) => void): void;
 }
@@ -158,8 +159,10 @@ export function declareScriptFunction(pi: PromptHost, name: string): void {
     const tool = pi.getAllTools().find((candidate) => candidate.name === name);
     const callable =
       tool !== undefined && tool.exposure !== "hidden" && pi.getActiveTools().includes("codemode");
-    event.systemPromptOptions.sections[`ide_script_${name}`] = callable
-      ? `In codemode scripts: ${tool.description}`
-      : "";
+    writePromptSection(
+      event.systemPromptOptions,
+      `ide_script_${name}`,
+      callable ? `In codemode scripts: ${tool.description}` : "",
+    );
   });
 }

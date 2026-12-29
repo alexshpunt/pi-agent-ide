@@ -17,6 +17,22 @@ export interface AgentDocumentation {
   readonly triggers?: unknown;
 }
 
+/** The parts of the system prompt options of `before_agent_start` that a section needs. */
+export interface PromptOptions {
+  sections: Record<string, string>;
+  forceSystemPrompt?: string | undefined;
+}
+
+/**
+ * Writes a section of the system prompt; an empty text removes it. When an earlier extension
+ * returned a complete prompt, Pi sends that text and no sections, so the section goes there too.
+ */
+export function writePromptSection(options: PromptOptions, name: string, text: string): void {
+  options.sections[name] = text;
+  if (options.forceSystemPrompt === undefined || text === "") return;
+  options.forceSystemPrompt += `\n\n<${name}>\n${text}\n</${name}>`;
+}
+
 /**
  * Create a guide loader that reads each guide once.
  *
