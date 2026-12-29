@@ -172,3 +172,18 @@ await write("new.txt", "mine\\n");`,
     expect(await read(cwd, "new.txt")).toBe("mine\n");
   });
 }, 90_000);
+
+test("write creates a file again after a command removed it", async () => {
+  await withTempWorkspace(async (cwd) => {
+    const { output, result } = await runScript(
+      cwd,
+      `await write("a.txt", "one\\n");
+await bash("rm a.txt");
+await write("a.txt", "two\\n");`,
+      {},
+    );
+
+    expect(result.isError, output).toBe(false);
+    expect(await read(cwd, "a.txt")).toBe("two\n");
+  });
+}, 90_000);
