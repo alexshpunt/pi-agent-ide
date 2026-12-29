@@ -21,7 +21,7 @@ The user also gave this direction on 2026-12-29. It is the basis of the design:
 | What does an agent use for windows?    | A new program, `desktop-axi`. It has the same words as `agent-browser`                                |
 | What does an agent use for web pages?  | `agent-browser`, without a fork                                                                       |
 | What does the work on Windows?         | Our fork of Cua Driver. The agent does not see it                                                     |
-| Whose part is `agent-browser`?         | Neither of the IDE nor of computer use. It is a program in `PATH`. Today the IDE brings it            |
+| Whose part is `agent-browser`?         | Neither of the IDE nor of computer use. Circus brings it                                              |
 | Does the agent get a mouse?            | Yes, for points in a window. The program selects how it presses, and the real pointer is the last way |
 | How does an agent see a picture?       | The program writes a PNG file, and the agent reads the file                                           |
 | What happens to the `computer_` tools? | They go away, together with the addresses `computer:` and the guide                                   |
@@ -205,7 +205,7 @@ The program makes the picture small enough that the model gets it without a seco
 
 - Circus brings both programs and puts them into `PATH` of each terminal. All agents of Circus then have them without an install.
 - One sentence in the text that Circus gives to each agent names them. A model cannot know the name `desktop-axi`.
-- Pi Agent IDE does not depend on `desktop-axi` and does not name it. The user decided this on 2026-12-29.
+- Pi Agent IDE does not depend on these programs and does not name them, see [Browser](browser.md#what-belongs-where). The user decided this on 2026-12-29.
 - Other people install it with `npm install --global`.
 - The first version supports Windows, and WSL on Windows. The original of Cua Driver also supports macOS and Linux, so the same commands can work there later. We have not tried this.
 

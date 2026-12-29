@@ -2,7 +2,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { bundledAstGrepPath } from "./ast-grep-binary.ts";
-import { bundledBrowserPath } from "./browser-binary.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -45,16 +44,9 @@ export function withSearchPrograms(environment: Record<string, string>): Record<
     !inherited?.split(path.delimiter).includes(semanticSearchDirectory)
   )
     directories.push(semanticSearchDirectory);
-  const browser = bundledBrowserPath();
   return {
     ...environment,
-    [name]: [
-      ...directories,
-      ...installedPrograms.first,
-      inherited,
-      browser && path.dirname(browser),
-      ...installedPrograms.last,
-    ]
+    [name]: [...directories, ...installedPrograms.first, inherited, ...installedPrograms.last]
       .filter(Boolean)
       .join(path.delimiter),
   };

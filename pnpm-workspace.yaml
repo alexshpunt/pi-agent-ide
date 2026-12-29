@@ -22,7 +22,6 @@ allowedDeprecatedVersions:
 
 allowBuilds:
   # The package works without its script, which only links the program globally.
-  agent-browser: false
   "@ast-grep/cli": true
   "@google/genai": true
   "@tree-sitter-grammars/tree-sitter-toml": true
