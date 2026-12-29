@@ -17,16 +17,6 @@ runs:
     - name: Setup runtime tools
       shell: bash
       run: |
-        retry_download() {
-          local attempt=1 status
-          while true; do
-            if "$@"; then return 0; else status=$?; fi
-            if (( attempt >= 4 )); then return "$status"; fi
-            echo "Download failed (attempt $attempt/4); retrying in ${attempt}s" >&2
-            sleep "$attempt"
-            ((attempt += 1))
-          done
-        }
         # The Azure mirror can stall package downloads for over 30 minutes.
         sudo sed --in-place 's|http://azure\.archive\.ubuntu\.com/ubuntu/|https://archive.ubuntu.com/ubuntu/|g' /etc/apt/apt-mirrors.txt
         # The runner's Microsoft feed is not needed here and can fail independently of Ubuntu's packages.

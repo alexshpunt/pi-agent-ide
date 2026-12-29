@@ -36,7 +36,10 @@ test.each([{ forced: false }, { forced: true }])(
       const baseline = await readFile(path.join(cwd, "baseline-prompt.txt"), "utf8");
       const prompt = getProviderSystemPrompt(result);
       expect(rules(prompt)).toEqual(rules(baseline));
-      if (forced) expect(prompt).toBe(`${baseline}\nfixture extension guidance`);
+      const kept = forced ? `${baseline}\nfixture extension guidance` : "";
+      expect(prompt.slice(0, kept.length)).toBe(kept);
+      for (const name of ["read", "edit", "bash", "tmux", "lsp"])
+        expect(prompt).toContain(`<ide_script_${name}>`);
     } finally {
       await rm(cwd, { recursive: true, force: true });
     }

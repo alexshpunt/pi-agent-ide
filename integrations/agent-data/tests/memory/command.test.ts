@@ -8,7 +8,7 @@ import { catalog, memoryFixture, record } from "./support.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
 
-const program = path.join(process.cwd(), "bin", "memory-axi");
+const program = path.join(path.dirname(path.dirname(import.meta.dirname)), "bin", "memory-axi");
 let store: Awaited<ReturnType<typeof memoryFixture>>;
 let project: string;
 
