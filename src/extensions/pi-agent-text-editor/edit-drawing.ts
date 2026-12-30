@@ -10,27 +10,36 @@ export type EditRenderer = Pick<
   "renderCall" | "renderResult"
 >;
 
-/** One renderer for each session, because the events belong to a session. */
-const renderers = new WeakMap<HostEvents, EditRenderer>();
+/** Asks for the renderer. The module that has it can load before or after the tool, or be off. */
+const EDIT_RENDERER_REQUEST = "pi-agent-text-editor:edit-renderer";
 
-/** The module that shows edits can load before or after the tool, or be off. */
-export function setEditRenderer(events: HostEvents, renderer: EditRenderer): void {
-  renderers.set(events, renderer);
+type RendererRequest = (renderer: EditRenderer) => void;
+
+export function provideEditRenderer(events: HostEvents, renderer: EditRenderer): () => void {
+  return events.on(EDIT_RENDERER_REQUEST, (accept) => {
+    (accept as RendererRequest)(renderer);
+  });
 }
 
 /** The look of `edit`. Without a renderer, an edit shows nothing. */
 export function editDrawing(events: HostEvents): ToolRenderers {
+  let found: EditRenderer | undefined;
+  const renderer = (): EditRenderer | undefined => {
+    if (found === undefined)
+      events.emit(EDIT_RENDERER_REQUEST, ((offered) => {
+        found = offered;
+      }) satisfies RendererRequest);
+    return found;
+  };
   return {
     renderShell: "self",
-    renderCall: (...call) => renderers.get(events)?.renderCall?.(...call) ?? new Container(),
+    renderCall: (...call) => renderer()?.renderCall?.(...call) ?? new Container(),
     renderResult: (result, options, theme, context) =>
-      renderers
-        .get(events)
-        ?.renderResult?.(
-          { ...result, details: result.details as MutationDetails },
-          options,
-          theme,
-          context,
-        ) ?? new Container(),
+      renderer()?.renderResult?.(
+        { ...result, details: result.details as MutationDetails },
+        options,
+        theme,
+        context,
+      ) ?? new Container(),
   };
 }

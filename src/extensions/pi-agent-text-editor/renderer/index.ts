@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { setEditRenderer } from "#src/extensions/pi-agent-text-editor/edit-drawing.ts";
+import { provideEditRenderer } from "#src/extensions/pi-agent-text-editor/edit-drawing.ts";
 import { createEditRenderer, type ToolPresentation } from "./edit-renderer.ts";
 
 const parsePresentation = (value: string | undefined): ToolPresentation =>
@@ -14,11 +14,12 @@ export default function registerTextEditorRenderer(
     readonly toolName?: (name: string) => string;
   },
 ): void {
-  setEditRenderer(
+  const stop = provideEditRenderer(
     pi.events,
     createEditRenderer(
       () => parsePresentation(context?.preferences["ui.diffs"]),
       context?.toolName?.("edit") ?? "edit",
     ),
   );
+  pi.on("session_shutdown", stop);
 }
