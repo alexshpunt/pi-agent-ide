@@ -1,4 +1,4 @@
-import type { SshTarget } from "#src/backend/ssh.ts";
+import type { SshTarget } from "agent-ide-axi/backend/ssh";
 
 const REQUIRED_FEATURES = [
   "run_attach",

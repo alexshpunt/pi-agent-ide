@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 
 export interface PendingWork {
   kind: string;
@@ -15,7 +15,7 @@ export type PendingWorkPurpose = "pane-handoff";
 
 /** Publish a current snapshot to any consumer without retaining a second lifecycle. */
 export function publishPendingWork(
-  pi: ExtensionAPI,
+  pi: Host,
   snapshot: (purpose?: PendingWorkPurpose) => Iterable<PendingWork>,
 ): () => void {
   return pi.events.on("agent:pending-work", (value: unknown) => {

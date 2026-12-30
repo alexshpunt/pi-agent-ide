@@ -16,7 +16,7 @@ import type {
   ContentTarget,
 } from "./content-converter.ts";
 import type { AgentContent } from "#src/content.ts";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 
 export interface ContentHost {
   readonly target: ContentTarget;
@@ -36,7 +36,7 @@ export interface ContentHost {
 
 interface SharedContentHost {
   readonly host: ContentHost;
-  readonly owners: Set<ExtensionAPI>;
+  readonly owners: Set<Host>;
   readonly unsubscribe: () => void;
 }
 
@@ -48,7 +48,7 @@ interface HostLookup {
 }
 
 /** Share installed converters by exact target within one Pi event bus and owner lifetime. */
-export function createContentHost(pi: ExtensionAPI, target: ContentTarget): ContentHost {
+export function createContentHost(pi: Host, target: ContentTarget): ContentHost {
   let existing: SharedContentHost | undefined;
   pi.events.emit(CONTENT_HOST_LOOKUP_EVENT, {
     target,
@@ -133,7 +133,7 @@ function isHostLookup(value: unknown): value is HostLookup {
   );
 }
 
-function retainOwner(pi: ExtensionAPI, entry: SharedContentHost): void {
+function retainOwner(pi: Host, entry: SharedContentHost): void {
   if (entry.owners.has(pi)) return;
   entry.owners.add(pi);
   pi.on("session_shutdown", () => {

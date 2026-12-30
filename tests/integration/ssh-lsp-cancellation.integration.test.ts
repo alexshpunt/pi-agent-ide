@@ -6,7 +6,7 @@ import {
   probeAbandonedLspCleanup,
   probeOwnedLspCleanup,
 } from "#integration/support/lsp-cleanup-probe.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { createSshLspWorkspaceOwner } from "#src/backend/lsp-workspace-owner.ts";
 import { createSshLspTransport } from "#src/backend/lsp-transport.ts";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";

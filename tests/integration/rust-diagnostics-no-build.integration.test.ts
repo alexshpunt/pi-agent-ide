@@ -53,7 +53,9 @@ test.runIf(hasRustTools()).each([false, true])(
         const configDirectory = path.join(cwd, ".pi", "pi-agent-ide");
         await mkdir(configDirectory, { recursive: true });
         const linters = parseLintersConfig(
-          JSON.parse(await readFile("src/api/tool-config/linters.json", "utf8")),
+          JSON.parse(
+            await readFile("packages/agent-ide-axi/src/api/tool-config/linters.json", "utf8"),
+          ),
         );
         await writeFile(
           path.join(configDirectory, "linters.json"),
@@ -63,7 +65,9 @@ test.runIf(hasRustTools()).each([false, true])(
           }),
         );
         const servers = parseLspConfig(
-          JSON.parse(await readFile("src/api/tool-config/lsp-servers.json", "utf8")),
+          JSON.parse(
+            await readFile("packages/agent-ide-axi/src/api/tool-config/lsp-servers.json", "utf8"),
+          ),
         );
         await writeFile(
           path.join(configDirectory, "lsp-servers.json"),

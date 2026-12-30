@@ -82,6 +82,32 @@ export default defineConfig({
   },
   overrides: [
     {
+      // The library runs also without Pi. Pi reaches it through the `Host` of agent-ide-host.
+      files: [
+        "packages/agent-ide-axi/**",
+        "packages/agent-ide-host/**",
+        "packages/pi-agent-doctor/**",
+        "packages/pi-agent-documentation/**",
+        "packages/pi-agent-invariant/**",
+        "packages/pi-agent-resource/**",
+        "packages/pi-agent-text/**",
+      ],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                group: ["@earendil-works/pi-coding-agent*", "@earendil-works/pi-tui*"],
+                message: "Use the Host of agent-ide-host. This package also runs without Pi.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
       // Programs whose terminal output is their interface or protocol, and code that no Pi TUI runs.
       files: [
         "scripts/**",
@@ -99,7 +125,7 @@ export default defineConfig({
         "src/backend/web-browser-worker.mjs",
         "src/plugins/pi-agent-ide-lsp/src/lsp/shared-server-host.mjs",
         // The guard itself.
-        "src/api/diagnostic-log.ts",
+        "packages/agent-ide-axi/src/api/diagnostic-log.ts",
       ],
       rules: { "repo/no-terminal-output": "off" },
     },

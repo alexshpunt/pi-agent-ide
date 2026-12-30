@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, expect, test } from "vitest";
 import { assistantMessage, PiIntegrationTest, testArtifactsDir, text } from "pi-coding-agent-test";
 import { requiredValue } from "pi-agent-invariant";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { startSshFixture } from "./support/ssh-fixture.ts";
 import { forceStandaloneIntegrationFile } from "./support/pi-runtime/standalone.ts";
 

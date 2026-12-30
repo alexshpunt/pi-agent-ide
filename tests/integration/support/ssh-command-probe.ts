@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { createSshConfiguredProcessAccess } from "#src/backend/configured-process.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshConfiguredProcessAccess } from "agent-ide-axi/backend/configured-process";
 import { runConfiguredProcess } from "#src/api/tool-config.ts";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
-import { SshBackendError } from "#src/backend/ssh.ts";
-import type { SshProcessChannel } from "#src/backend/ssh-channel.ts";
+import { SshBackendError } from "agent-ide-axi/backend/ssh";
+import type { SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
 
 /** Check actual native cancellation cleanup before fixture teardown, without undoing a command's write. */
 export async function probeOwnedCommandCancellation(

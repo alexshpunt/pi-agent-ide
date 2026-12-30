@@ -3,7 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { createSshLspTransport } from "#src/backend/lsp-transport.ts";
 import { LspClient } from "#src/plugins/pi-agent-ide-lsp/src/lsp/client.ts";
 import { LspManager } from "#src/plugins/pi-agent-ide-lsp/src/lsp/manager.ts";

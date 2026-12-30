@@ -9,6 +9,7 @@ on:
     branches: [main, develop]
     paths:
       - src/backend/**
+      - packages/agent-ide-axi/src/backend/**
       - src/plugins/pi-agent-ide-terminal/**
       - tests/integration/ssh-platform-matrix.integration.test.ts
       - tests/integration/ssh-platform-tools.integration.test.ts
@@ -19,6 +20,7 @@ on:
     branches: [main, develop, "release/*"]
     paths:
       - src/backend/**
+      - packages/agent-ide-axi/src/backend/**
       - src/plugins/pi-agent-ide-terminal/**
       - tests/integration/ssh-platform-matrix.integration.test.ts
       - tests/integration/ssh-platform-tools.integration.test.ts

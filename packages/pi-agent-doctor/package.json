@@ -29,7 +29,7 @@
     }
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.5.2",
+    "agent-ide-host": "workspace:^",
     "cross-spawn": "^7.0.6"
   }
 }

@@ -1,7 +1,7 @@
 import type { NewOutput } from "#src/plugins/pi-agent-ide-terminal/src/tmux/new-output.ts";
 import type { IPty } from "node-pty";
 import type { Terminal } from "@xterm/headless";
-import type { SshProcessChannel } from "#src/backend/ssh-channel.ts";
+import type { SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
 import type {
   HerdrShellLabel,
   CoreProcess,

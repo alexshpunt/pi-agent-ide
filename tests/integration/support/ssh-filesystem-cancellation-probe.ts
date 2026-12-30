@@ -1,8 +1,8 @@
 import path from "node:path";
 import { startSshFixture } from "./ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
-import type { SshProcessChannel } from "#src/backend/ssh-channel.ts";
+import type { SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
 
 /** Check native cleanup before unlocking a real filesystem operation or tearing down its fixture. */
 export async function probeOwnedFilesystemCancellation(

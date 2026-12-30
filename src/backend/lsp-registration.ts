@@ -8,13 +8,13 @@ import {
 } from "#src/plugins/pi-agent-ide-lsp/index.ts";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "./config.ts";
-import { SshBackendRegistry } from "./registry.ts";
-import { createSshToolConfigAccess } from "./tool-config-access.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshToolConfigAccess } from "agent-ide-axi/backend/tool-config-access";
 import { createSshLspWorkspaceOwner } from "./lsp-workspace-owner.ts";
-import { sshProjectExecutableAvailability } from "./process-environment.ts";
-import { SshBackendError } from "./ssh.ts";
-import { resolveSshToolProject } from "./tool-project.ts";
-import { inspectSshRecipeEvidence } from "./recipe-evidence.ts";
+import { sshProjectExecutableAvailability } from "agent-ide-axi/backend/process-environment";
+import { SshBackendError } from "agent-ide-axi/backend/ssh";
+import { resolveSshToolProject } from "agent-ide-axi/backend/tool-project";
+import { inspectSshRecipeEvidence } from "agent-ide-axi/backend/recipe-evidence";
 
 /** Load ordinary LSP providers with lazy target-owned configuration and stdio. */
 export default async function registerOwnedLsp(pi: ExtensionAPI): Promise<void> {

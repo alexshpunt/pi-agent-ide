@@ -1,12 +1,12 @@
 import type { JsonValue } from "@earendil-works/pi-ai";
-import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
+import type { ToolResult } from "agent-ide-host";
 
 /** The result of a tool behind a script function: `text` is for the person, `reply` for the script. */
 export function scriptResult<T>(
   reply: Readonly<Record<string, unknown>>,
   text: string,
   details: T,
-): AgentToolResult<T> & { readonly isError?: boolean } {
+): ToolResult<T> {
   return {
     content: [{ type: "text", text }],
     details,

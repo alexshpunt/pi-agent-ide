@@ -2,7 +2,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import { afterAll, expect, test } from "vitest";
 import { startSshCarrierFixture } from "#integration/support/ssh-carrier-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
 import {
   assistantMessage,

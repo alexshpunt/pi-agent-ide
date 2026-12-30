@@ -494,7 +494,7 @@ jobs:
         shell: bash
         run: |
           pnpm typecheck
-          pnpm vitest run src/api/path-identity.test.ts src/doctor/inventory.test.ts
+          pnpm vitest run packages/agent-ide-axi/src/api/path-identity.test.ts src/doctor/inventory.test.ts
 
       - name: Verify Windows Pi 0.99.1 source and native tools
         shell: bash

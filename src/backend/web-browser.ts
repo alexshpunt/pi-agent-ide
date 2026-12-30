@@ -4,9 +4,9 @@ import type {
   BrowserLoadOptions,
   BrowserPageSnapshot,
 } from "#src/extensions/pi-agent-read/extensions/pi-agent-web/src/browser-loader.ts";
-import { readOwnedSshCommand } from "./owned-read-command.ts";
-import { SshBackendError, type SshTarget } from "./ssh.ts";
-import { packagedSource } from "./packaged-source.ts";
+import { readOwnedSshCommand } from "agent-ide-axi/backend/owned-read-command";
+import { SshBackendError, type SshTarget } from "agent-ide-axi/backend/ssh";
+import { packagedSource } from "agent-ide-axi/backend/packaged-source";
 
 const pageSchema = Type.Object({ html: Type.String(), source: Type.String() });
 const refusalCodes = new Set([

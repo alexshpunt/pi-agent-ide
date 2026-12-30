@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { SshBackendError } from "#src/backend/ssh.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { SshBackendError } from "agent-ide-axi/backend/ssh";
 import {
   findSshProcessMetadata,
   readSshProcessMetadata,
 } from "#integration/support/ssh-process-metadata.ts";
-import { stopOwnedSshProcess } from "#src/backend/owned-process-stop.ts";
+import { stopOwnedSshProcess } from "agent-ide-axi/backend/owned-process-stop";
 
 test("lost-stop reconciliation never treats a living PID or failed native inspection as confirmed cleanup", async () => {
   const fixture = await startSshFixture();

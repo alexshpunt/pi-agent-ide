@@ -8,9 +8,9 @@ import {
 } from "pi-agent-resource";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
-import { remoteLocation } from "#src/backend/identity.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { createSshResourceResolver } from "#src/backend/resource-resolver.ts";
+import { remoteLocation } from "agent-ide-axi/backend/identity";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshResourceResolver } from "agent-ide-axi/backend/resource-resolver";
 import { createFilesystemReadResolver } from "#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/src/resolver.ts";
 import { startSshFixture, type SshFixture } from "./support/ssh-fixture.ts";
 

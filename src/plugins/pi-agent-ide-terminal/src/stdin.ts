@@ -2,8 +2,8 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { writeSshTempFiles } from "#src/backend/ssh-temp-files.ts";
-import type { SshTarget } from "#src/backend/ssh.ts";
+import { writeSshTempFiles } from "agent-ide-axi/backend/ssh-temp-files";
+import type { SshTarget } from "agent-ide-axi/backend/ssh";
 import type { ShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
 
 // The command keeps a real terminal for its output. Only its input comes from the file, which is

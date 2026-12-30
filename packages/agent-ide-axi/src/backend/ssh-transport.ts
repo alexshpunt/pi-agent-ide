@@ -55,7 +55,8 @@ type WorkerFile = (typeof workerFiles)[number];
 const sources = new Map(
   workerFiles.map((name) => [name, packagedSource(new URL(`./${name}`, import.meta.url))] as const),
 );
-function workerSource(name: WorkerFile): Promise<string> {
+/** The source of a Python module that workers of other files also import. */
+export function workerSource(name: WorkerFile): Promise<string> {
   const source = sources.get(name);
   if (source === undefined) throw new Error(`Unknown SSH worker source: ${name}`);
   return source;

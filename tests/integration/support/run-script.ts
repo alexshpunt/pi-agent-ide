@@ -11,7 +11,7 @@ import {
   toolCall,
 } from "pi-coding-agent-test";
 
-import type { SshTarget } from "#src/backend/ssh.ts";
+import type { SshTarget } from "agent-ide-axi/backend/ssh";
 
 export interface ScriptRun {
   /** The scripts of the model, one Codemode call for each. */

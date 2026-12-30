@@ -11,13 +11,13 @@ import {
 } from "#src/plugins/pi-agent-ide-lint/index.ts";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "./config.ts";
-import { SshBackendRegistry } from "./registry.ts";
-import { createSshToolConfigAccess } from "./tool-config-access.ts";
-import { createSshConfiguredProcessAccess } from "./configured-process.ts";
-import { sshProjectExecutableAvailability } from "./process-environment.ts";
-import { inspectSshRecipeEvidence } from "./recipe-evidence.ts";
-import { resolveSshToolProject } from "./tool-project.ts";
-import { SshBackendError } from "./ssh.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshToolConfigAccess } from "agent-ide-axi/backend/tool-config-access";
+import { createSshConfiguredProcessAccess } from "agent-ide-axi/backend/configured-process";
+import { sshProjectExecutableAvailability } from "agent-ide-axi/backend/process-environment";
+import { inspectSshRecipeEvidence } from "agent-ide-axi/backend/recipe-evidence";
+import { resolveSshToolProject } from "agent-ide-axi/backend/tool-project";
+import { SshBackendError } from "agent-ide-axi/backend/ssh";
 
 /** Select owner tool layers and normalize only diagnostic file identities, never message text. */
 export function createOwnedLintRuntime(registry: SshBackendRegistry): LintRuntime {

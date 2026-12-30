@@ -12,7 +12,7 @@ import type { FeatureFlag } from "./feature-flags.ts";
 import { IDE_PRESENTATION_CHANGED } from "./live-presentation.ts";
 import type { AgentIdePreference } from "./preferences.ts";
 import { pendingReloadChanges } from "./reload-required.ts";
-import { IDE_FEATURE_FLAGS_CHANGED } from "#src/core/live-feature-flag.ts";
+import { IDE_FEATURE_FLAGS_CHANGED } from "agent-ide-axi/core/live-feature-flag";
 import {
   SEMANTIC_SETTINGS_CHANGED_EVENT,
   type SemanticSettingsChanged,

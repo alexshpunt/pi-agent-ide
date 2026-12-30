@@ -1,4 +1,4 @@
-import type { PendingWork, PendingWorkPurpose } from "#src/api/pending-work.ts";
+import type { PendingWork, PendingWorkPurpose } from "agent-ide-axi/api/pending-work";
 import type { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
 
 /** Include active background sessions and recent completions belonging to this Pi session. */

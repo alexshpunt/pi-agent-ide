@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
+import type { ToolResult } from "agent-ide-host";
 
 import { scriptResult } from "./script-result.ts";
 
@@ -68,14 +68,14 @@ export function reportToolEffect(effect: DeadlineEffect): void {
 }
 
 /** End a tool call even when its owner fails to settle after receiving cancellation. */
-export function runWithToolDeadline<T extends AgentToolResult<unknown>>(
+export function runWithToolDeadline<T extends ToolResult<unknown>>(
   tool: string,
   target: string,
   timeoutMs: number,
   parent: AbortSignal | undefined,
   effect: DeadlineEffect | undefined,
   run: (signal: AbortSignal) => Promise<T>,
-): Promise<T | AgentToolResult<unknown>> {
+): Promise<T | ToolResult<unknown>> {
   return runWithinToolDeadline(tool, target, timeoutMs, parent, effect, run, toolDeadlineFailure);
 }
 
@@ -144,7 +144,7 @@ export async function runWithinToolDeadline<T, F>(
   }
 }
 
-function toolDeadlineFailure(error: ToolDeadlineError): AgentToolResult<unknown> {
+function toolDeadlineFailure(error: ToolDeadlineError): ToolResult<unknown> {
   const { code, tool, target, timeoutMs, effect, message } = error;
   return scriptResult({ failed: message }, message, {
     code,

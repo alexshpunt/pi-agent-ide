@@ -1,11 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectAgentDocumentation, loadPackagedAgentGuide } from "pi-agent-documentation";
-import { publishPendingWork } from "#src/api/pending-work.ts";
+import { publishPendingWork } from "agent-ide-axi/api/pending-work";
 import {
   forgetReloadResource,
   retainReloadResource,
   takeReloadResource,
-} from "#src/core/reload-resource-store.ts";
+} from "agent-ide-axi/core/reload-resource-store";
 import { agentIdeProcessRegistry } from "#src/plugins/pi-agent-ide-processes/src/registry.ts";
 import { terminalProcessProvider } from "#src/plugins/pi-agent-ide-terminal/src/process-provider.ts";
 import { terminalPendingWork } from "#src/plugins/pi-agent-ide-terminal/src/pending.ts";
@@ -29,7 +29,7 @@ import { toolPresentation } from "#src/composite/presentation.ts";
 import type { BuiltinExtensionContext } from "#src/composite/selection.ts";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "#src/backend/config.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 
 /** Register the shell tools and tmux, which controls their terminal sessions. */
 export default async function registerTerminal(

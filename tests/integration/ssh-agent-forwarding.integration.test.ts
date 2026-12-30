@@ -4,8 +4,8 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
-import { SshBackend } from "#src/backend/ssh.ts";
-import { startSshProcess } from "#src/backend/ssh-channel.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { startSshProcess } from "agent-ide-axi/backend/ssh-channel";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
 
 const run = promisify(execFile);

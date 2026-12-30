@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 import { expect, test, vi } from "vitest";
 import { createLiveFeatureFlag, IDE_FEATURE_FLAGS_CHANGED } from "./live-feature-flag.ts";
 
@@ -9,7 +9,7 @@ function isShutdown(value: unknown): value is () => void {
 function fixture(initial: boolean, argv: string[]) {
   const bus = new EventEmitter();
   const handlers = vi.fn();
-  const pi: Pick<ExtensionAPI, "events" | "on" | "getFlag"> = {
+  const pi: Pick<Host, "events" | "on" | "getFlag"> = {
     getFlag: () => initial,
     on: handlers,
     events: {
@@ -46,7 +46,7 @@ test("command-line flags resolved after registration apply when the session star
   let flag = false;
   const handlers = vi.fn();
   const events = new EventEmitter();
-  const pi: Pick<ExtensionAPI, "events" | "on" | "getFlag"> = {
+  const pi: Pick<Host, "events" | "on" | "getFlag"> = {
     getFlag: () => flag,
     on: handlers,
     events: {

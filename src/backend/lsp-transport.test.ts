@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { createSshLspTransport } from "./lsp-transport.ts";
-import { SshBackendRegistry } from "./registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 
 test.each([
   {

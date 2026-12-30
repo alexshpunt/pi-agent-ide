@@ -1,6 +1,6 @@
 import { requiredValue } from "pi-agent-invariant";
 import { createSshDoctorWorkspace } from "#src/backend/doctor-workspace.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { writeSuggestedConfigs } from "#src/doctor/config-writer.ts";
 import { DoctorCore } from "#src/doctor/core.ts";
 import { runDoctor } from "#src/doctor/run.ts";

@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test } from "vitest";
 import { runScripts } from "#integration/support/run-script.ts";
 import { selectedDirections, startTargetFixture } from "#integration/support/ssh-target-fixture.ts";
-import { remoteLocation } from "#src/backend/identity.ts";
+import { remoteLocation } from "agent-ide-axi/backend/identity";
 
 // Point this at a target directory with TypeScript and typescript-language-server installed
 // under node_modules. ast-grep must also be on the Windows SSH account's PATH.

@@ -54,7 +54,7 @@ Text snapshots and short-command capture have a 32 MiB bound; chunked file trans
 ## Checks
 
 ```sh
-pnpm exec vitest run src/backend/identity.test.ts
+pnpm exec vitest run packages/agent-ide-axi/src/backend/identity.test.ts
 pnpm exec vitest run --config vitest.integration.config.mjs tests/integration/ssh-backend.integration.test.ts
 ```
 

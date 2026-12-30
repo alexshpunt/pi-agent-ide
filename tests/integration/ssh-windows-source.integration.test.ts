@@ -12,7 +12,7 @@ import {
   toolCall,
 } from "#integration/support/pi-runtime/native-pi-coding-agent-test.ts";
 import { forceStandaloneIntegrationFile } from "#integration/support/pi-runtime/standalone.ts";
-import { SshBackend } from "#src/backend/ssh.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
 
 const restore = forceStandaloneIntegrationFile();
 afterAll(restore);

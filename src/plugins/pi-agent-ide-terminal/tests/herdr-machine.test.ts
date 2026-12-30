@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SshTarget } from "#src/backend/ssh.ts";
+import type { SshTarget } from "agent-ide-axi/backend/ssh";
 import { resolveHerdrMachine } from "#src/plugins/pi-agent-ide-terminal/src/herdr-machine.ts";
 
 const target: SshTarget = { id: "pi-name", host: "alice@box", workspace: "/work" };

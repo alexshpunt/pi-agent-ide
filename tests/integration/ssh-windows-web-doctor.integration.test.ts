@@ -13,11 +13,11 @@ import { runScripts } from "#integration/support/run-script.ts";
 import { forceStandaloneIntegrationFile } from "#integration/support/pi-runtime/standalone.ts";
 import { startTargetFixture } from "#integration/support/ssh-target-fixture.ts";
 import { createSshDoctorWorkspace } from "#src/backend/doctor-workspace.ts";
-import { remoteLocation } from "#src/backend/identity.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { startSshProcess } from "#src/backend/ssh-channel.ts";
-import { remotePython } from "#src/backend/ssh-transport.ts";
-import { SshBackend } from "#src/backend/ssh.ts";
+import { remoteLocation } from "agent-ide-axi/backend/identity";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { startSshProcess } from "agent-ide-axi/backend/ssh-channel";
+import { remotePython } from "agent-ide-axi/backend/ssh-transport";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
 
 const restore = forceStandaloneIntegrationFile();
 afterAll(restore);

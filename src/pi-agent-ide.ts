@@ -31,7 +31,10 @@ import { registerOperationApproval } from "pi-agent-tool-ui/operation-approval";
 import { createAgentIdeSettingsRegistry } from "#src/composite/settings-registry.ts";
 import { readAgentIdeSetting } from "#src/api/settings.ts";
 import { listenPresentationPreference } from "#src/composite/live-presentation.ts";
-import { createLiveFeatureFlag, IDE_FEATURE_FLAGS_CHANGED } from "#src/core/live-feature-flag.ts";
+import {
+  createLiveFeatureFlag,
+  IDE_FEATURE_FLAGS_CHANGED,
+} from "agent-ide-axi/core/live-feature-flag";
 import { createIdeProblemReports } from "#src/composite/problem-reports.ts";
 import { saveModuleChoices } from "#src/composite/module-settings-store.ts";
 import { registerBuiltinModules } from "#src/composite/module-registration.ts";
