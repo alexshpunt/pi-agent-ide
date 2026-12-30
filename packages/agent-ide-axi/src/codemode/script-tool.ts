@@ -36,7 +36,7 @@ declare function bash(command: string, options?: {
 }): Promise<{ output: string; exit_code?: number; session: string }>;
 /** The same in Windows PowerShell. cwd is required, such as ssh://machine/C:/app. */
 declare function powershell(command: string, options: { cwd: string /* and the options of bash */ }): ReturnType<typeof bash>;
-/** Controls the sessions: send-keys, capture-pane, wait-for-text, wait-for-silence, wait-for-exit, kill-session, list-sessions, help. Nothing wakes you when a background command ends. */
+/** Controls the sessions: send-keys, capture-pane, wait-for-text, wait-for-silence, wait-for-exit, kill-session, list-sessions, help. Nothing wakes you when a background command ends, but the result of a later script tells it. */
 declare function tmux(command: string): Promise<string>;
 
 /** Sends a request of the Language Server Protocol. Servers and open documents are managed for you. Positions start at 0, and uri can be a path. */
