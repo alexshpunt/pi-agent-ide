@@ -231,12 +231,18 @@ importers:
 
   packages/agent-ide-axi:
     dependencies:
+      '@xterm/headless':
+        specifier: ^6.0.0
+        version: 6.0.0
       agent-ide-host:
         specifier: workspace:^
         version: link:../agent-ide-host
       cross-spawn:
         specifier: ^7.0.6
         version: 7.0.6
+      node-pty:
+        specifier: 1.2.0-beta.18
+        version: 1.2.0-beta.18
       pi-agent-doctor:
         specifier: workspace:^
         version: link:../pi-agent-doctor

@@ -5,13 +5,10 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { expect, it, vi } from "vitest";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
-import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
-import { TerminalUi } from "#src/plugins/pi-agent-ide-terminal/src/ui.ts";
-import {
-  HerdrTerminal,
-  type CoreConnection,
-} from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
+import { TerminalSessionManager } from "agent-ide-axi/terminal/session-manager";
+import { resolveShellProfile } from "agent-ide-axi/terminal/shell-profile";
+import { TerminalNotices } from "agent-ide-axi/terminal/notices";
+import { HerdrTerminal, type CoreConnection } from "agent-ide-axi/terminal/core-terminal";
 
 const exec = promisify(execFile);
 
@@ -187,7 +184,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       sendMessage,
       appendEntry,
     };
-    const ui = new TerminalUi(api as ExtensionAPI, manager);
+    const ui = new TerminalNotices(api as ExtensionAPI, manager);
     ui.bind({
       isIdle: () => true,
       sessionManager: { getSessionId: () => "test-session" },

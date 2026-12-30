@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#src/*": "./src/*"
+    "#src/*": "./src/*",
+    "#tests/*": "./tests/*"
   },
   "exports": {
     "./api/address-lines": {
@@ -399,6 +400,18 @@
       "types": "./src/post-edit/gate.ts",
       "default": "./src/post-edit/gate.ts"
     },
+    "./processes/extension": {
+      "types": "./src/processes/extension.ts",
+      "default": "./src/processes/extension.ts"
+    },
+    "./processes/helpers": {
+      "types": "./src/processes/helpers.ts",
+      "default": "./src/processes/helpers.ts"
+    },
+    "./processes/registry": {
+      "types": "./src/processes/registry.ts",
+      "default": "./src/processes/registry.ts"
+    },
     "./read-function": {
       "types": "./src/read-function.ts",
       "default": "./src/read-function.ts"
@@ -411,6 +424,74 @@
       "types": "./src/settings/presets.ts",
       "default": "./src/settings/presets.ts"
     },
+    "./terminal/bridge/protocol": {
+      "types": "./src/terminal/bridge/protocol.ts",
+      "default": "./src/terminal/bridge/protocol.ts"
+    },
+    "./terminal/bridge/terminal-bridge": {
+      "types": "./src/terminal/bridge/terminal-bridge.ts",
+      "default": "./src/terminal/bridge/terminal-bridge.ts"
+    },
+    "./terminal/core-terminal": {
+      "types": "./src/terminal/core-terminal.ts",
+      "default": "./src/terminal/core-terminal.ts"
+    },
+    "./terminal/extension": {
+      "types": "./src/terminal/extension.ts",
+      "default": "./src/terminal/extension.ts"
+    },
+    "./terminal/herdr-framed-client": {
+      "types": "./src/terminal/herdr-framed-client.ts",
+      "default": "./src/terminal/herdr-framed-client.ts"
+    },
+    "./terminal/notices": {
+      "types": "./src/terminal/notices.ts",
+      "default": "./src/terminal/notices.ts"
+    },
+    "./terminal/origin": {
+      "types": "./src/terminal/origin.ts",
+      "default": "./src/terminal/origin.ts"
+    },
+    "./terminal/output-limits": {
+      "types": "./src/terminal/output-limits.ts",
+      "default": "./src/terminal/output-limits.ts"
+    },
+    "./terminal/pending": {
+      "types": "./src/terminal/pending.ts",
+      "default": "./src/terminal/pending.ts"
+    },
+    "./terminal/process-provider": {
+      "types": "./src/terminal/process-provider.ts",
+      "default": "./src/terminal/process-provider.ts"
+    },
+    "./terminal/search-programs": {
+      "types": "./src/terminal/search-programs.ts",
+      "default": "./src/terminal/search-programs.ts"
+    },
+    "./terminal/session-manager": {
+      "types": "./src/terminal/session-manager.ts",
+      "default": "./src/terminal/session-manager.ts"
+    },
+    "./terminal/shell-input.build-time": {
+      "types": "./src/terminal/shell-input.build-time.ts",
+      "default": "./src/terminal/shell-input.build-time.ts"
+    },
+    "./terminal/shell-profile": {
+      "types": "./src/terminal/shell-profile.ts",
+      "default": "./src/terminal/shell-profile.ts"
+    },
+    "./terminal/tmux/tool": {
+      "types": "./src/terminal/tmux/tool.ts",
+      "default": "./src/terminal/tmux/tool.ts"
+    },
+    "./terminal/tools": {
+      "types": "./src/terminal/tools.ts",
+      "default": "./src/terminal/tools.ts"
+    },
+    "./terminal/types": {
+      "types": "./src/terminal/types.ts",
+      "default": "./src/terminal/types.ts"
+    },
     "./toolchain/registry": {
       "types": "./src/toolchain/registry.ts",
       "default": "./src/toolchain/registry.ts"
@@ -421,8 +502,10 @@
     }
   },
   "dependencies": {
+    "@xterm/headless": "^6.0.0",
     "agent-ide-host": "workspace:^",
     "cross-spawn": "^7.0.6",
+    "node-pty": "1.2.0-beta.18",
     "pi-agent-doctor": "workspace:^",
     "pi-agent-documentation": "workspace:^",
     "pi-agent-invariant": "workspace:^",

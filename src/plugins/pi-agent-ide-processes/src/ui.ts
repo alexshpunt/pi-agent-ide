@@ -4,6 +4,7 @@ import {
   type Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
+  type Component,
   Container,
   Key,
   matchesKey,
@@ -18,7 +19,11 @@ import {
   type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
 
-import type { AgentIdeProcess, AgentIdeProcessRegistry } from "./registry.ts";
+import type { AgentIdeProcess, AgentIdeProcessRegistry } from "agent-ide-axi/processes/registry";
+import {
+  renderActiveTerminal,
+  renderTerminalResult,
+} from "#src/plugins/pi-agent-ide-terminal/src/renderer.ts";
 
 export type ProcessActivityMode = "detailed" | "compact" | "off";
 
@@ -196,7 +201,7 @@ export class AgentIdeProcessesUi {
                   );
                   container.addChild(new Text(theme.fg("dim", "esc back"), 1, 0));
                 } else {
-                  container.addChild(selected.renderDetail(theme));
+                  container.addChild(processDetail(selected, theme));
                   container.addChild(
                     new Text(
                       theme.fg(
@@ -332,7 +337,7 @@ function createProcessWidget(
         {
           invalidate() {},
           render: (width) =>
-            process.renderSummary(theme).map((line) => borderLine(` ${line} `, width, accent)),
+            processSummary(process, theme).map((line) => borderLine(` ${line} `, width, accent)),
         },
         (event) => {
           if (onSelect === undefined || event.type !== "click" || event.button !== "left") return;
@@ -375,4 +380,15 @@ function borderLine(line: string, width: number, accent: (text: string) => strin
 }
 function borderBottom(width: number, accent: (text: string) => string): string {
   return accent(width <= 1 ? "╰" : `╰${"─".repeat(width - 2)}╯`);
+}
+
+function processSummary({ terminal, title, description }: AgentIdeProcess, theme: Theme): string[] {
+  if (terminal) return renderActiveTerminal(terminal, theme).split("\n");
+  return [`${theme.fg("toolTitle", title)} · ${theme.fg("muted", description)}`];
+}
+
+function processDetail(process: AgentIdeProcess, theme: Theme): Component {
+  return process.terminal
+    ? renderTerminalResult(process.terminal, true, theme)
+    : new Text(processSummary(process, theme).join("\n"), 0, 0);
 }

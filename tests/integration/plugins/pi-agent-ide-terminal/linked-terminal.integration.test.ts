@@ -16,7 +16,7 @@ import {
   enableNativeCodemode,
   withTempWorkspace,
 } from "#integration/support/pi-runtime/fixtures.ts";
-import type { TerminalSessionSnapshot } from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
+import type { TerminalSessionSnapshot } from "agent-ide-axi/terminal/types";
 
 const stereo = process.env.PI_TERMINAL_STEREO;
 const layouts = stereo ? ["columns", "rows"] : ["native"];

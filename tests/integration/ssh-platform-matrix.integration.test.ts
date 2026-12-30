@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { SshBackend } from "agent-ide-axi/backend/ssh";
 import { remotePython } from "agent-ide-axi/backend/ssh-transport";
-import { remoteShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
+import { remoteShellProfile } from "agent-ide-axi/terminal/shell-profile";
 import {
   selectedDirections,
   startTargetFixture,

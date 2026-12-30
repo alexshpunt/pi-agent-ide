@@ -8,11 +8,11 @@ import {
   HerdrTerminal,
   type CoreBackend,
   type CoreConnection,
-} from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
-import { HerdrFramedClient } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
-import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
-import type { TerminalSession } from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
+} from "agent-ide-axi/terminal/core-terminal";
+import { HerdrFramedClient } from "agent-ide-axi/terminal/herdr-framed-client";
+import { TerminalSessionManager } from "agent-ide-axi/terminal/session-manager";
+import { resolveShellProfile } from "agent-ide-axi/terminal/shell-profile";
+import type { TerminalSession } from "agent-ide-axi/terminal/types";
 
 const exec = promisify(execFile);
 const DATA = 0;

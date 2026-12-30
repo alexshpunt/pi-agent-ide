@@ -4,12 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  HerdrTerminal,
-  type CoreConnection,
-} from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
-import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
+import { HerdrTerminal, type CoreConnection } from "agent-ide-axi/terminal/core-terminal";
+import { TerminalSessionManager } from "agent-ide-axi/terminal/session-manager";
+import { resolveShellProfile } from "agent-ide-axi/terminal/shell-profile";
 
 const exec = promisify(execFile);
 const KEYS = [

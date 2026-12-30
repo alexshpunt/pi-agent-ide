@@ -5,11 +5,7 @@ import {
   resolvePiAgentIdeExtensionsConfigPaths,
 } from "agent-ide-axi/settings/extensions-config";
 import { listenPresentationPreference } from "#src/composite/live-presentation.ts";
-import { helpersOf } from "#src/plugins/pi-agent-ide-processes/src/helpers.ts";
-import {
-  agentIdeProcessRegistry,
-  type RecoveryProvider,
-} from "#src/plugins/pi-agent-ide-processes/src/registry.ts";
+import registerProcesses from "agent-ide-axi/processes/extension";
 import {
   AgentIdeProcessesUi,
   type ProcessActivityMode,
@@ -17,7 +13,7 @@ import {
 
 /** Register the shared Agent IDE process widget and overlay. */
 export default async function registerAgentIdeProcesses(pi: ExtensionAPI): Promise<void> {
-  const registry = agentIdeProcessRegistry(pi);
+  const registry = registerProcesses(pi);
   const config = await readPiAgentIdeExtensionsConfig(resolvePiAgentIdeExtensionsConfigPaths());
   const ui = new AgentIdeProcessesUi(
     registry,
@@ -27,12 +23,6 @@ export default async function registerAgentIdeProcesses(pi: ExtensionAPI): Promi
   listenPresentationPreference(pi, "processes.activity", (value) =>
     ui.setActivityMode(activityMode(value)),
   );
-  const terminal = process.env.HC_TERMINAL_ID;
-  if (terminal)
-    pi.events.on("agent-ide:recovery-providers", (request) => {
-      const { provide } = request as { provide: (provider: RecoveryProvider) => void };
-      provide({ id: "hc", list: () => helpersOf(terminal) });
-    });
   pi.on("session_start", (_event, context) => ui.bind(context));
   pi.on("session_shutdown", () => ui.dispose());
 }

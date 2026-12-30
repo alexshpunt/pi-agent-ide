@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { writePromptSection } from "#src/api/documentation.ts";
 import { connectTipProvider, TIP_API_VERSION, TIP_PROTOCOL } from "#src/api/tips.ts";
-import { setSemanticSearchDirectory } from "#src/plugins/pi-agent-ide-terminal/src/search-programs.ts";
+import { setSemanticSearchDirectory } from "agent-ide-axi/terminal/search-programs";
 import { semanticEngine, type SemanticEngine } from "./engine.ts";
 
 /** A program that searches the index of one project. */
