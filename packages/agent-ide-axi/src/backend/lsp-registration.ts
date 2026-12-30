@@ -1,24 +1,24 @@
 import path from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 import { resolveExternalToolProjectRoot } from "#src/api/tool-config.ts";
-import { registerLspWithOwner, LspServerRegistry, LSP_RECIPES } from "agent-ide-axi/lsp";
-import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
+import { registerLspWithOwner, LspServerRegistry, LSP_RECIPES } from "#src/lsp/index.ts";
+import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/settings/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "./config.ts";
-import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { createSshToolConfigAccess } from "agent-ide-axi/backend/tool-config-access";
+import { SshBackendRegistry } from "./registry.ts";
+import { createSshToolConfigAccess } from "./tool-config-access.ts";
 import { createSshLspWorkspaceOwner } from "./lsp-workspace-owner.ts";
-import { sshProjectExecutableAvailability } from "agent-ide-axi/backend/process-environment";
-import { SshBackendError } from "agent-ide-axi/backend/ssh";
-import { resolveSshToolProject } from "agent-ide-axi/backend/tool-project";
-import { inspectSshRecipeEvidence } from "agent-ide-axi/backend/recipe-evidence";
+import { sshProjectExecutableAvailability } from "./process-environment.ts";
+import { SshBackendError } from "./ssh.ts";
+import { resolveSshToolProject } from "./tool-project.ts";
+import { inspectSshRecipeEvidence } from "./recipe-evidence.ts";
 
 /** Load ordinary LSP providers with lazy target-owned configuration and stdio. */
-export default async function registerOwnedLsp(pi: ExtensionAPI): Promise<void> {
+export default async function registerOwnedLsp(host: Host): Promise<void> {
   const registry = new SshBackendRegistry(
     await readSshTargets(resolveSshConfigPaths(resolvePiAgentIdeExtensionsConfigPaths())),
   );
   const workspace = createSshLspWorkspaceOwner(registry);
-  await registerLspWithOwner(pi, {
+  await registerLspWithOwner(host, {
     workspace: (cwd) => (cwd.startsWith("ssh://") ? workspace : undefined),
     async loadRegistry(cwd, external, signal) {
       signal?.throwIfAborted();

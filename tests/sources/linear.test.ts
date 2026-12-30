@@ -5,8 +5,8 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { installFakeLinear, type FakeLinearState } from "#integration/support/fake-linear.ts";
 import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
-import { parseLinearAddress } from "./address.ts";
-import { linearSource } from "./source.ts";
+import { parseLinearAddress } from "agent-ide-axi/linear/address";
+import { linearSource } from "agent-ide-axi/linear/source";
 
 afterEach(() => vi.unstubAllEnvs());
 

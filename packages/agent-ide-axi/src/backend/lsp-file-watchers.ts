@@ -7,13 +7,13 @@ import type {
   LspFileWatcherSubscriptions,
   WatchPattern,
   WatchedFileChange,
-} from "agent-ide-axi/lsp";
-import type { SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
-import type { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { remoteLocation } from "agent-ide-axi/backend/identity";
-import { SshBackendError } from "agent-ide-axi/backend/ssh";
-import { remotePython } from "agent-ide-axi/backend/ssh-transport";
-import { packagedSource } from "agent-ide-axi/backend/packaged-source";
+} from "#src/lsp/index.ts";
+import type { SshProcessChannel } from "./ssh-channel.ts";
+import type { SshBackendRegistry } from "./registry.ts";
+import { remoteLocation } from "./identity.ts";
+import { SshBackendError } from "./ssh.ts";
+import { remotePython } from "./ssh-transport.ts";
+import { packagedSource } from "./packaged-source.ts";
 
 const watchWorker = packagedSource(new URL("./file-watch-worker.py", import.meta.url));
 

@@ -18,22 +18,28 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
   builtin(
     "ide.documentation",
     async () => {
-      const { default: register } = await import("#src/documentation/extension.ts");
+      const { default: register } = await import("agent-ide-axi/documentation/extension");
       return { default: (pi) => register(pi) };
     },
     ["read.core"],
   ),
   builtin("read.filesystem", () => import("pi-agent-filesystem"), ["read.core", "editor.core"]),
-  builtin("read.ssh", () => import("#src/backend/index.ts"), ["read.filesystem"]),
+  builtin("read.ssh", () => import("agent-ide-axi/backend/ssh-registration"), ["read.filesystem"]),
   builtin(
     "read.filesystem.image",
     async () => withPiImageTools(await import("pi-agent-filesystem/image")),
     ["read.filesystem"],
   ),
   builtin("read.filesystem.text", () => import("pi-agent-filesystem/text"), ["read.filesystem"]),
-  builtin("ide.github", () => import("#src/github/extension.ts"), ["read.core", "editor.core"]),
-  builtin("ide.linear", () => import("#src/linear/extension.ts"), ["read.core", "editor.core"]),
-  builtin("read.web", () => import("#src/backend/web-registration.ts"), ["read.core"]),
+  builtin("ide.github", () => import("agent-ide-axi/github/extension"), [
+    "read.core",
+    "editor.core",
+  ]),
+  builtin("ide.linear", () => import("agent-ide-axi/linear/extension"), [
+    "read.core",
+    "editor.core",
+  ]),
+  builtin("read.web", () => import("agent-ide-axi/backend/web-registration"), ["read.core"]),
   builtin("read.web.html", () => import("pi-agent-web/html"), ["read.web"]),
   builtin("read.web.image", async () => withPiImageTools(await import("pi-agent-web/image")), [
     "read.web",
@@ -47,9 +53,14 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
   builtin("editor.core", () => import("#src/extensions/pi-agent-text-editor/index.ts")),
   builtin("ide.programs", () => import("#src/programs/index.ts")),
   builtin("search.semantic", () => import("#src/semantic/index.ts")),
-  builtin("ide.formatter", () => import("#src/backend/formatter-registration.ts"), ["ide.core"]),
-  builtin("ide.lint", () => import("#src/backend/lint-registration.ts"), ["ide.core"]),
-  builtin("ide.lsp", () => import("#src/backend/lsp-registration.ts"), ["ide.core", "read.core"]),
+  builtin("ide.formatter", () => import("agent-ide-axi/backend/formatter-registration"), [
+    "ide.core",
+  ]),
+  builtin("ide.lint", () => import("agent-ide-axi/backend/lint-registration"), ["ide.core"]),
+  builtin("ide.lsp", () => import("agent-ide-axi/backend/lsp-registration"), [
+    "ide.core",
+    "read.core",
+  ]),
   builtin("ide.processes", () => import("#src/plugins/pi-agent-ide-processes/index.ts")),
   builtin("ide.terminal", () => import("#src/plugins/pi-agent-ide-terminal/index.ts"), [
     "ide.processes",

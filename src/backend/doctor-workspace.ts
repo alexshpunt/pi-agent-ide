@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import type { DoctorWorkspace } from "#src/api/doctor.ts";
 import { createSshToolConfigAccess } from "agent-ide-axi/backend/tool-config-access";
 import { createSshConfiguredProcessAccess } from "agent-ide-axi/backend/configured-process";
-import { createSshLspTransport } from "./lsp-transport.ts";
+import { createSshLspTransport } from "agent-ide-axi/backend/lsp-transport";
 import { sshProjectExecutableAvailability } from "agent-ide-axi/backend/process-environment";
 import {
   bundlePython,

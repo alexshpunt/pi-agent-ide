@@ -1,13 +1,13 @@
-import type { BuiltinExtensionContext } from "#src/composite/selection.ts";
-import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import type { SshTarget } from "agent-ide-axi/backend/ssh";
+import type { ModuleContext } from "#src/module-context.ts";
+import { SshBackendRegistry } from "./registry.ts";
+import type { SshTarget } from "./ssh.ts";
 
 // A composite's text editor and formatter use the same target-owned worker. The context is
 // unique to a module registration, so a reload cannot inherit the previous session's worker.
-const registries = new WeakMap<BuiltinExtensionContext, Map<string, SshBackendRegistry>>();
+const registries = new WeakMap<ModuleContext, Map<string, SshBackendRegistry>>();
 
 export function editorSshRegistry(
-  context: BuiltinExtensionContext | undefined,
+  context: ModuleContext | undefined,
   targets: readonly SshTarget[],
 ): SshBackendRegistry {
   if (!context) return new SshBackendRegistry(targets, { directFileWorker: true });

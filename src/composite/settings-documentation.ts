@@ -2,7 +2,7 @@ import type { AgentDocumentation } from "#src/api/documentation.ts";
 import { BUILTIN_EXTENSIONS } from "./builtin-extensions.ts";
 import type { FeatureFlag } from "./feature-flags.ts";
 import { AGENT_IDE_PREFERENCES, type AgentIdePreference } from "./preferences.ts";
-import { AGENT_IDE_PRESET_OPTIONS } from "./presets.ts";
+import { AGENT_IDE_PRESET_OPTIONS } from "agent-ide-axi/settings/presets";
 
 /** Build an explicit, read-only guide from the same descriptors as the settings menu. */
 export function createIdeSettingsDocumentation(

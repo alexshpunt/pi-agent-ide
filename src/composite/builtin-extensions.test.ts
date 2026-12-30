@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { BUILTIN_EXTENSIONS } from "./builtin-extensions.ts";
-import { disabledByPreset } from "./presets.ts";
+import { disabledByPreset } from "agent-ide-axi/settings/presets";
 import { selectBuiltinExtensions } from "./selection.ts";
 
 describe("built-in extension catalog", () => {

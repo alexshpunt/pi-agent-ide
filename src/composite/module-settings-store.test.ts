@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { test, expect, onTestFinished } from "vitest";
 import { saveModuleChoices } from "./module-settings-store.ts";
-import { readPiAgentIdeExtensionsConfig } from "./extensions-config.ts";
+import { readPiAgentIdeExtensionsConfig } from "agent-ide-axi/settings/extensions-config";
 
 test("Codemode project preference overrides global and Default restores inheritance", async () => {
   const cwd = await mkdtemp(path.join(os.tmpdir(), "ide-codemode-scopes-"));

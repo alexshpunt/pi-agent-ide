@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
 import { READ_API_VERSION, READ_PROTOCOL } from "pi-agent-read/api/read-plugin";
 import { writePromptSection } from "pi-agent-documentation";
@@ -9,7 +9,7 @@ import {
   DOCUMENTATION_REGISTER_EVENT,
   type AgentDocumentation,
 } from "#src/api/documentation.ts";
-import { AgentDocumentationRegistry } from "#src/documentation/registry.ts";
+import { AgentDocumentationRegistry } from "./registry.ts";
 
 interface RegistrationRequest {
   readonly documents: readonly AgentDocumentation[];
@@ -17,16 +17,16 @@ interface RegistrationRequest {
 
 /** Makes packaged guides readable at docs: and lists them in the system prompt. A guide never comes by itself. */
 export default async function registerDocumentation(
-  pi: ExtensionAPI,
+  host: Host,
   section = "ide_documentation",
 ): Promise<void> {
   const registry = new AgentDocumentationRegistry();
-  const unsubscribe = pi.events.on(DOCUMENTATION_REGISTER_EVENT, (value) => {
+  const unsubscribe = host.events.on(DOCUMENTATION_REGISTER_EVENT, (value) => {
     if (!isRegistrationRequest(value)) throw new Error("Invalid agent documentation registration");
     registry.register(value.documents);
   });
-  pi.on("session_shutdown", unsubscribe);
-  pi.on("before_agent_start", (event) => {
+  host.on("session_shutdown", unsubscribe);
+  host.on("before_agent_start", (event) => {
     writePromptSection(
       event.systemPromptOptions,
       section,
@@ -34,7 +34,7 @@ export default async function registerDocumentation(
     );
   });
 
-  await connectReadPlugin(pi, {
+  await connectReadPlugin(host, {
     protocol: READ_PROTOCOL,
     apiVersion: READ_API_VERSION,
     id: "agent-documentation",
@@ -67,7 +67,7 @@ export default async function registerDocumentation(
     },
   });
 
-  pi.events.emit(DOCUMENTATION_READY_EVENT, {
+  host.events.emit(DOCUMENTATION_READY_EVENT, {
     protocol: DOCUMENTATION_PROTOCOL,
     apiVersion: DOCUMENTATION_API_VERSION,
   });

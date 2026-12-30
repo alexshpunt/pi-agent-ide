@@ -3,8 +3,8 @@ import path from "node:path";
 import { expect, test, vi } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { createSshLspTransport } from "#src/backend/lsp-transport.ts";
-import { createSshLspFileWatchers } from "#src/backend/lsp-file-watchers.ts";
+import { createSshLspTransport } from "agent-ide-axi/backend/lsp-transport";
+import { createSshLspFileWatchers } from "agent-ide-axi/backend/lsp-file-watchers";
 import { LspClient } from "agent-ide-axi/lsp/servers/client";
 
 interface WatchStatus {

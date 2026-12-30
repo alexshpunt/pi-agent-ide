@@ -17,8 +17,6 @@ test.each(["notification", "request", "initialize"])(
         entryPoints: ["packages/agent-ide-axi/src/lsp/servers/test/fixtures/closed-pipe.ts"],
         outfile,
         bundle: true,
-
-        alias: { "#src": path.resolve("src") },
         platform: "node",
         format: "esm",
         banner: {

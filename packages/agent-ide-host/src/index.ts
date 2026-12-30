@@ -100,8 +100,28 @@ export interface Host {
   getAllTools(): readonly Pick<HostTool, "name" | "description" | "exposure">[];
   /** The names of the tools that the model can call now. */
   getActiveTools(): readonly string[];
+  sendMessage(message: HostMessage, delivery?: HostMessageDelivery): void;
+  /** Data for the person only. The model does not get it. */
+  appendEntry(customType: string, data: unknown): void;
   /** The value of a command-line flag, or `undefined` when nobody registered it. */
   getFlag(name: string): boolean | string | undefined;
+}
+
+/** A message that the logic sends to the model outside of a tool result. */
+export interface HostMessage {
+  /** The kind of the message, for the program that shows it. */
+  readonly customType: string;
+  readonly content: string;
+  /** Whether the person sees it too. */
+  readonly display: boolean;
+  readonly details?: unknown;
+}
+
+export interface HostMessageDelivery {
+  /** Whether the message starts the work of an idle agent. */
+  readonly triggerTurn?: boolean;
+  /** When a busy agent gets it: before its next step, after its work, or with the next message. */
+  readonly deliverAs?: "steer" | "followUp" | "nextTurn";
 }
 
 /** What a tool returns: `content` for the model, `structuredContent` for a script. */

@@ -1,10 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import type { TextSource } from "#src/api/source.ts";
+import type { TextSource } from "agent-ide-axi/api/source";
 import { installFakeGitHub, type FakeGitHubState } from "#integration/support/fake-github.ts";
 import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
-import { parseGitHubAddress } from "./address.ts";
-import { createGitHubSource } from "./source.ts";
+import { parseGitHubAddress } from "agent-ide-axi/github/address";
+import { createGitHubSource } from "agent-ide-axi/github/source";
 
 afterEach(() => vi.unstubAllEnvs());
 

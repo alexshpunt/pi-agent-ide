@@ -3,12 +3,12 @@ import {
   filesContainingArguments,
   filesContainingOutput,
   type LspWorkspaceOwner,
-} from "agent-ide-axi/lsp";
-import { remoteLocation } from "agent-ide-axi/backend/identity";
-import type { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { SshBackendError } from "agent-ide-axi/backend/ssh";
+} from "#src/lsp/index.ts";
+import { remoteLocation } from "./identity.ts";
+import type { SshBackendRegistry } from "./registry.ts";
+import { SshBackendError } from "./ssh.ts";
 import { createSshLspTransport } from "./lsp-transport.ts";
-import { missingSshExecutable } from "agent-ide-axi/backend/process-environment";
+import { missingSshExecutable } from "./process-environment.ts";
 
 /** Workspace reads, marker checks and stdio remain on their configured SSH owner. */
 export function createSshLspWorkspaceOwner(registry: SshBackendRegistry): LspWorkspaceOwner {

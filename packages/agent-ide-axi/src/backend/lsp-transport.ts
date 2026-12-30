@@ -1,21 +1,14 @@
 import { Writable } from "node:stream";
 import { callbackify } from "node:util";
-import type { LspOwnerTransport } from "agent-ide-axi/lsp";
-import {
-  remoteLocationFromFileUri,
-  sshFileUri,
-  sshNativePath,
-} from "agent-ide-axi/backend/native-path";
-import { targetOs } from "agent-ide-axi/backend/ssh-transport";
-import { remoteLocation } from "agent-ide-axi/backend/identity";
-import type { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { SshBackendError } from "agent-ide-axi/backend/ssh";
-import {
-  missingSshExecutable,
-  sshProjectEnvironment,
-} from "agent-ide-axi/backend/process-environment";
+import type { LspOwnerTransport } from "#src/lsp/index.ts";
+import { remoteLocationFromFileUri, sshFileUri, sshNativePath } from "./native-path.ts";
+import { targetOs } from "./ssh-transport.ts";
+import { remoteLocation } from "./identity.ts";
+import type { SshBackendRegistry } from "./registry.ts";
+import { SshBackendError } from "./ssh.ts";
+import { missingSshExecutable, sshProjectEnvironment } from "./process-environment.ts";
 import { createSshLspFileWatchers } from "./lsp-file-watchers.ts";
-import { stopOwnedSshProcess } from "agent-ide-axi/backend/owned-process-stop";
+import { stopOwnedSshProcess } from "./owned-process-stop.ts";
 
 /** Lazy LSP stdio on one configured SSH owner, with server file URIs mapped at the boundary. */
 export function createSshLspTransport(

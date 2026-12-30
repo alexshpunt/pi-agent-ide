@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { createOwnedLintRuntime } from "#src/backend/lint-registration.ts";
+import { createOwnedLintRuntime } from "agent-ide-axi/backend/lint-registration";
 
 test("owner lint commands keep native cwd and filter foreign diagnostic paths without rewriting messages", async () => {
   const fixture = await startSshFixture();

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { pendingReloadChanges } from "./reload-required.ts";
-import type { PiAgentIdeExtensionsConfig } from "./extensions-config.ts";
+import type { PiAgentIdeExtensionsConfig } from "agent-ide-axi/settings/extensions-config";
 import type { BuiltinExtension } from "./selection.ts";
 
 const modules: BuiltinExtension[] = [

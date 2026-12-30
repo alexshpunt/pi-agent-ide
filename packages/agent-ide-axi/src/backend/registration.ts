@@ -1,6 +1,6 @@
 import { connectIdePlugin } from "#src/api/connect-plugin.ts";
 import { IDE_PROTOCOL, IDE_API_VERSION } from "#src/api/plugin-protocol.ts";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
 import { READ_API_VERSION, READ_PROTOCOL, type ReadPlugin } from "pi-agent-read/api/read-plugin";
 import { connectAgentDocumentation, loadPackagedAgentGuide } from "pi-agent-documentation";
@@ -12,14 +12,14 @@ import {
   type TextEditorPlugin,
 } from "pi-agent-text-editor/api/plugin-protocol";
 
-import { remoteLocation } from "agent-ide-axi/backend/identity";
-import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { createSshResourceResolver } from "agent-ide-axi/backend/resource-resolver";
-import type { SshTarget } from "agent-ide-axi/backend/ssh";
+import { remoteLocation } from "./identity.ts";
+import { SshBackendRegistry } from "./registry.ts";
+import { createSshResourceResolver } from "./resource-resolver.ts";
+import type { SshTarget } from "./ssh.ts";
 
 /** Connect explicitly configured targets to the existing tools, without startup connections. */
 export async function registerSshResources(
-  pi: ExtensionAPI,
+  host: Host,
   targets: readonly SshTarget[],
   editorRegistry = new SshBackendRegistry(targets),
 ): Promise<void> {
@@ -27,7 +27,7 @@ export async function registerSshResources(
     id: "ssh",
     description: "Set up SSH targets and use remote resources",
   });
-  connectAgentDocumentation(pi, [
+  connectAgentDocumentation(host, [
     {
       ...guide,
       markdown: `${guide.markdown}\n## Configured workspaces\n\n${targets.length === 0 ? "No SSH targets are configured. Follow the setup steps above." : targets.map((target) => `- \`${remoteLocation(target.id, target.workspace).source}\``).join("\n")}\n`,
@@ -36,8 +36,8 @@ export async function registerSshResources(
   if (targets.length === 0) return;
   const registry = new SshBackendRegistry(targets);
   // Reuse installed byte converters; readable images never become writable text.
-  const readHost = createContentHost(pi, { provider: "filesystem", capability: "read" });
-  const writeHost = createContentHost(pi, { provider: "filesystem", capability: "write" });
+  const readHost = createContentHost(host, { provider: "filesystem", capability: "read" });
+  const writeHost = createContentHost(host, { provider: "filesystem", capability: "write" });
   const readPlugin = {
     protocol: READ_PROTOCOL,
     apiVersion: READ_API_VERSION,
@@ -63,7 +63,7 @@ export async function registerSshResources(
     },
   } satisfies TextEditorPlugin;
   await Promise.all([
-    connectIdePlugin(pi, {
+    connectIdePlugin(host, {
       protocol: IDE_PROTOCOL,
       apiVersion: IDE_API_VERSION,
       id: "ssh-diagnostic-files",
@@ -80,7 +80,7 @@ export async function registerSshResources(
         });
       },
     }),
-    connectReadPlugin(pi, readPlugin),
-    connectTextEditorPlugin(pi, editorPlugin),
+    connectReadPlugin(host, readPlugin),
+    connectTextEditorPlugin(host, editorPlugin),
   ]);
 }

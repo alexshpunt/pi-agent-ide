@@ -1,8 +1,8 @@
-import type { PiAgentIdeExtensionsConfig } from "./extensions-config.ts";
-import { configuredFeatureFlags } from "./extensions-config.ts";
+import type { PiAgentIdeExtensionsConfig } from "agent-ide-axi/settings/extensions-config";
+import { configuredFeatureFlags } from "agent-ide-axi/settings/extensions-config";
 import type { FeatureFlag } from "./feature-flags.ts";
 import type { AgentIdePreference } from "./preferences.ts";
-import { disabledByPreset } from "./presets.ts";
+import { disabledByPreset } from "agent-ide-axi/settings/presets";
 import { selectBuiltinExtensions, type BuiltinExtension } from "./selection.ts";
 
 // These settings are consumed dynamically. Unknown extension settings are conservative:

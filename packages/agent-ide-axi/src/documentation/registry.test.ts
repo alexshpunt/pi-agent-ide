@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { AgentDocumentation } from "#src/api/documentation.ts";
-import { AgentDocumentationRegistry } from "#src/documentation/registry.ts";
+import { AgentDocumentationRegistry } from "./registry.ts";
 
 const document = (id: string, overrides: Partial<AgentDocumentation> = {}): AgentDocumentation => ({
   id,

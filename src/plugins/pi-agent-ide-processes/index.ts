@@ -3,7 +3,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   readPiAgentIdeExtensionsConfig,
   resolvePiAgentIdeExtensionsConfigPaths,
-} from "#src/composite/extensions-config.ts";
+} from "agent-ide-axi/settings/extensions-config";
 import { listenPresentationPreference } from "#src/composite/live-presentation.ts";
 import { helpersOf } from "#src/plugins/pi-agent-ide-processes/src/helpers.ts";
 import {

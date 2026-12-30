@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 import { resolveExternalToolProjectRoot } from "#src/api/tool-config.ts";
 import {
   registerLintWithOwner,
@@ -8,16 +8,16 @@ import {
   LINTER_RECIPES,
   runConfiguredLinter,
   type LintRuntime,
-} from "agent-ide-axi/lint";
-import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
+} from "#src/lint/index.ts";
+import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/settings/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "./config.ts";
-import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { createSshToolConfigAccess } from "agent-ide-axi/backend/tool-config-access";
-import { createSshConfiguredProcessAccess } from "agent-ide-axi/backend/configured-process";
-import { sshProjectExecutableAvailability } from "agent-ide-axi/backend/process-environment";
-import { inspectSshRecipeEvidence } from "agent-ide-axi/backend/recipe-evidence";
-import { resolveSshToolProject } from "agent-ide-axi/backend/tool-project";
-import { SshBackendError } from "agent-ide-axi/backend/ssh";
+import { SshBackendRegistry } from "./registry.ts";
+import { createSshToolConfigAccess } from "./tool-config-access.ts";
+import { createSshConfiguredProcessAccess } from "./configured-process.ts";
+import { sshProjectExecutableAvailability } from "./process-environment.ts";
+import { inspectSshRecipeEvidence } from "./recipe-evidence.ts";
+import { resolveSshToolProject } from "./tool-project.ts";
+import { SshBackendError } from "./ssh.ts";
 
 /** Select owner tool layers and normalize only diagnostic file identities, never message text. */
 export function createOwnedLintRuntime(registry: SshBackendRegistry): LintRuntime {
@@ -94,9 +94,9 @@ export function createOwnedLintRuntime(registry: SshBackendRegistry): LintRuntim
 }
 
 /** Register lazy owner-aware ordinary lint checks and diagnostic resources. */
-export default async function registerOwnedLint(pi: ExtensionAPI): Promise<void> {
+export default async function registerOwnedLint(host: Host): Promise<void> {
   const registry = new SshBackendRegistry(
     await readSshTargets(resolveSshConfigPaths(resolvePiAgentIdeExtensionsConfigPaths())),
   );
-  await registerLintWithOwner(pi, createOwnedLintRuntime(registry));
+  await registerLintWithOwner(host, createOwnedLintRuntime(registry));
 }

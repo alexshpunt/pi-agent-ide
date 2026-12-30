@@ -26,15 +26,15 @@ import {
 import { registerScriptFunction } from "pi-agent-text-editor/api/codemode-script";
 import { shellInputSource } from "#src/plugins/pi-agent-ide-terminal/src/shell-input.build-time.ts";
 import { toolPresentation } from "#src/composite/presentation.ts";
-import type { BuiltinExtensionContext } from "#src/composite/selection.ts";
-import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
-import { readSshTargets, resolveSshConfigPaths } from "#src/backend/config.ts";
+import type { ModuleContext } from "agent-ide-axi/module-context";
+import { resolvePiAgentIdeExtensionsConfigPaths } from "agent-ide-axi/settings/extensions-config";
+import { readSshTargets, resolveSshConfigPaths } from "agent-ide-axi/backend/config";
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 
 /** Register the shell tools and tmux, which controls their terminal sessions. */
 export default async function registerTerminal(
   pi: ExtensionAPI,
-  context?: BuiltinExtensionContext,
+  context?: ModuleContext,
 ): Promise<void> {
   const manager =
     takeReloadResource("terminal", TerminalSessionManager) ?? new TerminalSessionManager();

@@ -99,13 +99,41 @@
       "types": "./src/api/toolchain.ts",
       "default": "./src/api/toolchain.ts"
     },
+    "./backend/config": {
+      "types": "./src/backend/config.ts",
+      "default": "./src/backend/config.ts"
+    },
     "./backend/configured-process": {
       "types": "./src/backend/configured-process.ts",
       "default": "./src/backend/configured-process.ts"
     },
+    "./backend/formatter-registration": {
+      "types": "./src/backend/formatter-registration.ts",
+      "default": "./src/backend/formatter-registration.ts"
+    },
     "./backend/identity": {
       "types": "./src/backend/identity.ts",
       "default": "./src/backend/identity.ts"
+    },
+    "./backend/lint-registration": {
+      "types": "./src/backend/lint-registration.ts",
+      "default": "./src/backend/lint-registration.ts"
+    },
+    "./backend/lsp-file-watchers": {
+      "types": "./src/backend/lsp-file-watchers.ts",
+      "default": "./src/backend/lsp-file-watchers.ts"
+    },
+    "./backend/lsp-registration": {
+      "types": "./src/backend/lsp-registration.ts",
+      "default": "./src/backend/lsp-registration.ts"
+    },
+    "./backend/lsp-transport": {
+      "types": "./src/backend/lsp-transport.ts",
+      "default": "./src/backend/lsp-transport.ts"
+    },
+    "./backend/lsp-workspace-owner": {
+      "types": "./src/backend/lsp-workspace-owner.ts",
+      "default": "./src/backend/lsp-workspace-owner.ts"
     },
     "./backend/native-path": {
       "types": "./src/backend/native-path.ts",
@@ -163,6 +191,10 @@
       "types": "./src/backend/ssh-master.ts",
       "default": "./src/backend/ssh-master.ts"
     },
+    "./backend/ssh-registration": {
+      "types": "./src/backend/ssh-registration.ts",
+      "default": "./src/backend/ssh-registration.ts"
+    },
     "./backend/ssh-temp-files": {
       "types": "./src/backend/ssh-temp-files.ts",
       "default": "./src/backend/ssh-temp-files.ts"
@@ -191,13 +223,25 @@
       "types": "./src/backend/web-owner.ts",
       "default": "./src/backend/web-owner.ts"
     },
+    "./backend/web-registration": {
+      "types": "./src/backend/web-registration.ts",
+      "default": "./src/backend/web-registration.ts"
+    },
     "./core/diagnostic-delivery": {
       "types": "./src/core/diagnostic-delivery.ts",
       "default": "./src/core/diagnostic-delivery.ts"
     },
+    "./core/diagnostic-notice": {
+      "types": "./src/core/diagnostic-notice.ts",
+      "default": "./src/core/diagnostic-notice.ts"
+    },
     "./core/diagnostic-store": {
       "types": "./src/core/diagnostic-store.ts",
       "default": "./src/core/diagnostic-store.ts"
+    },
+    "./core/extension": {
+      "types": "./src/core/extension.ts",
+      "default": "./src/core/extension.ts"
     },
     "./core/ide-core": {
       "types": "./src/core/ide-core.ts",
@@ -210,6 +254,14 @@
     "./core/reload-resource-store": {
       "types": "./src/core/reload-resource-store.ts",
       "default": "./src/core/reload-resource-store.ts"
+    },
+    "./documentation/extension": {
+      "types": "./src/documentation/extension.ts",
+      "default": "./src/documentation/extension.ts"
+    },
+    "./documentation/registry": {
+      "types": "./src/documentation/registry.ts",
+      "default": "./src/documentation/registry.ts"
     },
     "./formatter": {
       "types": "./src/formatter/index.ts",
@@ -231,6 +283,22 @@
       "types": "./src/formatter/rustfmt.ts",
       "default": "./src/formatter/rustfmt.ts"
     },
+    "./github/address": {
+      "types": "./src/github/address.ts",
+      "default": "./src/github/address.ts"
+    },
+    "./github/extension": {
+      "types": "./src/github/extension.ts",
+      "default": "./src/github/extension.ts"
+    },
+    "./github/gh": {
+      "types": "./src/github/gh.ts",
+      "default": "./src/github/gh.ts"
+    },
+    "./github/source": {
+      "types": "./src/github/source.ts",
+      "default": "./src/github/source.ts"
+    },
     "./languages": {
       "types": "./src/languages/index.ts",
       "default": "./src/languages/index.ts"
@@ -238,6 +306,18 @@
     "./languages/languages": {
       "types": "./src/languages/languages.ts",
       "default": "./src/languages/languages.ts"
+    },
+    "./linear/address": {
+      "types": "./src/linear/address.ts",
+      "default": "./src/linear/address.ts"
+    },
+    "./linear/extension": {
+      "types": "./src/linear/extension.ts",
+      "default": "./src/linear/extension.ts"
+    },
+    "./linear/source": {
+      "types": "./src/linear/source.ts",
+      "default": "./src/linear/source.ts"
     },
     "./lint": {
       "types": "./src/lint/index.ts",
@@ -311,9 +391,25 @@
       "types": "./src/lsp/servers/shared-servers.ts",
       "default": "./src/lsp/servers/shared-servers.ts"
     },
+    "./module-context": {
+      "types": "./src/module-context.ts",
+      "default": "./src/module-context.ts"
+    },
     "./post-edit/gate": {
       "types": "./src/post-edit/gate.ts",
       "default": "./src/post-edit/gate.ts"
+    },
+    "./read-function": {
+      "types": "./src/read-function.ts",
+      "default": "./src/read-function.ts"
+    },
+    "./settings/extensions-config": {
+      "types": "./src/settings/extensions-config.ts",
+      "default": "./src/settings/extensions-config.ts"
+    },
+    "./settings/presets": {
+      "types": "./src/settings/presets.ts",
+      "default": "./src/settings/presets.ts"
     },
     "./toolchain/registry": {
       "types": "./src/toolchain/registry.ts",

@@ -1,5 +1,3 @@
-import type { BuiltinExtension } from "./selection.ts";
-
 /** Agent IDE capability presets saved in extension settings. */
 export type AgentIdePreset = "full" | "text-editor";
 
@@ -34,7 +32,7 @@ const TEXT_EDITOR_EXTENSION_IDS = new Set([
 
 /** Return the built-in IDs disabled by a preset before explicit user choices are applied. */
 export function disabledByPreset(
-  extensions: readonly Pick<BuiltinExtension, "id">[],
+  extensions: readonly { readonly id: string }[],
   preset: AgentIdePreset,
 ): readonly string[] {
   if (preset === "full") return [];
