@@ -1,5 +1,6 @@
 import type net from "node:net";
 
+import type { ScriptOrigin } from "#src/codemode/agent-program.ts";
 import type { CallState } from "#src/codemode/call-state.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 
@@ -13,6 +14,8 @@ export interface ScriptRequest {
   readonly code: string;
   /** Whether the client wants the nested calls. */
   readonly withCalls?: boolean;
+  /** The call of the agent that runs the script. */
+  readonly origin?: ScriptOrigin | undefined;
 }
 
 export type ScriptReply =

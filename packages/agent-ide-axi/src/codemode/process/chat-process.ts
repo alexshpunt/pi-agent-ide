@@ -4,6 +4,8 @@ import net from "node:net";
 import path from "node:path";
 
 import { logDiagnostic } from "#src/api/diagnostic-log.ts";
+import { AgentProgram, type ScriptOrigin } from "#src/codemode/agent-program.ts";
+import type { WakeAgent } from "#src/codemode/agent-waker.ts";
 import { callStates } from "#src/codemode/call-state.ts";
 import type { ChatOptions, ChatState } from "#src/codemode/chat.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
@@ -21,6 +23,7 @@ const IDLE_CHECK_MS = 30_000;
 const OWNER_CHECK_MS = 2_000;
 /** A background command that somebody forgot must not keep the process forever. */
 const LONGEST_UNUSED_MS = 24 * 60 * 60_000;
+const NOTICE_TAKEN = 202;
 /** Files of chats that nobody continued. */
 const FORGOTTEN_FILE_MS = 30 * 24 * 60 * 60_000;
 
@@ -37,8 +40,20 @@ export async function runChatProcess(
   if (!(await listenAlone(server, options.socket))) return;
 
   const state = savedState(options.stateFile);
+  // The agent of the last script. A chat has only one.
+  let origin: ScriptOrigin | undefined;
+  const program = AgentProgram.ofEnvironment();
+  const wake: WakeAgent | undefined =
+    program &&
+    (async (messages) => {
+      if (origin === undefined) return false;
+      const text = messages.map(({ content }) => content.trimEnd()).join("\n\n");
+      const { status } = await program.post("/notices", { script: origin, text });
+      return status === NOTICE_TAKEN;
+    });
+  const { sessionId, cwd } = options;
   const opening = import("#src/codemode/chat.ts").then(({ openChat }) =>
-    openChat({ sessionId: options.sessionId, cwd: options.cwd, engine, state, onError: report }),
+    openChat({ sessionId, cwd, engine, state, onError: report, wake }),
   );
   let lastUse = Date.now();
   let ending = false;
@@ -62,6 +77,7 @@ export async function runChatProcess(
       send({ type: "started" });
       lastUse = Date.now();
       const { id, code, withCalls } = request;
+      origin = request.origin ?? origin;
       const listener =
         withCalls === true ? callStates((state) => send({ type: "call", state })) : undefined;
       const result = await chat.run({ id, code, signal, listener });

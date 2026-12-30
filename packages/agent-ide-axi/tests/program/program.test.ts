@@ -88,11 +88,30 @@ interface ReportedCall {
   call: { id: string; name: string; status: string; result?: { details: unknown } };
 }
 
+interface Notice {
+  script: Record<string, string>;
+  text: string;
+}
+
 /** A program that shows calls. It gives these statuses first, and then accepts each call. */
 async function viewer(...refusals: number[]): Promise<ReportedCall[]> {
+  const { calls } = await circus(refusals);
+  return calls;
+}
+
+/** Shows the calls and takes the notices, each after its refusals. */
+async function circus(refusals: number[] = [], refusedNotices: number[] = []) {
   const calls: ReportedCall[] = [];
+  const notices: Notice[] = [];
   const socket = path.join(directory, "calls");
   const answer = async (request: http.IncomingMessage, response: http.ServerResponse) => {
+    if (request.url === "/notices") {
+      const notice = (await json(request)) as Notice;
+      const refusal = refusedNotices.shift();
+      if (refusal === undefined) notices.push(notice);
+      response.writeHead(refusal ?? 202).end();
+      return;
+    }
     const reported = (await json(request)) as ReportedCall;
     const refusal = refusals.shift();
     if (refusal === undefined) calls.push(reported);
@@ -103,7 +122,7 @@ async function viewer(...refusals: number[]): Promise<ReportedCall[]> {
   await once(server, "listening");
   viewers.push(server);
   environment.CODEMODE_CALLS_SOCKET = socket;
-  return calls;
+  return { calls, notices };
 }
 
 // The tests end the background processes with pkill.
@@ -169,14 +188,30 @@ describe.skipIf(process.platform === "win32")("the program", () => {
 
   test("a program that shows calls sees that a cancelled script stopped its command", async () => {
     const calls = await viewer();
+    const user = new AbortController();
     const running = call(await connect(), 'await bash("sleep 20")', {
-      signal: AbortSignal.timeout(3000),
+      signal: user.signal,
       meta: { "claudecode/toolUseId": "c1" },
     });
-    await expect(running).rejects.toThrow("timeout");
-    await vi.waitUntil(() => calls.at(-1)?.call.status === "cancelled");
+    const ended = expect(running).rejects.toThrow("stopped by the user");
+    await vi.waitUntil(() => calls.length > 0, { timeout: 20_000 });
+    user.abort(new Error("stopped by the user"));
+    await ended;
+    await vi.waitUntil(() => calls.at(-1)?.call.status === "cancelled", { timeout: 10_000 });
     expect(calls[0]).toMatchObject({ script: { call: "c1" }, call: { status: "in_progress" } });
   });
+
+  test("the agent gets the end of a background command after its script, also when the program restarts", async () => {
+    const { notices } = await circus([], [502, 409]);
+    const client = await connect();
+    await call(client, 'await bash("sleep 3; echo late", { background: true })', {
+      meta: { "claudecode/toolUseId": "c1" },
+    });
+    await vi.waitUntil(() => notices.length > 0, { timeout: 15_000 });
+    expect(notices.map(({ script }) => script)).toEqual([{ call: "c1" }]);
+    expect(notices[0]?.text).toContain("late");
+    expect((await call(client, "return 1")).content).toEqual([{ type: "text", text: "1" }]);
+  }, 30_000);
 
   test("a script works when no program shows its calls", async () => {
     environment.CODEMODE_CALLS_SOCKET = path.join(directory, "missing");

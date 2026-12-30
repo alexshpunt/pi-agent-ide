@@ -8,7 +8,8 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 
-import { SCRIPT_TOOL, SCRIPT_TOOL_DESCRIPTION } from "#src/codemode/script-tool.ts";
+import { AgentProgram, scriptOrigin } from "#src/codemode/agent-program.ts";
+import { SCRIPT_TOOL, scriptToolDescription } from "#src/codemode/script-tool.ts";
 import { callReporter } from "./call-reporter.ts";
 import { chatClient, terminalChat } from "./chat-client.ts";
 
@@ -17,7 +18,9 @@ const PROGRESS_MS = 10_000;
 
 const TOOL: Tool = {
   name: SCRIPT_TOOL,
-  description: SCRIPT_TOOL_DESCRIPTION,
+  description: scriptToolDescription(
+    AgentProgram.ofEnvironment() === undefined ? "results" : "messages",
+  ),
   inputSchema: {
     type: "object",
     properties: {
@@ -42,7 +45,7 @@ export async function serveMcp(): Promise<void> {
       ? chatClient(`server ${randomUUID()}`, { single: true })
       : chatClient(terminal);
   // Claude Code reserves the name `ide` and hides the tools of a server with this name.
-  const server = new Server({ name: "axi", version: "0.3.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "axi", version: "0.4.0" }, { capabilities: { tools: {} } });
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [TOOL] }));
   server.setRequestHandler(
@@ -63,10 +66,12 @@ export async function serveMcp(): Promise<void> {
         );
       };
       const timer = setInterval(report, PROGRESS_MS);
-      const reporter = callReporter(params._meta, code);
+      const origin = scriptOrigin(params._meta, code);
+      const reporter = callReporter(origin);
       try {
         const { content, isError } = await chat.run(code, {
           signal,
+          origin,
           onCall: reporter && ((state) => reporter.report(state)),
         });
         return { content: [...content], isError };

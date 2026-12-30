@@ -6,7 +6,7 @@ import { text as readText } from "node:stream/consumers";
 import { parseArgs } from "node:util";
 
 import type { ScriptContent } from "#src/codemode/run-script.ts";
-import { SCRIPT_TOOL, SCRIPT_TOOL_DESCRIPTION } from "#src/codemode/script-tool.ts";
+import { SCRIPT_TOOL, scriptToolDescription } from "#src/codemode/script-tool.ts";
 import { chatClient, terminalChat } from "./chat-client.ts";
 
 const GUIDE = `Usage: ${SCRIPT_TOOL} [--chat <name>] <<'EOF'
@@ -17,7 +17,7 @@ The exit code is 1 when the script fails. An image goes to a file, and the outpu
 Scripts with the same chat and folder share \`store\` and terminals. The default chat is the terminal
 of Circus, or else the folder.
 
-${SCRIPT_TOOL_DESCRIPTION}
+${scriptToolDescription("results")}
 `;
 
 /** Runs the script from the standard input and gives the exit code. */
