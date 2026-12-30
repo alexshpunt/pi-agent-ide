@@ -30,6 +30,8 @@ export interface ChatProcessOptions {
   readonly cwd: string;
   /** The process ends when it had nothing to do for this time. */
   readonly idleMs: number;
+  /** The only program that can use the chat. The process ends soon after it. */
+  readonly ownerPid?: number | undefined;
 }
 
 export function sendLine(socket: net.Socket, value: ScriptRequest | ScriptReply): void {

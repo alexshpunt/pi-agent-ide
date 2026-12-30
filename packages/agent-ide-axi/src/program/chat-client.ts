@@ -9,7 +9,10 @@ declare const AGENT_IDE_AXI_BUILD: string | undefined;
 const VERSION = typeof AGENT_IDE_AXI_BUILD === "string" ? AGENT_IDE_AXI_BUILD : "source";
 
 /** A client for the background process that is a part of this program. */
-export function chatClient(chat: string, options?: Pick<ChatClientOptions, "idleMs">): ChatClient {
+export function chatClient(
+  chat: string,
+  options?: Pick<ChatClientOptions, "idleMs" | "single">,
+): ChatClient {
   // The build puts the background process next to this module.
   const url =
     VERSION === "source"

@@ -36,7 +36,11 @@ const TOOL: Tool = {
  */
 export async function serveMcp(): Promise<void> {
   // Without a terminal of Circus, each server belongs to one chat of its agent.
-  const chat = chatClient(terminalChat() ?? `server ${randomUUID()}`);
+  const terminal = terminalChat();
+  const chat =
+    terminal === undefined
+      ? chatClient(`server ${randomUUID()}`, { single: true })
+      : chatClient(terminal);
   // Claude Code reserves the name `ide` and hides the tools of a server with this name.
   const server = new Server({ name: "axi", version: "0.1.0" }, { capabilities: { tools: {} } });
 

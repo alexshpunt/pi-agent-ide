@@ -18,6 +18,7 @@ import {
 import { readChatState, writeChatState } from "./state-file.ts";
 
 const IDLE_CHECK_MS = 30_000;
+const OWNER_CHECK_MS = 2_000;
 /** A background command that somebody forgot must not keep the process forever. */
 const LONGEST_UNUSED_MS = 24 * 60 * 60_000;
 /** Files of chats that nobody continued. */
@@ -81,7 +82,21 @@ export async function runChatProcess(
     },
     Math.min(IDLE_CHECK_MS, options.idleMs),
   );
+  const { ownerPid } = options;
+  if (ownerPid !== undefined)
+    setInterval(() => {
+      if (!isRunning(ownerPid)) void end();
+    }, OWNER_CHECK_MS);
   await removeForgottenFiles(path.dirname(options.stateFile));
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 type RunRequest = (
