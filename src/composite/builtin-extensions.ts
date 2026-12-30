@@ -57,7 +57,7 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     "ide.core",
   ]),
   builtin("ide.lint", () => import("agent-ide-axi/backend/lint-registration"), ["ide.core"]),
-  builtin("ide.lsp", () => import("agent-ide-axi/backend/lsp-registration"), [
+  builtin("ide.lsp", () => import("#src/plugins/pi-agent-ide-lsp/index.ts"), [
     "ide.core",
     "read.core",
   ]),

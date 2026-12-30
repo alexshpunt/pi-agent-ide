@@ -40,7 +40,7 @@ The functions of the agent, such as `read` and `edit`, are ordinary Pi tools tha
 
 The logic of the IDE moves step by step into `packages/agent-ide-axi`, so that a program without Pi can run it too. The library and the packages below it do not import `@earendil-works/pi-coding-agent` or `@earendil-works/pi-tui`; the linter refuses such an import. They get a `Host` from `packages/agent-ide-host` instead. The `ExtensionAPI` of Pi satisfies this interface without an adapter.
 
-`src/api` keeps the public `pi-agent-ide/api/...` modules. A module whose logic moved only forwards to the library. Code that draws, settings panels and commands of Pi stay in `src`.
+`src/api` keeps the public `pi-agent-ide/api/...` modules. A module whose logic moved only forwards to the library. Code that draws, settings panels and commands of Pi stay in `src`: `src/plugins` adds the look of the tools `bash`, `tmux` and `lsp` and the panel of the processes. The code review stays there too, because it needs the models of Pi.
 
 The text editor (`packages/pi-agent-text-editor`) and the reading (`packages/pi-agent-read`, `-filesystem`, `-web`, `-image`) are packages of their own below the library. `src/extensions` registers them in Pi and adds what they do not have: the look of a tool (`drawing.ts`) and the image tools of Pi (`src/images`).
 
