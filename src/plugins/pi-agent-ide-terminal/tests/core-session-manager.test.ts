@@ -8,7 +8,7 @@ import type {
 } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
 import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
 import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { CoreRpcError } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
 import { CoreCapabilityMismatch } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
 

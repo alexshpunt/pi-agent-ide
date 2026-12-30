@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { execFileSync } from "node:child_process";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { createOwnedFormatterRuntime } from "#src/backend/formatter-registration.ts";
 import { createFormatter } from "#src/plugins/pi-agent-ide-formatter/src/formatter.ts";
 

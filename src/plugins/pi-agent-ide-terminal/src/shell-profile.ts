@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 
-import type { SshTargetOs } from "#src/backend/identity.ts";
+import type { SshTargetOs } from "agent-ide-axi/backend/identity";
 import type { ShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
 
 /** A pager would wait for a key in the terminal of an agent. */

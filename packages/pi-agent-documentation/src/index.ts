@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 
 export const DOCUMENTATION_PROTOCOL = "pi-agent-ide-documentation" as const;
 export const DOCUMENTATION_API_VERSION = 1 as const;
@@ -80,7 +80,7 @@ async function findHostPackageRoot(): Promise<string> {
 
 /** Registers packaged agent documentation without depending on documentation-core load order. */
 export function connectAgentDocumentation(
-  pi: ExtensionAPI,
+  pi: Host,
   documents: readonly AgentDocumentation[],
 ): void {
   const announce = (): void => pi.events.emit(DOCUMENTATION_REGISTER_EVENT, { documents });

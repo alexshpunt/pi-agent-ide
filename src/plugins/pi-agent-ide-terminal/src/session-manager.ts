@@ -5,9 +5,9 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
-import type { ResolvedSshSource } from "#src/backend/registry.ts";
-import { targetOs } from "#src/backend/ssh-transport.ts";
-import { sshNativePath } from "#src/backend/native-path.ts";
+import type { ResolvedSshSource } from "agent-ide-axi/backend/registry";
+import { targetOs } from "agent-ide-axi/backend/ssh-transport";
+import { sshNativePath } from "agent-ide-axi/backend/native-path";
 import {
   remoteShellProfile,
   WITHOUT_PAGER,

@@ -12,10 +12,10 @@ import {
   type TextEditorPlugin,
 } from "pi-agent-text-editor/api/plugin-protocol";
 
-import { remoteLocation } from "./identity.ts";
-import { SshBackendRegistry } from "./registry.ts";
-import { createSshResourceResolver } from "./resource-resolver.ts";
-import type { SshTarget } from "./ssh.ts";
+import { remoteLocation } from "agent-ide-axi/backend/identity";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshResourceResolver } from "agent-ide-axi/backend/resource-resolver";
+import type { SshTarget } from "agent-ide-axi/backend/ssh";
 
 /** Connect explicitly configured targets to the existing tools, without startup connections. */
 export async function registerSshResources(

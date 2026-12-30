@@ -7,7 +7,7 @@ import { formatterDoctorPlugin } from "#src/plugins/pi-agent-ide-formatter/src/d
 import { lintDoctorPlugin } from "#src/plugins/pi-agent-ide-lint/src/doctor-plugin.ts";
 import { lspDoctorPlugin } from "#src/plugins/pi-agent-ide-lsp/src/doctor-plugin.ts";
 import { createSshDoctorWorkspace } from "#src/backend/doctor-workspace.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
 import { startSshFixture } from "./support/ssh-fixture.ts";
 import { probeOwnedDoctorApply, probeOwnedDoctorBrowser } from "./support/ssh-doctor-probe.ts";

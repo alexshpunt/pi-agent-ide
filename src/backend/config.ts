@@ -4,7 +4,7 @@ import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 
 import type { PiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
-import { SshBackend, type SshTarget } from "./ssh.ts";
+import { SshBackend, type SshTarget } from "agent-ide-axi/backend/ssh";
 
 const settingsSchema = Type.Object(
   {

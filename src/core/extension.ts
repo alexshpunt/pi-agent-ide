@@ -5,12 +5,12 @@ import {
   IDE_PROTOCOL,
   isIdePluginRegistrationRequest,
 } from "#src/api/plugin-protocol.ts";
-import { createIdeCore } from "#src/core/ide-core.ts";
-import { createLiveFeatureFlag } from "#src/core/live-feature-flag.ts";
-import { createDiagnosticDelivery } from "#src/core/diagnostic-delivery.ts";
+import { createIdeCore } from "agent-ide-axi/core/ide-core";
+import { createLiveFeatureFlag } from "agent-ide-axi/core/live-feature-flag";
+import { createDiagnosticDelivery } from "agent-ide-axi/core/diagnostic-delivery";
 import { registerDiagnosticEntryRenderer, sendDiagnostics } from "#src/core/diagnostic-entry.ts";
 import { runIdePostEditGate } from "#src/post-edit/gate.ts";
-import { resetRegistry } from "#src/toolchain/registry.ts";
+import { resetRegistry } from "agent-ide-axi/toolchain/registry";
 import registerCodeReview from "#src/code-review/extension.ts";
 import {
   connectTextEditorPostEditHandler,

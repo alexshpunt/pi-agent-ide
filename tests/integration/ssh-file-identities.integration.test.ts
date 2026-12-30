@@ -15,7 +15,7 @@ import {
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
-import { remoteLocation } from "#src/backend/identity.ts";
+import { remoteLocation } from "agent-ide-axi/backend/identity";
 import { runScripts } from "#integration/support/run-script.ts";
 import { startSshPidNamespaceFixture } from "#integration/support/ssh-pid-namespace-fixture.ts";
 

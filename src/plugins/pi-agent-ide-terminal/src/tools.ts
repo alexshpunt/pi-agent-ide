@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import type { SshTargetOs } from "#src/backend/identity.ts";
-import { SshBackendRegistry, type ResolvedSshSource } from "#src/backend/registry.ts";
-import { targetOs } from "#src/backend/ssh-transport.ts";
+import type { SshTargetOs } from "agent-ide-axi/backend/identity";
+import { SshBackendRegistry, type ResolvedSshSource } from "agent-ide-axi/backend/registry";
+import { targetOs } from "agent-ide-axi/backend/ssh-transport";
 
 import {
   defineTool,

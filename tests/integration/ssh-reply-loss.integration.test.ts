@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, test } from "vitest";
-import { SshBackend } from "#src/backend/ssh.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
 
 // The fixture forwards a real SSH worker and drops its output only after it commits.

@@ -1,6 +1,6 @@
-import { startSshProcess } from "#src/backend/ssh-channel.ts";
-import { SshBackendError } from "#src/backend/ssh.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { startSshProcess } from "agent-ide-axi/backend/ssh-channel";
+import { SshBackendError } from "agent-ide-axi/backend/ssh";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
 import { startSshCarrierFixture } from "./ssh-carrier-fixture.ts";
 

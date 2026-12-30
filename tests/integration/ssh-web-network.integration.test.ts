@@ -1,6 +1,6 @@
 import { readlink, stat } from "node:fs/promises";
 import { expect, test } from "vitest";
-import { fetchSshWebResponse } from "#src/backend/web-http.ts";
+import { fetchSshWebResponse } from "agent-ide-axi/backend/web-http";
 import { readSshBrowserPage } from "#src/backend/web-browser.ts";
 import { startIsolatedSshWebFixture } from "./support/ssh-isolated-web-fixture.ts";
 

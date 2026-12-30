@@ -1,6 +1,6 @@
-import { findSshProcessMetadata } from "#src/backend/process-metadata.ts";
-import type { SshBackendRegistry } from "#src/backend/registry.ts";
-import { SshBackendError } from "#src/backend/ssh.ts";
+import { findSshProcessMetadata } from "agent-ide-axi/backend/process-metadata";
+import type { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { SshBackendError } from "agent-ide-axi/backend/ssh";
 
 export { findSshProcessMetadata };
 

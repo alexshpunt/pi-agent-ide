@@ -3,8 +3,8 @@ import { readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, expect, test, vi } from "vitest";
-import { SshBackend } from "#src/backend/ssh.ts";
-import { stopSshMasters } from "#src/backend/ssh-master.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { stopSshMasters } from "agent-ide-axi/backend/ssh-master";
 import { startSshFixture, type SshFixture } from "#integration/support/ssh-fixture.ts";
 
 const run = promisify(execFile);
@@ -156,7 +156,7 @@ test("a reloaded module starts its own masters without touching earlier ones", a
   const pid = await masterPid(fixture.config, first);
   // Pi loads extension modules anew on every reload.
   vi.resetModules();
-  const reloaded = await import("#src/backend/ssh.ts");
+  const reloaded = await import("agent-ide-axi/backend/ssh");
   await new reloaded.SshBackend({
     id: "fixture",
     host: "fixture",

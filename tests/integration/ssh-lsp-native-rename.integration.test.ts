@@ -13,7 +13,7 @@ import {
 import { enableNativeCodemode } from "#integration/support/pi-runtime/fixtures.ts";
 import { forceStandaloneIntegrationFile } from "#integration/support/pi-runtime/standalone.ts";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackend } from "#src/backend/ssh.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
 
 const restore = forceStandaloneIntegrationFile();
 afterAll(restore);

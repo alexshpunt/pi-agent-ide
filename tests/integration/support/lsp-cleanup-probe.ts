@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { startSshFixture } from "./ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { createSshLspWorkspaceOwner } from "#src/backend/lsp-workspace-owner.ts";
 import { createSshLspTransport } from "#src/backend/lsp-transport.ts";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";

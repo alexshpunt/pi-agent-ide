@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
 
 test("remote process metadata retains its target, executable and kernel start identity", async () => {

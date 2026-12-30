@@ -1,10 +1,10 @@
 import { chmod } from "node:fs/promises";
 import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { createSshToolConfigAccess } from "#src/backend/tool-config-access.ts";
-import { sshProjectExecutableAvailability } from "#src/backend/process-environment.ts";
-import { inspectSshRecipeEvidence } from "#src/backend/recipe-evidence.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshToolConfigAccess } from "agent-ide-axi/backend/tool-config-access";
+import { sshProjectExecutableAvailability } from "agent-ide-axi/backend/process-environment";
+import { inspectSshRecipeEvidence } from "agent-ide-axi/backend/recipe-evidence";
 import { FORMATTER_RECIPES } from "#src/plugins/pi-agent-ide-formatter/index.ts";
 
 test("pooled formatter discovery uses the project for relative configuration and executable paths without a temporary directory", async () => {

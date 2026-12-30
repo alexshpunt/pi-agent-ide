@@ -104,6 +104,21 @@ export async function buildReleaseRuntime(
     }
   }
 
+  // The release tree has no `packages` folder: such a package ships only in node_modules.
+  const shippedPath = (source: string): string => {
+    const inTree = path.join(targetRoot, path.relative(repositoryRoot, source));
+    if (existsSync(inTree)) return inTree;
+    for (const owner of packages) {
+      if (!source.startsWith(owner.source + path.sep)) continue;
+      const relative = path.relative(owner.source, source);
+      const shipped = owner.targets
+        .map((target) => path.join(target, relative))
+        .find((candidate) => existsSync(candidate));
+      if (shipped !== undefined) return shipped;
+    }
+    throw new Error(`The release does not contain ${path.relative(repositoryRoot, source)}`);
+  };
+
   const outputDirectory = path.join(targetRoot, "dist");
   const result = await build({
     absWorkingDir: repositoryRoot,
@@ -147,7 +162,7 @@ export async function buildReleaseRuntime(
             if (!contents.includes("import.meta.url")) return undefined;
             // Every output lives directly in dist. Keep module-relative config and
             // createRequire anchored to the shipped source, not an arbitrary chunk.
-            const shippedSource = path.join(targetRoot, path.relative(repositoryRoot, source));
+            const shippedSource = shippedPath(source);
             const relative = path
               .relative(outputDirectory, shippedSource)
               .split(path.sep)

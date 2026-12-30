@@ -146,7 +146,10 @@ function deepMerge(base: unknown, extra: unknown): unknown {
 }
 
 const builtIn = JSON.parse(
-  await readFile(path.join(repositoryRoot, "src/api/tool-config/lsp-servers.json"), "utf8"),
+  await readFile(
+    path.join(repositoryRoot, "packages/agent-ide-axi/src/api/tool-config/lsp-servers.json"),
+    "utf8",
+  ),
 ) as { servers: Record<string, JsonObject> };
 const baseServer = builtIn.servers["rust-analyzer"];
 if (!baseServer) throw new Error("No built-in rust-analyzer entry");

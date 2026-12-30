@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { createSshToolConfigAccess } from "#src/backend/tool-config-access.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshToolConfigAccess } from "agent-ide-axi/backend/tool-config-access";
 import { loadLayeredToolConfig, parseFormattersConfig } from "#src/api/tool-config.ts";
 
 const entry = (command: string) => ({

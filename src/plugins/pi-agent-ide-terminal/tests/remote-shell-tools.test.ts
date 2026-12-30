@@ -5,8 +5,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { describe, expect, test, vi } from "vitest";
 
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import type { SshTarget } from "#src/backend/ssh.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import type { SshTarget } from "agent-ide-axi/backend/ssh";
 import {
   remoteShellProfile,
   resolveShellProfile,

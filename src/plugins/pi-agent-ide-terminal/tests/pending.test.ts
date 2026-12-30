@@ -1,8 +1,8 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { remoteLocation } from "#src/backend/identity.ts";
-import type { SshProcessChannel } from "#src/backend/ssh-channel.ts";
-import { SshBackend } from "#src/backend/ssh.ts";
+import { remoteLocation } from "agent-ide-axi/backend/identity";
+import type { SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
 import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
 import { terminalPendingWork } from "#src/plugins/pi-agent-ide-terminal/src/pending.ts";
 

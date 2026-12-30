@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { runScripts } from "#integration/support/run-script.ts";
-import { SshBackend } from "#src/backend/ssh.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
 import { startSshPrivateDiagnosticFixture } from "./support/ssh-private-diagnostic-fixture.ts";
 
 test("ordinary and native tools keep private SSH diagnostics out of agent and TUI results without hiding requested application content", async () => {

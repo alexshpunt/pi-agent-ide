@@ -5,10 +5,10 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { createContentRunner } from "pi-agent-resource";
 import { createTextContentConverter } from "pi-agent-text";
 
-import { SshBackend } from "#src/backend/ssh.ts";
-import { readSshFileStream } from "#src/backend/ssh-file-stream.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { createSshResourceResolver } from "#src/backend/resource-resolver.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { readSshFileStream } from "agent-ide-axi/backend/ssh-file-stream";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshResourceResolver } from "agent-ide-axi/backend/resource-resolver";
 import { startSshFixture, type SshFixture } from "#integration/support/ssh-fixture.ts";
 
 let fixture: SshFixture;

@@ -1,6 +1,6 @@
 import type { BuiltinExtensionContext } from "#src/composite/selection.ts";
-import { SshBackendRegistry } from "./registry.ts";
-import type { SshTarget } from "./ssh.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import type { SshTarget } from "agent-ide-axi/backend/ssh";
 
 // A composite's text editor and formatter use the same target-owned worker. The context is
 // unique to a module registration, so a reload cannot inherit the previous session's worker.

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, vi } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { createSshLspTransport } from "#src/backend/lsp-transport.ts";
 import { createSshLspFileWatchers } from "#src/backend/lsp-file-watchers.ts";
 import { LspClient } from "#src/plugins/pi-agent-ide-lsp/src/lsp/client.ts";

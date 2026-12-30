@@ -5,12 +5,12 @@ import {
 } from "./plugin-protocol.ts";
 
 import type { DoctorPlugin, DoctorPluginRegistrationRequest } from "./plugin-protocol.ts";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 
 /**
 Connects an independent extension to doctor regardless of load order.
 */
-export function connectDoctorPlugin(pi: ExtensionAPI, plugin: DoctorPlugin): void | Promise<void> {
+export function connectDoctorPlugin(pi: Host, plugin: DoctorPlugin): void | Promise<void> {
   const announce = (): Promise<void> | undefined => {
     let registration: Promise<void> | undefined;
     const request = {

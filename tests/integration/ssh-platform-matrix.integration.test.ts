@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { SshBackend } from "#src/backend/ssh.ts";
-import { remotePython } from "#src/backend/ssh-transport.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { remotePython } from "agent-ide-axi/backend/ssh-transport";
 import { remoteShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
 import {
   selectedDirections,

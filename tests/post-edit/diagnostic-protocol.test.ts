@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { DiagnosticStore } from "#src/core/diagnostic-store.ts";
+import { DiagnosticStore } from "agent-ide-axi/core/diagnostic-store";
 import { createLspDiagnosticSource } from "#src/plugins/pi-agent-ide-lsp/src/diagnostic-source.ts";
 import { LspManager } from "#src/plugins/pi-agent-ide-lsp/src/lsp/manager.ts";
 import { LspServerRegistry } from "#src/plugins/pi-agent-ide-lsp/src/lsp/registry.ts";

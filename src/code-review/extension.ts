@@ -11,7 +11,7 @@ import {
 import { afterPostEditScope } from "pi-agent-text-editor/api/post-edit";
 import { readReviewRules, REVIEW_RULES_PATH } from "./config.ts";
 import { createCodeReview } from "./reviewer.ts";
-import { createLiveFeatureFlag } from "#src/core/live-feature-flag.ts";
+import { createLiveFeatureFlag } from "agent-ide-axi/core/live-feature-flag";
 
 /** Connect optional background review and independently gated rule-capture guidance. */
 export default async function registerCodeReview(pi: ExtensionAPI): Promise<void> {

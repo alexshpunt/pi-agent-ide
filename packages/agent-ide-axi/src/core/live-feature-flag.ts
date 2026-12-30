@@ -1,11 +1,11 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 
 /** Sent after saving settings with the merged effective flag overrides. */
 export const IDE_FEATURE_FLAGS_CHANGED = "pi-agent-ide/feature-flags-changed/v1";
 
 /** Read an immediately applicable flag, keeping explicit command-line values authoritative. */
 export function createLiveFeatureFlag(
-  pi: Pick<ExtensionAPI, "events" | "on" | "getFlag">,
+  pi: Pick<Host, "events" | "on" | "getFlag">,
   id: string,
   defaultValue = false,
   argv: readonly string[] = process.argv,

@@ -36,6 +36,12 @@ The cores do not import concrete plugins to discover behavior. Plugins connect t
 
 The functions of the agent, such as `read` and `edit`, are ordinary Pi tools that only Codemode shows. A part of `edit` and `read` runs inside the sandbox of the script, because the functions of the script cannot leave it.
 
+## The library and its host
+
+The logic of the IDE moves step by step into `packages/agent-ide-axi`, so that a program without Pi can run it too. The library and the packages below it do not import `@earendil-works/pi-coding-agent` or `@earendil-works/pi-tui`; the linter refuses such an import. They get a `Host` from `packages/agent-ide-host` instead. The `ExtensionAPI` of Pi satisfies this interface without an adapter.
+
+`src/api` keeps the public `pi-agent-ide/api/...` modules. A module whose logic moved only forwards to the library. Code that draws, settings panels and commands of Pi stay in `src`.
+
 ## Resources
 
 A Resource gives a source an identity and optional read or write operations. Files, URLs and texts of services use the same basic contract.

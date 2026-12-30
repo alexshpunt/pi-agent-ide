@@ -1,8 +1,8 @@
 import path from "node:path";
 import { requiredValue } from "pi-agent-invariant";
 import { createSshDoctorWorkspace } from "#src/backend/doctor-workspace.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { SshBackendError } from "#src/backend/ssh.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { SshBackendError } from "agent-ide-axi/backend/ssh";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
 import { startSshFixture } from "./ssh-fixture.ts";
 

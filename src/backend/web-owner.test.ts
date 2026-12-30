@@ -2,8 +2,8 @@ import { expect, test, vi } from "vitest";
 import type { AgentContent } from "pi-agent-resource";
 import { createWebResolver } from "#src/extensions/pi-agent-read/extensions/pi-agent-web/src/resolver.ts";
 import { createSshWebResolver, parseSshWebSource } from "./web-owner.ts";
-import { SshBackendRegistry } from "./registry.ts";
-import * as http from "./web-http.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import * as http from "agent-ide-axi/backend/web-http";
 
 const source = "web:ssh://fixture/https://example.test/note";
 
