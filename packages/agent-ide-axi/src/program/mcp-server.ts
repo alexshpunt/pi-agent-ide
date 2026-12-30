@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 import { SCRIPT_TOOL, SCRIPT_TOOL_DESCRIPTION } from "#src/codemode/script-tool.ts";
+import { callReporter } from "./call-reporter.ts";
 import { chatClient, terminalChat } from "./chat-client.ts";
 
 /** Agents stop a call when they hear nothing for some time. */
@@ -58,13 +59,18 @@ export async function serveMcp(): Promise<void> {
         );
       };
       const timer = setInterval(report, PROGRESS_MS);
+      const reporter = callReporter(params._meta, code);
       try {
-        const { content, isError } = await chat.run(code, signal);
+        const { content, isError } = await chat.run(code, {
+          signal,
+          onCall: reporter && ((state) => reporter.report(state)),
+        });
         return { content: [...content], isError };
       } catch (error) {
         return failure((error as Error).message);
       } finally {
         clearInterval(timer);
+        reporter?.end();
       }
     },
   );

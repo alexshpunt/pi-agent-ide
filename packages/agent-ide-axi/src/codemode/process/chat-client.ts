@@ -5,6 +5,7 @@ import type net from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import type { CallState } from "#src/codemode/call-state.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 import {
   connectSocket,
@@ -45,6 +46,13 @@ export interface ChatClientOptions {
   readonly idleMs?: number;
 }
 
+export interface ScriptOptions {
+  /** Its abort cancels the script. */
+  readonly signal?: AbortSignal;
+  /** Gets each new state of the calls that the script makes. */
+  readonly onCall?: ((state: CallState) => void) | undefined;
+}
+
 /** Runs the scripts of one chat in its background process, and starts the process when needed. */
 export class ChatClient {
   readonly #directory: string;
@@ -68,11 +76,10 @@ export class ChatClient {
     };
   }
 
-  /** An abort of the signal cancels the script. */
-  async run(code: string, signal?: AbortSignal): Promise<ScriptResult> {
-    const request: ScriptRequest = { id: randomUUID(), code };
+  async run(code: string, { signal, onCall }: ScriptOptions = {}): Promise<ScriptResult> {
+    const request: ScriptRequest = { id: randomUUID(), code, withCalls: onCall !== undefined };
     for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-      const result = await exchange(await this.#connect(signal), request, signal);
+      const result = await exchange(await this.#connect(signal), request, signal, onCall);
       if (result === "stopped")
         throw this.#failure(
           "The background process of the chat stopped while the script ran. The changes that the script already made remain.",
@@ -155,6 +162,7 @@ async function exchange(
   socket: net.Socket,
   request: ScriptRequest,
   signal: AbortSignal | undefined,
+  onCall: ScriptOptions["onCall"],
 ): Promise<ScriptResult | "refused" | "stopped"> {
   const cancel = () => socket.destroy();
   signal?.addEventListener("abort", cancel);
@@ -164,6 +172,7 @@ async function exchange(
     for await (const line of receiveLines(socket)) {
       const reply = line as ScriptReply;
       if (reply.type === "started") started = true;
+      else if (reply.type === "call") onCall?.(reply.state);
       else return { content: reply.content, isError: reply.isError };
     }
     signal?.throwIfAborted();

@@ -4,6 +4,7 @@ import net from "node:net";
 import path from "node:path";
 
 import { logDiagnostic } from "#src/api/diagnostic-log.ts";
+import { callStates } from "#src/codemode/call-state.ts";
 import type { ChatOptions, ChatState } from "#src/codemode/chat.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 import { connectSocket } from "#src/core/private-socket.ts";
@@ -53,13 +54,16 @@ export async function runChatProcess(
   };
 
   server.on("connection", (socket) => {
-    void serve(socket, async (request, signal, started) => {
+    void serve(socket, async (request, signal, send) => {
       const chat = await opening;
       // The client sends the script to a new process when it did not get `started`.
       if (ending || signal.aborted) return undefined;
-      started();
+      send({ type: "started" });
       lastUse = Date.now();
-      const result = await chat.run({ ...request, signal });
+      const { id, code, withCalls } = request;
+      const listener =
+        withCalls === true ? callStates((state) => send({ type: "call", state })) : undefined;
+      const result = await chat.run({ id, code, signal, listener });
       lastUse = Date.now();
       writeChatState(options.stateFile, chat.state());
       return result;
@@ -83,7 +87,7 @@ export async function runChatProcess(
 type RunRequest = (
   request: ScriptRequest,
   signal: AbortSignal,
-  started: () => void,
+  send: (reply: ScriptReply) => void,
 ) => Promise<ScriptResult | undefined>;
 
 /** Answers one connection. Its close cancels the script. */
@@ -96,7 +100,7 @@ async function serve(socket: net.Socket, run: RunRequest): Promise<void> {
     const first = await receiveLines(socket).next();
     if (first.done === true) return;
     const request = first.value as ScriptRequest;
-    const result = await run(request, cancelled.signal, () => send({ type: "started" }));
+    const result = await run(request, cancelled.signal, send);
     if (result !== undefined) send({ type: "result", ...result });
   } catch (error) {
     report(error);

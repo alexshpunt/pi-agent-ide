@@ -1,5 +1,6 @@
 import type net from "node:net";
 
+import type { CallState } from "#src/codemode/call-state.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 
 /**
@@ -10,11 +11,15 @@ export interface ScriptRequest {
   /** Unique in the chat. */
   readonly id: string;
   readonly code: string;
+  /** Whether the client wants the nested calls. */
+  readonly withCalls?: boolean;
 }
 
 export type ScriptReply =
   /** The script runs from now on, so the client must not send it a second time. */
-  { readonly type: "started" } | ({ readonly type: "result" } & ScriptResult);
+  | { readonly type: "started" }
+  | { readonly type: "call"; readonly state: CallState }
+  | ({ readonly type: "result" } & ScriptResult);
 
 /** What the client tells a process that it starts, as JSON in the last argument. */
 export interface ChatProcessOptions {
