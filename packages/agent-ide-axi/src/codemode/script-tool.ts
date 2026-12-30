@@ -7,11 +7,11 @@ export const SCRIPT_TOOL = "codemode";
  */
 export const SCRIPT_TOOL_DESCRIPTION = `Runs a JavaScript script in a sandbox. The script reaches files, commands and language servers only through the functions below.
 
-- The script is the body of an async function. You get back what it returns and what it gives to text(), image() and console.log().
-- The sandbox is plain JavaScript: no require, process, fs, fetch or timers.
+- The script is the body of an async function. You get back what it returns and what it gives to text(), image() and console.log(). exit() ends the script early.
+- The sandbox is plain JavaScript without Node or browser APIs: no require, process, fs, fetch or timers.
 - Relative paths start in the folder of the chat.
-- A script that throws keeps the changes that it already made.
-- The first line can set limits: // @options: {"max_output_tokens": 20000, "timeout_ms": 60000}
+- A script that throws keeps the changes that it already made to files, but not its store() values.
+- The first line can set limits: // @options: {"max_output_tokens": 20000, "timeout_ms": 60000}. The defaults are 10,000 tokens and no time limit. Longer output is cut, and a file gets all of it.
 
 \`\`\`ts
 /** A file as text, a folder as names, a picture for image(), any other file as bytes. With filter or map: an array made from the lines of a file, for large files. Also takes https://, ssh://, github:owner/repo/issues/12 and the guides docs:terminal and docs:ssh. */
@@ -22,9 +22,9 @@ declare function read(source: string, options?: {
 
 /** Changes a file: your function gets the whole text and returns the new text. A list of paths gives and takes a list of texts, and all of the files change or none. Resolves to false if nothing changed. edit(change) applies a WorkspaceEdit that lsp returned. */
 declare function edit<T extends string | string[]>(path: T, change: (text: T) => T): Promise<boolean>;
-/** Creates a file or replaces all of its text. */
-declare function write(path: string, text: string): Promise<void>;
-// After the script, the changed files are formatted. The result shows one line for each changed file, such as src/a.ts:12 saved, +1 -1, and new errors of the language server and the linter.
+/** Creates a file or replaces all of its text. Resolves to false if nothing changed. */
+declare function write(path: string, text: string): Promise<boolean>;
+// After the script, the formatter of the project runs on the changed files. The result shows one line for each changed file, such as src/a.ts:12 saved, +1 -1. New errors of the language server and the linter come in this result or a later one.
 
 /** Runs a command in Bash. A command that fails does not throw. After timeoutSeconds, or at once with background, the command goes on in its session, and exit_code is missing. */
 declare function bash(command: string, options?: {
@@ -44,7 +44,7 @@ declare function lsp(method: string, params: object): Promise<any>;
 
 declare function text(value: unknown): void;
 declare function image(picture: unknown): void; // a picture from read(), or a data URL
-declare function store(key: string, value: unknown): void; // across calls; limits: 262,144 characters of JSON for a value, 1,048,576 for all values
+declare function store(key: string, value: unknown): void; // across calls; undefined deletes the key; limits: 262,144 characters of JSON for a value, 1,048,576 for all values
 declare function load(key: string): any;
 \`\`\`
 
