@@ -68,3 +68,25 @@ test("new errors wake the agent, and other findings go only to the chat", () => 
     [expect.stringMatching(/\nbad\.ts:1 broken$/u), { triggerTurn: true, deliverAs: "steer" }],
   ]);
 });
+
+test("errors of files that the agent did not change have their own part, and it is short", () => {
+  const messages: string[] = [];
+  const file = (filePath: string, lines: number, isAffected?: true) => ({
+    filePath,
+    results: [],
+    text: Array.from({ length: lines }, (_, index) => `${filePath}:${index + 1}`).join("\n"),
+    ...(isAffected && { isAffected }),
+  });
+  sendDiagnostics(
+    {
+      sendMessage: ({ content }) => void messages.push(content),
+      appendEntry: () => {},
+    },
+    [file("user.ts", 30, true), file("edited.ts", 1)],
+  );
+  const lines = messages.join("\n").split("\n");
+  expect(lines[1]).toBe("edited.ts:1");
+  expect(lines.slice(3, -1)).toEqual(
+    Array.from({ length: 10 }, (_, index) => `user.ts:${index + 1}`),
+  );
+});

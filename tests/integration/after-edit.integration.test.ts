@@ -132,6 +132,62 @@ test("the agent gets the errors that its edit made, and not the old ones", async
   });
 }, 120_000);
 
+test.each([
+  {
+    edit: "changes a parameter",
+    script: `await edit("price.ts", text => text
+  .replace("tax: number", "tax: string").replace("+ tax", "+ Number(tax)"));`,
+    line: 3,
+  },
+  {
+    edit: "renames an export",
+    script: 'await edit("price.ts", text => text.replace("function total", "function sum"));',
+    line: 1,
+  },
+])(
+  "the agent hears of the error in another file when its edit $edit",
+  async ({ script, line }) => {
+    await withTempWorkspace(async (cwd) => {
+      const { run, outputs } = await runScripts({
+        testFile,
+        cwd,
+        disabled: ["ide.lint", "ide.formatter"],
+        files: {
+          "tsconfig.json": JSON.stringify({
+            compilerOptions: {
+              noEmit: true,
+              strict: true,
+              module: "esnext",
+              allowImportingTsExtensions: true,
+            },
+            include: ["*.ts"],
+          }),
+          "price.ts":
+            "export function total(price: number, tax: number): number {\n  return price + tax;\n}\n",
+          "shop.ts": 'import { total } from "./price.ts";\n\nexport const bill = total(100, 20);\n',
+          "unrelated.ts": 'export const wrong: number = "old";\n',
+          ".pi/pi-agent-ide/lsp-servers.json": JSON.stringify({
+            version: 1,
+            servers: {
+              "typescript-language-server": {
+                command: [path.resolve("node_modules/.bin/tsc"), "--lsp", "--stdio"],
+                rootMarkers: ["tsconfig.json"],
+                languages: { typescript: { extensions: [".ts"] } },
+                capabilities: ["diagnostics", "symbols"],
+              },
+            },
+          }),
+        },
+        scripts: [script, 'await bash("sleep 15"); return "waited";'],
+      });
+      const seen = JSON.stringify(run.providerRequests.at(-1)?.messages);
+      expect(seen, outputs.join("\n")).toContain(`shop.ts:${line} `);
+      expect(seen).not.toContain("unrelated.ts");
+    });
+  },
+  120_000,
+);
+
 test.each([true, false])(
   "the setting noPostProcessing=%s decides about formatting",
   async (off) => {

@@ -54,6 +54,25 @@ export interface IdeDiagnosticContext extends ToolContext {
 export interface IdeDiagnosticSource {
   readonly id: string;
   diagnose(filePath: string, context: IdeDiagnosticContext): Promise<IdeDiagnosticReport>;
+  /** Other files that an edit can break. The core checks them with this source after the edited file. */
+  affectedFiles?(filePath: string, edit: IdeEditedText): Promise<readonly IdeAffectedFile[]>;
+}
+
+/** The text of a file around one or more edits. */
+export interface IdeEditedText extends ToolContext {
+  readonly before: string;
+  readonly after: string;
+  readonly signal: AbortSignal;
+}
+
+/** A file that uses what an edit changed. */
+export interface IdeAffectedFile {
+  readonly filePath: string;
+  /**
+   * Names that the edit removed and that this file still has in its text. Only errors about them
+   * can come from the edit. Omitted when the file uses a changed declaration.
+   */
+  readonly removedNames?: readonly string[];
 }
 
 /** Choose immediate snapshots or bounded completed checks; omit mode for ordinary reads. */
