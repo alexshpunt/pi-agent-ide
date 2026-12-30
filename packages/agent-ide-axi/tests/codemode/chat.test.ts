@@ -16,7 +16,11 @@ let count = 0;
 beforeAll(async () => {
   folder = await mkdtemp(path.join(os.tmpdir(), "codemode-chat-"));
   await writeFile(path.join(folder, "notes.txt"), "one\ntwo\n");
-  chat = await openChat({ cwd: folder, sessionId: "test", onError: (error) => errors.push(error) });
+  chat = await openChat({
+    cwd: folder,
+    sessionId: path.basename(folder),
+    onError: (error) => errors.push(error),
+  });
 });
 
 afterAll(async () => {
@@ -167,5 +171,6 @@ test("the fixed description names each function of the modules and fits into Cla
     section.startsWith("ide_script_") && text !== "" ? [section.slice("ide_script_".length)] : [],
   );
   expect(functions).toContain("edit");
-  for (const name of functions) expect(SCRIPT_TOOL_DESCRIPTION).toContain(`\n${name}(`);
+  for (const name of functions)
+    expect(SCRIPT_TOOL_DESCRIPTION).toContain(`declare function ${name}(`);
 });

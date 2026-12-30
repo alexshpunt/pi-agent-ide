@@ -8,7 +8,7 @@ import { createPostEditScope } from "#src/core/post-edit-scope.ts";
 import { withTextEditOrigin } from "#src/core/text-edit-origin.ts";
 import type { TextEditorCore } from "#src/core/text-editor-core.ts";
 import { finalTextOf, resultOf, type FailedSave, type SaveOutcome } from "./save-files.ts";
-import { savedReport } from "./saved-report.ts";
+import { savedReport, savedReportWithText } from "./saved-report.ts";
 
 /** One file that a call saved. Later calls of the script can save it again. */
 interface SavedFileOfCall {
@@ -117,9 +117,11 @@ export class ScriptEdits {
 
     // Addresses such as `task://` have no line on disk that the agent could need.
     const files = script.saved.map(({ result }) => result).filter(isFile);
-    const report = [savedReport(files, script.cwd), ...unchangedLines(script), ...problems].filter(
-      (line) => line !== "",
-    );
+    const report = [
+      savedReportWithText(files, script.cwd),
+      ...unchangedLines(script),
+      ...problems,
+    ].filter((line) => line !== "");
     if (report.length === 0) return undefined;
     return {
       content: [...event.content, { type: "text" as const, text: report.join("\n") }],
