@@ -1,3 +1,6 @@
+/** The name of the tool that runs scripts. The script functions of the modules look for it. */
+export const SCRIPT_TOOL = "codemode";
+
 /**
  * What a model reads about `codemode` in an agent without Pi. An MCP server must answer with it
  * before the modules are loaded, so it is fixed text. Claude Code cuts it after 4,096 characters.

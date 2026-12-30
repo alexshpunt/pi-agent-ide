@@ -1,0 +1,78 @@
+import { randomUUID } from "node:crypto";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  CallToolRequestSchema,
+  type CallToolResult,
+  ListToolsRequestSchema,
+  type Tool,
+} from "@modelcontextprotocol/sdk/types.js";
+
+import { SCRIPT_TOOL, SCRIPT_TOOL_DESCRIPTION } from "#src/codemode/script-tool.ts";
+import { chatClient, terminalChat } from "./chat-client.ts";
+
+/** Agents stop a call when they hear nothing for some time. */
+const PROGRESS_MS = 10_000;
+
+const TOOL: Tool = {
+  name: SCRIPT_TOOL,
+  description: SCRIPT_TOOL_DESCRIPTION,
+  inputSchema: {
+    type: "object",
+    properties: {
+      code: { type: "string", description: "The script: the body of an async function." },
+    },
+    required: ["code"],
+    additionalProperties: false,
+  },
+  // Without this, Claude Code hides the tool until the model searches for it.
+  _meta: { "anthropic/alwaysLoad": true },
+};
+
+/**
+ * Serves the tool on the standard input and output. The answer to `tools/list` does not wait for
+ * the background process: Codex continues without the tools of a slow server.
+ */
+export async function serveMcp(): Promise<void> {
+  // Without a terminal of Circus, each server belongs to one chat of its agent.
+  const chat = chatClient(terminalChat() ?? `server ${randomUUID()}`);
+  // Claude Code reserves the name `ide` and hides the tools of a server with this name.
+  const server = new Server({ name: "axi", version: "0.1.0" }, { capabilities: { tools: {} } });
+
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [TOOL] }));
+  server.setRequestHandler(
+    CallToolRequestSchema,
+    async ({ params }, { signal, sendNotification }): Promise<CallToolResult> => {
+      const code = params.arguments?.code;
+      if (params.name !== SCRIPT_TOOL || typeof code !== "string")
+        return failure(`The only tool is ${SCRIPT_TOOL}, with the text \`code\` as its input.`);
+
+      const progressToken = params._meta?.progressToken;
+      let progress = 0;
+      const report = () => {
+        if (progressToken === undefined) return;
+        const notification = { progressToken, progress: ++progress };
+        // A client that is gone needs no progress.
+        sendNotification({ method: "notifications/progress", params: notification }).catch(
+          () => undefined,
+        );
+      };
+      const timer = setInterval(report, PROGRESS_MS);
+      try {
+        const { content, isError } = await chat.run(code, signal);
+        return { content: [...content], isError };
+      } catch (error) {
+        return failure((error as Error).message);
+      } finally {
+        clearInterval(timer);
+      }
+    },
+  );
+  await server.connect(new StdioServerTransport());
+  // The end of the input is the end of the agent. Its scripts stop with this process.
+  process.stdin.once("end", () => process.exit(0));
+}
+
+function failure(text: string): CallToolResult {
+  return { content: [{ type: "text", text }], isError: true };
+}

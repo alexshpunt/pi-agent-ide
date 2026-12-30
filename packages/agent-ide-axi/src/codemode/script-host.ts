@@ -13,8 +13,7 @@ import { ideToolTimeoutMs, runWithToolDeadline } from "pi-agent-resource";
 import type { TSchema } from "typebox";
 import { Value } from "typebox/value";
 
-/** The name of the tool that runs scripts. The script functions of the modules look for it. */
-export const SCRIPT_TOOL = "codemode";
+import { SCRIPT_TOOL } from "./script-tool.ts";
 
 export type NestedCallStatus = "ok" | "error" | "cancelled";
 
