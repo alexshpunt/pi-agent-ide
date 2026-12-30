@@ -101,7 +101,10 @@ export class DiagnosticStore {
       const affected = this.files.get(this.key(file, cwd));
       if (affected?.affected) this.dirty.delete(affected);
     }
-    void this.checkAffected(state, uncheckedSince).catch(logDiagnostic);
+    void this.checkAffected(state, uncheckedSince).catch((error: unknown) => {
+      // The next edit stops this check and does its work.
+      if (this.active(state)) logDiagnostic(error);
+    });
   }
 
   /** Check the files that an edit can break, after the edited file itself. */

@@ -67,7 +67,8 @@ export default async function registerIdeCore(host: Host): Promise<void> {
           afterPostEditScope(() =>
             core.diagnostics.schedule(source, completion.after.content, {
               cwd: completion.cwd,
-              before: completion.before.content,
+              // Nothing uses a file that did not exist.
+              ...(completion.existed ? { before: completion.before.content } : {}),
               ...(completion.parentToolCallId === undefined
                 ? {}
                 : { parentToolCallId: completion.parentToolCallId }),
