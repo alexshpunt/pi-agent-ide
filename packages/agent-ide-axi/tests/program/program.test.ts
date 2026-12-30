@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { text } from "node:stream/consumers";
+import { json, text } from "node:stream/consumers";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -22,6 +24,7 @@ vi.setConfig({ testTimeout: 40_000 });
 let directory: string;
 let environment: Record<string, string>;
 const servers: Client[] = [];
+const viewers: http.Server[] = [];
 
 beforeEach(async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), "axi-program-"));
@@ -36,6 +39,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => server.close()));
+  for (const server of viewers.splice(0)) server.close();
   await signalChatProcesses(directory, "TERM");
   await vi.waitUntil(async () => (await chatSockets(directory)).length === 0, { timeout: 10_000 });
   await rm(directory, { recursive: true, force: true });
@@ -66,12 +70,40 @@ async function connect(): Promise<Client> {
   return client;
 }
 
-async function call(client: Client, code: string, signal?: AbortSignal) {
+async function call(
+  client: Client,
+  code: string,
+  { signal, meta }: { signal?: AbortSignal; meta?: Record<string, unknown> } = {},
+) {
   return CallToolResultSchema.parse(
-    await client.callTool({ name: "codemode", arguments: { code } }, undefined, {
+    await client.callTool({ name: "codemode", arguments: { code }, _meta: meta }, undefined, {
       ...(signal === undefined ? {} : { signal }),
     }),
   );
+}
+
+interface ReportedCall {
+  folder: string;
+  script: Record<string, string>;
+  call: { id: string; name: string; status: string; result?: { details: unknown } };
+}
+
+/** A program that shows calls. It gives these statuses first, and then accepts each call. */
+async function viewer(...refusals: number[]): Promise<ReportedCall[]> {
+  const calls: ReportedCall[] = [];
+  const socket = path.join(directory, "calls");
+  const answer = async (request: http.IncomingMessage, response: http.ServerResponse) => {
+    const reported = (await json(request)) as ReportedCall;
+    const refusal = refusals.shift();
+    if (refusal === undefined) calls.push(reported);
+    response.writeHead(refusal ?? 200).end(JSON.stringify({ call: "c1" }));
+  };
+  const server = http.createServer((request, response) => void answer(request, response));
+  server.listen(socket);
+  await once(server, "listening");
+  viewers.push(server);
+  environment.CODEMODE_CALLS_SOCKET = socket;
+  return calls;
 }
 
 // The tests end the background processes with pkill.
@@ -101,11 +133,49 @@ describe.skipIf(process.platform === "win32")("the program", () => {
   test("each MCP server is a chat of its own, and a cancelled call leaves it usable", async () => {
     const [first, second] = [await connect(), await connect()];
     await Promise.all([call(first, 'store("name", 1)'), call(second, 'store("name", 2)')]);
-    await expect(call(first, 'await bash("sleep 20")', AbortSignal.timeout(300))).rejects.toThrow(
-      "timeout",
-    );
+    await expect(
+      call(first, 'await bash("sleep 20")', { signal: AbortSignal.timeout(300) }),
+    ).rejects.toThrow("timeout");
     expect((await call(first, 'return load("name")')).content.at(-1)).toMatchObject({ text: "1" });
     expect((await call(second, 'return load("name")')).content.at(-1)).toMatchObject({ text: "2" });
+  });
+
+  test("a program that shows calls gets each call of a script with its result", async () => {
+    // It does not know the script at once, and then it has a fault.
+    const calls = await viewer(409, 409, 500, 413);
+    const code = 'await write("new.txt", "one\\n"); await bash("echo two")';
+    await call(await connect(), code, { meta: { "ai.opencode/sessionID": "s1" } });
+
+    const ended = () => calls.filter(({ call: { status } }) => status === "completed");
+    await vi.waitUntil(() => ended().some(({ call: { name } }) => name === "bash"));
+    expect(calls[0]).toMatchObject({ folder: directory, script: { session: "s1", code } });
+    // The program found the script, so it does not have to look for it again.
+    expect(calls.slice(1).every(({ script }) => script.call === "c1")).toBe(true);
+    const names = calls.map(({ call: { name } }) => name);
+    expect(names.indexOf("bash")).toBeGreaterThan(names.lastIndexOf("edit"));
+    expect(ended().at(-2)?.call.result?.details).toMatchObject({
+      results: [{ path: path.join(directory, "new.txt"), before: "", after: "one\n" }],
+    });
+    expect(ended().at(-1)?.call.result?.details).toMatchObject({ output: "two\n", exitCode: 0 });
+  });
+
+  test("a program that shows calls sees that a cancelled script stopped its command", async () => {
+    const calls = await viewer();
+    const running = call(await connect(), 'await bash("sleep 20")', {
+      signal: AbortSignal.timeout(3000),
+      meta: { "claudecode/toolUseId": "c1" },
+    });
+    await expect(running).rejects.toThrow("timeout");
+    await vi.waitUntil(() => calls.at(-1)?.call.status === "cancelled");
+    expect(calls[0]).toMatchObject({ script: { call: "c1" }, call: { status: "in_progress" } });
+  });
+
+  test("a script works when no program shows its calls", async () => {
+    environment.CODEMODE_CALLS_SOCKET = path.join(directory, "missing");
+    const result = await call(await connect(), 'return (await bash("echo one")).output', {
+      meta: { callId: "c1" },
+    });
+    expect(result).toMatchObject({ isError: false, content: [{ text: "one\n" }] });
   });
 
   test("the command tells the result and the failure of a script", async () => {

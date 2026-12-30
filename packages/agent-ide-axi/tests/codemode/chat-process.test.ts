@@ -68,7 +68,7 @@ describe.skipIf(process.platform === "win32")("the background process of a chat"
     const chat = client();
     await chat.run("return 1");
     const script = 'await bash("sleep 2"); await write("late.txt", "")';
-    await expect(chat.run(script, AbortSignal.timeout(500))).rejects.toThrow("timeout");
+    await expect(chat.run(script, { signal: AbortSignal.timeout(500) })).rejects.toThrow("timeout");
     await new Promise((resolve) => setTimeout(resolve, 2500));
     const next = textOf(await chat.run('return await read(".")'));
     expect(next).toContain(".sock");

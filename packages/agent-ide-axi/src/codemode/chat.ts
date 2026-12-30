@@ -34,7 +34,7 @@ export interface ScriptCall {
   readonly id: string;
   readonly code: string;
   readonly signal?: AbortSignal;
-  readonly listener?: NestedCallListener;
+  readonly listener?: NestedCallListener | undefined;
 }
 
 /** One chat of an agent without Pi: its tools, terminals, seen files and `store`. */
