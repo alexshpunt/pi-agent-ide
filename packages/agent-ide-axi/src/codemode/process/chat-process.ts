@@ -1,0 +1,171 @@
+import { randomUUID } from "node:crypto";
+import { link, readdir, rename, rm, stat } from "node:fs/promises";
+import net from "node:net";
+import path from "node:path";
+
+import { logDiagnostic } from "#src/api/diagnostic-log.ts";
+import type { ChatOptions, ChatState } from "#src/codemode/chat.ts";
+import type { ScriptResult } from "#src/codemode/run-script.ts";
+import { connectSocket } from "#src/core/private-socket.ts";
+import {
+  type ChatProcessOptions,
+  receiveLines,
+  type ScriptReply,
+  type ScriptRequest,
+  sendLine,
+} from "./protocol.ts";
+import { readChatState, writeChatState } from "./state-file.ts";
+
+const IDLE_CHECK_MS = 30_000;
+/** A background command that somebody forgot must not keep the process forever. */
+const LONGEST_UNUSED_MS = 24 * 60 * 60_000;
+/** Files of chats that nobody continued. */
+const FORGOTTEN_FILE_MS = 30 * 24 * 60 * 60_000;
+
+/**
+ * Runs the background process of one chat, until it had nothing to do for some time. The process
+ * must have the environment of the chat, because its commands and settings use it.
+ */
+export async function runChatProcess(
+  options: ChatProcessOptions,
+  engine?: ChatOptions["engine"],
+): Promise<void> {
+  // The loser of a start race stops here, before it loads the modules.
+  const server = net.createServer();
+  if (!(await listenAlone(server, options.socket))) return;
+
+  const state = savedState(options.stateFile);
+  const opening = import("#src/codemode/chat.ts").then(({ openChat }) =>
+    openChat({ sessionId: options.sessionId, cwd: options.cwd, engine, state, onError: report }),
+  );
+  let lastUse = Date.now();
+  let ending = false;
+
+  const end = async () => {
+    if (ending) return;
+    ending = true;
+    const chat = await opening;
+    // The next process can start as soon as this one does not listen, and it reads the state.
+    writeChatState(options.stateFile, chat.state());
+    server.close();
+    await chat.close();
+    process.exit(0);
+  };
+
+  server.on("connection", (socket) => {
+    void serve(socket, async (request, signal, started) => {
+      const chat = await opening;
+      // The client sends the script to a new process when it did not get `started`.
+      if (ending || signal.aborted) return undefined;
+      started();
+      lastUse = Date.now();
+      const result = await chat.run({ ...request, signal });
+      lastUse = Date.now();
+      writeChatState(options.stateFile, chat.state());
+      return result;
+    });
+  });
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+    process.on(signal, () => void end());
+
+  const chat = await opening;
+  setInterval(
+    () => {
+      const unused = Date.now() - lastUse;
+      if (unused < options.idleMs) return;
+      if (!chat.isBusy() || unused > LONGEST_UNUSED_MS) void end();
+    },
+    Math.min(IDLE_CHECK_MS, options.idleMs),
+  );
+  await removeForgottenFiles(path.dirname(options.stateFile));
+}
+
+type RunRequest = (
+  request: ScriptRequest,
+  signal: AbortSignal,
+  started: () => void,
+) => Promise<ScriptResult | undefined>;
+
+/** Answers one connection. Its close cancels the script. */
+async function serve(socket: net.Socket, run: RunRequest): Promise<void> {
+  const cancelled = new AbortController();
+  socket.on("error", () => void 0);
+  socket.on("close", () => cancelled.abort(new Error("The script was cancelled")));
+  const send = (reply: ScriptReply) => sendLine(socket, reply);
+  try {
+    const first = await receiveLines(socket).next();
+    if (first.done === true) return;
+    const request = first.value as ScriptRequest;
+    const result = await run(request, cancelled.signal, () => send({ type: "started" }));
+    if (result !== undefined) send({ type: "result", ...result });
+  } catch (error) {
+    report(error);
+  } finally {
+    socket.end();
+  }
+}
+
+/** The chat works without its old values when nobody can read them. */
+function savedState(file: string): ChatState | undefined {
+  try {
+    return readChatState(file);
+  } catch (error) {
+    report(error);
+    return undefined;
+  }
+}
+
+/** Listens on the socket. Gives false when another process of the same chat does it already. */
+async function listenAlone(server: net.Server, address: string): Promise<boolean> {
+  if (await listen(server, address)) return true;
+  if (await answers(address)) return false;
+  // The file is left from a process that was killed. Two new processes can come here together, so
+  // look again at the file that was really taken away.
+  const taken = `${address}.${randomUUID().slice(0, 8)}`;
+  await rename(address, taken).catch(ignoreMissing);
+  if (await answers(taken)) {
+    await link(taken, address).catch(() => void 0);
+    await rm(taken, { force: true });
+    return false;
+  }
+  await rm(taken, { force: true });
+  return listen(server, address);
+}
+
+function listen(server: net.Server, address: string): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const failed = (error: NodeJS.ErrnoException) => {
+      if (error.code === "EADDRINUSE") resolve(false);
+      else reject(error);
+    };
+    server.once("error", failed);
+    server.listen(address, () => {
+      server.off("error", failed);
+      resolve(true);
+    });
+  });
+}
+
+async function answers(address: string): Promise<boolean> {
+  const socket = await connectSocket(address).catch(() => undefined);
+  socket?.destroy();
+  return socket !== undefined;
+}
+
+async function removeForgottenFiles(directory: string): Promise<void> {
+  for (const name of await readdir(directory)) {
+    const file = path.join(directory, name);
+    const stats = await stat(file).catch(ignoreMissing);
+    if (stats === undefined || Date.now() - stats.mtimeMs < FORGOTTEN_FILE_MS) continue;
+    if (name.endsWith(".sock") && (await answers(file))) continue;
+    await rm(file, { force: true });
+  }
+}
+
+function ignoreMissing(error: NodeJS.ErrnoException): undefined {
+  if (error.code !== "ENOENT") throw error;
+}
+
+function report(error: unknown): void {
+  logDiagnostic("codemode", error);
+}

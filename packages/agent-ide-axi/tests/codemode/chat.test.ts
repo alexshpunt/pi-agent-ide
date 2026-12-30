@@ -75,18 +75,24 @@ test("a wrong input of a tool is an error in the script and does not run the too
   ).toContain("bash");
 });
 
-test("a cancelled script stops its command", async () => {
+test("a cancelled script stops, and the next result tells about its command", async () => {
   const controller = new AbortController();
-  const statuses: string[] = [];
-  const result = await run('await bash("sleep 30; touch late.txt")', {
-    signal: controller.signal,
-    listener: {
-      started: () => setTimeout(() => controller.abort(new Error("stop")), 300),
-      ended: (_call, { status }) => statuses.push(status),
+  const result = await run(
+    'await bash("sleep 30", { name: "slow" }); await write("late.txt", "")',
+    {
+      signal: controller.signal,
+      listener: {
+        started: () => setTimeout(() => controller.abort(new Error("stop")), 300),
+        ended: () => undefined,
+      },
     },
-  });
+  );
   expect(result.isError).toBe(true);
   expect(textOf(result)).toContain("stop");
+
+  const next = textOf(await run('await tmux("kill-session -t slow"); return await read(".")'));
+  expect(next).toContain("slow");
+  expect(next).not.toContain("late.txt");
 });
 
 test("two scripts run at the same time", async () => {
