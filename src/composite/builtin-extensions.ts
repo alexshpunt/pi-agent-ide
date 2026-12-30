@@ -1,4 +1,8 @@
+import type { Host } from "agent-ide-host";
+import type { LoadImageTools } from "pi-agent-image";
+
 import type { BuiltinExtension } from "#src/composite/selection.ts";
+import { loadPiImageTools } from "#src/images/pi-image-tools.ts";
 import { moduleLabels } from "./module-labels.ts";
 
 /**
@@ -21,49 +25,25 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     },
     ["read.core"],
   ),
-  builtin(
-    "read.filesystem",
-    () => import("#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/index.ts"),
-    ["read.core", "editor.core"],
-  ),
+  builtin("read.filesystem", () => import("pi-agent-filesystem"), ["read.core", "editor.core"]),
   builtin("read.ssh", () => import("#src/backend/index.ts"), ["read.filesystem"]),
   builtin(
     "read.filesystem.image",
-    () =>
-      import("#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-image/index.ts"),
+    async () => withPiImageTools(await import("pi-agent-filesystem/image")),
     ["read.filesystem"],
   ),
-  builtin(
-    "read.filesystem.text",
-    () =>
-      import("#src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-text/index.ts"),
-    ["read.filesystem"],
-  ),
+  builtin("read.filesystem.text", () => import("pi-agent-filesystem/text"), ["read.filesystem"]),
   builtin("ide.github", () => import("#src/github/extension.ts"), ["read.core", "editor.core"]),
   builtin("ide.linear", () => import("#src/linear/extension.ts"), ["read.core", "editor.core"]),
   builtin("read.web", () => import("#src/backend/web-registration.ts"), ["read.core"]),
-  builtin(
-    "read.web.html",
-    () =>
-      import("#src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-html/index.ts"),
-    ["read.web"],
-  ),
-  builtin(
-    "read.web.image",
-    () =>
-      import("#src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-image/index.ts"),
-    ["read.web"],
-  ),
-  builtin(
-    "read.web.text",
-    () =>
-      import("#src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-text/index.ts"),
-    ["read.web"],
-  ),
+  builtin("read.web.html", () => import("pi-agent-web/html"), ["read.web"]),
+  builtin("read.web.image", async () => withPiImageTools(await import("pi-agent-web/image")), [
+    "read.web",
+  ]),
+  builtin("read.web.text", () => import("pi-agent-web/text"), ["read.web"]),
   builtin(
     "editor.renderer",
-    () =>
-      import("#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/index.ts"),
+    () => import("#src/extensions/pi-agent-text-editor/renderer/index.ts"),
     ["editor.core"],
   ),
   builtin("editor.core", () => import("#src/extensions/pi-agent-text-editor/index.ts")),
@@ -98,4 +78,13 @@ function builtin(
     },
     ...(defaultEnabled ? {} : { defaultEnabled: false }),
   };
+}
+
+/** The module of images gets the image tools of Pi. */
+function withPiImageTools({
+  default: register,
+}: {
+  readonly default: (host: Host, loadImageTools: LoadImageTools) => Promise<void>;
+}): { default: BuiltinExtension["register"] } {
+  return { default: (pi) => register(pi, loadPiImageTools) };
 }

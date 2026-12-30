@@ -5,8 +5,8 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Container, Image, visibleWidth } from "@earendil-works/pi-tui";
-import { MutationPanel } from "#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/src/mutation-panel.ts";
-import { createDiffModel } from "#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/src/diff-model.ts";
+import { MutationPanel } from "#src/extensions/pi-agent-text-editor/renderer/mutation-panel.ts";
+import { createDiffModel } from "#src/extensions/pi-agent-text-editor/renderer/diff-model.ts";
 import { createSettingsPanel } from "#src/composite/settings-panel.ts";
 import { renderRunResult } from "#src/plugins/pi-agent-ide-terminal/src/renderer.ts";
 

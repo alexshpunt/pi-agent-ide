@@ -1,9 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import registerTextEditorCore from "pi-agent-text-editor/core";
 import { registerOperationApproval } from "pi-agent-tool-ui/operation-approval";
 
-import registerTextEditorCore from "./src/core/extension.ts";
+import { hostWithDrawing } from "#src/extensions/drawing.ts";
+import { editDrawing } from "./edit-drawing.ts";
 
 export default async function registerTextEditor(pi: ExtensionAPI): Promise<void> {
   registerOperationApproval(pi);
-  await registerTextEditorCore(pi);
+  await registerTextEditorCore(hostWithDrawing(pi, editDrawing(pi.events)));
 }

@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { registerWebWithOwner } from "#src/extensions/pi-agent-read/extensions/pi-agent-web/index.ts";
+import { registerWebWithOwner } from "pi-agent-web";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "./config.ts";
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";

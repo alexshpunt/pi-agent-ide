@@ -92,11 +92,6 @@
     "#src/*": "./src/*",
     "#integration/*": "./tests/integration/*",
     "#integration-tests/*": "./tests/integration/*",
-    "#pi-agent-text-anchor-constant/*": "./src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-constant/*",
-    "#pi-agent-text-anchor-line-hash/*": "./src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-line-hash/*",
-    "#pi-agent-text-anchor-exact/*": "./src/extensions/pi-agent-text-editor/plugins/pi-agent-text-anchor-exact/*",
-    "#pi-agent-text-editor-renderer/*": "./src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/*",
-    "#pi-agent-text-editor/*": "./src/extensions/pi-agent-text-editor/src/*",
     "#scripts/*": "./scripts/*"
   },
   "exports": {
@@ -245,6 +240,7 @@
     "node-pty": "1.2.0-beta.18",
     "pi-agent-doctor": "workspace:^",
     "pi-agent-documentation": "workspace:^",
+    "pi-agent-filesystem": "workspace:^",
     "pi-agent-image": "workspace:^",
     "pi-agent-invariant": "workspace:^",
     "pi-agent-read": "workspace:^",
@@ -252,6 +248,7 @@
     "pi-agent-text": "workspace:^",
     "pi-agent-text-editor": "workspace:^",
     "pi-agent-tool-ui": "workspace:^",
+    "pi-agent-web": "workspace:^",
     "pi-problem-report": "workspace:^",
     "playwright-core": "^1.62.1",
     "smol-toml": "1.9.1",

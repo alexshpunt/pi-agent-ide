@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { DoctorCore } from "./core.ts";
 import { runDoctor } from "./run.ts";
 import { formatterDoctorPlugin } from "#src/plugins/pi-agent-ide-formatter/src/doctor-plugin.ts";
-import { webDoctorPlugin } from "#src/extensions/pi-agent-read/extensions/pi-agent-web/src/doctor-plugin.ts";
+import { webDoctorPlugin } from "pi-agent-web/doctor-plugin";
 import type { DoctorWorkspace } from "#src/api/doctor.ts";
 import { vi } from "vitest";
 
