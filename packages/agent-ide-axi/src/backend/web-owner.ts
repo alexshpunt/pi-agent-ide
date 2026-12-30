@@ -1,8 +1,8 @@
 import type { ContentHost, ResourceResolver } from "pi-agent-resource";
 import { createWebResolver } from "pi-agent-web/resolver";
-import { SshBackendError } from "agent-ide-axi/backend/ssh";
-import type { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { fetchSshWebResponse } from "agent-ide-axi/backend/web-http";
+import { SshBackendError } from "#src/backend/ssh.ts";
+import type { SshBackendRegistry } from "#src/backend/registry.ts";
+import { fetchSshWebResponse } from "#src/backend/web-http.ts";
 import { readSshBrowserPage } from "./web-browser.ts";
 
 /** An explicit target web source; the nested HTTP(S) URL retains its query and fragment. */

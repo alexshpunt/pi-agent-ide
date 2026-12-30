@@ -42,6 +42,8 @@ The logic of the IDE moves step by step into `packages/agent-ide-axi`, so that a
 
 `src/api` keeps the public `pi-agent-ide/api/...` modules. A module whose logic moved only forwards to the library. Code that draws, settings panels and commands of Pi stay in `src`.
 
+The text editor (`packages/pi-agent-text-editor`) and the reading (`packages/pi-agent-read`, `-filesystem`, `-web`, `-image`) are packages of their own below the library. `src/extensions` registers them in Pi and adds what they do not have: the look of a tool (`drawing.ts`) and the image tools of Pi (`src/images`).
+
 ## Resources
 
 A Resource gives a source an identity and optional read or write operations. Files, URLs and texts of services use the same basic contract.

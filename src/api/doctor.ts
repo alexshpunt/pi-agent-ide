@@ -1,7 +1,1 @@
-export * from "pi-agent-doctor/api/plugin-protocol";
-export {
-  doctorRuntimeOptions,
-  doctorProcessAccess,
-  doctorExecutableAvailable,
-  withDoctorProbeCopy,
-} from "./doctor-runtime.ts";
+export * from "agent-ide-axi/api/doctor";

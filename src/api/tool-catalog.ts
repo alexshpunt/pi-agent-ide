@@ -1,1 +1,1 @@
-export * from "pi-agent-doctor/api/catalog";
+export * from "agent-ide-axi/api/tool-catalog";

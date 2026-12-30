@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { warmupFormatting } from "agent-ide-axi/toolchain/registry";
+import { warmupFormatting } from "#src/toolchain/registry.ts";
 import type { MutationFormatting } from "pi-agent-text-editor/api/mutation-result";
 import type {
   TextPostEditTransaction,

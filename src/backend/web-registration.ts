@@ -3,7 +3,7 @@ import { registerWebWithOwner } from "pi-agent-web";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "./config.ts";
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { createSshWebResolver } from "./web-owner.ts";
+import { createSshWebResolver } from "agent-ide-axi/backend/web-owner";
 
 /** Register explicit target web reads without changing the egress of ordinary URLs. */
 export default async function registerOwnedWeb(pi: ExtensionAPI): Promise<void> {

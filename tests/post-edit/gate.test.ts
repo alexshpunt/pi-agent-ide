@@ -1,6 +1,6 @@
 import { createTextDocument } from "pi-agent-text";
 import { afterEach, expect, test, vi } from "vitest";
-import { runIdePostEditGate } from "#src/post-edit/gate.ts";
+import { runIdePostEditGate } from "agent-ide-axi/post-edit/gate";
 import { registerTools, resetRegistry } from "agent-ide-axi/toolchain/registry";
 import type { TextPostEditTransaction } from "pi-agent-text-editor/api/post-edit";
 

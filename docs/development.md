@@ -186,8 +186,8 @@ The Product Owner decides scope, priority, labels, status, and cycle plans. An a
 ## Repository layout
 
 ```text
-packages/            shared Resource, text, image, PDF, and interception libraries
-src/extensions/      read, search, and text-editor cores and plugins
+packages/            the library agent-ide-axi, and the packages below it, which run without Pi
+src/extensions/      how Pi registers and shows the tools read and edit
 src/plugins/         AST, LSP, formatter, lint, and Git-aware IDE plugins
 src/composite/       unified built-in registry and configuration loader
 tests/integration/   umbrella real-Pi behavior tests

@@ -11,6 +11,10 @@
       "types": "./src/api/address-lines.ts",
       "default": "./src/api/address-lines.ts"
     },
+    "./api/connect-doctor-plugin": {
+      "types": "./src/api/connect-doctor-plugin.ts",
+      "default": "./src/api/connect-doctor-plugin.ts"
+    },
     "./api/connect-plugin": {
       "types": "./src/api/connect-plugin.ts",
       "default": "./src/api/connect-plugin.ts"
@@ -22,6 +26,22 @@
     "./api/diagnostic-log": {
       "types": "./src/api/diagnostic-log.ts",
       "default": "./src/api/diagnostic-log.ts"
+    },
+    "./api/doctor": {
+      "types": "./src/api/doctor.ts",
+      "default": "./src/api/doctor.ts"
+    },
+    "./api/documentation": {
+      "types": "./src/api/documentation.ts",
+      "default": "./src/api/documentation.ts"
+    },
+    "./api/hooks": {
+      "types": "./src/api/hooks.ts",
+      "default": "./src/api/hooks.ts"
+    },
+    "./api/linear-axi": {
+      "types": "./src/api/linear-axi.ts",
+      "default": "./src/api/linear-axi.ts"
     },
     "./api/linear-project": {
       "types": "./src/api/linear-project.ts",
@@ -39,13 +59,37 @@
       "types": "./src/api/plugin-protocol.ts",
       "default": "./src/api/plugin-protocol.ts"
     },
+    "./api/read": {
+      "types": "./src/api/read.ts",
+      "default": "./src/api/read.ts"
+    },
+    "./api/resource": {
+      "types": "./src/api/resource.ts",
+      "default": "./src/api/resource.ts"
+    },
     "./api/settings": {
       "types": "./src/api/settings.ts",
       "default": "./src/api/settings.ts"
     },
+    "./api/source": {
+      "types": "./src/api/source.ts",
+      "default": "./src/api/source.ts"
+    },
+    "./api/text": {
+      "types": "./src/api/text.ts",
+      "default": "./src/api/text.ts"
+    },
+    "./api/text-editor": {
+      "types": "./src/api/text-editor.ts",
+      "default": "./src/api/text-editor.ts"
+    },
     "./api/tips": {
       "types": "./src/api/tips.ts",
       "default": "./src/api/tips.ts"
+    },
+    "./api/tool-catalog": {
+      "types": "./src/api/tool-catalog.ts",
+      "default": "./src/api/tool-catalog.ts"
     },
     "./api/tool-config": {
       "types": "./src/api/tool-config.ts",
@@ -99,6 +143,10 @@
       "types": "./src/backend/resource-resolver.ts",
       "default": "./src/backend/resource-resolver.ts"
     },
+    "./backend/ssh": {
+      "types": "./src/backend/ssh.ts",
+      "default": "./src/backend/ssh.ts"
+    },
     "./backend/ssh-channel": {
       "types": "./src/backend/ssh-channel.ts",
       "default": "./src/backend/ssh-channel.ts"
@@ -123,10 +171,6 @@
       "types": "./src/backend/ssh-transport.ts",
       "default": "./src/backend/ssh-transport.ts"
     },
-    "./backend/ssh": {
-      "types": "./src/backend/ssh.ts",
-      "default": "./src/backend/ssh.ts"
-    },
     "./backend/tool-config-access": {
       "types": "./src/backend/tool-config-access.ts",
       "default": "./src/backend/tool-config-access.ts"
@@ -135,9 +179,17 @@
       "types": "./src/backend/tool-project.ts",
       "default": "./src/backend/tool-project.ts"
     },
+    "./backend/web-browser": {
+      "types": "./src/backend/web-browser.ts",
+      "default": "./src/backend/web-browser.ts"
+    },
     "./backend/web-http": {
       "types": "./src/backend/web-http.ts",
       "default": "./src/backend/web-http.ts"
+    },
+    "./backend/web-owner": {
+      "types": "./src/backend/web-owner.ts",
+      "default": "./src/backend/web-owner.ts"
     },
     "./core/diagnostic-delivery": {
       "types": "./src/core/diagnostic-delivery.ts",
@@ -159,6 +211,10 @@
       "types": "./src/core/reload-resource-store.ts",
       "default": "./src/core/reload-resource-store.ts"
     },
+    "./post-edit/gate": {
+      "types": "./src/post-edit/gate.ts",
+      "default": "./src/post-edit/gate.ts"
+    },
     "./toolchain/registry": {
       "types": "./src/toolchain/registry.ts",
       "default": "./src/toolchain/registry.ts"
@@ -172,9 +228,13 @@
     "agent-ide-host": "workspace:^",
     "cross-spawn": "^7.0.6",
     "pi-agent-doctor": "workspace:^",
+    "pi-agent-documentation": "workspace:^",
     "pi-agent-invariant": "workspace:^",
+    "pi-agent-read": "workspace:^",
     "pi-agent-resource": "workspace:^",
     "pi-agent-text": "workspace:^",
+    "pi-agent-text-editor": "workspace:^",
+    "pi-agent-web": "workspace:^",
     "typebox": "^1.3.27"
   },
   "devDependencies": {

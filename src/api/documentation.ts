@@ -1,2 +1,1 @@
-/** Public progressive-documentation registration API. */
-export * from "pi-agent-documentation";
+export * from "agent-ide-axi/api/documentation";

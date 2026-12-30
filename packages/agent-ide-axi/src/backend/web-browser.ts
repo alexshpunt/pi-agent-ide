@@ -1,9 +1,9 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import type { BrowserLoadOptions, BrowserPageSnapshot } from "pi-agent-web/browser-loader";
-import { readOwnedSshCommand } from "agent-ide-axi/backend/owned-read-command";
-import { SshBackendError, type SshTarget } from "agent-ide-axi/backend/ssh";
-import { packagedSource } from "agent-ide-axi/backend/packaged-source";
+import { readOwnedSshCommand } from "#src/backend/owned-read-command.ts";
+import { SshBackendError, type SshTarget } from "#src/backend/ssh.ts";
+import { packagedSource } from "#src/backend/packaged-source.ts";
 
 const pageSchema = Type.Object({ html: Type.String(), source: Type.String() });
 const refusalCodes = new Set([
