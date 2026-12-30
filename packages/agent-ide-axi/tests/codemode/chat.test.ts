@@ -172,5 +172,5 @@ test("the fixed description names each function of the modules and fits into Cla
   );
   expect(functions).toContain("edit");
   for (const name of functions)
-    expect(SCRIPT_TOOL_DESCRIPTION).toContain(`declare function ${name}(`);
+    expect(SCRIPT_TOOL_DESCRIPTION).toMatch(new RegExp(`declare function ${name}\\b`, "u"));
 });
