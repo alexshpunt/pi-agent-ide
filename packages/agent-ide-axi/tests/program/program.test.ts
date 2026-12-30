@@ -188,12 +188,16 @@ describe.skipIf(process.platform === "win32")("the program", () => {
 
   test("a program that shows calls sees that a cancelled script stopped its command", async () => {
     const calls = await viewer();
+    const user = new AbortController();
     const running = call(await connect(), 'await bash("sleep 20")', {
-      signal: AbortSignal.timeout(3000),
+      signal: user.signal,
       meta: { "claudecode/toolUseId": "c1" },
     });
-    await expect(running).rejects.toThrow("timeout");
-    await vi.waitUntil(() => calls.at(-1)?.call.status === "cancelled");
+    const ended = expect(running).rejects.toThrow("stopped by the user");
+    await vi.waitUntil(() => calls.length > 0, { timeout: 20_000 });
+    user.abort(new Error("stopped by the user"));
+    await ended;
+    await vi.waitUntil(() => calls.at(-1)?.call.status === "cancelled", { timeout: 10_000 });
     expect(calls[0]).toMatchObject({ script: { call: "c1" }, call: { status: "in_progress" } });
   });
 

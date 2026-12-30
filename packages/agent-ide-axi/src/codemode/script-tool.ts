@@ -44,7 +44,7 @@ declare function edit<T extends string | string[]>(path: T, change: (text: T) =>
 declare function write(path: string, text: string): Promise<boolean>;
 // After the script, the formatter of the project runs on the changed files. The result shows one line for each changed file, such as src/a.ts:12 saved, +1 -1. New errors of the language server and the linter ${errors}.
 
-/** Runs a command in Bash. A command that fails does not throw. After timeoutSeconds, or at once with background, the command goes on in its session, and exit_code is missing. */
+/** Runs a command in Bash. A command that fails does not throw. A command that still runs after timeoutSeconds, or after up to 2 seconds with background, goes on in its session, and exit_code is missing. */
 declare function bash(command: string, options?: {
   cwd?: string; // can be on another machine: ssh://build/home/me/app
   stdin?: string;

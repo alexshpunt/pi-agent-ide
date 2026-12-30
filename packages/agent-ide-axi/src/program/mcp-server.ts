@@ -45,7 +45,7 @@ export async function serveMcp(): Promise<void> {
       ? chatClient(`server ${randomUUID()}`, { single: true })
       : chatClient(terminal);
   // Claude Code reserves the name `ide` and hides the tools of a server with this name.
-  const server = new Server({ name: "axi", version: "0.3.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "axi", version: "0.4.0" }, { capabilities: { tools: {} } });
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [TOOL] }));
   server.setRequestHandler(
