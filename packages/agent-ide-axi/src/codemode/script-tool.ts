@@ -24,7 +24,7 @@ declare function read(source: string, options?: {
 declare function edit<T extends string | string[]>(path: T, change: (text: T) => T): Promise<boolean>;
 /** Creates a file or replaces all of its text. */
 declare function write(path: string, text: string): Promise<void>;
-// After the script, the changed files are formatted. The result shows their changed lines and new errors of the language server and the linter.
+// After the script, the changed files are formatted. The result shows one line for each changed file, such as src/a.ts:12 saved, +1 -1, and new errors of the language server and the linter.
 
 /** Runs a command in Bash. A command that fails does not throw: check exit_code. After timeoutSeconds, or at once with background, the command goes on in its session, and exit_code is missing. */
 declare function bash(command: string, options?: {
