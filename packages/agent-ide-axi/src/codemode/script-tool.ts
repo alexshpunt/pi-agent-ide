@@ -44,7 +44,7 @@ declare function lsp(method: string, params: object): Promise<any>;
 
 declare function text(value: unknown): void;
 declare function image(picture: Image): void;
-declare function store(key: string, value: unknown): void; // for later scripts
+declare function store(key: string, value: unknown): void; // across calls; limits: 262,144 characters of JSON for a value, 1,048,576 for all values
 declare function load(key: string): any;
 \`\`\`
 
