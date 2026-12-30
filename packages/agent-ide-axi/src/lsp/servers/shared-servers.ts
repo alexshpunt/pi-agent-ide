@@ -1,23 +1,18 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync, openSync, readFileSync, renameSync, statSync } from "node:fs";
-import { createHash } from "node:crypto";
-import {
-  lstat,
-  mkdir,
-  mkdtemp,
-  rename,
-  rm,
-  stat,
-  symlink,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import net from "node:net";
-import os from "node:os";
+import type net from "node:net";
 import path from "node:path";
 import { PassThrough, type Readable, type Writable } from "node:stream";
 
+import {
+  connectSocket,
+  preparePrivateDirectory,
+  privateDirectory,
+  privateSocket,
+  shortHash,
+} from "#src/core/private-socket.ts";
 import { SHARED_SERVER_LIMIT, SHARED_SERVER_PROTOCOL } from "./server-request-handlers.mjs";
 
 /**
@@ -53,6 +48,8 @@ export function sharedServerLingerOverride(
   const value = env[SHARED_SERVER_LINGER_ENVIRONMENT];
   return value !== undefined && /^\d+$/u.test(value) ? Number(value) : undefined;
 }
+
+const SOCKET_PROGRAM = "pi-agent-ide-lsp";
 
 /** The host script and the local modules it imports, entry first. */
 const HOST_MODULES = [
@@ -144,16 +141,16 @@ export class LspSharedServers {
   private readonly _directory: string;
 
   constructor(options: { readonly directory?: string } = {}) {
-    this._directory =
-      options.directory ?? path.join(os.tmpdir(), `pi-agent-ide-lsp-${currentUid()}`);
+    this._directory = options.directory ?? privateDirectory(SOCKET_PROGRAM);
   }
 
   /** Connect to the host for this configuration, starting it when none runs. */
   async attach(request: LspSharedServerRequest): Promise<LspSharedServer> {
     const host = loadedHost();
     const key = sharedServerKey(request, host.version);
-    const socketPath = await this._socketPath(key);
-    let socket = await connect(socketPath, request.signal);
+    await preparePrivateDirectory(this._directory);
+    const socketPath = privateSocket(SOCKET_PROGRAM, this._directory, key);
+    let socket = await connectSocket(socketPath, request.signal);
     if (!socket) {
       const script = await writeHost(this._directory, host);
       const started = startHost(script, socketPath, key, this._directory);
@@ -203,25 +200,11 @@ export class LspSharedServers {
       throw error;
     }
   }
-
-  private async _socketPath(key: string): Promise<string> {
-    await mkdir(this._directory, { recursive: true, mode: 0o700 });
-    if (process.platform === "win32")
-      return `\\\\.\\pipe\\pi-agent-ide-lsp-${hash(currentUserName())}-${key}`;
-    const directory = await lstat(this._directory);
-    if (
-      !directory.isDirectory() ||
-      directory.uid !== currentUid() ||
-      (directory.mode & 0o077) !== 0
-    )
-      throw new Error(`Shared language server directory is not private: ${this._directory}`);
-    return path.join(this._directory, `${key}.sock`);
-  }
 }
 
 /** Hash of everything that makes two sessions' servers interchangeable. */
 function sharedServerKey(request: LspSharedServerRequest, hostVersion: string): string {
-  return hash(
+  return shortHash(
     JSON.stringify([
       SHARED_SERVER_PROTOCOL,
       hostVersion,
@@ -233,24 +216,6 @@ function sharedServerKey(request: LspSharedServerRequest, hostVersion: string): 
       request.settings ?? null,
     ]),
   );
-}
-
-/** Numeric id of the process's user; it needs no account entry, unlike `os.userInfo()`. */
-function currentUid(): number {
-  return process.getuid?.() ?? -1;
-}
-
-/** Name of the process's user, with a stable fallback when the account entry is missing. */
-function currentUserName(): string {
-  try {
-    return os.userInfo().username;
-  } catch {
-    return process.env.USERNAME || process.env.USER || "unknown";
-  }
-}
-
-function hash(value: string): string {
-  return createHash("sha256").update(value).digest("hex").slice(0, 24);
 }
 
 /** The host this module loaded and the packages it imports. */
@@ -271,7 +236,7 @@ function loadedHost(): LoadedHost {
       .toSorted()
       .map((name) => [name, packageRoot(name, resolve.resolve(name))] as const),
   );
-  return { sources, packages, version: hash(JSON.stringify([sources, [...packages]])) };
+  return { sources, packages, version: shortHash(JSON.stringify([sources, [...packages]])) };
 }
 
 /** Names of the packages a module imports; Node built-ins and relative imports are not packages. */
@@ -415,24 +380,6 @@ function singleExecutable(): boolean {
   return sea?.isSea?.() ?? false;
 }
 
-/** Connect, or report that no host listens on this socket. */
-function connect(socketPath: string, signal?: AbortSignal): Promise<net.Socket | undefined> {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const socket = net.connect(socketPath);
-    socket.once("connect", () => {
-      socket.removeAllListeners("error");
-      socket.on("error", () => void 0);
-      resolve(socket);
-    });
-    socket.once("error", (error: NodeJS.ErrnoException) => {
-      socket.destroy();
-      if (error.code === "ENOENT" || error.code === "ECONNREFUSED") resolve(undefined);
-      else reject(error);
-    });
-  });
-}
-
 /** Wait until the started host, or another host that won the start race, listens. */
 async function waitForHost(
   socketPath: string,
@@ -448,7 +395,7 @@ async function waitForHost(
   const deadline = Date.now() + HOST_START_TIMEOUT_MS;
   for (;;) {
     if (failure) throw failure;
-    const socket = await connect(socketPath, signal);
+    const socket = await connectSocket(socketPath, signal);
     if (socket) return socket;
     if (Date.now() > deadline) throw new Error("Shared language server host did not start");
     await new Promise((resolve) => setTimeout(resolve, HOST_POLL_INTERVAL_MS));

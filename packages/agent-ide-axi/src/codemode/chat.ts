@@ -5,6 +5,7 @@ import {
   readPiAgentIdeExtensionsConfig,
   resolvePiAgentIdeExtensionsConfigPaths,
 } from "#src/settings/extensions-config.ts";
+import type { PendingWork } from "#src/api/pending-work.ts";
 import { registerScriptModules } from "./modules.ts";
 import { runScript, type ScriptContent, type ScriptResult, type ScriptRun } from "./run-script.ts";
 import { type NestedCallListener, SCRIPT_TOOL, ScriptHost } from "./script-host.ts";
@@ -13,8 +14,18 @@ export interface ChatOptions {
   readonly sessionId: string;
   readonly cwd: string;
   readonly engine?: ScriptRun["engine"];
+  /** The state of the same chat from an earlier process. */
+  readonly state?: ChatState;
   /** Gets the errors that belong to no script. */
   readonly onError: (error: unknown) => void;
+}
+
+/** What a chat keeps when its process ends. */
+export interface ChatState {
+  /** The values of `store`. */
+  readonly store: Readonly<Record<string, unknown>>;
+  /** The messages that the model did not get yet. */
+  readonly messages: readonly HostMessage[];
 }
 
 export interface ScriptCall {
@@ -31,6 +42,9 @@ export interface Chat {
   run(call: ScriptCall): Promise<ScriptResult>;
   /** What the modules tell a model about their script functions, by the name of the section. */
   describe(): Promise<Readonly<Record<string, string>>>;
+  state(): ChatState;
+  /** Whether a script or a background command runs. */
+  isBusy(): boolean;
   close(): Promise<void>;
 }
 
@@ -38,7 +52,13 @@ export interface Chat {
  * Starts the modules of the IDE for one chat. They read the environment and the working folder of
  * the process, so each chat needs a process or a worker of its own.
  */
-export async function openChat({ sessionId, cwd, engine, onError }: ChatOptions): Promise<Chat> {
+export async function openChat({
+  sessionId,
+  cwd,
+  engine,
+  state,
+  onError,
+}: ChatOptions): Promise<Chat> {
   const config = await readPiAgentIdeExtensionsConfig(
     resolvePiAgentIdeExtensionsConfigPaths(process.env, undefined, cwd),
   );
@@ -46,7 +66,8 @@ export async function openChat({ sessionId, cwd, engine, onError }: ChatOptions)
   await registerScriptModules(host, config);
   await host.emit("session_start", { reason: "startup" });
 
-  const store: Record<string, unknown> = {};
+  for (const message of state?.messages ?? []) host.sendMessage(message);
+  const store: Record<string, unknown> = { ...state?.store };
   const closed = new AbortController();
   const running = new Set<Promise<unknown>>();
 
@@ -63,7 +84,7 @@ export async function openChat({ sessionId, cwd, engine, onError }: ChatOptions)
       listener,
       engine,
     });
-    return finish(host, id, result);
+    return finish(host, id, result, signal?.aborted === true);
   };
 
   return {
@@ -84,6 +105,16 @@ export async function openChat({ sessionId, cwd, engine, onError }: ChatOptions)
       await host.emit("before_agent_start", event);
       return event.systemPromptOptions.sections;
     },
+    state: () => ({ store, messages: host.messages }),
+    isBusy() {
+      if (running.size > 0) return true;
+      const pending: PendingWork[] = [];
+      host.events.emit("agent:pending-work", {
+        version: 1,
+        add: (work: PendingWork) => pending.push(work),
+      });
+      return pending.some(({ wakes }) => wakes);
+    },
     async close() {
       closed.abort(new Error("The chat was closed"));
       await Promise.allSettled(running);
@@ -93,14 +124,20 @@ export async function openChat({ sessionId, cwd, engine, onError }: ChatOptions)
 }
 
 /** Lets the modules add to the result, such as the edits of the script, and adds the messages. */
-async function finish(host: ScriptHost, id: string, result: ScriptResult): Promise<ScriptResult> {
+async function finish(
+  host: ScriptHost,
+  id: string,
+  result: ScriptResult,
+  cancelled: boolean,
+): Promise<ScriptResult> {
   const { content } = await host.changeResult(SCRIPT_TOOL, id, {
     content: result.content.map((item) => ({ ...item })),
     details: undefined,
     isError: result.isError,
   });
-  const messages = host.takeMessages().map(messageContent);
-  return { content: [...messages, ...content], isError: result.isError };
+  // Nobody reads the result of a cancelled script, so the messages wait for the next one.
+  const messages = cancelled ? [] : host.takeMessages();
+  return { content: [...messages.map(messageContent), ...content], isError: result.isError };
 }
 
 function messageContent({ content }: HostMessage): ScriptContent {

@@ -104,6 +104,10 @@ export class ScriptHost implements Host {
   }
 
   /** The messages that the model did not get yet. */
+  get messages(): readonly HostMessage[] {
+    return this.#messages;
+  }
+
   takeMessages(): readonly HostMessage[] {
     const messages = this.#messages;
     this.#messages = [];
