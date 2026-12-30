@@ -9,7 +9,7 @@ import { createIdeCore } from "agent-ide-axi/core/ide-core";
 import { createLiveFeatureFlag } from "agent-ide-axi/core/live-feature-flag";
 import { createDiagnosticDelivery } from "agent-ide-axi/core/diagnostic-delivery";
 import { registerDiagnosticEntryRenderer, sendDiagnostics } from "#src/core/diagnostic-entry.ts";
-import { runIdePostEditGate } from "#src/post-edit/gate.ts";
+import { runIdePostEditGate } from "agent-ide-axi/post-edit/gate";
 import { resetRegistry } from "agent-ide-axi/toolchain/registry";
 import registerCodeReview from "#src/code-review/extension.ts";
 import {

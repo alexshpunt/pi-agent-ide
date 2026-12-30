@@ -92,6 +92,7 @@ export default defineConfig({
       "tests/integration/**/*.integration.test.ts",
       "integrations/**/*.integration.test.ts",
       "src/**/integration/**/*.integration.test.ts",
+      "packages/**/integration/**/*.integration.test.ts",
     ],
     fileParallelism: parallel,
     ...(parallel && { pool: "forks", maxWorkers, maxConcurrency: 1 }),

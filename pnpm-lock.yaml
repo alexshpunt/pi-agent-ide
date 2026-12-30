@@ -47,6 +47,9 @@ importers:
       pi-agent-documentation:
         specifier: workspace:^
         version: link:packages/pi-agent-documentation
+      pi-agent-filesystem:
+        specifier: workspace:^
+        version: link:packages/pi-agent-filesystem
       pi-agent-image:
         specifier: workspace:^
         version: link:packages/pi-agent-image
@@ -55,7 +58,7 @@ importers:
         version: link:packages/pi-agent-invariant
       pi-agent-read:
         specifier: workspace:^
-        version: link:src/extensions/pi-agent-read
+        version: link:packages/pi-agent-read
       pi-agent-resource:
         specifier: workspace:^
         version: link:packages/pi-agent-resource
@@ -64,10 +67,13 @@ importers:
         version: link:packages/pi-agent-text
       pi-agent-text-editor:
         specifier: workspace:^
-        version: link:src/extensions/pi-agent-text-editor
+        version: link:packages/pi-agent-text-editor
       pi-agent-tool-ui:
         specifier: workspace:^
         version: link:packages/pi-agent-tool-ui
+      pi-agent-web:
+        specifier: workspace:^
+        version: link:packages/pi-agent-web
       pi-problem-report:
         specifier: workspace:^
         version: link:packages/pi-problem-report
@@ -234,15 +240,27 @@ importers:
       pi-agent-doctor:
         specifier: workspace:^
         version: link:../pi-agent-doctor
+      pi-agent-documentation:
+        specifier: workspace:^
+        version: link:../pi-agent-documentation
       pi-agent-invariant:
         specifier: workspace:^
         version: link:../pi-agent-invariant
+      pi-agent-read:
+        specifier: workspace:^
+        version: link:../pi-agent-read
       pi-agent-resource:
         specifier: workspace:^
         version: link:../pi-agent-resource
       pi-agent-text:
         specifier: workspace:^
         version: link:../pi-agent-text
+      pi-agent-text-editor:
+        specifier: workspace:^
+        version: link:../pi-agent-text-editor
+      pi-agent-web:
+        specifier: workspace:^
+        version: link:../pi-agent-web
       typebox:
         specifier: ^1.3.27
         version: 1.3.27
@@ -259,6 +277,9 @@ importers:
       '@earendil-works/pi-ai':
         specifier: 1.5.2
         version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
+      typebox:
+        specifier: ^1.3.27
+        version: 1.3.27
 
   packages/pi-agent-doctor:
     dependencies:
@@ -275,20 +296,82 @@ importers:
         specifier: workspace:^
         version: link:../agent-ide-host
 
-  packages/pi-agent-image:
+  packages/pi-agent-filesystem:
     dependencies:
+      agent-ide-host:
+        specifier: workspace:^
+        version: link:../agent-ide-host
+      pi-agent-image:
+        specifier: workspace:^
+        version: link:../pi-agent-image
+      pi-agent-read:
+        specifier: workspace:^
+        version: link:../pi-agent-read
+      pi-agent-resource:
+        specifier: workspace:^
+        version: link:../pi-agent-resource
+      pi-agent-text:
+        specifier: workspace:^
+        version: link:../pi-agent-text
+      pi-agent-text-editor:
+        specifier: workspace:^
+        version: link:../pi-agent-text-editor
+    devDependencies:
       '@earendil-works/pi-coding-agent':
         specifier: 1.5.2
         version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
+      pi-coding-agent-test:
+        specifier: ^0.1.1
+        version: 0.1.8(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
+
+  packages/pi-agent-image:
+    dependencies:
       pi-agent-resource:
         specifier: workspace:^
         version: link:../pi-agent-resource
     devDependencies:
+      '@earendil-works/pi-coding-agent':
+        specifier: 1.5.2
+        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
 
   packages/pi-agent-invariant: {}
+
+  packages/pi-agent-read:
+    dependencies:
+      '@earendil-works/pi-ai':
+        specifier: 1.5.2
+        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
+      agent-ide-host:
+        specifier: workspace:^
+        version: link:../agent-ide-host
+      pi-agent-image:
+        specifier: workspace:^
+        version: link:../pi-agent-image
+      pi-agent-resource:
+        specifier: workspace:^
+        version: link:../pi-agent-resource
+      pi-agent-text:
+        specifier: workspace:^
+        version: link:../pi-agent-text
+      typebox:
+        specifier: ^1.3.27
+        version: 1.3.27
+    devDependencies:
+      '@earendil-works/pi-coding-agent':
+        specifier: 1.5.2
+        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
+      pi-coding-agent-test:
+        specifier: ^0.1.1
+        version: 0.1.8(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
 
   packages/pi-agent-resource:
     dependencies:
@@ -319,6 +402,40 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
 
+  packages/pi-agent-text-editor:
+    dependencies:
+      acorn:
+        specifier: ^8.19.0
+        version: 8.19.0
+      agent-ide-host:
+        specifier: workspace:^
+        version: link:../agent-ide-host
+      diff:
+        specifier: ^9.0.0
+        version: 9.0.0
+      pi-agent-documentation:
+        specifier: workspace:^
+        version: link:../pi-agent-documentation
+      pi-agent-invariant:
+        specifier: workspace:^
+        version: link:../pi-agent-invariant
+      pi-agent-resource:
+        specifier: workspace:^
+        version: link:../pi-agent-resource
+      pi-agent-text:
+        specifier: workspace:^
+        version: link:../pi-agent-text
+      typebox:
+        specifier: ^1.3.27
+        version: 1.3.27
+    devDependencies:
+      '@earendil-works/pi-coding-agent':
+        specifier: 1.5.2
+        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
+
   packages/pi-agent-tool-ui:
     dependencies:
       '@earendil-works/pi-coding-agent':
@@ -328,6 +445,46 @@ importers:
         specifier: 1.5.2
         version: 1.5.2
     devDependencies:
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
+
+  packages/pi-agent-web:
+    dependencies:
+      agent-ide-host:
+        specifier: workspace:^
+        version: link:../agent-ide-host
+      defuddle:
+        specifier: ^0.19.1
+        version: 0.19.2
+      linkedom:
+        specifier: ^0.18.12
+        version: 0.18.13
+      pi-agent-doctor:
+        specifier: workspace:^
+        version: link:../pi-agent-doctor
+      pi-agent-image:
+        specifier: workspace:^
+        version: link:../pi-agent-image
+      pi-agent-read:
+        specifier: workspace:^
+        version: link:../pi-agent-read
+      pi-agent-resource:
+        specifier: workspace:^
+        version: link:../pi-agent-resource
+      pi-agent-text:
+        specifier: workspace:^
+        version: link:../pi-agent-text
+      playwright-core:
+        specifier: ^1.62.1
+        version: 1.62.1
+    devDependencies:
+      '@earendil-works/pi-coding-agent':
+        specifier: 1.5.2
+        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
+      pi-coding-agent-test:
+        specifier: ^0.1.1
+        version: 0.1.8(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
@@ -344,217 +501,6 @@ importers:
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-read:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      '@earendil-works/pi-tui':
-        specifier: 1.5.2
-        version: 1.5.2
-      pi-agent-image:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-image
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-resource
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-text
-      pi-agent-tool-ui:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-tool-ui
-      typebox:
-        specifier: ^1.3.27
-        version: 1.3.27
-    devDependencies:
-      pi-coding-agent-test:
-        specifier: ^0.1.1
-        version: 0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-read/extensions/pi-agent-filesystem:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../..
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-resource
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-text
-      pi-agent-text-editor:
-        specifier: workspace:^
-        version: link:../../../pi-agent-text-editor
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-image:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-image:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-image
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-resource
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-read/extensions/pi-agent-filesystem/plugins/pi-agent-filesystem-text:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-resource
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-text
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-read/extensions/pi-agent-web:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-doctor:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-doctor
-      pi-agent-read:
-        specifier: workspace:^
-        version: link:../..
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-resource
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-text
-      playwright-core:
-        specifier: ^1.62.1
-        version: 1.62.1
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-html:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      defuddle:
-        specifier: ^0.19.1
-        version: 0.19.2
-      linkedom:
-        specifier: ^0.18.12
-        version: 0.18.13
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-resource
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-image:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-image:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-image
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-resource
-
-  src/extensions/pi-agent-read/extensions/pi-agent-web/plugins/pi-agent-web-text:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-resource
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../../../../../packages/pi-agent-text
-
-  src/extensions/pi-agent-text-editor:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      '@earendil-works/pi-tui':
-        specifier: 1.5.2
-        version: 1.5.2
-      acorn:
-        specifier: ^8.19.0
-        version: 8.19.0
-      diff:
-        specifier: ^9.0.0
-        version: 9.0.0
-      pi-agent-documentation:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-documentation
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-invariant
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-resource
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-text
-      pi-agent-tool-ui:
-        specifier: workspace:*
-        version: link:../../../packages/pi-agent-tool-ui
-      typebox:
-        specifier: ^1.3.27
-        version: 1.3.27
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      '@earendil-works/pi-tui':
-        specifier: 1.5.2
-        version: 1.5.2
-      diff:
-        specifier: ^9.0.0
-        version: 9.0.0
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-invariant
-      pi-agent-text-editor:
-        specifier: workspace:^
-        version: link:../..
-      pi-agent-tool-ui:
-        specifier: workspace:^
-        version: link:../../../../../packages/pi-agent-tool-ui
 
   src/plugins/pi-agent-ide-formatter:
     dependencies:
@@ -625,7 +571,7 @@ importers:
         version: link:../../../packages/pi-agent-text
       pi-agent-text-editor:
         specifier: workspace:^
-        version: link:../../extensions/pi-agent-text-editor
+        version: link:../../../packages/pi-agent-text-editor
       pi-agent-tool-ui:
         specifier: workspace:^
         version: link:../../../packages/pi-agent-tool-ui
@@ -2921,11 +2867,6 @@ packages:
 
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
-
-  pi-coding-agent-test@0.1.5:
-    resolution: {integrity: sha512-GYf1mHl/h28BKPHMrsas+1aYGYT2OafrTihQ0zE9WG+JEoP8Cffd79A0mj+9A5EakhqwyoXjlzb9EpzGy4OGyA==}
-    engines: {node: '>=22.19.0'}
-    hasBin: true
 
   pi-coding-agent-test@0.1.8:
     resolution: {integrity: sha512-aje0p5KQENr5NkfFFH/ygwUKiqYhQzkCdrO9Q9cBEus3BncCWE7+DWkbYov4IPr/0dwT3dzLEpVIz/NDBjtB/Q==}
@@ -5446,26 +5387,6 @@ snapshots:
   path-to-regexp@8.4.2: {}
 
   pathe@2.0.3: {}
-
-  pi-coding-agent-test@0.1.5(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7):
-    dependencies:
-      '@earendil-works/pi-ai': 1.5.0(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7)
-      '@xterm/headless': 6.0.0
-      cross-spawn: 7.0.6
-      node-pty: 1.1.0
-      playwright: 1.62.1
-    transitivePeerDependencies:
-      - '@aws-sdk/credential-provider-node'
-      - '@modelcontextprotocol/sdk'
-      - '@smithy/hash-node'
-      - '@smithy/signature-v4'
-      - bufferutil
-      - kerberos
-      - supports-color
-      - undici
-      - utf-8-validate
-      - ws
-      - zod
 
   pi-coding-agent-test@0.1.8(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@8.12.3)(ws@8.21.3)(zod@4.6.7):
     dependencies:

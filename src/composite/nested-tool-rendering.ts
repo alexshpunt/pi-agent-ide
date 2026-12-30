@@ -9,7 +9,7 @@ import {
   SCRIPT_EDIT_EVENT,
   type ScriptEditEvent,
 } from "pi-agent-text-editor/api/script-edit-event";
-import { compactMutationDetails } from "#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/src/persisted-result.ts";
+import { compactMutationDetails } from "#src/extensions/pi-agent-text-editor/renderer/persisted-result.ts";
 import { registerIdeAliasCompatibility } from "./ide-alias-rendering.ts";
 
 const ENTRY_TYPE = "ide-nested-results";

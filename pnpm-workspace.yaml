@@ -1,7 +1,6 @@
 packages:
   - "integrations/*"
   - "packages/*"
-  - "src/extensions/**"
   - "src/plugins/*"
   - "tests/integration/support/eslint-runtime"
 minimumReleaseAgeExclude:

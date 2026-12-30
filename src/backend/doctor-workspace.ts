@@ -18,7 +18,7 @@ import { remoteLocation } from "agent-ide-axi/backend/identity";
 import { readOwnedSshCommand } from "agent-ide-axi/backend/owned-read-command";
 import { startSshProcess, type SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
 import { SshBackendError } from "agent-ide-axi/backend/ssh";
-import { probeSshBrowser } from "./web-browser.ts";
+import { probeSshBrowser } from "agent-ide-axi/backend/web-browser";
 import type { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { packagedSource } from "agent-ide-axi/backend/packaged-source";
 

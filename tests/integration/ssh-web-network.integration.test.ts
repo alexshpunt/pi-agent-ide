@@ -1,7 +1,7 @@
 import { readlink, stat } from "node:fs/promises";
 import { expect, test } from "vitest";
 import { fetchSshWebResponse } from "agent-ide-axi/backend/web-http";
-import { readSshBrowserPage } from "#src/backend/web-browser.ts";
+import { readSshBrowserPage } from "agent-ide-axi/backend/web-browser";
 import { startIsolatedSshWebFixture } from "./support/ssh-isolated-web-fixture.ts";
 
 test("native HTTP and Playwright reach an endpoint unavailable in the controller network", async () => {

@@ -88,9 +88,14 @@ export default defineConfig({
         "packages/agent-ide-host/**",
         "packages/pi-agent-doctor/**",
         "packages/pi-agent-documentation/**",
+        "packages/pi-agent-filesystem/**",
+        "packages/pi-agent-image/**",
         "packages/pi-agent-invariant/**",
+        "packages/pi-agent-read/**",
         "packages/pi-agent-resource/**",
         "packages/pi-agent-text/**",
+        "packages/pi-agent-text-editor/**",
+        "packages/pi-agent-web/**",
       ],
       excludeFiles: ["**/*.test.ts"],
       rules: {
@@ -122,7 +127,7 @@ export default defineConfig({
         // Command-line programs.
         "integrations/agent-data/bin/**",
         // Standalone services and protocol workers.
-        "src/backend/web-browser-worker.mjs",
+        "packages/agent-ide-axi/src/backend/web-browser-worker.mjs",
         "src/plugins/pi-agent-ide-lsp/src/lsp/shared-server-host.mjs",
         // The guard itself.
         "packages/agent-ide-axi/src/api/diagnostic-log.ts",

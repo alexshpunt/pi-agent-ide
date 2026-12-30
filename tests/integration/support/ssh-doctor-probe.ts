@@ -5,7 +5,7 @@ import { writeSuggestedConfigs } from "#src/doctor/config-writer.ts";
 import { DoctorCore } from "#src/doctor/core.ts";
 import { runDoctor } from "#src/doctor/run.ts";
 import type { RecipeCandidate } from "#src/doctor/discovery.ts";
-import { webDoctorPlugin } from "#src/extensions/pi-agent-read/extensions/pi-agent-web/src/doctor-plugin.ts";
+import { webDoctorPlugin } from "pi-agent-web/doctor-plugin";
 import { startSshFixture } from "./ssh-fixture.ts";
 import { startSshWebFixture } from "./ssh-web-fixture.ts";
 
