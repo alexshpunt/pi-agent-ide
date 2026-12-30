@@ -4,10 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import { HerdrTerminal } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
-import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
-import { BridgeHarness } from "#src/plugins/pi-agent-ide-terminal/tests/support/bridge-harness.ts";
+import { HerdrTerminal } from "agent-ide-axi/terminal/core-terminal";
+import { TerminalSessionManager } from "agent-ide-axi/terminal/session-manager";
+import { resolveShellProfile } from "agent-ide-axi/terminal/shell-profile";
+import { BridgeHarness } from "#library-tests/terminal/support/bridge-harness.ts";
 
 const exec = promisify(execFile);
 

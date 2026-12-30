@@ -8,9 +8,23 @@ export interface HostEvents {
   on(channel: string, handler: (data: unknown) => void): () => void;
 }
 
-/** Where a tool call runs. */
+/** Where a tool call or a handler runs. */
 export interface HostContext {
   readonly cwd: string;
+  readonly sessionManager: {
+    getSessionId(): string;
+    /** The entries of the conversation as the model has it now, the oldest first. */
+    getBranch(): readonly HostEntry[];
+  };
+  /** Whether the model waits for a message. */
+  isIdle(): boolean;
+}
+
+/** An entry of the conversation. A message of `sendMessage` has the type `custom_message`. */
+export interface HostEntry {
+  readonly type: string;
+  readonly customType?: string;
+  readonly details?: unknown;
 }
 
 /** A tool call before it runs. A handler can change its input. */
@@ -37,6 +51,15 @@ export type HostToolResultChange = Partial<
   Pick<HostToolResult, "content" | "details" | "structuredContent" | "isError">
 >;
 
+export interface HostSessionStart {
+  readonly reason: "startup" | "reload" | "new" | "resume" | "fork";
+}
+
+export interface HostSessionEnd {
+  /** After `quit` nothing goes on. Each other reason starts the next session in this process. */
+  readonly reason: "quit" | "reload" | "new" | "resume" | "fork";
+}
+
 /** Before the model answers a message. A handler writes its sections of the system prompt. */
 export interface HostTurnStart {
   readonly systemPromptOptions: {
@@ -53,6 +76,9 @@ export interface HostTool<TParameters extends TSchema = TSchema, TDetails = unkn
   readonly name: string;
   readonly label: string;
   readonly description: string;
+  /** One line for the list of tools in the system prompt. */
+  readonly promptSnippet?: string;
+  readonly promptGuidelines?: string[];
   readonly parameters: TParameters;
   readonly outputSchema?: TSchema;
   readonly exposure?: HostToolExposure;
@@ -81,12 +107,31 @@ type HandlerResult<T = void> = T | undefined | void | Promise<T | undefined | vo
  */
 export interface Host {
   readonly events: HostEvents;
-  on(event: "session_start", handler: () => HandlerResult): () => void;
+  on(
+    event: "session_start",
+    handler: (event: HostSessionStart, context: HostContext) => HandlerResult,
+  ): () => void;
   /** Runs when the session ends. Release here what the session holds. */
-  on(event: "session_shutdown", handler: () => HandlerResult): () => void;
-  on(event: "before_agent_start", handler: (event: HostTurnStart) => HandlerResult): () => void;
+  on(event: "session_shutdown", handler: (event: HostSessionEnd) => HandlerResult): () => void;
+  on(
+    event: "before_agent_start",
+    handler: (
+      event: HostTurnStart,
+      context: HostContext,
+    ) => HandlerResult<{ message?: HostMessage }>,
+  ): () => void;
   /** Runs when the model finished its answer, also after an interruption. */
   on(event: "agent_end", handler: () => HandlerResult): () => void;
+  /** Runs when the model has no work and no message left. */
+  on(
+    event: "agent_settled",
+    handler: (event: unknown, context: HostContext) => HandlerResult,
+  ): () => void;
+  /** Runs after a summary took the place of the older messages. */
+  on(
+    event: "session_compact",
+    handler: (event: unknown, context: HostContext) => HandlerResult,
+  ): () => void;
   on(
     event: "tool_call",
     handler: (event: HostToolCall, context: HostContext) => HandlerResult,
@@ -100,8 +145,28 @@ export interface Host {
   getAllTools(): readonly Pick<HostTool, "name" | "description" | "exposure">[];
   /** The names of the tools that the model can call now. */
   getActiveTools(): readonly string[];
+  sendMessage(message: HostMessage, delivery?: HostMessageDelivery): void;
+  /** Data for the person only. The model does not get it. */
+  appendEntry(customType: string, data: unknown): void;
   /** The value of a command-line flag, or `undefined` when nobody registered it. */
   getFlag(name: string): boolean | string | undefined;
+}
+
+/** A message that the logic sends to the model outside of a tool result. */
+export interface HostMessage {
+  /** The kind of the message, for the program that shows it. */
+  readonly customType: string;
+  readonly content: string;
+  /** Whether the person sees it too. */
+  readonly display: boolean;
+  readonly details?: unknown;
+}
+
+export interface HostMessageDelivery {
+  /** Whether the message starts the work of an idle agent. */
+  readonly triggerTurn?: boolean;
+  /** When a busy agent gets it: before its next step, after its work, or with the next message. */
+  readonly deliverAs?: "steer" | "followUp" | "nextTurn";
 }
 
 /** What a tool returns: `content` for the model, `structuredContent` for a script. */

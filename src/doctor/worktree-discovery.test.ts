@@ -5,8 +5,8 @@ import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { DoctorCore } from "./core.ts";
 import { inspectDoctorSetup } from "./run.ts";
-import { formatterDoctorPlugin } from "#src/plugins/pi-agent-ide-formatter/src/doctor-plugin.ts";
-import { lintDoctorPlugin } from "#src/plugins/pi-agent-ide-lint/src/doctor-plugin.ts";
+import { formatterDoctorPlugin } from "agent-ide-axi/formatter/doctor-plugin";
+import { lintDoctorPlugin } from "agent-ide-axi/lint/doctor-plugin";
 
 // Real executable files test discovery, not formatter or linter output.
 test("rechecks executable availability after dependencies appear in a real worktree", async () => {

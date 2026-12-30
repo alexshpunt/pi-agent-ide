@@ -5,13 +5,13 @@ import { truncateLine } from "@earendil-works/pi-coding-agent";
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { Text, type Component } from "@earendil-works/pi-tui";
 
-import { COMPACT_ROWS } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
-import { terminalOutputTail } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
+import { COMPACT_ROWS } from "agent-ide-axi/terminal/output-limits";
+import { terminalOutputTail } from "agent-ide-axi/terminal/output-limits";
 import type {
   ShellProfile,
   TerminalSessionSnapshot,
   TerminalSessionStatus,
-} from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
+} from "agent-ide-axi/terminal/types";
 
 type TerminalTheme = Pick<Theme, "fg">;
 const TERMINAL_MAX_LINE_LENGTH = 500;
@@ -170,7 +170,7 @@ function outputWindow(
   if (lines.at(-1) === "") lines.pop();
   const limit = Number.isFinite(count) ? Math.max(0, count) : lines.length;
   const omittedLines = Math.max(0, lines.length - limit);
-  const budgetOmittedLines = Math.max(0, truncation.totalLines - truncation.outputLines);
+  const budgetOmittedLines = Math.max(0, truncation.total - truncation.shown);
   const omitted = omittedLines + budgetOmittedLines;
   return {
     lines: lines.slice(omittedLines),

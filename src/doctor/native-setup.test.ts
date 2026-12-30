@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "vitest";
 
 import { DoctorCore } from "./core.ts";
 import { inspectDoctorSetup } from "./run.ts";
-import { formatterDoctorPlugin } from "#src/plugins/pi-agent-ide-formatter/src/doctor-plugin.ts";
+import { formatterDoctorPlugin } from "agent-ide-axi/formatter/doctor-plugin";
 
 const directories: string[] = [];
 afterEach(async () => {

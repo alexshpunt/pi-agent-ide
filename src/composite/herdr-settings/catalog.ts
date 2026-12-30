@@ -1,7 +1,7 @@
 import { AGENT_IDE_FLAGS, AGENT_IDE_SETTING_FLAGS } from "#src/composite/agent-ide-flags.ts";
 import { BUILTIN_EXTENSIONS } from "#src/composite/builtin-extensions.ts";
 import { AGENT_IDE_PREFERENCES, type AgentIdePreference } from "#src/composite/preferences.ts";
-import { AGENT_IDE_PRESET_OPTIONS, disabledByPreset } from "#src/composite/presets.ts";
+import { AGENT_IDE_PRESET_OPTIONS, disabledByPreset } from "agent-ide-axi/settings/presets";
 import { flagRequiresReload, preferenceRequiresReload } from "#src/composite/reload-required.ts";
 
 /**

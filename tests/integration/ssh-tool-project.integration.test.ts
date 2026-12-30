@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
 import { SshBackend } from "agent-ide-axi/backend/ssh";
 import { resolveSshToolProject } from "agent-ide-axi/backend/tool-project";
-import { LSP_RECIPES } from "#src/plugins/pi-agent-ide-lsp/index.ts";
+import { LSP_RECIPES } from "agent-ide-axi/lsp";
 
 test("an explicit SSH file discovers its nearest native project rather than the default workspace", async () => {
   const fixture = await startSshFixture();

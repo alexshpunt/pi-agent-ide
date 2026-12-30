@@ -7,7 +7,7 @@ import {
   resolvePiAgentIdeExtensionsConfigPaths,
   type PiAgentIdeExtensionsConfig,
   type PiAgentIdeExtensionsConfigPaths,
-} from "./extensions-config.ts";
+} from "agent-ide-axi/settings/extensions-config";
 import type { FeatureFlag } from "./feature-flags.ts";
 import { IDE_PRESENTATION_CHANGED } from "./live-presentation.ts";
 import type { AgentIdePreference } from "./preferences.ts";

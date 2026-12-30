@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
-import { AgentDocumentationRegistry } from "#src/documentation/registry.ts";
+import { AgentDocumentationRegistry } from "agent-ide-axi/documentation/registry";
 import { BUILTIN_EXTENSIONS } from "./builtin-extensions.ts";
 import type { FeatureFlag } from "./feature-flags.ts";
 import { AGENT_IDE_PREFERENCES } from "./preferences.ts";
-import { AGENT_IDE_PRESET_OPTIONS } from "./presets.ts";
+import { AGENT_IDE_PRESET_OPTIONS } from "agent-ide-axi/settings/presets";
 import { createIdeSettingsDocumentation } from "./settings-documentation.ts";
 
 const flags: readonly FeatureFlag[] = [

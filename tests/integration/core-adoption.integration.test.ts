@@ -5,7 +5,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import { HerdrFramedClient } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
+import { HerdrFramedClient } from "agent-ide-axi/terminal/herdr-framed-client";
 
 const exec = promisify(execFile);
 const deadlineMs = 20_000;

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, expect, it } from "vitest";
-import { HerdrFramedClient } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
+import { HerdrFramedClient } from "agent-ide-axi/terminal/herdr-framed-client";
 import {
   assistantMessage,
   getToolExecution,

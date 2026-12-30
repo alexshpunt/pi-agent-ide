@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import { startSshCarrierFixture } from "./ssh-carrier-fixture.ts";
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { findSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
-import { createSshLspWorkspaceOwner } from "#src/backend/lsp-workspace-owner.ts";
-import { LspManager } from "#src/plugins/pi-agent-ide-lsp/src/lsp/manager.ts";
-import { LspServerRegistry } from "#src/plugins/pi-agent-ide-lsp/src/lsp/registry.ts";
+import { createSshLspWorkspaceOwner } from "agent-ide-axi/backend/lsp-workspace-owner";
+import { LspManager } from "agent-ide-axi/lsp/servers/manager";
+import { LspServerRegistry } from "agent-ide-axi/lsp/servers/registry";
 
 /** Cut one real SSH carrier, inspect native absence independently, then restart the language server. */
 export async function probeSshLspCarrierLoss() {

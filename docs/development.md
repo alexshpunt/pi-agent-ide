@@ -188,7 +188,7 @@ The Product Owner decides scope, priority, labels, status, and cycle plans. An a
 ```text
 packages/            the library agent-ide-axi, and the packages below it, which run without Pi
 src/extensions/      how Pi registers and shows the tools read and edit
-src/plugins/         AST, LSP, formatter, lint, and Git-aware IDE plugins
+src/plugins/         how Pi registers and shows bash, tmux, lsp and the processes
 src/composite/       unified built-in registry and configuration loader
 tests/integration/   umbrella real-Pi behavior tests
 ```

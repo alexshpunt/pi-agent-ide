@@ -4,9 +4,9 @@ import {
   configuredFeatureFlags,
   readPiAgentIdeExtensionsConfig,
   resolvePiAgentIdeExtensionsConfigPaths,
-} from "#src/composite/extensions-config.ts";
+} from "agent-ide-axi/settings/extensions-config";
 import { AGENT_IDE_PREFERENCES } from "#src/composite/preferences.ts";
-import { disabledByPreset } from "#src/composite/presets.ts";
+import { disabledByPreset } from "agent-ide-axi/settings/presets";
 import { selectBuiltinExtensions } from "#src/composite/selection.ts";
 import { registerModuleSettings } from "#src/composite/module-settings.ts";
 import { registerSettingsHelp } from "#src/composite/settings-help.ts";
@@ -20,7 +20,7 @@ import { connectAgentDocumentation, writePromptSection } from "#src/api/document
 import { createIdeSettingsDocumentation } from "#src/composite/settings-documentation.ts";
 import { createIdeToolAvailability } from "#src/composite/tool-availability.ts";
 import { explainCodemodeDiscoveryError } from "#src/composite/tool-discovery-guidance.ts";
-import { registerReadFunction } from "#src/composite/read-function.ts";
+import { registerReadFunction } from "agent-ide-axi/read-function";
 import { createIdeScriptCatalog } from "#src/composite/codemode-only.ts";
 import { createNestedIdeRendering } from "#src/composite/nested-tool-rendering.ts";
 import { withToolDeadlines } from "#src/composite/tool-deadlines.ts";

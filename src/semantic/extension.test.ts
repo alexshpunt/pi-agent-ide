@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, test, vi } from "vitest";
-import { withSearchPrograms } from "#src/plugins/pi-agent-ide-terminal/src/search-programs.ts";
+import { withSearchPrograms } from "agent-ide-axi/terminal/search-programs";
 import {
   createSemanticExtension,
   SEMANTIC_SETTINGS_CHANGED_EVENT,

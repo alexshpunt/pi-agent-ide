@@ -9,7 +9,7 @@ import {
   type DoctorFinding,
 } from "pi-agent-doctor/api/plugin-protocol";
 
-import { setInstalledProgramFolders } from "#src/plugins/pi-agent-ide-terminal/src/search-programs.ts";
+import { setInstalledProgramFolders } from "agent-ide-axi/terminal/search-programs";
 import { type PlatformLock, type Program, PROGRAMS, type ProgramId } from "./catalog.ts";
 import { programState, type ProgramState } from "./detect.ts";
 import { commandFolder, installPrograms, isInstalled, programFolder } from "./installer.ts";

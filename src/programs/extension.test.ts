@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { withSearchPrograms } from "#src/plugins/pi-agent-ide-terminal/src/search-programs.ts";
+import { withSearchPrograms } from "agent-ide-axi/terminal/search-programs";
 import { type PlatformLock, PROGRAMS } from "./catalog.ts";
 import { createProgramsExtension } from "./extension.ts";
 

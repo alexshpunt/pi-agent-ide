@@ -1,77 +1,8 @@
 import { expect, test } from "vitest";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { diagnosticEntryData, renderDiagnosticEntry } from "./diagnostic-entry.ts";
-
-test("one buffered delivery keeps separate tool owners and leaves unowned findings unclaimed", async () => {
-  const { diagnosticEntryGroups } = await import("./diagnostic-entry.ts");
-  const notification = (filePath: string, parentToolCallId?: string) => ({
-    filePath,
-    parentToolCallId,
-    text: filePath,
-    results: [
-      {
-        source: "checker",
-        status: "ready" as const,
-        diagnostics: [
-          { line: 1, column: 1, severity: "error" as const, code: "fixture", message: "detail" },
-        ],
-      },
-    ],
-  });
-  const groups = diagnosticEntryGroups([
-    notification("a.ts", "first"),
-    notification("b.ts", "second"),
-    notification("c.ts", "first"),
-    notification("unowned.ts"),
-  ]);
-  expect(
-    groups.map((group) => ({
-      owner: group.parentToolCallId,
-      files: group.files.map((file) => file.filePath),
-    })),
-  ).toEqual([
-    { owner: "first", files: ["a.ts", "c.ts"] },
-    { owner: "second", files: ["b.ts"] },
-    { owner: undefined, files: ["unowned.ts"] },
-  ]);
-  expect(groups[2]).not.toHaveProperty("parentToolCallId");
-});
-
-test("new errors wake the agent, and other findings go only to the chat", async () => {
-  const { sendDiagnostics } = await import("./diagnostic-entry.ts");
-  const file = (filePath: string, text: string) => ({
-    filePath,
-    text,
-    results: [
-      {
-        source: "checker",
-        status: "ready" as const,
-        diagnostics: [
-          { line: 1, column: 1, severity: "warning" as const, code: "fixture", message: "x" },
-        ],
-      },
-    ],
-  });
-  const sent = (...files: Parameters<typeof sendDiagnostics>[1]) => {
-    const messages: unknown[] = [];
-    let entries = 0;
-    sendDiagnostics(
-      {
-        sendMessage: (message, options) => messages.push([message.content, options]),
-        appendEntry: () => entries++,
-      },
-      files,
-    );
-    return { messages, entries };
-  };
-  expect(sent(file("untidy.ts", ""))).toEqual({ messages: [], entries: 1 });
-  const { messages, entries } = sent(file("untidy.ts", ""), file("bad.ts", "bad.ts:1 broken"));
-  expect(entries).toBe(1);
-  expect(messages).toEqual([
-    [expect.stringMatching(/\nbad\.ts:1 broken$/u), { triggerTurn: true, deliverAs: "steer" }],
-  ]);
-});
+import { diagnosticEntryData } from "agent-ide-axi/core/diagnostic-notice";
+import { renderDiagnosticEntry } from "./diagnostic-entry.ts";
 
 test.each([false, true])(
   "entry counts preserve severity and completion status without carrying raw details (expanded=%s)",

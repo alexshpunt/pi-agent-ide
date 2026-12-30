@@ -2,10 +2,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { DiagnosticStore } from "agent-ide-axi/core/diagnostic-store";
-import { createLspDiagnosticSource } from "#src/plugins/pi-agent-ide-lsp/src/diagnostic-source.ts";
-import { LspManager } from "#src/plugins/pi-agent-ide-lsp/src/lsp/manager.ts";
-import { LspServerRegistry } from "#src/plugins/pi-agent-ide-lsp/src/lsp/registry.ts";
-import { requestDiagnostics } from "#src/plugins/pi-agent-ide-lsp/src/lsp/diagnostics.ts";
+import { createLspDiagnosticSource } from "agent-ide-axi/lsp/diagnostic-source";
+import { LspManager } from "agent-ide-axi/lsp/servers/manager";
+import { LspServerRegistry } from "agent-ide-axi/lsp/servers/registry";
+import { requestDiagnostics } from "agent-ide-axi/lsp/servers/diagnostics";
 
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {

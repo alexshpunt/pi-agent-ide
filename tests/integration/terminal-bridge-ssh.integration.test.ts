@@ -2,22 +2,11 @@ import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { BRIDGE_LIMITS } from "#src/plugins/pi-agent-ide-terminal/src/bridge/protocol.ts";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
-import {
-  BridgeHarness,
-  must,
-  sleep,
-} from "#src/plugins/pi-agent-ide-terminal/tests/support/bridge-harness.ts";
-import {
-  checkPages,
-  lf,
-  REPLACEMENT,
-} from "#src/plugins/pi-agent-ide-terminal/tests/support/page-checks.ts";
-import {
-  numberedText,
-  unicodeText,
-} from "#src/plugins/pi-agent-ide-terminal/tests/support/text-lines.ts";
+import { BRIDGE_LIMITS } from "agent-ide-axi/terminal/bridge/protocol";
+import { TerminalSessionManager } from "agent-ide-axi/terminal/session-manager";
+import { BridgeHarness, must, sleep } from "#library-tests/terminal/support/bridge-harness.ts";
+import { checkPages, lf, REPLACEMENT } from "#library-tests/terminal/support/page-checks.ts";
+import { numberedText, unicodeText } from "#library-tests/terminal/support/text-lines.ts";
 import {
   selectedDirections,
   startTargetFixture,

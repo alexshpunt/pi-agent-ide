@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { HerdrTerminal } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
+import { HerdrTerminal } from "agent-ide-axi/terminal/core-terminal";
 
 /** Drive reload between scripted agent turns. */
 export default function coreLifecycleFixture(pi: ExtensionAPI): void {

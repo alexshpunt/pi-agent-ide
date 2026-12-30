@@ -13,7 +13,7 @@ import {
 } from "pi-coding-agent-test";
 import { expect, test } from "vitest";
 import { parseLintersConfig } from "#src/api/tool-config.ts";
-import { parseLspConfig } from "#src/plugins/pi-agent-ide-lsp/src/lsp/registry.ts";
+import { parseLspConfig } from "agent-ide-axi/lsp/servers/registry";
 import {
   enableNativeCodemode,
   withTempWorkspace,

@@ -40,7 +40,7 @@ async function readWith(setup: (api: ReadPluginApi) => void) {
     plugins,
     tool,
     read: async (request: { path: string; filter?: string }, signal?: AbortSignal) =>
-      (await tool.execute("call", request, signal, undefined, { cwd: "/workspace" }))
+      (await tool.execute("call", request, signal, undefined, { cwd: "/workspace" } as never))
         .structuredContent,
   };
 }

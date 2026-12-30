@@ -1,13 +1,12 @@
+import { createEventBus } from "@earendil-works/pi-coding-agent";
+import type { TerminalSessionSnapshot } from "agent-ide-axi/terminal/types";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { describe, expect, test, vi } from "vitest";
-import { type Component, type TuiMouseEvent, Text } from "@earendil-works/pi-tui";
+import { type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
 
 import { registerBuiltinModules } from "#src/composite/module-registration.ts";
 import { guardExtensionApi } from "#src/composite/problem-reports.ts";
-import {
-  AgentIdeProcessRegistry,
-  agentIdeProcessRegistry,
-} from "#src/plugins/pi-agent-ide-processes/src/registry.ts";
+import { AgentIdeProcessRegistry, agentIdeProcessRegistry } from "agent-ide-axi/processes/registry";
 import {
   AgentIdeProcessesUi,
   renderProcessWidget,
@@ -255,9 +254,9 @@ describe("Agent IDE process registry", () => {
   });
   test.each([
     [1, "shell:first"],
-    [2, "shell:first"],
-    [4, "shell:second"],
-    [5, "shell:second"],
+    [4, "shell:first"],
+    [6, "shell:second"],
+    [9, "shell:second"],
   ])("opens the clicked process directly from summary row %i", async (row, source) => {
     let widget: Component | undefined;
     let overlay: Component | undefined;
@@ -266,10 +265,7 @@ describe("Agent IDE process registry", () => {
     registry.add({
       id: "terminal",
       list: () =>
-        ["shell:first", "shell:second"].map((id) => ({
-          ...processWithDetail(id, `detail ${id}`),
-          renderSummary: () => [id, `output ${id}`],
-        })),
+        ["shell:first", "shell:second"].map((id) => processWithDetail(id, `detail ${id}`)),
       onDidChange: () => () => undefined,
     });
     const custom = vi.fn(
@@ -288,7 +284,7 @@ describe("Agent IDE process registry", () => {
       screenX: 5,
       screenY: row,
       width: 80,
-      height: 7,
+      height: 11,
       shift: false,
       alt: false,
       ctrl: false,
@@ -307,7 +303,7 @@ describe("Agent IDE process registry", () => {
         },
       } as never);
       widget?.render(80);
-      for (const y of [0, 3, 6]) widget?.handleMouse?.({ ...click, y });
+      for (const y of [0, 5, 10]) widget?.handleMouse?.({ ...click, y });
       for (const type of ["press", "release", "drag", "wheel"] as const)
         widget?.handleMouse?.({ ...click, type });
       widget?.handleMouse?.({ ...click, button: "right" });
@@ -727,7 +723,7 @@ describe("Agent IDE process registry across built-in modules", () => {
   test("a process added by one module reaches the display of another", async () => {
     const host: Pick<ExtensionAPI, "on" | "events"> = {
       on: () => () => undefined,
-      events: { on: () => () => undefined, emit: () => undefined },
+      events: createEventBus(),
     };
     let shown: AgentIdeProcessRegistry | undefined;
     const failed = await registerBuiltinModules(
@@ -771,15 +767,25 @@ function process(source: string, kind: string) {
     title: kind,
     description: source,
     status: "running" as const,
-    renderSummary: () => [`${kind} · ${source}`],
-    renderDetail: () => new Text(source, 0, 0),
     stop: async () => undefined,
   };
 }
 function processWithDetail(source: string, detail: string) {
   return {
     ...process(source, "terminal"),
-    renderDetail: () => new Text(detail, 0, 0),
+    terminal: {
+      id: source,
+      source,
+      command: "watch",
+      cwd: "/workspace",
+      shell: "Bash",
+      shellFamily: "posix",
+      background: true,
+      status: "running",
+      startedAt: 0,
+      elapsedMs: 0,
+      output: detail,
+    } as TerminalSessionSnapshot,
   };
 }
 function theme() {

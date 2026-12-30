@@ -4,13 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import {
-  HerdrTerminal,
-  type CoreBackend,
-} from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
-import { HerdrFramedClient } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
-import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
+import { HerdrTerminal, type CoreBackend } from "agent-ide-axi/terminal/core-terminal";
+import { HerdrFramedClient } from "agent-ide-axi/terminal/herdr-framed-client";
+import { TerminalSessionManager } from "agent-ide-axi/terminal/session-manager";
+import { resolveShellProfile } from "agent-ide-axi/terminal/shell-profile";
 
 const exec = promisify(execFile);
 const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;

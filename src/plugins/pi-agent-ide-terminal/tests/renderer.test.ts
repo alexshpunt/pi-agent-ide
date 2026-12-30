@@ -1,7 +1,7 @@
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES } from "@earendil-works/pi-coding-agent";
 import { describe, expect, test } from "vitest";
 
-import { formatAgentTerminalSnapshot } from "#src/plugins/pi-agent-ide-terminal/src/output-limits.ts";
+import { formatAgentTerminalSnapshot } from "agent-ide-axi/terminal/output-limits";
 
 import {
   outputTail,
@@ -11,7 +11,7 @@ import {
   renderTerminalResult,
   terminalCardLines,
 } from "#src/plugins/pi-agent-ide-terminal/src/renderer.ts";
-import type { TerminalSessionSnapshot } from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
+import type { TerminalSessionSnapshot } from "agent-ide-axi/terminal/types";
 
 const theme = { fg: (_color: never, text: string) => text } as never;
 

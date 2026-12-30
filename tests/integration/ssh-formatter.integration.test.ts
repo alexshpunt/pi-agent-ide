@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 import { execFileSync } from "node:child_process";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
-import { createOwnedFormatterRuntime } from "#src/backend/formatter-registration.ts";
-import { createFormatter } from "#src/plugins/pi-agent-ide-formatter/src/formatter.ts";
+import { createOwnedFormatterRuntime } from "agent-ide-axi/backend/formatter-registration";
+import { createFormatter } from "agent-ide-axi/formatter/formatter";
 
 test("formats a Rust 2024 crate using cargo and rustfmt on the source owner", async () => {
   const fixture = await startSshFixture({
