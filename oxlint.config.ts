@@ -127,7 +127,7 @@ export default defineConfig({
         // Command-line programs.
         "integrations/agent-data/bin/**",
         // Standalone services and protocol workers.
-        "src/backend/web-browser-worker.mjs",
+        "packages/agent-ide-axi/src/backend/web-browser-worker.mjs",
         "src/plugins/pi-agent-ide-lsp/src/lsp/shared-server-host.mjs",
         // The guard itself.
         "packages/agent-ide-axi/src/api/diagnostic-log.ts",
