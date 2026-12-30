@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { logDiagnostic } from "#src/api/diagnostic-log.ts";
 import { resolveCodeViewPath } from "#src/code-view/reference.ts";
 
 import type {
+  IdeAffectedFile,
   IdeDiagnosticReport,
   IdeDiagnosticReadContext,
   IdeDiagnosticResult,
@@ -20,6 +22,11 @@ export interface DiagnosticNotification {
   readonly text: string;
   /** Visible execution that produced this exact checked snapshot, when known. */
   readonly parentToolCallId?: string;
+  /**
+   * The agent did not change this file: it uses something that the agent changed. Nobody checked
+   * it before, so an error can be older than the edit.
+   */
+  readonly isAffected?: true;
 }
 
 interface FileState {
@@ -31,6 +38,12 @@ interface FileState {
   readonly results: Map<string, IdeDiagnosticResult>;
   readonly jobs: Promise<void>[];
   readonly publications: Map<string, number>;
+  /** The running or last check of each source. A new check of the same text stops it. */
+  readonly checks: Map<string, AbortController>;
+  /** Text before the edits whose effect on other files is not known yet. */
+  uncheckedSince?: string;
+  /** Set when only an edit of another file made us check this one. */
+  affected?: Pick<IdeAffectedFile, "removedNames">;
 }
 
 /** Session-owned background checks shared by reads and compact agent notifications. */
@@ -40,6 +53,8 @@ export class DiagnosticStore {
   private readonly sent = new Map<string, string>();
   /** Errors of each source that the agent knows, for each file. */
   private readonly known = new Map<string, Map<string, readonly string[]>>();
+  /** The files that the last edits of each file can have broken. */
+  private readonly affectedBy = new Map<string, ReadonlyMap<string, IdeAffectedFile>>();
   private readonly queue: (() => Promise<void>)[] = [];
   private running = 0;
   private disposed = false;
@@ -61,13 +76,88 @@ export class DiagnosticStore {
     } = {},
   ) {}
 
-  /** Schedule final edit text without waiting for a diagnostic provider. */
+  /**
+   * Schedule final edit text without waiting for a diagnostic provider. With the text before the
+   * edit, the files that the edit can break are checked after this one.
+   */
   schedule(
     filePath: string,
     content: string,
-    { cwd, parentToolCallId }: ToolContext & { readonly parentToolCallId?: string },
+    {
+      cwd,
+      parentToolCallId,
+      before,
+    }: ToolContext & { readonly parentToolCallId?: string; readonly before?: string },
   ): void {
-    if (!this.disposed) this.ensure(filePath, content, cwd, parentToolCallId);
+    if (this.disposed) return;
+    const key = this.key(filePath, cwd);
+    const uncheckedSince = this.files.get(key)?.uncheckedSince ?? before;
+    const state = this.ensure(filePath, content, cwd, parentToolCallId);
+    if (uncheckedSince === undefined || state.uncheckedSince !== undefined) return;
+    if (uncheckedSince === content && !this.affectedBy.has(key)) return;
+    state.uncheckedSince = uncheckedSince;
+    // Their findings are about the text before this edit.
+    for (const file of this.affectedBy.get(key)?.keys() ?? []) {
+      const affected = this.files.get(this.key(file, cwd));
+      if (affected?.affected) this.dirty.delete(affected);
+    }
+    void this.checkAffected(state, uncheckedSince).catch((error: unknown) => {
+      // The next edit stops this check and does its work.
+      if (this.active(state)) logDiagnostic(error);
+    });
+  }
+
+  /** Check the files that an edit can break, after the edited file itself. */
+  private async checkAffected(state: FileState, before: string): Promise<void> {
+    await Promise.all(state.jobs);
+    const key = this.key(state.filePath, state.cwd);
+    // An earlier edit can have broken a file that this edit repairs.
+    const files = new Map(
+      [...(this.affectedBy.get(key) ?? [])].filter(([file]) =>
+        [...(this.files.get(this.key(file, state.cwd))?.results.values() ?? [])].some(
+          ({ status, diagnostics }) => status === "pending" || diagnostics.length > 0,
+        ),
+      ),
+    );
+    for (const source of this.sources) {
+      if (!this.active(state)) return;
+      if (!source.affectedFiles || state.results.get(source.id)?.status === "unavailable") continue;
+      const affected = await source.affectedFiles(state.filePath, {
+        cwd: state.cwd,
+        before,
+        after: state.content,
+        signal: AbortSignal.any([
+          state.controller.signal,
+          AbortSignal.timeout(this.options.checkTimeoutMs ?? 30_000),
+        ]),
+      });
+      for (const file of affected) files.set(file.filePath, file);
+      if (!this.active(state)) return;
+      this.affectedBy.set(key, files);
+      state.uncheckedSince = undefined;
+      for (const file of files.values()) await this.checkAgain(file, source, state);
+    }
+  }
+
+  /** Check a file again whose text did not change, because a file that it uses did. */
+  private async checkAgain(
+    { filePath, removedNames }: IdeAffectedFile,
+    source: IdeDiagnosticSource,
+    { cwd, parentToolCallId, controller }: FileState,
+  ): Promise<void> {
+    // The file can be gone since the search.
+    const content = await this.readText(filePath, cwd, controller.signal).catch(() => undefined);
+    if (content === undefined || controller.signal.aborted) return;
+    const known = this.files.get(this.key(filePath, cwd));
+    const affected = removedNames === undefined ? {} : { removedNames };
+    if (known?.content === content) {
+      if (known.affected) known.affected = affected;
+      this.enqueue(known, source);
+    } else {
+      const state = this.replace(filePath, content, cwd, parentToolCallId);
+      state.affected = affected;
+      this.enqueue(state, source);
+    }
   }
 
   /** Read one current text snapshot; never label unfinished checks as clean. */
@@ -138,8 +228,11 @@ export class DiagnosticStore {
       if (state.cwd !== (cwd.includes("://") ? cwd : path.resolve(cwd))) continue;
       this.dirty.delete(state);
       if (!(await this.isCurrent(state))) continue;
-      const results = [...state.results.values()].filter(hasFindings);
       const key = this.key(state.filePath, state.cwd);
+      const isAffected = state.affected !== undefined && !this.known.has(key);
+      const results = [...state.results.values()]
+        .map((result) => (isAffected ? causedByEdit(result, state) : result))
+        .filter(hasFindings);
       // Fingerprint only what is delivered: empty provider updates must not resend the same report.
       const fingerprint = JSON.stringify(results);
       if (this.sent.get(key) === fingerprint) continue;
@@ -156,6 +249,7 @@ export class DiagnosticStore {
           : { parentToolCallId: state.parentToolCallId }),
         results,
         text: this.newErrors(key, source, results),
+        ...(isAffected ? { isAffected } : {}),
       });
     }
     return notifications;
@@ -163,8 +257,7 @@ export class DiagnosticStore {
 
   /** The errors that no earlier delivery named. An edit moves lines, so the line does not count. */
   private newErrors(key: string, file: string, results: readonly IdeDiagnosticResult[]): string {
-    const known = this.known.get(key) ?? new Map<string, readonly string[]>();
-    this.known.set(key, known);
+    const known = this.knownIn(key);
     const lines = results.flatMap(({ source, diagnostics }) => {
       const errors = diagnostics.filter((item) => item.severity === "error");
       const before = [...(known.get(source) ?? [])];
@@ -184,6 +277,12 @@ export class DiagnosticStore {
     ].join("\n");
   }
 
+  private knownIn(key: string): Map<string, readonly string[]> {
+    const known = this.known.get(key) ?? new Map<string, readonly string[]>();
+    this.known.set(key, known);
+    return known;
+  }
+
   /** Invalidate all revision-bound callbacks and cancel session-owned work. */
   dispose(): void {
     this.disposed = true;
@@ -193,6 +292,7 @@ export class DiagnosticStore {
     this.dirty.clear();
     this.sent.clear();
     this.known.clear();
+    this.affectedBy.clear();
     // Queued jobs drain as cancelled jobs so their waiters can finish.
     this.pump();
   }
@@ -206,10 +306,13 @@ export class DiagnosticStore {
   /** Mark the source pending and queue its check of this snapshot. */
   private enqueue(state: FileState, source: IdeDiagnosticSource): void {
     state.results.set(source.id, { source: source.id, status: "pending", diagnostics: [] });
+    state.checks.get(source.id)?.abort();
+    const controller = new AbortController();
+    state.checks.set(source.id, controller);
     const job = new Promise<void>((resolve) => {
       this.queue.push(async () => {
         try {
-          await this.check(state, source);
+          await this.check(state, source, controller);
         } finally {
           resolve();
         }
@@ -246,7 +349,33 @@ export class DiagnosticStore {
   ): FileState {
     const key = this.key(filePath, cwd);
     const previous = this.files.get(key);
-    if (previous?.content === content) return previous;
+    if (previous?.content === content) {
+      // A check that another file caused has asked only some of the sources.
+      for (const source of this.sources)
+        if (!previous.results.has(source.id)) this.enqueue(previous, source);
+      return previous;
+    }
+    const state = this.replace(filePath, content, cwd, parentToolCallId);
+    if (this.sources.length === 0)
+      state.results.set("diagnostics", {
+        source: "diagnostics",
+        status: "unavailable",
+        diagnostics: [],
+        reason: "No diagnostic sources registered",
+      });
+    for (const source of this.sources) this.enqueue(state, source);
+    return state;
+  }
+
+  /** Put the state of a new text in the place of the previous one, without checks. */
+  private replace(
+    filePath: string,
+    content: string,
+    cwd: string,
+    parentToolCallId?: string,
+  ): FileState {
+    const key = this.key(filePath, cwd);
+    const previous = this.files.get(key);
     previous?.controller.abort();
     if (previous) this.dirty.delete(previous);
     const state: FileState = {
@@ -258,18 +387,10 @@ export class DiagnosticStore {
       results: new Map(),
       jobs: [],
       publications: new Map(),
+      checks: new Map(),
     };
     this.files.set(key, state);
-
-    if (this.sources.length === 0)
-      state.results.set("diagnostics", {
-        source: "diagnostics",
-        status: "unavailable",
-        diagnostics: [],
-        reason: "No diagnostic sources registered",
-      });
     this.dirty.add(state);
-    for (const source of this.sources) this.enqueue(state, source);
     return state;
   }
 
@@ -315,15 +436,19 @@ export class DiagnosticStore {
     this.dirty.add(state);
     // The agent repaired these errors, so it hears of them when they come back.
     if (result.status === "ready" && result.diagnostics.length === 0)
-      this.known.get(this.key(state.filePath, state.cwd))?.delete(result.source);
+      this.knownIn(this.key(state.filePath, state.cwd)).set(result.source, []);
     const findings = [...state.results.values()].some(hasFindings);
     if (!findings) this.sent.delete(this.key(state.filePath, state.cwd));
     for (const listener of this.changeListeners) listener(state.cwd, findings);
   }
 
-  private async check(state: FileState, source: IdeDiagnosticSource): Promise<void> {
+  private async check(
+    state: FileState,
+    source: IdeDiagnosticSource,
+    controller: AbortController,
+  ): Promise<void> {
     if (!(await this.isCurrent(state))) return;
-    const controller = new AbortController();
+    const isLatest = () => state.checks.get(source.id) === controller;
     const signal = AbortSignal.any([controller.signal, state.controller.signal]);
 
     if (signal.aborted) return;
@@ -349,8 +474,9 @@ export class DiagnosticStore {
         }),
         aborted,
       ]);
-      await this.publish(state, source.id, result);
+      if (isLatest()) await this.publish(state, source.id, result);
     } catch (error) {
+      if (!isLatest()) return;
       await this.publish(state, source.id, {
         status: "unavailable",
         diagnostics: [],
@@ -376,6 +502,25 @@ function errorLine(file: string, source: string, { line, code, message }: Diagno
   const text = message.replaceAll(/\s+/gu, " ").trim();
   const shown = text.length > MAX_ERROR_LENGTH ? `${text.slice(0, MAX_ERROR_LENGTH)}…` : text;
   return `${file}:${line} ${shown} (${[source, code].filter(Boolean).join(" ")})`;
+}
+
+/**
+ * The errors of an affected file that its edit can have caused, without its other findings. An
+ * error about a removed name has the name in its message or, such as "unresolved import", in its line.
+ */
+function causedByEdit(
+  result: IdeDiagnosticResult,
+  { affected, content }: FileState,
+): IdeDiagnosticResult {
+  const names = affected?.removedNames;
+  const lines = content.split("\n");
+  const isCaused = ({ severity, line, message }: Diagnostic) => {
+    if (severity !== "error") return false;
+    if (names === undefined) return true;
+    const words = new Set(`${message}\n${lines[line - 1] ?? ""}`.match(/[\p{L}\p{N}_$]+/gu));
+    return names.some((name) => words.has(name));
+  };
+  return { ...result, diagnostics: result.diagnostics.filter(isCaused) };
 }
 
 /** Whether a result names a problem. */

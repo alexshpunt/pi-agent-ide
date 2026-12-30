@@ -1,6 +1,6 @@
 import type { TextEditIntent } from "#src/api/edit-completion.ts";
 import type { AppliedTextChange } from "#src/core/changes-between.ts";
-export type { AppliedTextChange } from "#src/core/changes-between.ts";
+export { changesBetween, type AppliedTextChange } from "#src/core/changes-between.ts";
 import type { TextDocument } from "pi-agent-text";
 
 export interface TextMutationPlanResource {

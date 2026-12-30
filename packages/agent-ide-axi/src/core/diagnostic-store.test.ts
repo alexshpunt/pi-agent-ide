@@ -402,3 +402,110 @@ test("snapshot reads do not wait and cancelling a complete read keeps shared che
   expect(requiredValue(check.calls[0]).context.signal.aborted).toBe(false);
   requiredValue(check.calls[0]).finish(clean);
 });
+
+/** A project where shop.ts uses price.ts. The text of price.ts decides what is wrong in shop.ts. */
+async function projectWithUser(
+  errorsOfShop: (price: string) => string[],
+  removedNames?: readonly string[],
+) {
+  const edits: string[] = [];
+  const checked: string[] = [];
+  const source: IdeDiagnosticSource = {
+    id: "types",
+    async diagnose(filePath) {
+      checked.push(path.basename(filePath));
+      const messages =
+        path.basename(filePath) === "shop.ts" ? errorsOfShop(await readFile(file, "utf8")) : [];
+      return {
+        status: "ready",
+        diagnostics: messages.map((message, index) => ({
+          line: index + 1,
+          column: 1,
+          severity: "error" as const,
+          code: "type",
+          message,
+        })),
+      };
+    },
+    affectedFiles(_filePath, { before, after }) {
+      edits.push(`${before}>${after}`);
+      return Promise.resolve([{ filePath: shop, ...(removedNames && { removedNames }) }]);
+    },
+  };
+  const { store, cwd, file } = await fixture([source]);
+  const shop = path.join(cwd, "shop.ts");
+  await writeFile(shop, "total(100);\nother();");
+  const save = async (before: string, after: string) => {
+    await writeFile(file, after);
+    store.schedule(file, after, { cwd, before });
+  };
+  const nextErrors = () =>
+    vi.waitFor(async () => {
+      const texts = (await store.takeNotifications(cwd)).map(({ isAffected, text }) => ({
+        isAffected: isAffected ?? false,
+        text,
+      }));
+      expect(texts).not.toEqual([]);
+      return texts;
+    });
+  return { store, cwd, file, shop, save, nextErrors, edits, checked };
+}
+
+test("an edit reports the error that it causes in a file that nobody edited", async () => {
+  const { save, nextErrors } = await projectWithUser((price) =>
+    price === "broken" ? ["Wrong argument"] : [],
+  );
+  await save("good", "broken");
+  expect(await nextErrors()).toEqual([
+    { isAffected: true, text: "shop.ts:1 Wrong argument (types type)" },
+  ]);
+});
+
+test("an error in a file that was clean before the edit is a new error", async () => {
+  const { store, cwd, shop, save, nextErrors } = await projectWithUser((price) =>
+    price === "broken" ? ["Wrong argument"] : [],
+  );
+  await store.read(shop, { cwd, mode: "complete" });
+  await save("good", "broken");
+  expect(await nextErrors()).toMatchObject([{ isAffected: false }]);
+});
+
+test("a repaired error of another file is reported again when it comes back", async () => {
+  const { store, cwd, save, nextErrors, checked } = await projectWithUser((price) =>
+    price === "good" ? [] : ["Wrong argument"],
+  );
+  await save("good", "broken");
+  await nextErrors();
+  await save("broken", "good");
+  await vi.waitFor(() => expect(checked.filter((file) => file === "shop.ts")).toHaveLength(2));
+  await vi.waitFor(async () =>
+    expect(
+      (await store.read(path.join(cwd, "shop.ts"), { cwd, mode: "complete" })).results,
+    ).toMatchObject([{ status: "ready", diagnostics: [] }]),
+  );
+  expect(await store.takeNotifications(cwd)).toEqual([]);
+  await save("good", "broken again");
+  expect((await nextErrors()).map(({ text }) => text)).toEqual([
+    "shop.ts:1 Wrong argument (types type)",
+  ]);
+});
+
+test("a second edit does not lose what the first one broke", async () => {
+  const { store, cwd, file, nextErrors, edits } = await projectWithUser(() => ["Wrong argument"]);
+  await writeFile(file, "second");
+  store.schedule(file, "first", { cwd, before: "good" });
+  store.schedule(file, "second", { cwd, before: "first" });
+  await nextErrors();
+  expect(edits.at(-1)).toBe("good>second");
+});
+
+test("a file that only has a removed name reports only errors about this name", async () => {
+  const { save, nextErrors } = await projectWithUser(
+    () => ["Unresolved import", "Unrelated", "No export 'total'"],
+    ["total"],
+  );
+  await save("good", "renamed");
+  expect((await nextErrors()).map(({ text }) => text)).toEqual([
+    "shop.ts:1 Unresolved import (types type)\nshop.ts:3 No export 'total' (types type)",
+  ]);
+});

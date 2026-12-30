@@ -16,6 +16,7 @@ import {
   TYPESCRIPT_MAX_INSTANCES_SETTING,
   type LspServerLimits,
 } from "#src/lsp/servers/server-limits.ts";
+import { findAffectedFiles } from "./affected-files.ts";
 import { createLspDiagnosticSource } from "./diagnostic-source.ts";
 import { lspDoctorPlugin } from "./doctor-plugin.ts";
 import { createLspCompiler, LspManager, LspServerRegistry } from "#src/lsp/servers/index.ts";
@@ -149,7 +150,10 @@ export async function registerLspWithOwner(
     setup(api): void {
       api.addTool(compiler);
 
-      api.addDiagnosticSource(createLspDiagnosticSource(managerFor, resolveLspProject));
+      api.addDiagnosticSource({
+        ...createLspDiagnosticSource(managerFor, resolveLspProject),
+        affectedFiles: (filePath, edit) => findAffectedFiles(managerForFile, filePath, edit),
+      });
     },
   } satisfies IdePlugin;
   host.on("session_shutdown", async () => {
