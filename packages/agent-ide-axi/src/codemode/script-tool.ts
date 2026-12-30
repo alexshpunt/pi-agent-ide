@@ -14,20 +14,14 @@ export const SCRIPT_TOOL_DESCRIPTION = `Runs a JavaScript script that works with
 - The first line can set limits: // @options: {"max_output_tokens": 20000, "timeout_ms": 60000}
 
 \`\`\`ts
-/** The whole value: a file as text, a folder as names, a picture for image(), any other file as bytes. Also takes https://, ssh://, github:owner/repo/issues/12 and the guides docs:terminal and docs:ssh. */
-declare function read(source: string): Promise<string | string[] | Image | Uint8Array>;
-/** Goes through the lines of a large file. index starts at 0. */
-declare function read(source: string, options: {
-  filter?: (line: string, index: number) => boolean;
+/** A file as text, a folder as names, a picture for image(), any other file as bytes. With filter or map: an array made from the lines of a file, for large files. Also takes https://, ssh://, github:owner/repo/issues/12 and the guides docs:terminal and docs:ssh. */
+declare function read(source: string, options?: {
+  filter?: (line: string, index: number) => boolean; // index starts at 0
   map?: (line: string, index: number) => unknown;
-}): Promise<unknown[]>;
+}): Promise<any>;
 
-/** Changes a file: your function gets the whole text and returns the new text. Resolves to false if nothing changed. */
-declare function edit(path: string, change: (text: string) => string): Promise<boolean>;
-/** Changes all of the files or none. */
-declare function edit(paths: string[], change: (texts: string[]) => string[]): Promise<boolean>;
-/** Applies a change that lsp returned. */
-declare function edit(change: WorkspaceEdit): Promise<boolean>;
+/** Changes a file: your function gets the whole text and returns the new text. A list of paths gives and takes a list of texts, and all of the files change or none. Resolves to false if nothing changed. edit(change) applies a WorkspaceEdit that lsp returned. */
+declare function edit<T extends string | string[]>(path: T, change: (text: T) => T): Promise<boolean>;
 /** Creates a file or replaces all of its text. */
 declare function write(path: string, text: string): Promise<void>;
 // After the script, the changed files are formatted. The result shows their changed lines and new errors of the language server and the linter.
