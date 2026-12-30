@@ -108,16 +108,23 @@ class SocketReporter implements CallReporter {
       const [state] = this.#waiting.values();
       if (state === undefined) return;
       const { status, body } = await this.#post(state);
-      if (status === 200) {
+      const isShown = status === 200;
+      // The program refuses only this state, for example because its texts are too long.
+      const isRefused = status >= 400 && status < 500 && status !== NOT_YET;
+      if (isShown || isRefused) {
         // Two scripts can have the same text, so the program looks for the call only once.
-        this.#script = { call: Value.Parse(Answer, JSON.parse(body)).call };
+        if (isShown) this.#script = { call: Value.Parse(Answer, JSON.parse(body)).call };
+        else logDiagnostic("codemode", new Error(`A call is not shown: ${status} ${body}`));
         // A newer state can wait in its place now.
         if (this.#waiting.get(state.id) === state) this.#waiting.delete(state.id);
         lastSuccess = Date.now();
         wait = FIRST_WAIT_MS;
         continue;
       }
-      if (Date.now() - lastSuccess >= patience(status))
+      if (
+        Date.now() - lastSuccess >=
+        (status === NOT_YET ? UNKNOWN_SCRIPT_LIMIT_MS : NO_PROGRAM_LIMIT_MS)
+      )
         throw new Error(`Nobody shows the calls of a script: ${status} ${body}`);
       await delay(wait);
       wait = Math.min(wait * 2, LONGEST_WAIT_MS);
@@ -152,10 +159,4 @@ class SocketReporter implements CallReporter {
       return { status: 0, body: (error as Error).message };
     }
   }
-}
-
-/** How long it makes sense to try again. */
-function patience(status: number): number {
-  if (status === NOT_YET) return UNKNOWN_SCRIPT_LIMIT_MS;
-  return status === 0 || status >= 500 ? NO_PROGRAM_LIMIT_MS : 0;
 }

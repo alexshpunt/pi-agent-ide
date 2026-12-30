@@ -142,7 +142,7 @@ describe.skipIf(process.platform === "win32")("the program", () => {
 
   test("a program that shows calls gets each call of a script with its result", async () => {
     // It does not know the script at once, and then it has a fault.
-    const calls = await viewer(409, 409, 500);
+    const calls = await viewer(409, 409, 500, 413);
     const code = 'await write("new.txt", "one\\n"); await bash("echo two")';
     await call(await connect(), code, { meta: { "ai.opencode/sessionID": "s1" } });
 
