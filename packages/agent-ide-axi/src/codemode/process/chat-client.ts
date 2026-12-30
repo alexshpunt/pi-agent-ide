@@ -44,6 +44,8 @@ export interface ChatClientOptions {
   };
   readonly directory?: string;
   readonly idleMs?: number;
+  /** The chat has no other program than this one, so its background process ends with it. */
+  readonly single?: boolean;
 }
 
 export interface ScriptOptions {
@@ -73,6 +75,7 @@ export class ChatClient {
       sessionId: `codemode-${id}`,
       cwd,
       idleMs: options.idleMs ?? IDLE_MS,
+      ownerPid: options.single === true ? process.pid : undefined,
     };
   }
 

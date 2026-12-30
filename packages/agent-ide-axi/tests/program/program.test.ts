@@ -140,6 +140,14 @@ describe.skipIf(process.platform === "win32")("the program", () => {
     expect((await call(second, 'return load("name")')).content.at(-1)).toMatchObject({ text: "2" });
   });
 
+  test("the background process of a chat ends with the MCP server of the chat", async () => {
+    const client = await connect();
+    await call(client, 'await bash("sleep 60", { background: true })');
+    expect(await chatSockets(directory)).toHaveLength(1);
+    await client.close();
+    await expect.poll(() => chatSockets(directory), { timeout: 10_000 }).toEqual([]);
+  });
+
   test("a program that shows calls gets each call of a script with its result", async () => {
     // It does not know the script at once, and then it has a fault.
     const calls = await viewer(409, 409, 500, 413);
