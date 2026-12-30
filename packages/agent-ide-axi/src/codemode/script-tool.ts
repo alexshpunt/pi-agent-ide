@@ -5,11 +5,11 @@ export const SCRIPT_TOOL = "codemode";
  * What a model reads about `codemode` in an agent without Pi. An MCP server must answer with it
  * before the modules are loaded, so it is fixed text. Claude Code cuts it after 4,096 characters.
  */
-export const SCRIPT_TOOL_DESCRIPTION = `Runs a JavaScript script that works with files, commands and language servers. Use it to read, search and change files and to run commands.
+export const SCRIPT_TOOL_DESCRIPTION = `Runs a JavaScript script in a sandbox. The script reaches files, commands and language servers only through the functions below.
 
-- The script is the body of an async function: await and return work. Only what you return or give to text() comes back, so filter large output in the script.
-- Do several steps in one script, and run independent calls at once with Promise.all.
-- The sandbox has no require, process, fs, fetch or timers. The functions below reach the outside. Relative paths start in the folder of the chat.
+- The script is the body of an async function. You get back what it returns and what it gives to text(), image() and console.log().
+- The sandbox is plain JavaScript: no require, process, fs, fetch or timers.
+- Relative paths start in the folder of the chat.
 - A script that throws keeps the changes that it already made.
 - The first line can set limits: // @options: {"max_output_tokens": 20000, "timeout_ms": 60000}
 
@@ -26,7 +26,7 @@ declare function edit<T extends string | string[]>(path: T, change: (text: T) =>
 declare function write(path: string, text: string): Promise<void>;
 // After the script, the changed files are formatted. The result shows one line for each changed file, such as src/a.ts:12 saved, +1 -1, and new errors of the language server and the linter.
 
-/** Runs a command in Bash. A command that fails does not throw: check exit_code. After timeoutSeconds, or at once with background, the command goes on in its session, and exit_code is missing. */
+/** Runs a command in Bash. A command that fails does not throw. After timeoutSeconds, or at once with background, the command goes on in its session, and exit_code is missing. */
 declare function bash(command: string, options?: {
   cwd?: string; // can be on another machine: ssh://build/home/me/app
   stdin?: string;
@@ -36,14 +36,14 @@ declare function bash(command: string, options?: {
 }): Promise<{ output: string; exit_code?: number; session: string }>;
 /** The same in Windows PowerShell. cwd is required, such as ssh://machine/C:/app. */
 declare function powershell(command: string, options: { cwd: string /* and the options of bash */ }): ReturnType<typeof bash>;
-/** Controls the sessions: send-keys, capture-pane, wait-for-text, wait-for-silence, wait-for-exit, kill-session, list-sessions, help. Nothing wakes you when a background command ends: wait for it. */
+/** Controls the sessions: send-keys, capture-pane, wait-for-text, wait-for-silence, wait-for-exit, kill-session, list-sessions, help. Nothing wakes you when a background command ends. */
 declare function tmux(command: string): Promise<string>;
 
 /** Sends a request of the Language Server Protocol. Servers and open documents are managed for you. Positions start at 0, and uri can be a path. */
 declare function lsp(method: string, params: object): Promise<any>;
 
 declare function text(value: unknown): void;
-declare function image(picture: Image): void;
+declare function image(picture: unknown): void; // a picture from read(), or a data URL
 declare function store(key: string, value: unknown): void; // across calls; limits: 262,144 characters of JSON for a value, 1,048,576 for all values
 declare function load(key: string): any;
 \`\`\`
@@ -51,6 +51,4 @@ declare function load(key: string): any;
 \`\`\`js
 const { session } = await bash("npm run dev", { background: true });
 await tmux(\`wait-for-text -t \${session} -E 'ready|Error'\`);
-const change = await lsp("textDocument/rename", { textDocument: { uri: "src/a.ts" }, position: { line: 11, character: 16 }, newName: "total" });
-await edit(change);
 \`\`\``;
