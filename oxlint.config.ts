@@ -125,6 +125,7 @@ export default defineConfig({
         "**/tests/**",
         "**/*.test.ts",
         // Command-line programs.
+        "packages/agent-ide-axi/src/program/**",
         "integrations/agent-data/bin/**",
         // Standalone services and protocol workers.
         "packages/agent-ide-axi/src/backend/web-browser-worker.mjs",

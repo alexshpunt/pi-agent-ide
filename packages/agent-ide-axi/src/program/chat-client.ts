@@ -1,0 +1,34 @@
+import { fileURLToPath } from "node:url";
+
+import { ChatClient } from "#src/codemode/process/chat-client.ts";
+
+/** The build of the program sets it to the hash of the files of the background process. */
+declare const AGENT_IDE_AXI_BUILD: string | undefined;
+
+/** The version of the background process. All copies of the source count as one version. */
+const VERSION = typeof AGENT_IDE_AXI_BUILD === "string" ? AGENT_IDE_AXI_BUILD : "source";
+
+/** A client for the background process that is a part of this program. */
+export function chatClient(chat: string): ChatClient {
+  // The build puts the background process next to this module.
+  const url =
+    VERSION === "source"
+      ? import.meta.resolve("#src/codemode/process/main.ts")
+      : new URL("chat-process.js", import.meta.url);
+  return new ChatClient({
+    chat,
+    cwd: process.cwd(),
+    program: {
+      command: process.execPath,
+      args: [...process.execArgv, fileURLToPath(url)],
+      version: VERSION,
+    },
+  });
+}
+
+/** Circus sets the terminal for all programs of a chat, so they share one background process. */
+export function terminalChat(): string | undefined {
+  return process.env.HC_TERMINAL_ID === undefined
+    ? undefined
+    : `terminal ${process.env.HC_TERMINAL_ID}`;
+}

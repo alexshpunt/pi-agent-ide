@@ -1,21 +1,15 @@
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { ChatClient, type ChatClientOptions } from "#src/codemode/process/chat-client.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
+import { chatSockets, signalChatProcesses, sourceProgram } from "./chat-processes.ts";
 
 const PROGRAM = {
   command: process.execPath,
-  args: [
-    "--import",
-    import.meta.resolve("@oxc-node/core/register"),
-    fileURLToPath(import.meta.resolve("#src/codemode/process/main.ts")),
-  ],
+  args: sourceProgram(import.meta.resolve("#src/codemode/process/main.ts")),
   version: "test",
 };
 
@@ -30,26 +24,13 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await signalProcesses("TERM");
-  await vi.waitUntil(async () => (await sockets()).length === 0, { timeout: 10_000 });
+  await signalChatProcesses(directory, "TERM");
+  await vi.waitUntil(async () => (await chatSockets(directory)).length === 0, { timeout: 10_000 });
   await rm(directory, { recursive: true, force: true });
 });
 
 function client(options: Partial<ChatClientOptions> = {}): ChatClient {
   return new ChatClient({ chat: "one", cwd: directory, program: PROGRAM, directory, ...options });
-}
-
-/** The arguments of each process name the directory of this test. */
-async function signalProcesses(signal: string): Promise<void> {
-  await promisify(execFile)("pkill", [`-${signal}`, "-f", `main.ts .*${directory}`]).catch(
-    (error: { code: number }) => {
-      if (error.code !== 1) throw error;
-    },
-  );
-}
-
-async function sockets(): Promise<string[]> {
-  return (await readdir(directory)).filter((name) => name.endsWith(".sock"));
 }
 
 function textOf({ content }: ScriptResult): string {
@@ -80,7 +61,7 @@ describe.skipIf(process.platform === "win32")("the background process of a chat"
     const [first, second] = [client(), client()];
     await Promise.all([first.run('store("first", 1)'), second.run('store("second", 2)')]);
     expect(textOf(await first.run('return [load("first"), load("second")]'))).toBe("[1,2]");
-    expect(await sockets()).toHaveLength(1);
+    expect(await chatSockets(directory)).toHaveLength(1);
   });
 
   test("a cancelled script stops, and the chat goes on", async () => {
@@ -97,7 +78,7 @@ describe.skipIf(process.platform === "win32")("the background process of a chat"
   test("an unused process ends, and the next one has the store", async () => {
     const chat = client({ idleMs: 300 });
     await chat.run('store("kept", [1])');
-    await expect.poll(sockets, { timeout: 10_000 }).toEqual([]);
+    await expect.poll(() => chatSockets(directory), { timeout: 10_000 }).toEqual([]);
     expect(textOf(await chat.run('return load("kept")'))).toBe("[1]");
   });
 
@@ -105,8 +86,8 @@ describe.skipIf(process.platform === "win32")("the background process of a chat"
     const chat = client({ idleMs: 300 });
     await chat.run('await bash("sleep 4; echo finished", { background: true })');
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    expect(await sockets()).toHaveLength(1);
-    await expect.poll(sockets, { timeout: 20_000 }).toEqual([]);
+    expect(await chatSockets(directory)).toHaveLength(1);
+    await expect.poll(() => chatSockets(directory), { timeout: 20_000 }).toEqual([]);
     expect(textOf(await chat.run("return 1"))).toContain("finished");
   });
 
@@ -118,9 +99,9 @@ describe.skipIf(process.platform === "win32")("the background process of a chat"
     await expect
       .poll(() => stat(path.join(directory, "running")).catch(() => undefined), { timeout: 5000 })
       .toBeDefined();
-    await signalProcesses("KILL");
+    await signalChatProcesses(directory, "KILL");
     await failed;
-    expect(await sockets()).toHaveLength(1);
+    expect(await chatSockets(directory)).toHaveLength(1);
     expect(textOf(await chat.run('return load("kept")'))).toBe("1");
   });
 

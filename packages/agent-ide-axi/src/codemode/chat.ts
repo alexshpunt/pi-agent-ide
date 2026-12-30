@@ -8,7 +8,8 @@ import {
 import type { PendingWork } from "#src/api/pending-work.ts";
 import { registerScriptModules } from "./modules.ts";
 import { runScript, type ScriptContent, type ScriptResult, type ScriptRun } from "./run-script.ts";
-import { type NestedCallListener, SCRIPT_TOOL, ScriptHost } from "./script-host.ts";
+import { type NestedCallListener, ScriptHost } from "./script-host.ts";
+import { SCRIPT_TOOL } from "./script-tool.ts";
 
 export interface ChatOptions {
   readonly sessionId: string;

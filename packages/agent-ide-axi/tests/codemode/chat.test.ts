@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { type Chat, openChat } from "#src/codemode/chat.ts";
-import { SCRIPT_TOOL_DESCRIPTION } from "#src/codemode/description.ts";
+import { SCRIPT_TOOL_DESCRIPTION } from "#src/codemode/script-tool.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 import type { NestedCallListener } from "#src/codemode/script-host.ts";
 
