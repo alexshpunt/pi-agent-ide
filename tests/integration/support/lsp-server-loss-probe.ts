@@ -5,9 +5,9 @@ import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { createSshLspWorkspaceOwner } from "#src/backend/lsp-workspace-owner.ts";
 import { createSshLspTransport } from "#src/backend/lsp-transport.ts";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
-import { LspManager } from "#src/plugins/pi-agent-ide-lsp/src/lsp/manager.ts";
-import { LspServerRegistry } from "#src/plugins/pi-agent-ide-lsp/src/lsp/registry.ts";
-import type { LspOwnedProcess } from "#src/plugins/pi-agent-ide-lsp/src/lsp/owner-transport.ts";
+import { LspManager } from "agent-ide-axi/lsp/servers/manager";
+import { LspServerRegistry } from "agent-ide-axi/lsp/servers/registry";
+import type { LspOwnedProcess } from "agent-ide-axi/lsp/servers/owner-transport";
 
 /** Observe a real owned server exit during a request, then restart and clean up before fixture teardown. */
 export async function probeSshLspServerLoss(): Promise<{

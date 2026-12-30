@@ -1,4 +1,4 @@
-import { DEFAULT_TYPESCRIPT_MAX_INSTANCES } from "#src/plugins/pi-agent-ide-lsp/src/lsp/server-limits.ts";
+import { DEFAULT_TYPESCRIPT_MAX_INSTANCES } from "agent-ide-axi/lsp/servers/server-limits";
 
 /** One user-facing Agent IDE preference rendered in the Settings UI. */
 interface AgentIdePreferenceBase {

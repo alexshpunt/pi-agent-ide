@@ -1,11 +1,7 @@
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { resolveExternalToolProjectRoot } from "#src/api/tool-config.ts";
-import {
-  registerLspWithOwner,
-  LspServerRegistry,
-  LSP_RECIPES,
-} from "#src/plugins/pi-agent-ide-lsp/index.ts";
+import { registerLspWithOwner, LspServerRegistry, LSP_RECIPES } from "agent-ide-axi/lsp";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "./config.ts";
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";

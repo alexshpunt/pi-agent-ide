@@ -8,13 +8,13 @@ import { parseArgs } from "node:util";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { findRepositoryRoot } from "#scripts/repository-root.ts";
-import { requestDiagnostics } from "#src/plugins/pi-agent-ide-lsp/src/lsp/diagnostics.ts";
-import { withLspDocuments } from "#src/plugins/pi-agent-ide-lsp/src/lsp/document-leases.ts";
-import type * as ServerLimits from "#src/plugins/pi-agent-ide-lsp/src/lsp/server-limits.ts";
-import { LspManager } from "#src/plugins/pi-agent-ide-lsp/src/lsp/manager.ts";
-import { LspServerRegistry } from "#src/plugins/pi-agent-ide-lsp/src/lsp/registry.ts";
-import { LspSharedServers } from "#src/plugins/pi-agent-ide-lsp/src/lsp/shared-servers.ts";
-import { LspRequests } from "#src/plugins/pi-agent-ide-lsp/src/lsp-request.ts";
+import { requestDiagnostics } from "agent-ide-axi/lsp/servers/diagnostics";
+import { withLspDocuments } from "agent-ide-axi/lsp/servers/document-leases";
+import type * as ServerLimits from "agent-ide-axi/lsp/servers/server-limits";
+import { LspManager } from "agent-ide-axi/lsp/servers/manager";
+import { LspServerRegistry } from "agent-ide-axi/lsp/servers/registry";
+import { LspSharedServers } from "agent-ide-axi/lsp/servers/shared-servers";
+import { LspRequests } from "agent-ide-axi/lsp/lsp-request";
 import { descendants, listProcesses, memAvailableBytes } from "./proc.ts";
 import { median, type RunResult, type WorktreeResult } from "./results.ts";
 
@@ -94,7 +94,7 @@ if (values.limits !== undefined) {
   // Only checkouts that have server limits can import this module.
   const { defaultLspServerLimits } = (await import(
     pathToFileURL(
-      path.join(repositoryRoot, "src/plugins/pi-agent-ide-lsp/src/lsp/server-limits.ts"),
+      path.join(repositoryRoot, "packages/agent-ide-axi/src/lsp/servers/server-limits.ts"),
     ).href
   )) as typeof ServerLimits;
   const overrides = JSON.parse(values.limits) as {

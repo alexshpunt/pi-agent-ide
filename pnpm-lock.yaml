@@ -261,9 +261,18 @@ importers:
       pi-agent-web:
         specifier: workspace:^
         version: link:../pi-agent-web
+      smol-toml:
+        specifier: 1.9.1
+        version: 1.9.1
       typebox:
         specifier: ^1.3.27
         version: 1.3.27
+      vscode-jsonrpc:
+        specifier: ^9.0.0
+        version: 9.0.1
+      vscode-uri:
+        specifier: ^3.1.0
+        version: 3.1.0
     devDependencies:
       '@earendil-works/pi-coding-agent':
         specifier: 1.5.2
@@ -498,96 +507,6 @@ importers:
         specifier: 1.5.2
         version: 1.5.2
     devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/plugins/pi-agent-ide-formatter:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-doctor:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-doctor
-      pi-agent-ide:
-        specifier: workspace:^
-        version: link:../../..
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/plugins/pi-agent-ide-languages:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-doctor:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-doctor
-
-  src/plugins/pi-agent-ide-lint:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      pi-agent-doctor:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-doctor
-      pi-agent-ide:
-        specifier: workspace:^
-        version: link:../../..
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-invariant
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))
-
-  src/plugins/pi-agent-ide-lsp:
-    dependencies:
-      '@earendil-works/pi-coding-agent':
-        specifier: 1.5.2
-        version: 1.5.2(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      cross-spawn:
-        specifier: ^7.0.6
-        version: 7.0.6
-      pi-agent-doctor:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-doctor
-      pi-agent-ide:
-        specifier: workspace:^
-        version: link:../../..
-      pi-agent-invariant:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-invariant
-      pi-agent-resource:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-resource
-      pi-agent-text:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-text
-      pi-agent-text-editor:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-text-editor
-      pi-agent-tool-ui:
-        specifier: workspace:^
-        version: link:../../../packages/pi-agent-tool-ui
-      typebox:
-        specifier: ^1.3.27
-        version: 1.3.27
-      vscode-jsonrpc:
-        specifier: ^9.0.0
-        version: 9.0.1
-      vscode-uri:
-        specifier: ^3.1.0
-        version: 3.1.0
-    devDependencies:
-      '@types/cross-spawn':
-        specifier: ^6.0.6
-        version: 6.0.6
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@8.2.1(@types/node@24.13.3)(esbuild@0.25.12)(jiti@2.7.0)(yaml@2.9.0))

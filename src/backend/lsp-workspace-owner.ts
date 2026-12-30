@@ -3,7 +3,7 @@ import {
   filesContainingArguments,
   filesContainingOutput,
   type LspWorkspaceOwner,
-} from "#src/plugins/pi-agent-ide-lsp/index.ts";
+} from "agent-ide-axi/lsp";
 import { remoteLocation } from "agent-ide-axi/backend/identity";
 import type { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { SshBackendError } from "agent-ide-axi/backend/ssh";

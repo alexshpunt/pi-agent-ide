@@ -8,7 +8,7 @@ import {
   LINTER_RECIPES,
   runConfiguredLinter,
   type LintRuntime,
-} from "#src/plugins/pi-agent-ide-lint/index.ts";
+} from "agent-ide-axi/lint";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "./config.ts";
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";

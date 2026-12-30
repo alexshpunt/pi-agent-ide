@@ -7,7 +7,7 @@ import type {
   LspFileWatcherSubscriptions,
   WatchPattern,
   WatchedFileChange,
-} from "#src/plugins/pi-agent-ide-lsp/index.ts";
+} from "agent-ide-axi/lsp";
 import type { SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
 import type { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { remoteLocation } from "agent-ide-axi/backend/identity";

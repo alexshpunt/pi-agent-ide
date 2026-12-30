@@ -1,6 +1,6 @@
 import { Writable } from "node:stream";
 import { callbackify } from "node:util";
-import type { LspOwnerTransport } from "#src/plugins/pi-agent-ide-lsp/index.ts";
+import type { LspOwnerTransport } from "agent-ide-axi/lsp";
 import {
   remoteLocationFromFileUri,
   sshFileUri,

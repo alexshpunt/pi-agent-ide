@@ -12,7 +12,7 @@ import {
   FormatterCommandRegistry,
   FORMATTER_RECIPES,
   type FormatterRuntime,
-} from "#src/plugins/pi-agent-ide-formatter/index.ts";
+} from "agent-ide-axi/formatter";
 import { resolvePiAgentIdeExtensionsConfigPaths } from "#src/composite/extensions-config.ts";
 import { readSshTargets, resolveSshConfigPaths } from "./config.ts";
 import type { SshBackendRegistry } from "agent-ide-axi/backend/registry";
@@ -24,7 +24,7 @@ import { sshProjectExecutableAvailability } from "agent-ide-axi/backend/process-
 import { inspectSshRecipeEvidence } from "agent-ide-axi/backend/recipe-evidence";
 import { resolveSshToolProject } from "agent-ide-axi/backend/tool-project";
 import { SshBackendError } from "agent-ide-axi/backend/ssh";
-import { localRustfmtAccess } from "#src/plugins/pi-agent-ide-formatter/src/rustfmt.ts";
+import { localRustfmtAccess } from "agent-ide-axi/formatter/rustfmt";
 import { remoteLocation } from "agent-ide-axi/backend/identity";
 import { remotePython, targetOs } from "agent-ide-axi/backend/ssh-transport";
 

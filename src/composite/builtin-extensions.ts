@@ -13,9 +13,7 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
   builtin("ide.core", () => import("#src/core/extension.ts")),
   builtin("ide.tips", () => import("#src/tips/extension.ts")),
   builtin("ide.doctor", () => import("#src/backend/doctor-registration.ts")),
-  builtin("ide.languages", () => import("#src/plugins/pi-agent-ide-languages/index.ts"), [
-    "ide.doctor",
-  ]),
+  builtin("ide.languages", () => import("agent-ide-axi/languages"), ["ide.doctor"]),
   builtin("read.core", () => import("#src/extensions/pi-agent-read/index.ts")),
   builtin(
     "ide.documentation",

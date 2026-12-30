@@ -5,7 +5,7 @@ import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { createSshToolConfigAccess } from "agent-ide-axi/backend/tool-config-access";
 import { sshProjectExecutableAvailability } from "agent-ide-axi/backend/process-environment";
 import { inspectSshRecipeEvidence } from "agent-ide-axi/backend/recipe-evidence";
-import { FORMATTER_RECIPES } from "#src/plugins/pi-agent-ide-formatter/index.ts";
+import { FORMATTER_RECIPES } from "agent-ide-axi/formatter";
 
 test("pooled formatter discovery uses the project for relative configuration and executable paths without a temporary directory", async () => {
   const fixture = await startSshFixture(

@@ -5,11 +5,11 @@ import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
 import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { createSshLspTransport } from "#src/backend/lsp-transport.ts";
-import { LspClient } from "#src/plugins/pi-agent-ide-lsp/src/lsp/client.ts";
-import { LspManager } from "#src/plugins/pi-agent-ide-lsp/src/lsp/manager.ts";
-import { LspServerRegistry } from "#src/plugins/pi-agent-ide-lsp/src/lsp/registry.ts";
+import { LspClient } from "agent-ide-axi/lsp/servers/client";
+import { LspManager } from "agent-ide-axi/lsp/servers/manager";
+import { LspServerRegistry } from "agent-ide-axi/lsp/servers/registry";
 import { createSshLspWorkspaceOwner } from "#src/backend/lsp-workspace-owner.ts";
-import { createLspCompiler } from "#src/plugins/pi-agent-ide-lsp/src/lsp/lsp-compiler.ts";
+import { createLspCompiler } from "agent-ide-axi/lsp/servers/lsp-compiler";
 
 test("SSH language server stdio maps owned URIs without mapping source text or local PIDs", async () => {
   const fixture = await startSshFixture();

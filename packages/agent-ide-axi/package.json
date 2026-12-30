@@ -211,6 +211,106 @@
       "types": "./src/core/reload-resource-store.ts",
       "default": "./src/core/reload-resource-store.ts"
     },
+    "./formatter": {
+      "types": "./src/formatter/index.ts",
+      "default": "./src/formatter/index.ts"
+    },
+    "./formatter/catalog": {
+      "types": "./src/formatter/catalog.ts",
+      "default": "./src/formatter/catalog.ts"
+    },
+    "./formatter/doctor-plugin": {
+      "types": "./src/formatter/doctor-plugin.ts",
+      "default": "./src/formatter/doctor-plugin.ts"
+    },
+    "./formatter/formatter": {
+      "types": "./src/formatter/formatter.ts",
+      "default": "./src/formatter/formatter.ts"
+    },
+    "./formatter/rustfmt": {
+      "types": "./src/formatter/rustfmt.ts",
+      "default": "./src/formatter/rustfmt.ts"
+    },
+    "./languages": {
+      "types": "./src/languages/index.ts",
+      "default": "./src/languages/index.ts"
+    },
+    "./languages/languages": {
+      "types": "./src/languages/languages.ts",
+      "default": "./src/languages/languages.ts"
+    },
+    "./lint": {
+      "types": "./src/lint/index.ts",
+      "default": "./src/lint/index.ts"
+    },
+    "./lint/catalog": {
+      "types": "./src/lint/catalog.ts",
+      "default": "./src/lint/catalog.ts"
+    },
+    "./lint/doctor-plugin": {
+      "types": "./src/lint/doctor-plugin.ts",
+      "default": "./src/lint/doctor-plugin.ts"
+    },
+    "./lsp": {
+      "types": "./src/lsp/index.ts",
+      "default": "./src/lsp/index.ts"
+    },
+    "./lsp/catalog": {
+      "types": "./src/lsp/catalog.ts",
+      "default": "./src/lsp/catalog.ts"
+    },
+    "./lsp/diagnostic-source": {
+      "types": "./src/lsp/diagnostic-source.ts",
+      "default": "./src/lsp/diagnostic-source.ts"
+    },
+    "./lsp/doctor-plugin": {
+      "types": "./src/lsp/doctor-plugin.ts",
+      "default": "./src/lsp/doctor-plugin.ts"
+    },
+    "./lsp/lsp-request": {
+      "types": "./src/lsp/lsp-request.ts",
+      "default": "./src/lsp/lsp-request.ts"
+    },
+    "./lsp/servers/clang-coverage": {
+      "types": "./src/lsp/servers/clang-coverage.ts",
+      "default": "./src/lsp/servers/clang-coverage.ts"
+    },
+    "./lsp/servers/client": {
+      "types": "./src/lsp/servers/client.ts",
+      "default": "./src/lsp/servers/client.ts"
+    },
+    "./lsp/servers/diagnostics": {
+      "types": "./src/lsp/servers/diagnostics.ts",
+      "default": "./src/lsp/servers/diagnostics.ts"
+    },
+    "./lsp/servers/document-leases": {
+      "types": "./src/lsp/servers/document-leases.ts",
+      "default": "./src/lsp/servers/document-leases.ts"
+    },
+    "./lsp/servers/lsp-compiler": {
+      "types": "./src/lsp/servers/lsp-compiler.ts",
+      "default": "./src/lsp/servers/lsp-compiler.ts"
+    },
+    "./lsp/servers/manager": {
+      "types": "./src/lsp/servers/manager.ts",
+      "default": "./src/lsp/servers/manager.ts"
+    },
+    "./lsp/servers/owner-transport": {
+      "types": "./src/lsp/servers/owner-transport.ts",
+      "default": "./src/lsp/servers/owner-transport.ts"
+    },
+    "./lsp/servers/registry": {
+      "types": "./src/lsp/servers/registry.ts",
+      "default": "./src/lsp/servers/registry.ts"
+    },
+    "./lsp/servers/server-limits": {
+      "types": "./src/lsp/servers/server-limits.ts",
+      "default": "./src/lsp/servers/server-limits.ts"
+    },
+    "./lsp/servers/shared-servers": {
+      "types": "./src/lsp/servers/shared-servers.ts",
+      "default": "./src/lsp/servers/shared-servers.ts"
+    },
     "./post-edit/gate": {
       "types": "./src/post-edit/gate.ts",
       "default": "./src/post-edit/gate.ts"
@@ -235,7 +335,10 @@
     "pi-agent-text": "workspace:^",
     "pi-agent-text-editor": "workspace:^",
     "pi-agent-web": "workspace:^",
-    "typebox": "^1.3.27"
+    "smol-toml": "1.9.1",
+    "typebox": "^1.3.27",
+    "vscode-jsonrpc": "^9.0.0",
+    "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.5.2",

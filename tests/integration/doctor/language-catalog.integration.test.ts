@@ -10,13 +10,13 @@ import { projectIdeConfigPath } from "pi-agent-ide/api/tool-config";
 import { writeSuggestedConfigs } from "#src/doctor/config-writer.ts";
 import { DoctorCore } from "#src/doctor/core.ts";
 import { runDoctor } from "#src/doctor/run.ts";
-import { formatterDoctorPlugin } from "#src/plugins/pi-agent-ide-formatter/src/doctor-plugin.ts";
-import { FORMATTER_RECIPES } from "#src/plugins/pi-agent-ide-formatter/src/catalog.ts";
-import { LANGUAGES } from "#src/plugins/pi-agent-ide-languages/src/languages.ts";
-import { lintDoctorPlugin } from "#src/plugins/pi-agent-ide-lint/src/doctor-plugin.ts";
-import { LINTER_RECIPES } from "#src/plugins/pi-agent-ide-lint/src/catalog.ts";
-import { lspDoctorPlugin } from "#src/plugins/pi-agent-ide-lsp/src/doctor-plugin.ts";
-import { LSP_RECIPES } from "#src/plugins/pi-agent-ide-lsp/src/catalog.ts";
+import { formatterDoctorPlugin } from "agent-ide-axi/formatter/doctor-plugin";
+import { FORMATTER_RECIPES } from "agent-ide-axi/formatter/catalog";
+import { LANGUAGES } from "agent-ide-axi/languages/languages";
+import { lintDoctorPlugin } from "agent-ide-axi/lint/doctor-plugin";
+import { LINTER_RECIPES } from "agent-ide-axi/lint/catalog";
+import { lspDoctorPlugin } from "agent-ide-axi/lsp/doctor-plugin";
+import { LSP_RECIPES } from "agent-ide-axi/lsp/catalog";
 
 import type { DoctorPlugin } from "pi-agent-doctor/api/plugin-protocol";
 
