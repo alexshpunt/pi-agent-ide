@@ -5,35 +5,52 @@ export const SCRIPT_TOOL = "codemode";
  * What a model reads about `codemode` in an agent without Pi. An MCP server must answer with it
  * before the modules are loaded, so it is fixed text. Claude Code cuts it after 4,096 characters.
  */
-export const SCRIPT_TOOL_DESCRIPTION = `Runs a JavaScript script that works with files, commands and language servers. It is the tool for reading, searching and changing files and for running commands. Do several steps in one script, and run independent steps at once with Promise.all.
+export const SCRIPT_TOOL_DESCRIPTION = `Runs a JavaScript script that works with files, commands and language servers. Use it to read, search and change files and to run commands.
 
-The script is the body of an async function: use await, and return what you need. Filter large output in the script. text(value) adds more output, image(value) shows an image, store(key, value) and load(key) keep values between scripts. The sandbox has no require, process, fs, fetch or timers. These functions reach the outside:
+- The script is the body of an async function: await and return work. Only what you return or give to text() comes back, so filter large output in the script.
+- Do several steps in one script, and run independent calls at once with Promise.all.
+- The sandbox has no require, process, fs, fetch or timers. The functions below reach the outside. Relative paths start in the folder of the chat.
+- A script that throws keeps the changes that it already made.
+- The first line can set limits: // @options: {"max_output_tokens": 20000, "timeout_ms": 60000}
 
-read(source): the whole value of a file, a folder, a web page or another address, also over SSH. Text is a string, a folder an array of names, an image goes to image(), any other file is a Uint8Array.
-  const source = await read("src/a.ts")
-  const errors = await read("big.log", { filter: line => line.includes("ERROR"), map: (line, index) => \`\${index + 1}: \${line}\` })
-  read("github:owner/repo/issues/12"), read("docs:terminal"), read("docs:ssh"), image(await read("shot.png"))
+\`\`\`ts
+/** A file as text, a folder as names, a picture for image(), any other file as bytes. With filter or map: an array made from the lines of a file, for large files. Also takes https://, ssh://, github:owner/repo/issues/12 and the guides docs:terminal and docs:ssh. */
+declare function read(source: string, options?: {
+  filter?: (line: string, index: number) => boolean; // index starts at 0
+  map?: (line: string, index: number) => unknown;
+}): Promise<any>;
 
-edit(path, text => newText): changes a file with your function.
-  await edit("src/a.ts", text => text.replace("oldName", "newName"))
-  await edit(["a.ts", "b.ts"], ([a, b]) => [newA, newB]) changes both files or none.
+/** Changes a file: your function gets the whole text and returns the new text. A list of paths gives and takes a list of texts, and all of the files change or none. Resolves to false if nothing changed. edit(change) applies a WorkspaceEdit that lsp returned. */
+declare function edit<T extends string | string[]>(path: T, change: (text: T) => T): Promise<boolean>;
+/** Creates a file or replaces all of its text. */
+declare function write(path: string, text: string): Promise<void>;
+// After the script, the changed files are formatted. The result shows their changed lines and new errors of the language server and the linter.
 
-write(path, text): creates a file or replaces all of its text. After edit and write, the file is formatted, and new errors of its language server and linter come with the result.
+/** Runs a command in Bash. A command that fails does not throw: check exit_code. After timeoutSeconds, or at once with background, the command goes on in its session, and exit_code is missing. */
+declare function bash(command: string, options?: {
+  cwd?: string; // can be on another machine: ssh://build/home/me/app
+  stdin?: string;
+  timeoutSeconds?: number; // default 60
+  background?: boolean;
+  name?: string; // of the session
+}): Promise<{ output: string; exit_code?: number; session: string }>;
+/** The same in Windows PowerShell. cwd is required, such as ssh://machine/C:/app. */
+declare function powershell(command: string, options: { cwd: string /* and the options of bash */ }): ReturnType<typeof bash>;
+/** Controls the sessions: send-keys, capture-pane, wait-for-text, wait-for-silence, wait-for-exit, kill-session, list-sessions, help. Nothing wakes you when a background command ends: wait for it. */
+declare function tmux(command: string): Promise<string>;
 
-bash(command, { cwd, stdin, timeoutSeconds, background, name }): runs a command in Bash. cwd can be a folder on another machine, such as ssh://build/home/me/app.
-  const { output, exit_code } = await bash("rg -n timeout | head -20", { cwd: "src" })
-  A command that fails does not throw: check exit_code. After timeoutSeconds, 60 by default, or with background: true, the command goes on in its terminal session, and exit_code is missing. Give a long command a larger timeoutSeconds.
+/** Sends a request of the Language Server Protocol. Servers and open documents are managed for you. Positions start at 0, and uri can be a path. */
+declare function lsp(method: string, params: object): Promise<any>;
 
-powershell(command, { cwd, ... }): the same in Windows PowerShell, on a machine with a cwd such as ssh://machine/C:/app.
+declare function text(value: unknown): void;
+declare function image(picture: Image): void;
+declare function store(key: string, value: unknown): void; // for later scripts
+declare function load(key: string): any;
+\`\`\`
 
-tmux(command): controls the terminal sessions of bash and returns text. Commands: send-keys, capture-pane, wait-for-text, wait-for-silence, wait-for-exit, kill-session, list-sessions, help.
-  const { session } = await bash("npm run dev", { background: true })
-  await tmux(\`wait-for-text -t \${session} -E 'ready|Error'\`)
-  await tmux(\`send-keys -t \${session} C-c\`)
-  Nothing wakes you when a background command ends. The next result tells you, or wait for it with wait-for-exit.
-
-lsp(method, params): sends a Language Server Protocol request and returns its result. Servers and open documents are managed for you, positions start at 0, and uri can be a path.
-  const change = await lsp("textDocument/rename", { textDocument: { uri: "src/a.ts" }, position: { line: 11, character: 16 }, newName: "total" })
-  await edit(change)
-
-Relative paths start in the folder of the chat. The first line of a script can set limits: // @options: {"max_output_tokens": 20000, "timeout_ms": 60000}. A script that throws keeps the changes that it already made.`;
+\`\`\`js
+const { session } = await bash("npm run dev", { background: true });
+await tmux(\`wait-for-text -t \${session} -E 'ready|Error'\`);
+const change = await lsp("textDocument/rename", { textDocument: { uri: "src/a.ts" }, position: { line: 11, character: 16 }, newName: "total" });
+await edit(change);
+\`\`\``;
