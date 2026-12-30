@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-import { ChatClient } from "#src/codemode/process/chat-client.ts";
+import { ChatClient, type ChatClientOptions } from "#src/codemode/process/chat-client.ts";
 
 /** The build of the program sets it to the hash of the files of the background process. */
 declare const AGENT_IDE_AXI_BUILD: string | undefined;
@@ -9,13 +9,14 @@ declare const AGENT_IDE_AXI_BUILD: string | undefined;
 const VERSION = typeof AGENT_IDE_AXI_BUILD === "string" ? AGENT_IDE_AXI_BUILD : "source";
 
 /** A client for the background process that is a part of this program. */
-export function chatClient(chat: string): ChatClient {
+export function chatClient(chat: string, options?: Pick<ChatClientOptions, "idleMs">): ChatClient {
   // The build puts the background process next to this module.
   const url =
     VERSION === "source"
       ? import.meta.resolve("#src/codemode/process/main.ts")
       : new URL("chat-process.js", import.meta.url);
   return new ChatClient({
+    ...options,
     chat,
     cwd: process.cwd(),
     program: {

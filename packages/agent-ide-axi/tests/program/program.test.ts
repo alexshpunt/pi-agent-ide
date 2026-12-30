@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -196,6 +196,15 @@ describe.skipIf(process.platform === "win32")("the program", () => {
     const { output } = await command(["codemode"], PICTURE);
     const file = /\[image: (.+\.png)\]/.exec(output)?.[1] ?? "";
     expect((await readFile(file)).subarray(1, 4).toString()).toBe("PNG");
+  });
+
+  test("the check tells whether scripts work", async () => {
+    expect(await command(["check"])).toEqual({ code: 0, output: "", errors: "" });
+    environment.TMPDIR = path.join(directory, "missing/because/a-file");
+    await writeFile(path.join(directory, "missing"), "");
+    const failed = await command(["check"]);
+    expect(failed.code).toBe(1);
+    expect(failed.errors).not.toBe("");
   });
 
   test("the command without a script shows its guide, and rejects unknown options", async () => {
