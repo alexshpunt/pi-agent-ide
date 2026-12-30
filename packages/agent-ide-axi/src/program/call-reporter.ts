@@ -1,33 +1,23 @@
-import http from "node:http";
-import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { logDiagnostic } from "#src/api/diagnostic-log.ts";
+import {
+  AgentProgram,
+  type ProgramAnswer,
+  type ScriptOrigin,
+  UNKNOWN_SCRIPT,
+} from "#src/codemode/agent-program.ts";
 import type { CallState } from "#src/codemode/call-state.ts";
 
-/** The socket of the program that shows the calls, such as the agent host of Circus. */
-const SOCKET_VARIABLE = "CODEMODE_CALLS_SOCKET";
-/** The program does not know the call of the script yet. */
-const NOT_YET = 409;
 const FIRST_WAIT_MS = 100;
 const LONGEST_WAIT_MS = 5_000;
 /** The agent tells the program about its call at the same time, or as soon as somebody opens the chat. */
 const UNKNOWN_SCRIPT_LIMIT_MS = 60_000;
 /** The program can restart, for example for an update. */
 const NO_PROGRAM_LIMIT_MS = 10 * 60_000;
-const ANSWER_LIMIT_MS = 30_000;
 
-/** How the program finds the call that runs a script: by its ID, or by its text in a session. */
-type Script = { readonly call: string } | { readonly session: string; readonly code: string };
-
-const Metadata = Type.Object({
-  "claudecode/toolUseId": Type.Optional(Type.String()),
-  // Codex.
-  callId: Type.Optional(Type.String()),
-  "ai.opencode/sessionID": Type.Optional(Type.String()),
-});
 const Answer = Type.Object({ call: Type.String() });
 
 export interface CallReporter {
@@ -38,36 +28,26 @@ export interface CallReporter {
 
 /**
  * Tells the program around the agent what a script does. Gives nothing when there is no such
- * program, or when the agent does not say which call runs the script. `metadata` is the `_meta` of
- * the call.
+ * program, or when the agent does not say which call runs the script.
  */
-export function callReporter(metadata: unknown, code: string): CallReporter | undefined {
-  const socket = process.env[SOCKET_VARIABLE];
-  const script = scriptOf(metadata, code);
-  return socket === undefined || socket === "" || script === undefined
+export function callReporter(origin: ScriptOrigin | undefined): CallReporter | undefined {
+  const program = AgentProgram.ofEnvironment();
+  return program === undefined || origin === undefined
     ? undefined
-    : new SocketReporter(socket, script);
-}
-
-function scriptOf(metadata: unknown, code: string): Script | undefined {
-  if (!Value.Check(Metadata, metadata)) return undefined;
-  const call = metadata["claudecode/toolUseId"] ?? metadata.callId;
-  if (call !== undefined) return { call };
-  const session = metadata["ai.opencode/sessionID"];
-  return session === undefined ? undefined : { session, code };
+    : new ProgramReporter(program, origin);
 }
 
 /** Sends one state after another. The script never waits for this and does not fail from it. */
-class SocketReporter implements CallReporter {
+class ProgramReporter implements CallReporter {
   /** The newest state of each call that the program does not have yet, in the order of the calls. */
   readonly #waiting = new Map<string, CallState>();
   readonly #running = new Map<string, CallState>();
-  #script: Script;
+  #script: ScriptOrigin;
   #sends = false;
 
   constructor(
-    private readonly socketPath: string,
-    script: Script,
+    private readonly program: AgentProgram,
+    script: ScriptOrigin,
   ) {
     this.#script = script;
   }
@@ -110,7 +90,7 @@ class SocketReporter implements CallReporter {
       const { status, body } = await this.#post(state);
       const isShown = status === 200;
       // The program refuses only this state, for example because its texts are too long.
-      const isRefused = status >= 400 && status < 500 && status !== NOT_YET;
+      const isRefused = status >= 400 && status < 500 && status !== UNKNOWN_SCRIPT;
       if (isShown || isRefused) {
         // Two scripts can have the same text, so the program looks for the call only once.
         if (isShown) this.#script = { call: Value.Parse(Answer, JSON.parse(body)).call };
@@ -123,7 +103,7 @@ class SocketReporter implements CallReporter {
       }
       if (
         Date.now() - lastSuccess >=
-        (status === NOT_YET ? UNKNOWN_SCRIPT_LIMIT_MS : NO_PROGRAM_LIMIT_MS)
+        (status === UNKNOWN_SCRIPT ? UNKNOWN_SCRIPT_LIMIT_MS : NO_PROGRAM_LIMIT_MS)
       )
         throw new Error(`Nobody shows the calls of a script: ${status} ${body}`);
       await delay(wait);
@@ -131,32 +111,7 @@ class SocketReporter implements CallReporter {
     }
   }
 
-  /** The status is 0 when no program answers. */
-  async #post(call: CallState): Promise<{ readonly status: number; readonly body: string }> {
-    const message = JSON.stringify({ folder: process.cwd(), script: this.#script, call });
-    try {
-      return await new Promise((resolve, reject) => {
-        const request = http.request({
-          socketPath: this.socketPath,
-          method: "POST",
-          path: "/calls",
-          headers: {
-            "content-type": "application/json",
-            "content-length": Buffer.byteLength(message),
-          },
-          signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
-        });
-        request.once("error", reject);
-        request.once("response", (response) => {
-          text(response).then(
-            (body) => resolve({ status: response.statusCode ?? 0, body }),
-            reject,
-          );
-        });
-        request.end(message);
-      });
-    } catch (error) {
-      return { status: 0, body: (error as Error).message };
-    }
+  #post(call: CallState): Promise<ProgramAnswer> {
+    return this.program.post("/calls", { folder: process.cwd(), script: this.#script, call });
   }
 }

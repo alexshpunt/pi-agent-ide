@@ -46,6 +46,8 @@ export interface ScriptHostOptions {
   /** The values of the flags that the user configured. */
   readonly flags?: Readonly<Record<string, boolean>>;
   readonly onError: (error: unknown) => void;
+  /** Hears of each new message. It waits in the host until somebody takes it. */
+  readonly onMessage?: (message: HostMessage) => void;
 }
 
 /**
@@ -91,9 +93,10 @@ export class ScriptHost implements Host {
     return [SCRIPT_TOOL];
   }
 
-  /** Keeps the message for the next result: nothing here can wake the model. */
+  /** Keeps the message for the next result, or until the program around the agent takes it. */
   sendMessage(message: HostMessage): void {
     this.#messages.push(message);
+    this.options.onMessage?.(message);
   }
 
   appendEntry(): void {}
@@ -111,6 +114,11 @@ export class ScriptHost implements Host {
     const messages = this.#messages;
     this.#messages = [];
     return messages;
+  }
+
+  /** Puts messages back that did not reach the model. They are older than the ones that wait. */
+  returnMessages(messages: readonly HostMessage[]): void {
+    this.#messages.unshift(...messages);
   }
 
   /** Runs the handlers one after another. A handler that fails does not stop the others. */

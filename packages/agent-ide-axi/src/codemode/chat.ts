@@ -6,6 +6,7 @@ import {
   resolvePiAgentIdeExtensionsConfigPaths,
 } from "#src/settings/extensions-config.ts";
 import type { PendingWork } from "#src/api/pending-work.ts";
+import { AgentWaker, type WakeAgent } from "./agent-waker.ts";
 import { registerScriptModules } from "./modules.ts";
 import { runScript, type ScriptContent, type ScriptResult, type ScriptRun } from "./run-script.ts";
 import { type NestedCallListener, ScriptHost } from "./script-host.ts";
@@ -19,6 +20,8 @@ export interface ChatOptions {
   readonly state?: ChatState;
   /** Gets the errors that belong to no script. */
   readonly onError: (error: unknown) => void;
+  /** Without it, all messages wait for the result of the next script. */
+  readonly wake?: WakeAgent | undefined;
 }
 
 /** What a chat keeps when its process ends. */
@@ -44,7 +47,7 @@ export interface Chat {
   /** What the modules tell a model about their script functions, by the name of the section. */
   describe(): Promise<Readonly<Record<string, string>>>;
   state(): ChatState;
-  /** Whether a script or a background command runs. */
+  /** Whether a script or a background command runs, or a message is on its way to the agent. */
   isBusy(): boolean;
   close(): Promise<void>;
 }
@@ -59,18 +62,26 @@ export async function openChat({
   engine,
   state,
   onError,
+  wake,
 }: ChatOptions): Promise<Chat> {
   const config = await readPiAgentIdeExtensionsConfig(
     resolvePiAgentIdeExtensionsConfigPaths(process.env, undefined, cwd),
   );
-  const host = new ScriptHost({ cwd, sessionId, flags: configuredFeatureFlags(config), onError });
+  const running = new Set<Promise<unknown>>();
+  const host = new ScriptHost({
+    cwd,
+    sessionId,
+    flags: configuredFeatureFlags(config),
+    onError,
+    onMessage: (message) => waker?.messageCame(message),
+  });
+  const waker = wake && new AgentWaker(host, wake, () => running.size > 0, onError);
   await registerScriptModules(host, config);
   await host.emit("session_start", { reason: "startup" });
 
   for (const message of state?.messages ?? []) host.sendMessage(message);
   const store: Record<string, unknown> = { ...state?.store };
   const closed = new AbortController();
-  const running = new Set<Promise<unknown>>();
 
   const execute = async ({ id, code, signal, listener }: ScriptCall): Promise<ScriptResult> => {
     // The script functions put their definitions in front of the script.
@@ -108,7 +119,7 @@ export async function openChat({
     },
     state: () => ({ store, messages: host.messages }),
     isBusy() {
-      if (running.size > 0) return true;
+      if (running.size > 0 || waker?.works === true) return true;
       const pending: PendingWork[] = [];
       host.events.emit("agent:pending-work", {
         version: 1,

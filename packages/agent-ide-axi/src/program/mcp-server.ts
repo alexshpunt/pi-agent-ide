@@ -8,6 +8,7 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 
+import { scriptOrigin } from "#src/codemode/agent-program.ts";
 import { SCRIPT_TOOL, SCRIPT_TOOL_DESCRIPTION } from "#src/codemode/script-tool.ts";
 import { callReporter } from "./call-reporter.ts";
 import { chatClient, terminalChat } from "./chat-client.ts";
@@ -63,10 +64,12 @@ export async function serveMcp(): Promise<void> {
         );
       };
       const timer = setInterval(report, PROGRESS_MS);
-      const reporter = callReporter(params._meta, code);
+      const origin = scriptOrigin(params._meta, code);
+      const reporter = callReporter(origin);
       try {
         const { content, isError } = await chat.run(code, {
           signal,
+          origin,
           onCall: reporter && ((state) => reporter.report(state)),
         });
         return { content: [...content], isError };

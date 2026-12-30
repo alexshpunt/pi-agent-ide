@@ -5,6 +5,7 @@ import type net from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import type { ScriptOrigin } from "#src/codemode/agent-program.ts";
 import type { CallState } from "#src/codemode/call-state.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 import {
@@ -53,6 +54,8 @@ export interface ScriptOptions {
   readonly signal?: AbortSignal;
   /** Gets each new state of the calls that the script makes. */
   readonly onCall?: ((state: CallState) => void) | undefined;
+  /** The call of the agent that runs the script. Later news about the script goes to this agent. */
+  readonly origin?: ScriptOrigin | undefined;
 }
 
 /** Runs the scripts of one chat in its background process, and starts the process when needed. */
@@ -79,8 +82,13 @@ export class ChatClient {
     };
   }
 
-  async run(code: string, { signal, onCall }: ScriptOptions = {}): Promise<ScriptResult> {
-    const request: ScriptRequest = { id: randomUUID(), code, withCalls: onCall !== undefined };
+  async run(code: string, { signal, onCall, origin }: ScriptOptions = {}): Promise<ScriptResult> {
+    const request: ScriptRequest = {
+      id: randomUUID(),
+      code,
+      withCalls: onCall !== undefined,
+      origin,
+    };
     for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
       const result = await exchange(await this.#connect(signal), request, signal, onCall);
       if (result === "stopped")
