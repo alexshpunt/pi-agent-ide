@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { type Chat, openChat } from "#src/codemode/chat.ts";
-import { SCRIPT_TOOL_DESCRIPTION } from "#src/codemode/script-tool.ts";
+import { scriptToolDescription } from "#src/codemode/script-tool.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 import type { NestedCallListener } from "#src/codemode/script-host.ts";
 
@@ -166,11 +166,12 @@ test("a file gets the output that is too long for the result", async () => {
 });
 
 test("the fixed description names each function of the modules and fits into Claude Code", async () => {
-  expect(SCRIPT_TOOL_DESCRIPTION.length).toBeLessThanOrEqual(4096);
+  const description = scriptToolDescription("messages");
+  expect(description.length).toBeLessThanOrEqual(4096);
   const functions = Object.entries(await chat.describe()).flatMap(([section, text]) =>
     section.startsWith("ide_script_") && text !== "" ? [section.slice("ide_script_".length)] : [],
   );
   expect(functions).toContain("edit");
   for (const name of functions)
-    expect(SCRIPT_TOOL_DESCRIPTION).toMatch(new RegExp(`declare function ${name}\\b`, "u"));
+    expect(description).toMatch(new RegExp(`declare function ${name}\\b`, "u"));
 });

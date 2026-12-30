@@ -1,11 +1,29 @@
 /** The name of the tool that runs scripts. The script functions of the modules look for it. */
 export const SCRIPT_TOOL = "codemode";
 
+/** How the model learns what happens after a script. */
+const LATER_NEWS = {
+  /** Only results reach it. */
+  results: {
+    errors: "come in this result or a later one",
+    commands:
+      "Nothing wakes you when a background command ends, but the result of a later script tells it.",
+  },
+  /** The program around the agent also gives it messages. */
+  messages: {
+    errors: "come in this result, in a later one or as a message",
+    commands:
+      "The end of a background command comes as a message, also after your turn, or in the result of a script.",
+  },
+} as const;
+
 /**
  * What a model reads about `codemode` in an agent without Pi. An MCP server must answer with it
- * before the modules are loaded, so it is fixed text. Claude Code cuts it after 4,096 characters.
+ * before the modules are loaded, so its text depends on nothing else. Claude Code cuts it after 4,096 characters.
  */
-export const SCRIPT_TOOL_DESCRIPTION = `Runs a JavaScript script in a sandbox. The script reaches files, commands and language servers only through the functions below.
+export function scriptToolDescription(news: keyof typeof LATER_NEWS): string {
+  const { errors, commands } = LATER_NEWS[news];
+  return `Runs a JavaScript script in a sandbox. The script reaches files, commands and language servers only through the functions below.
 
 - The script is the body of an async function. You get back what it returns and what it gives to text(), image() and console.log(). exit() ends the script early.
 - The sandbox is plain JavaScript without Node or browser APIs: no require, process, fs, fetch or timers.
@@ -24,7 +42,7 @@ declare function read(source: string, options?: {
 declare function edit<T extends string | string[]>(path: T, change: (text: T) => T): Promise<boolean>;
 /** Creates a file or replaces all of its text. Resolves to false if nothing changed. */
 declare function write(path: string, text: string): Promise<boolean>;
-// After the script, the formatter of the project runs on the changed files. The result shows one line for each changed file, such as src/a.ts:12 saved, +1 -1. New errors of the language server and the linter come in this result or a later one.
+// After the script, the formatter of the project runs on the changed files. The result shows one line for each changed file, such as src/a.ts:12 saved, +1 -1. New errors of the language server and the linter ${errors}.
 
 /** Runs a command in Bash. A command that fails does not throw. After timeoutSeconds, or at once with background, the command goes on in its session, and exit_code is missing. */
 declare function bash(command: string, options?: {
@@ -36,7 +54,7 @@ declare function bash(command: string, options?: {
 }): Promise<{ output: string; exit_code?: number; session: string }>;
 /** The same in Windows PowerShell. cwd is required, such as ssh://machine/C:/app. */
 declare function powershell(command: string, options: { cwd: string /* and the options of bash */ }): ReturnType<typeof bash>;
-/** Controls the sessions: send-keys, capture-pane, wait-for-text, wait-for-silence, wait-for-exit, kill-session, list-sessions, help. Nothing wakes you when a background command ends, but the result of a later script tells it. */
+/** Controls the sessions: send-keys, capture-pane, wait-for-text, wait-for-silence, wait-for-exit, kill-session, list-sessions, help. ${commands} */
 declare function tmux(command: string): Promise<string>;
 
 /** Sends a request of the Language Server Protocol. Servers and open documents are managed for you. Positions start at 0, and uri can be a path. */
@@ -52,3 +70,4 @@ declare function load(key: string): any;
 const { session } = await bash("npm run dev", { background: true });
 await tmux(\`wait-for-text -t \${session} -E 'ready|Error'\`);
 \`\`\``;
+}

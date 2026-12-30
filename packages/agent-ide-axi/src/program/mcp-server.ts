@@ -8,8 +8,8 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 
-import { scriptOrigin } from "#src/codemode/agent-program.ts";
-import { SCRIPT_TOOL, SCRIPT_TOOL_DESCRIPTION } from "#src/codemode/script-tool.ts";
+import { AgentProgram, scriptOrigin } from "#src/codemode/agent-program.ts";
+import { SCRIPT_TOOL, scriptToolDescription } from "#src/codemode/script-tool.ts";
 import { callReporter } from "./call-reporter.ts";
 import { chatClient, terminalChat } from "./chat-client.ts";
 
@@ -18,7 +18,9 @@ const PROGRESS_MS = 10_000;
 
 const TOOL: Tool = {
   name: SCRIPT_TOOL,
-  description: SCRIPT_TOOL_DESCRIPTION,
+  description: scriptToolDescription(
+    AgentProgram.ofEnvironment() === undefined ? "results" : "messages",
+  ),
   inputSchema: {
     type: "object",
     properties: {
