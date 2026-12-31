@@ -1,6 +1,8 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
+import path from "node:path";
 
-import { expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
 import { openChat } from "#src/codemode/chat.ts";
 import { describeTool } from "#src/codemode/describe-tool.ts";
@@ -11,15 +13,47 @@ const fail = (error: unknown): never => {
   throw error;
 };
 
+const repository = import.meta.dirname.split(`${path.sep}packages${path.sep}`)[0] ?? "";
+let folder: string;
+
+/** A user with all that makes the description longer: two kinds of machines and a package. */
+beforeAll(async () => {
+  folder = await mkdtemp(path.join(os.tmpdir(), "script-tool-"));
+  vi.stubEnv("PI_CODING_AGENT_DIR", folder);
+  await mkdir(path.join(folder, "pi-agent-ide"));
+  const targets = [
+    { id: "workstation", host: "workstation", workspace: "/home/me/projects/app" },
+    { id: "windows", host: "windows", workspace: "C:/projects/app", os: "windows" },
+  ];
+  await writeFile(path.join(folder, "pi-agent-ide/ssh.json"), JSON.stringify({ targets }));
+  const packages = [path.join(repository, "integrations/agent-data")];
+  await writeFile(path.join(folder, "settings.json"), JSON.stringify({ packages }));
+});
+
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await rm(folder, { recursive: true, force: true });
+});
+
 const functionsOf = (description: string) =>
   new Set([...description.matchAll(/^declare function (\w+)\(/gmu)].map(([, name]) => name));
 
 test("the description comes from the modules and fits into Claude Code", async () => {
-  const description = await describeTool(os.tmpdir(), "messages", fail);
+  const description = await describeTool(folder, "messages", fail);
 
   expect(description.length).toBeLessThanOrEqual(4096);
   expect([...functionsOf(description)]).toEqual(
-    expect.arrayContaining(["read", "edit", "write", "lsp", "bash", "tmux", "text", "store"]),
+    expect.arrayContaining([
+      "read",
+      "edit",
+      "write",
+      "lsp",
+      "bash",
+      "powershell",
+      "tmux",
+      "text",
+      "store",
+    ]),
   );
   expect(description).toContain("github:owner/repo/issues/12");
   // A busy computer gets the text without the modules.
@@ -29,14 +63,14 @@ test("the description comes from the modules and fits into Claude Code", async (
 }, 60_000);
 
 test("each scheme that the description names shows its forms", async () => {
-  const description = await describeTool(os.tmpdir(), "messages", fail);
-  const [, examples = ""] = /read also takes (.*?)\. A scheme alone/u.exec(description) ?? [];
-  const schemes = examples
-    .split(", ")
-    .flatMap((example) => /^(?!https?:|ssh:)\w+:/u.exec(example) ?? []);
-  expect(schemes).toEqual(expect.arrayContaining(["github:", "linear:", "docs:"]));
+  const description = await describeTool(folder, "messages", fail);
+  const addresses = description.matchAll(/(?<![\w/.])(?!https?:|ssh:)[a-z]+:(?=[\w/])/gu);
+  const schemes = new Set([...addresses].map(([scheme]) => scheme));
+  expect([...schemes]).toEqual(
+    expect.arrayContaining(["github:", "linear:", "docs:", "task:", "memory:"]),
+  );
 
-  const chat = await openChat({ cwd: os.tmpdir(), sessionId: "schemes", onError: fail });
+  const chat = await openChat({ cwd: folder, sessionId: "schemes", onError: fail });
   try {
     for (const scheme of schemes) {
       const { content, isError } = await chat.run({ id: scheme, code: `return read("${scheme}")` });

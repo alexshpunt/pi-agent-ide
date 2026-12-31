@@ -24,6 +24,7 @@ export async function runProgram(
     const { runCheckCommand } = await import("./check-command.ts");
     process.exitCode = await runCheckCommand();
   } else if (command === "describe") {
+    // Only `describeInProcess` of this program calls it, so the help does not name it.
     const { runDescribeCommand } = await import("./describe-command.ts");
     // The modules keep their files and connections open.
     process.exit(await runDescribeCommand(args));

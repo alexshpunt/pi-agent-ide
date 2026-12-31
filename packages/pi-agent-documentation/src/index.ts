@@ -1,8 +1,9 @@
-export { declarationText } from "./declaration-text.ts";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Host } from "agent-ide-host";
+
+export { declarationText } from "./declaration-text.ts";
 
 export const DOCUMENTATION_PROTOCOL = "pi-agent-ide-documentation" as const;
 export const DOCUMENTATION_API_VERSION = 1 as const;

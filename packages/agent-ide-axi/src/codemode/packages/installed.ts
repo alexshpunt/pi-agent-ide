@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { Type } from "typebox";
+import { Value } from "typebox/value";
+
 /** A package that gives addresses to scripts. */
 export interface ScriptPackage {
   readonly name: string;
@@ -9,22 +12,28 @@ export interface ScriptPackage {
   readonly entry: unknown;
 }
 
+const settingsSchema = Type.Object({
+  packages: Type.Array(Type.Union([Type.String(), Type.Object({ source: Type.String() })])),
+});
+const manifestSchema = Type.Object({
+  name: Type.Optional(Type.String()),
+  codemode: Type.Unknown(),
+});
+
 /** The packages in the settings of Pi that have the key `codemode`, in the order of the settings. */
 export async function installedPackages(
   agentDirectory: string,
   home: string,
 ): Promise<readonly ScriptPackage[]> {
-  const settings = await readObject(path.join(agentDirectory, "settings.json"));
-  const packages = Array.isArray(settings?.packages) ? settings.packages : [];
+  const settings = await readJson(path.join(agentDirectory, "settings.json"));
+  const packages = Value.Check(settingsSchema, settings) ? settings.packages : [];
   const found = await Promise.all(
-    packages.map(async (entry: unknown): Promise<ScriptPackage | undefined> => {
-      const source = isObject(entry) ? entry.source : entry;
-      if (typeof source !== "string") return undefined;
+    packages.map(async (entry): Promise<ScriptPackage | undefined> => {
+      const source = typeof entry === "string" ? entry : entry.source;
       const folder = folderOf(source, agentDirectory, home);
-      const manifest = await readObject(path.join(folder, "package.json"));
-      if (manifest?.codemode === undefined) return undefined;
-      const name = typeof manifest.name === "string" ? manifest.name : path.basename(folder);
-      return { name, folder, entry: manifest.codemode };
+      const manifest = await readJson(path.join(folder, "package.json"));
+      if (!Value.Check(manifestSchema, manifest)) return undefined;
+      return { name: manifest.name ?? path.basename(folder), folder, entry: manifest.codemode };
     }),
   );
   return found.filter((entry) => entry !== undefined);
@@ -48,16 +57,11 @@ export function folderOf(source: string, agentDirectory: string, home: string): 
   return path.resolve(agentDirectory, source);
 }
 
-/** Pi itself tells the user about a file that it cannot read. */
-async function readObject(file: string): Promise<Record<string, unknown> | undefined> {
+/** Undefined for a file that is missing or broken: Pi itself tells the user about it. */
+async function readJson(file: string): Promise<unknown> {
   try {
-    const value: unknown = JSON.parse(await readFile(file, "utf8"));
-    return isObject(value) ? value : undefined;
+    return JSON.parse(await readFile(file, "utf8")) as unknown;
   } catch {
     return undefined;
   }
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

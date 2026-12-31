@@ -8,9 +8,6 @@ import { tmuxDeclaration } from "#src/terminal/tmux/tmux-declaration.build-time.
 import { editDeclaration } from "pi-agent-text-editor/api/edit-declaration";
 import { readDeclaration } from "pi-agent-read/api/read-declaration";
 
-/** The command for `describeInProcess`. Only this program uses it. */
-export const DESCRIBE = "describe";
-
 /** Agents wait for the list of the tools, and some of them give up after 10 seconds. */
 const LIMIT_MS = 8000;
 
@@ -41,7 +38,7 @@ export async function describeInProcess(news: LaterNews): Promise<string> {
   try {
     const { stdout } = await promisify(execFile)(
       process.execPath,
-      [...process.execArgv, program, DESCRIBE, news],
+      [...process.execArgv, program, "describe", news],
       { timeout: LIMIT_MS },
     );
     return stdout;

@@ -153,3 +153,23 @@ test("the agent data gives tasks and memory to agents without Pi", async () => {
     await chat.close();
   }
 }, 60_000);
+
+test("the agent gets the reason when the memory of the project does not open", async () => {
+  const config = path.join(folder, "data.json");
+  await writeFile(config, "{ broken");
+  vi.stubEnv("PI_AGENT_DATA_CONFIG", config);
+  await writeFile(
+    path.join(folder, "settings.json"),
+    JSON.stringify({ packages: [path.join(repository, "integrations/agent-data")] }),
+  );
+  const onError = vi.fn();
+  const chat = await openChat({ cwd: folder, sessionId: "broken", onError });
+  try {
+    const result = await chat.run({ id: "script", code: 'return read("memory://")' });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("MEMORY_UNAVAILABLE");
+    expect(onError).toHaveBeenCalled();
+  } finally {
+    await chat.close();
+  }
+}, 60_000);

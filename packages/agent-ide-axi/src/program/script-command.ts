@@ -17,7 +17,6 @@ EOF
 The exit code is 1 when the script fails. An image goes to a file, and the output has its path.
 Scripts with the same chat and folder share \`store\` and terminals. The default chat is the terminal
 of Circus, or else the folder.
-
 `;
 
 /** Runs the script from the standard input and gives the exit code. */
