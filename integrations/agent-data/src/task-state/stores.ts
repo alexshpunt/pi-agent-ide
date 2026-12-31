@@ -1,11 +1,23 @@
-import { type AgentDataConfig, type ProviderChoice, resolveConfig } from "#agent-data/config.ts";
+import { CircusTasks, hcIn, type RunHc } from "#agent-data/circus/client.ts";
+import {
+  createCircusCards,
+  createCircusMilestones,
+  createCircusState,
+} from "#agent-data/circus/provider.ts";
+import {
+  type AgentDataConfig,
+  configPath,
+  type ProviderChoice,
+  resolveConfig,
+  usesCircusTasks,
+} from "#agent-data/config.ts";
 import { createLocalProviders, type LocalProviders } from "#agent-data/local/index.ts";
 import { createLinearOperations } from "#agent-data/linear/operations.ts";
 import { LinearTaskProvider } from "#agent-data/linear/provider.ts";
 import { projectTeam } from "#agent-data/linear/project.ts";
 import type { TaskProvider } from "#agent-data/providers.ts";
 import { createSupabaseProviders, type SupabaseProviders } from "#agent-data/supabase/provider.ts";
-import type { TaskStateStores } from "./service.ts";
+import type { StoresOf, TaskStateStores } from "./service.ts";
 
 /**
  * Picks the state and milestone providers of the project that holds a working directory. `default`
@@ -18,8 +30,9 @@ export function createStoreResolver(
     readonly env?: NodeJS.ProcessEnv;
     readonly file?: string;
     readonly supabase?: SupabaseProviders;
+    readonly hc?: (cwd: string) => RunHc;
   } = {},
-): (cwd: string) => Promise<TaskStateStores> {
+): StoresOf {
   const locals = new Map<string, LocalProviders>();
   let supabase = options.supabase;
 
@@ -89,7 +102,32 @@ export function createStoreResolver(
     return provider;
   };
 
-  return async (cwd) => {
+  /** One for each folder, because the folder can decide which core `hc` asks. */
+  const circuses = new Map<
+    string,
+    { readonly tasks: CircusTasks; readonly stores: TaskStateStores }
+  >();
+  const circusIn = (cwd: string) => {
+    let circus = circuses.get(cwd);
+    if (!circus) {
+      const tasks = new CircusTasks((options.hc ?? hcIn)(cwd));
+      const stores = {
+        key: "circus",
+        state: createCircusState(tasks),
+        milestones: createCircusMilestones(tasks),
+        tasks: createCircusCards(tasks),
+      };
+      circus = { tasks, stores };
+      circuses.set(cwd, circus);
+    }
+    return circus;
+  };
+
+  return async (cwd, task) => {
+    if (await usesCircusTasks(options.file ?? configPath(options.env))) {
+      const { tasks, stores } = circusIn(cwd);
+      if (task === undefined ? await tasks.isHome() : await tasks.has(task)) return stores;
+    }
     const config = await resolveConfig(cwd, {
       ...(options.file ? { file: options.file } : {}),
       ...(options.env ? { env: options.env } : {}),

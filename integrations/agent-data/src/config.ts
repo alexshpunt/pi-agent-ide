@@ -75,6 +75,16 @@ export function configPath(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(agentDir, "config", "pi-agent-data.json");
 }
 
+/** Whether a task that is in Circus is read and saved there. Another mistake in the file fails in `resolveConfig`. */
+export async function usesCircusTasks(file: string): Promise<boolean> {
+  try {
+    const config = JSON.parse(await readFile(file, "utf8")) as { circusTasks?: unknown } | null;
+    return config?.circusTasks === true;
+  } catch {
+    return false;
+  }
+}
+
 function bad(message: string): AgentDataError {
   return new AgentDataError("AGENT_DATA_CONFIG_INVALID", message);
 }
@@ -216,7 +226,9 @@ export async function resolveConfig(
   let linearProjectTasks: boolean;
   try {
     const parsed = record(JSON.parse(raw), "The config");
-    noOtherKeys(parsed, ["projects", "linearProjectTasks"], "The config");
+    noOtherKeys(parsed, ["projects", "linearProjectTasks", "circusTasks"], "The config");
+    if (parsed.circusTasks !== undefined && typeof parsed.circusTasks !== "boolean")
+      throw bad("circusTasks must be a boolean.");
     if (parsed.linearProjectTasks !== undefined && typeof parsed.linearProjectTasks !== "boolean")
       throw bad("linearProjectTasks must be a boolean.");
     linearProjectTasks = parsed.linearProjectTasks === true;
