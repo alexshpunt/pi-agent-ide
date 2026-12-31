@@ -91,8 +91,10 @@ export class OutputWatches {
     session.knownOutputEnd = Math.max(session.knownOutputEnd ?? 0, watch.place);
     const isCut = lines.length > NOTICE_OUTPUT_CHARS;
     const { source } = session;
-    const heading = `Session ${source} printed ${count === 1 ? "a line" : `${count} lines`} with ${JSON.stringify(text)}${isCut ? ", the last of them" : ""}:`;
-    const rest = isCut ? [`capture-pane -S - has the complete output.`] : [];
+    const heading = `Session ${source} printed ${count === 1 ? "a line" : `${count} lines`} with ${JSON.stringify(text)}${isCut ? `, here the last ${NOTICE_OUTPUT_CHARS} characters` : ""}:`;
+    const rest = isCut
+      ? [`tmux("capture-pane -t ${source} -S -") returns the complete output.`]
+      : [];
     if (isChatty && session.watch === watch)
       rest.push(
         `The next message comes after ${watch.gapMs / 1_000} seconds or later. A narrower text gives fewer messages, and tmux("wake-on-text -t ${source}") ends them.`,

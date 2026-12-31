@@ -163,7 +163,7 @@ async function waitForSilence(
     limitMs,
     host,
     () => {
-      const now = session.outputStart + session.output.length;
+      const now = outputEnd(session);
       if (now !== end) {
         end = now;
         since = Date.now();
