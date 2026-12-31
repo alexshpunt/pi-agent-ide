@@ -111,7 +111,9 @@ test("a tool or a server that is off fails with the reason, also in a chat that 
   expect((await run("return tools.team_docs.delete_page()")).isError).toBe(false);
 
   await setServers({ tools_off: ["delete-page"] });
-  expect((await run('return api("team_docs")')).text).not.toContain("delete_page");
+  const { text } = await run('return api("team_docs")');
+  expect(text).not.toContain("delete_page");
+  expect(text).toContain("turned 1 of the tools of team-docs off");
   const toolOff = await run("return tools.team_docs.delete_page()");
   expect(toolOff).toMatchObject({
     isError: true,
@@ -154,7 +156,7 @@ test("a server that fails stops only its own call and shows no secret", async ()
   expect(text).not.toContain(SECRET);
 });
 
-test("two chats refresh one login once", async () => {
+test("two chats refresh one login once, and a logout counts for both", async () => {
   await web.logInTo(path.join(folder, "logins/web.json"));
   const file = path.join(folder, "servers.json");
   // Each chat has a process of its own, and here only the servers of two chats.
@@ -172,6 +174,9 @@ test("two chats refresh one login once", async () => {
     const results = await callBoth();
     expect(JSON.stringify(results)).toMatch(/plan.*plan/u);
     expect(web.reused).toBe(0);
+
+    await rm(path.join(folder, "logins/web.json"));
+    await expect(callBoth()).rejects.toThrow("needs a login");
   } finally {
     await Promise.all(both.map((servers) => servers.close()));
   }

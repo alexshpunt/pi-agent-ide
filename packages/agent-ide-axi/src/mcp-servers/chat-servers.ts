@@ -143,7 +143,6 @@ export class ChatServers {
       tools: parts.flatMap(({ tools }) => tools),
       namespaces: parts.map(({ namespace }) => namespace),
     };
-    const failures = asked.size > 0 ? [] : parts.flatMap(({ failure }) => failure ?? []);
     const answer = discover(catalog, global, args);
     if (typeof answer !== "string") return answer;
 
@@ -151,7 +150,9 @@ export class ChatServers {
     return [
       shortNames(answer, [...named.keys()]),
       ...pictures,
-      ...failures.map((reason) => `// ${reason.replaceAll("\n", " ")}`),
+      ...parts.flatMap(({ remark }) =>
+        remark === undefined ? [] : [`// ${remark.replaceAll("\n", " ")}`],
+      ),
     ].join("\n");
   }
 
@@ -161,17 +162,20 @@ export class ChatServers {
       if (!server.isOn) throw new Error(offReason(server));
       const open = this.#connected(server);
       const tools = await open.tools(signal);
+      const on = tools.filter((tool) => !server.toolsOff.has(tool.name));
+      const off = tools.length - on.length;
       const instructions = [server.note, open.instructions].filter(Boolean).join("\n");
       return {
         namespace: { ...about, ...(instructions !== "" && { instructions }) },
-        tools: tools
-          .filter((tool) => !server.toolsOff.has(tool.name))
-          .map((tool) => shown(name, tool)),
+        tools: on.map((tool) => shown(name, tool)),
+        // Without it a model tells the user that the tool does not exist.
+        ...(off > 0 && {
+          remark: `The user turned ${off} of the tools of ${server.name} off under ${SETTINGS}.`,
+        }),
       };
     } catch (error) {
       signal.throwIfAborted();
-      const failure = (error as Error).message;
-      return { namespace: { ...about, instructions: failure }, tools: [], failure };
+      return { namespace: about, tools: [], remark: (error as Error).message };
     }
   }
 }
@@ -179,7 +183,8 @@ export class ChatServers {
 interface CatalogPart {
   readonly namespace: DiscoveryNamespace;
   readonly tools: readonly DiscoveryTool[];
-  readonly failure?: string;
+  /** What the script must know, such as why there are no tools. */
+  readonly remark?: string;
 }
 
 /** One server that connects at its first use. All scripts of the chat wait for the same connection. */

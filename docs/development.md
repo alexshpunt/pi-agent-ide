@@ -214,6 +214,52 @@ A new built-in normally needs:
 
 If a feature can live as an external extension, it does not need to become a bundled built-in.
 
+## MCP servers in scripts of the codemode program
+
+The codemode program can call the tools of other MCP servers. The program around the agent, such as Circus, writes the list of the servers into a file and gives its path in the variable `CODEMODE_MCP_SERVERS`. Without the variable there are no servers.
+
+```json
+{
+  "version": 1,
+  "servers": [
+    {
+      "id": "s1",
+      "name": "docs",
+      "note": "Pages of the team",
+      "on": true,
+      "url": "https://docs.example.com/mcp",
+      "headers": {},
+      "tools_off": ["delete-page"]
+    },
+    {
+      "id": "s2",
+      "name": "files",
+      "on": false,
+      "command": "files-server",
+      "args": ["--read-only"],
+      "env": {}
+    }
+  ]
+}
+```
+
+- `id` names the file of the login and never changes. `name` is the name in scripts, where each character that is not a letter, a digit or `_` becomes `_`.
+- `note` tells the model what the server is for. The description of the tool has one line for each server that is on.
+- `tools_off` has the names of the server for tools that scripts must not call.
+- The other fields are those of an MCP server in Pi: `url` and `headers`, or `command`, `args`, `env` and `cwd`, and also `timeout` and `oauth`.
+
+A script calls `tools.docs.find_page(input)`, and `api("docs")` returns the tools with their inputs. A tool with an output schema gives its structured value. Each other tool gives its text, or an array of blocks if the result has pictures. The program reads the list before each script. It connects to a server at the first use and keeps the connection until the process of the chat ends.
+
+The logins are in the folder `logins` next to the list. Only the codemode program writes them. These commands are for the settings of the program around the agent. Each line of their output is a JSON object:
+
+| Command                   | Output                                                                                                                |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `mcp-servers check <id>`  | `{"state":"ready","tools":[…],"login":true,"account":null}`, `{"state":"login"}` or `{"state":"failed","reason":"…"}` |
+| `mcp-servers login <id>`  | `{"url":"…"}` for the browser, and then the line of `check`                                                           |
+| `mcp-servers logout <id>` | nothing                                                                                                               |
+
+An error of a server that a model or the settings get has no value from `headers`, `env`, the address or the login. The successful result of a tool is not changed.
+
 ## Release file of the library
 
 Circus installs the program `agent-ide-axi` from a release of this repository. It is not on npm.
