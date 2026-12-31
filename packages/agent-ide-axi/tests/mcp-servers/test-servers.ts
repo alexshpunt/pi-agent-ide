@@ -63,7 +63,7 @@ function answer({ id, method, params }: { id?: number; method: string; params?: 
 export const COMMAND_SERVER = `
 const TOOLS = ${JSON.stringify(TOOLS)};
 const answer = ${answer.toString()};
-if (process.env.BROKEN) { console.error("wrong key " + process.env.KEY); process.exit(1); }
+if (process.env.BROKEN) { console.error("wrong key", process.env.KEY, process.argv[2] ?? ""); process.exit(1); }
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const reply = answer(JSON.parse(line));
   if (reply) console.log(JSON.stringify(reply));

@@ -24,7 +24,7 @@ type ServerTool = Awaited<ReturnType<McpClient["listTools"]>>[number];
 type CallResult = Awaited<ReturnType<McpClient["callTool"]>>;
 
 /** `api` sends the script to the other one when a server has long instructions. */
-export const GLOBALS = ["api", "describeNamespace"] as const satisfies readonly DiscoveryGlobal[];
+const GLOBALS = ["api", "describeNamespace"] as const satisfies readonly DiscoveryGlobal[];
 
 /** Where the user changes the servers. */
 const SETTINGS = "Settings → MCP servers";

@@ -29,9 +29,12 @@ beforeEach(async () => {
   gone.close();
   await writeFile(path.join(folder, "server.cjs"), COMMAND_SERVER);
   const command = { command: process.execPath, args: ["server.cjs"], cwd: folder };
+  // The reason has the last 300 characters, and they begin inside of the key.
+  const wordy = { ...command, args: ["server.cjs", "x".repeat(290)] };
   const servers = [
     { id: "docs", name: "docs", note: "", on: false, ...command, env: {}, tools_off: [] },
     { id: "broken", name: "broken", on: true, ...command, env: { BROKEN: "1", KEY: SECRET } },
+    { id: "wordy", name: "wordy", on: true, ...wordy, env: { BROKEN: "1", KEY: SECRET } },
     { id: "web", name: "web", on: true, url: `${web.address}/mcp`, headers: {}, tools_off: [] },
     { id: "nowhere", name: "nowhere", on: true, url: nowhere },
     { id: "lost", name: "lost", on: true, url: lost },
@@ -91,6 +94,7 @@ test("check gives the tools of a server, also of one that is off", async () => {
 test("a server that fails gives the reason without its secrets", async () => {
   for (const [id, words] of [
     ["broken", "wrong key"],
+    ["wordy", "xxx"],
     ["nowhere", "ECONNREFUSED"],
     ["lost", "No page"],
     ["gone", ""],
@@ -99,7 +103,7 @@ test("a server that fails gives the reason without its secrets", async () => {
     expect(lines).toEqual([
       { state: "failed", reason: expect.stringContaining(words ?? "") as string },
     ]);
-    expect(JSON.stringify(lines) + errors).not.toContain(SECRET);
+    expect(JSON.stringify(lines) + errors).not.toContain(SECRET.slice(-7));
     expect(code).toBe(0);
   }
 });

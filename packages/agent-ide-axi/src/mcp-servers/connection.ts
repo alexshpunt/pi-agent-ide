@@ -102,7 +102,7 @@ function reachCommand(config: McpStdioServerConfig, { cwd }: ConnectOptions): Re
     ...(config.args !== undefined && { args: config.args }),
     ...(config.env !== undefined && { env: config.env }),
   });
-  return { transport, lastWords: () => transport.stderr.trim().slice(-MAX_LAST_WORDS) };
+  return { transport, lastWords: () => transport.stderr };
 }
 
 function reachAddress(
@@ -142,8 +142,10 @@ export async function failureOf(error: unknown, server: McpServer, lastWords = "
   if (error instanceof McpOAuthAuthorizationRequiredError) return new LoginNeededError(server.name);
   if (error instanceof McpAuthRequiredError)
     return new Error(`${server.name} refuses the Authorization header in its settings.`);
-  const words = [messageOf(error), lastWords].filter(Boolean).join("\n");
-  return new Error(await withoutSecrets(words, server));
+  const reason = await withoutSecrets(messageOf(error), server);
+  // The cut comes last: the end of a secret would not be found.
+  const words = (await withoutSecrets(lastWords, server)).trim().slice(-MAX_LAST_WORDS);
+  return new Error([reason, words].filter(Boolean).join("\n"));
 }
 
 /** `fetch` tells only in the cause what went wrong. */

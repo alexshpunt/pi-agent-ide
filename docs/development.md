@@ -243,7 +243,7 @@ The codemode program can call the tools of other MCP servers. The program around
 }
 ```
 
-- `id` names the file of the login and never changes. `name` is the name in scripts, where each character that is not a letter, a digit or `_` becomes `_`.
+- `id` names the file of the login and never changes. `name` is the name in scripts, where each character that is not a letter, a digit or `_` becomes `_`. It must not be the name of a function that is already in `tools`, such as `read` or `bash`.
 - `note` tells the model what the server is for. The description of the tool has one line for each server that is on.
 - `tools_off` has the names of the server for tools that scripts must not call.
 - The other fields are those of an MCP server in Pi: `url` and `headers`, or `command`, `args`, `env` and `cwd`, and also `oauth`. `timeout` is the limit of one call in milliseconds. In Pi it is in seconds.
