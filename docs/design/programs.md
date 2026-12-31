@@ -1,10 +1,10 @@
 # Programs that the agent expects
 
-Status: **Decided** on 2026-12-28. Implemented in `src/programs` as the module `ide.programs`.
+Status: **Decided** on 2026-12-28. Implemented as the module `ide.programs`. On 2026-12-31 it moved from Pi into the library `agent-ide-axi`, so each agent with codemode gets the programs.
 
 ## Principle
 
-We remove our own tools and rely on commands that models know. These commands must therefore exist. When a person installs Pi Agent IDE or one of its extensions, the programs for the expected work come with it.
+We remove our own tools and rely on commands that models know. These commands must therefore exist. When a person installs Pi Agent IDE, one of its extensions or the program codemode, the programs for the expected work come with it.
 
 ## Decision
 
@@ -31,11 +31,13 @@ Use in 379 sessions of 7 days on one machine. It had all of these programs excep
 
 ## How it works
 
-- Pi starts at once. The installation runs after the start of a session, only when a person sees it and Pi is not offline. The status line shows the program, and one message shows the result.
-- `src/programs/programs.lock.json` has a fixed version and a checksum for each file and each system. We refuse a file with another checksum. `scripts/generate-program-lock.ts` writes this file.
+- The session starts at once, and the installation runs after that. With `PI_OFFLINE` it does not start.
+- In Pi, it runs only when a person sees it. The status line shows the program, and one message shows the result.
+- In codemode without Pi, nobody sees it. The agent gets the result with the result of its next script, and this message does not wake it.
+- `packages/agent-ide-axi/src/programs/programs.lock.json` has a fixed version and a checksum for each file and each system. We refuse a file with another checksum. `scripts/generate-program-lock.ts` writes this file.
 - `jq` is one file of its own GitHub release, because conda-forge has none for Windows. All other programs are packages of conda-forge, and `micromamba` installs them.
 - Each version has its own folder in `~/.local/share/pi-agent-ide/programs`. The folder of the commands is in `PATH` before the programs exist, so a running session can use them immediately.
-- When several Pi processes start together, only one installs. An interrupted installation starts again at the next start.
+- All agents of a person share this folder. When several sessions start together, only one installs. An interrupted installation starts again at the next start.
 - After a failure, the next attempt is one day later. We remove a version that nobody used for 30 days.
 - Python comes with Pillow, but only when the machine has no Python. We do not change the Python of the person, and we do not put our own Python beside it. When it had no Pillow, three of three models used `ffmpeg` for the picture.
 - Windows and macOS have a `python` command that only offers an installation. In this case our folder is before it.
@@ -72,6 +74,13 @@ We do not put `ffmpeg` into the npm package. Its license is GPL, and ours is MIT
 - Windows x64: all programs install and run. `ffmpeg` does not open `https` addresses there, because it does not know the certificates of Windows. The variable `SSL_CERT_FILE` would repair it, but it would also replace the certificates of other programs. The agent can download the file first.
 - macOS and Linux arm64: not checked.
 
+## Not dependencies of the package
+
+**Decided** on 2026-12-31: the programs stay a download at the first start and are no npm dependencies of the library.
+
+- They have up to 212 MB, and a program that keeps a folder for each version would download them again with each version.
+- Most machines have them already. A dependency comes to all machines.
+
 ## Not built
 
-- "Each extension names the programs that it needs" was a part of the design. No extension needs more than these four programs now. The list is in `src/programs/catalog.ts`.
+- "Each extension names the programs that it needs" was a part of the design. No extension needs more than these four programs now. The list is in `packages/agent-ide-axi/src/programs/catalog.ts`.

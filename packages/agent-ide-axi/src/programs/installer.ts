@@ -19,7 +19,7 @@ import spawn from "cross-spawn";
 
 import type { LockedFile, LockedProgram, PlatformLock, Program } from "./catalog.ts";
 
-/** The last file of an installation. Its time tells when a Pi last used the program. */
+/** The last file of an installation. Its time tells when a session last used the program. */
 const COMPLETE = ".complete";
 const LOCK = ".lock";
 const LOCK_REFRESH_MS = 5_000;
