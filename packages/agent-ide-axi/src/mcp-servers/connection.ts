@@ -1,3 +1,4 @@
+import net from "node:net";
 import path from "node:path";
 
 import {
@@ -25,6 +26,13 @@ export const CLIENT_NAME = "Circus";
 const CONNECT_LIMIT_MS = 60_000;
 /** The last words of a command that ended tell why. */
 const MAX_LAST_WORDS = 300;
+
+/**
+ * Node tries the addresses of a host one after the other and gives each only 250 ms. A server on
+ * another continent needs almost as long, so on a busy computer it was never reached. `fetch` has no
+ * option for it. 2 seconds are also enough when the first packet is lost and sent again.
+ */
+net.setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
 export interface ConnectOptions {
   /** The folder of a server with a command. */
