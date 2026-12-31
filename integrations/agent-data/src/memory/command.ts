@@ -6,7 +6,7 @@ import { MemoryError, SCHEME, isMemorySource } from "./address.ts";
 import { MemoryDomain, type MemoryMatch } from "./domain.ts";
 import { type OpenedMemory, openMemory } from "./open.ts";
 
-const HELP = `The memory of the user: Markdown records in catalogs, one commit in Git for each change.
+const HELP = `The memory of the user: Markdown records in catalogs. Each change can be undone in Git or in Circus.
 
   memory-axi                        the catalogs and the form of a record
   memory-axi read ADDRESS...        a record, or the list of a catalog
@@ -105,7 +105,7 @@ export async function runMemoryCommand(
     throw new Error(
       memory.kind === "unavailable"
         ? `The memory is not available: ${memory.detail}.`
-        : `${cwd} has no memory. A project gets it with "memory": "local" in pi-agent-data.json.`,
+        : `${cwd} has no memory. A project gets it with "memory": "circus" or "local" in pi-agent-data.json.`,
     );
   };
 

@@ -68,7 +68,7 @@ The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/a
 - `linearProjectTasks` opts in to Linear task cards in any folder with a `.linear-project` in it or an ancestor. Its JSON must contain `workspace` and `project`. The project's lead team is used, or its only team if it has no lead. For an ambiguous team, configure an explicit project entry. An explicit entry overrides this setting, including when its task provider is `default`. Omit the setting or set it to `false` to keep the default behavior.
 - `circusTasks` lets `task://` read and save the tasks that are in Circus there (see [Circus tasks](#circus-tasks)). It comes before every entry in `projects`. Omit it or set it to `false`, and no call goes to Circus.
 - The key of `projects` is the project's canonical directory (symbolic links resolved). An entry applies to a session whose working directory is that directory or a folder below it, and to a linked Git worktree of a repository whose main work tree is that directory.
-- `providers` names the provider of each domain. Allowed values: `tasks`: `default`, `local`, `linear`; `state` and `milestones`: `default`, `local`, `supabase`; `memory`: `default`, `local`. A domain without a value is `default`.
+- `providers` names the provider of each domain. Allowed values: `tasks`: `default`, `local`, `linear`; `state` and `milestones`: `default`, `local`, `supabase`; `memory`: `default`, `local`, `circus`. A domain without a value is `default`.
 - `default` is today's behavior: Linear tasks through `linear:`, Supabase state and milestones through this integration's Supabase provider (the same data and settings pi-agent-state used), and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project and the global opt-in, every domain is `default`.
 - `local.folder` is an absolute folder outside the project and its Git repository. Agent data never lives in a project's repository. It is required when any domain is `local`.
 - `local.memoryFolder` is where memory records live below `local.folder`: a relative folder such as `memory` (the default) or `notes/memory`. It cannot be `tasks`.
@@ -202,6 +202,9 @@ Memory is the domain that serves `memory://`: records with front matter, grouped
 
 1. `pi-agent-data.json` with `providers.memory: "local"` stores memory in `<local.folder>/<local.memoryFolder>`.
 2. While `providers.memory` is `default` and the project has no entry, the store of `pi-agent-memory.json` (the config of the standalone pi-agent-memory) keeps working in place: `{ "projects": { "/path/to/project": ["/path/to/store"] } }` in the Pi agent directory, with the exact project directory and one store. The folder holds catalogs and records directly, and the integration adds a `.agent-data` folder that Git ignores for its lock. Remove the standalone extension from Pi's settings so `memory://` is registered once.
+3. `"memory": "circus"` opens the personal memory of the user in Circus, through `hc memory` (`src/circus/memory.ts`). It needs a chat of Circus whose project may use the personal memory. It needs no `local` entry, and the integration then looks up no records at a message, because Circus does it.
+
+To close a local store, for example after a move to another provider, put a file `CLOSED` into the folder of the memory. Its text is the reason that an agent gets for each refused change. Reading still works.
 
 Neither config makes memory available when it names no store; the widget shows nothing and `memory://` reads fail with `MEMORY_DISABLED`. A store inside a Git work tree gets one commit per change; elsewhere the files are saved without a commit.
 
