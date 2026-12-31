@@ -102,15 +102,16 @@ export function createStoreResolver(
     return provider;
   };
 
-  /** One for each folder, because the folder can decide which core `hc` asks. */
+  /** One for each folder and project, because the folder can decide which core `hc` asks. */
   const circuses = new Map<
     string,
     { readonly tasks: CircusTasks; readonly stores: TaskStateStores }
   >();
-  const circusIn = (cwd: string) => {
-    let circus = circuses.get(cwd);
+  const circusIn = (cwd: string, project: string | undefined) => {
+    const key = `${cwd}\u0000${project ?? ""}`;
+    let circus = circuses.get(key);
     if (!circus) {
-      const tasks = new CircusTasks((options.hc ?? hcIn)(cwd));
+      const tasks = new CircusTasks((options.hc ?? hcIn)(cwd), project);
       const stores = {
         key: "circus",
         state: createCircusState(tasks),
@@ -118,20 +119,20 @@ export function createStoreResolver(
         tasks: createCircusCards(tasks),
       };
       circus = { tasks, stores };
-      circuses.set(cwd, circus);
+      circuses.set(key, circus);
     }
     return circus;
   };
 
   return async (cwd, task) => {
-    if (await usesCircusTasks(options.file ?? configPath(options.env))) {
-      const { tasks, stores } = circusIn(cwd);
-      if (task === undefined ? await tasks.isHome() : await tasks.has(task)) return stores;
-    }
     const config = await resolveConfig(cwd, {
       ...(options.file ? { file: options.file } : {}),
       ...(options.env ? { env: options.env } : {}),
     });
+    if (await usesCircusTasks(options.file ?? configPath(options.env))) {
+      const { tasks, stores } = circusIn(cwd, config.linearProject?.project);
+      if (task === undefined ? await tasks.isHome() : await tasks.has(task)) return stores;
+    }
     const { state, milestones, tasks } = config.providers;
     const folder = config.local?.folder ?? "";
     const provider = await tasksFor(config, cwd);

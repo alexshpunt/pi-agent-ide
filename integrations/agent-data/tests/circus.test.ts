@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { FakeBackend } from "#agent-data-tests/fake-backend.ts";
-import { CircusFailure, type RunHc } from "#agent-data/circus/client.ts";
+import { CircusFailure, CircusTasks, type RunHc, withJson } from "#agent-data/circus/client.ts";
 import { createSupabaseProviders } from "#agent-data/supabase/provider.ts";
 import { TaskState } from "#agent-data/task-state/service.ts";
 import { createStoreResolver } from "#agent-data/task-state/stores.ts";
@@ -43,6 +43,19 @@ class FakeHc {
     return structuredClone(this.task);
   };
 }
+
+test("an option never stands behind the text, and a project has its ID from Linear", async () => {
+  expect(withJson(["tasks", "note", "SHO-1", "--", "Chose red"])).toEqual([
+    ...["tasks", "note", "--json", "SHO-1", "--", "Chose red"],
+  ]);
+  const asked: (readonly string[])[] = [];
+  const circus = new CircusTasks((args) => {
+    asked.push(args);
+    return Promise.resolve({ kept_here: true });
+  }, "4c1f");
+  expect(await circus.isHome()).toBe(true);
+  expect(asked).toEqual([["tasks", "ls", "--project=4c1f", "--limit", "1"]]);
+});
 
 describe("tasks in Circus", () => {
   let folder: string;

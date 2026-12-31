@@ -180,6 +180,7 @@ export function createCircusCards(circus: CircusTasks): TaskProvider {
       const wanted = status === undefined ? undefined : statusOf(status);
       if (wanted === "done" || wanted === "canceled") throw invalid("A new task is open.");
       const fields = [
+        ...circus.project,
         ...(description ? [`--description=${description}`] : []),
         ...labels.map((label) => `--label=${label}`),
         ...(wanted === "working" ? ["--take"] : []),
@@ -217,6 +218,7 @@ export function createCircusCards(circus: CircusTasks): TaskProvider {
     async list({ status, label, query, limit, assignee } = {}) {
       if (assignee) return { tasks: [] };
       const fields = [
+        ...circus.project,
         ...(status ? ["--status", statusOf(status)] : []),
         ...(label ? [`--label=${label}`] : []),
         ...(limit === undefined ? [] : ["--limit", String(limit)]),
@@ -224,7 +226,13 @@ export function createCircusCards(circus: CircusTasks): TaskProvider {
       return { tasks: await find(query ? ["search", ...fields, "--", query] : ["ls", ...fields]) };
     },
     search: (query, { limit } = {}) =>
-      find(["search", ...(limit === undefined ? [] : ["--limit", String(limit)]), "--", query]),
+      find([
+        "search",
+        ...circus.project,
+        ...(limit === undefined ? [] : ["--limit", String(limit)]),
+        "--",
+        query,
+      ]),
     comments: () => Promise.resolve([]),
     async addComment(taskId, { body, author }) {
       await circus.ask(["tasks", "note", taskId, "--", body]);
