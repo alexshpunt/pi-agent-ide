@@ -159,9 +159,8 @@ class StandInModel {
     const script = tools.find(({ name }) => name === "exec");
     if (script?.description?.includes("function bash(") !== true)
       throw new Error("Codex does not describe our scripts to the model.");
-    const text = JSON.stringify(
-      second.input.findLast(({ output }) => output !== undefined)?.output,
-    );
+    const result = second.input.findLast(({ output }) => output !== undefined);
+    const text = JSON.stringify(result?.output ?? null);
     if (!text.includes("works")) throw new Error(`The script of the check gave: ${text}`);
     const unwanted = REPLACED_TOOLS.filter((unwanted) =>
       tools.some(({ name }) => name === unwanted),

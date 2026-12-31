@@ -56,6 +56,6 @@ async function checkCodexOnce(): Promise<void> {
   for (const name of ["CODEMODE_CALLS_SOCKET", "HC_TERMINAL_ID"]) delete environment[name];
   const [, main = ""] = process.argv;
   const command = [process.execPath, ...process.execArgv, main, "codex"] as const;
-  await checkCodex({ command: [...command], environment });
+  await checkCodex({ command, environment });
   await writeFile(passed, "");
 }

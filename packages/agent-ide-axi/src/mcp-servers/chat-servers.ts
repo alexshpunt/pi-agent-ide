@@ -154,9 +154,9 @@ export class ChatServers {
     const asked = new Set(
       namedNamespaces({ tools: [], namespaces: names }, global, args).map(({ name }) => name),
     );
-    const isOfCaller = args.every(
-      (arg) => typeof arg === "string" && findToolNamed(ofCaller, arg) !== undefined,
-    );
+    const isOfCaller = args
+      .flat()
+      .every((arg) => typeof arg === "string" && findToolNamed(ofCaller, arg) !== undefined);
     // A search without a server goes through all of them.
     const wanted =
       isOfCaller || asked.size > 0 ? [...named].filter(([name]) => asked.has(name)) : isOn;
