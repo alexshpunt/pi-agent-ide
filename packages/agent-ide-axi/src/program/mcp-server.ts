@@ -45,7 +45,7 @@ export async function serveMcp(): Promise<void> {
   const news = AgentProgram.ofEnvironment() === undefined ? "results" : "messages";
   const description = describeInProcess(news);
   // Claude Code reserves the name `ide` and hides the tools of a server with this name.
-  const server = new Server({ name: "axi", version: "0.5.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "axi", version: "0.5.1" }, { capabilities: { tools: {} } });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [{ ...TOOL, description: await description }],

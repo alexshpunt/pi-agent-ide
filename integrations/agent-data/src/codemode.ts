@@ -7,6 +7,7 @@ import { registerTaskState } from "#agent-data/task-state/extension.ts";
 
 /** Gives `task://` and `memory://` to the scripts of agents that run without Pi. */
 export default async function agentData(host: Host): Promise<void> {
+  let isOn = false;
   let getMemory: () => OpenMemory | undefined = () => undefined;
   const unavailable = (detail: string) => () => {
     throw new MemoryError("MEMORY_UNAVAILABLE", "", detail);
@@ -22,8 +23,13 @@ export default async function agentData(host: Host): Promise<void> {
     else {
       const memory = { domain: new MemoryDomain(opened.provider), root: opened.root };
       getMemory = () => memory;
+      isOn = true;
     }
   });
   await registerTaskState(host);
-  await installMemorySource(host, () => getMemory());
+  await installMemorySource(
+    host,
+    () => getMemory(),
+    () => isOn,
+  );
 }

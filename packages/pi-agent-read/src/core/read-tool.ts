@@ -85,9 +85,12 @@ const MAX_EXAMPLES = 400;
 
 /** What the model learns about the addresses of the sources that are there. */
 function addressesOf({ resolvers }: ReadPlugins): string[] {
-  const examples = resolvers.flatMap(({ example }) => example ?? []).join(", ");
-  if (examples === "") return [];
-  const short = resolvers.flatMap(({ example, help }) => help ?? example ?? []).join(", ");
+  const named = resolvers.flatMap(({ example, help }) =>
+    example === undefined ? [] : [{ example, help: help ?? example }],
+  );
+  if (named.length === 0) return [];
+  const examples = named.map(({ example }) => example).join(", ");
+  const short = named.map(({ help }) => help).join(", ");
   const addresses = examples.length > MAX_EXAMPLES ? short : examples;
   const scheme = resolvers.find(({ help }) => help !== undefined)?.help;
   const forms = scheme === undefined ? "" : ` A scheme alone, such as ${scheme}, shows its forms.`;

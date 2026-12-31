@@ -197,6 +197,7 @@ test("the agent gets the reason when the memory of the project does not open", a
     const result = await chat.run({ id: "script", code: 'return read("memory://")' });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain("MEMORY_UNAVAILABLE");
+    expect(await describeTool(folder, "messages", onError)).not.toContain("memory:");
     expect(onError).toHaveBeenCalled();
   } finally {
     await chat.close();

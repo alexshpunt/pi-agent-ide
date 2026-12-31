@@ -15,10 +15,13 @@ const fail = (error: unknown): never => {
 
 const repository = import.meta.dirname.split(`${path.sep}packages${path.sep}`)[0] ?? "";
 let folder: string;
+let project: string;
 
 /** A user with all that makes the description longer: two kinds of machines and a package. */
 beforeAll(async () => {
   folder = await mkdtemp(path.join(os.tmpdir(), "script-tool-"));
+  project = path.join(folder, "project");
+  await mkdir(project);
   vi.stubEnv("PI_CODING_AGENT_DIR", folder);
   await mkdir(path.join(folder, "pi-agent-ide"));
   const targets = [
@@ -28,6 +31,12 @@ beforeAll(async () => {
   await writeFile(path.join(folder, "pi-agent-ide/ssh.json"), JSON.stringify({ targets }));
   const packages = [path.join(repository, "integrations/agent-data")];
   await writeFile(path.join(folder, "settings.json"), JSON.stringify({ packages }));
+  // Only a project with a memory has its addresses in the description.
+  const data = path.join(folder, "data.json");
+  const local = { folder: path.join(folder, "data") };
+  const settings = { providers: { memory: "local" }, local };
+  await writeFile(data, JSON.stringify({ projects: { [project]: settings } }));
+  vi.stubEnv("PI_AGENT_DATA_CONFIG", data);
 });
 
 afterAll(async () => {
@@ -39,7 +48,7 @@ const functionsOf = (description: string) =>
   new Set([...description.matchAll(/^declare function (\w+)\(/gmu)].map(([, name]) => name));
 
 test("the description comes from the modules and fits into Claude Code", async () => {
-  const description = await describeTool(folder, "messages", fail);
+  const description = await describeTool(project, "messages", fail);
 
   expect(description.length).toBeLessThanOrEqual(4096);
   expect([...functionsOf(description)]).toEqual(
@@ -66,7 +75,7 @@ test("the description leaves out what the user turned off", async () => {
   const settings = path.join(folder, "pi-agent-ide/extensions.json");
   await writeFile(settings, JSON.stringify({ disabled: ["ide.lsp", "ide.linear"] }));
   try {
-    const description = await describeTool(folder, "messages", fail);
+    const description = await describeTool(project, "messages", fail);
     expect(functionsOf(description)).not.toContain("lsp");
     expect(description).not.toContain("linear:");
     expect(description).toContain("github:");
@@ -76,14 +85,14 @@ test("the description leaves out what the user turned off", async () => {
 }, 60_000);
 
 test("each scheme that the description names shows its forms", async () => {
-  const description = await describeTool(folder, "messages", fail);
+  const description = await describeTool(project, "messages", fail);
   const addresses = description.matchAll(/(?<![\w/.])(?!https?:|ssh:)[a-z]+:(?=[\w/])/gu);
   const schemes = new Set([...addresses].map(([scheme]) => scheme));
   expect([...schemes]).toEqual(
     expect.arrayContaining(["github:", "linear:", "docs:", "task:", "memory:"]),
   );
 
-  const chat = await openChat({ cwd: folder, sessionId: "schemes", onError: fail });
+  const chat = await openChat({ cwd: project, sessionId: "schemes", onError: fail });
   try {
     for (const scheme of schemes) {
       const { content, isError } = await chat.run({ id: scheme, code: `return read("${scheme}")` });

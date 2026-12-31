@@ -6,8 +6,8 @@ export interface ResourceResolverRegistration {
   readonly resolver: ResourceResolver;
   /** Resolvers with a lower number come first. */
   readonly priority?: number;
-  /** One address of this source. The description of `read` shows it to the model. */
-  readonly example?: string;
+  /** One address of this source. The description of `read` shows it to the model, and names no source without it. */
+  readonly example?: string | undefined;
   /** The address whose text shows all forms of the addresses, such as `github:`. */
   readonly help?: string;
 }
