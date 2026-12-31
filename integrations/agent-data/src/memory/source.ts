@@ -1,13 +1,23 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connectAgentDocumentation } from "pi-agent-ide/api/documentation";
 import { connectBeforeEditHook } from "pi-agent-ide/api/hooks";
 import { ResourceError } from "pi-agent-ide/api/resource";
-import { registerSource } from "pi-agent-ide/api/source";
+import { type Host, registerSource } from "pi-agent-ide/api/source";
 import { MemoryError, SCHEME } from "./address.ts";
 import type { MemoryDomain } from "./domain.ts";
 import { fileAccessDenial } from "./guard.ts";
+
+const HELP = `memory:// gives the records that all chats of the user share.
+
+memory://                      the catalogs and the form of a record
+memory://technology            the records of a catalog, each one with its address and summary
+memory://technology/pi         a record
+memory://technology/_catalog   what belongs into the catalog
+memory://?query=words          all records with the words, as address:line:text. memory://technology?query=words also works
+
+read, edit and write work with the records. docs:memory tells more.
+`;
 
 /** The memory of the session: its domain and the folder that holds its records. */
 export interface OpenMemory {
@@ -22,7 +32,7 @@ export interface OpenMemory {
  * the session or undefined.
  */
 export async function installMemorySource(
-  pi: ExtensionAPI,
+  host: Host,
   getMemory: () => OpenMemory | undefined,
 ): Promise<void> {
   /** Runs a call on the store, with failures whose code and address are safe to show. */
@@ -43,7 +53,7 @@ export async function installMemorySource(
     path.join(path.dirname(path.dirname(import.meta.dirname)), "docs", "memory.md"),
     "utf8",
   );
-  connectAgentDocumentation(pi, [
+  connectAgentDocumentation(host, [
     {
       id: "memory",
       description:
@@ -52,7 +62,7 @@ export async function installMemorySource(
     },
   ]);
 
-  await connectBeforeEditHook(pi, {
+  await connectBeforeEditHook(host, {
     pathsOnly: true,
     id: "pi-agent-data-memory-files",
     run(event) {
@@ -66,9 +76,10 @@ export async function installMemorySource(
     },
   });
 
-  await registerSource(pi, {
+  await registerSource(host, {
     scheme: SCHEME,
     example: "memory://technology/pi",
+    help: HELP,
     read: (source) =>
       answer(source, async (domain) => (await domain.read(source, { observe: true })).text),
     write: (source, text, before) =>

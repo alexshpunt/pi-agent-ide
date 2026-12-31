@@ -252,6 +252,9 @@ importers:
       cross-spawn:
         specifier: ^7.0.6
         version: 7.0.6
+      jiti:
+        specifier: ^2.7.0
+        version: 2.7.0
       node-pty:
         specifier: 1.2.0-beta.18
         version: 1.2.0-beta.18
@@ -386,6 +389,9 @@ importers:
       agent-ide-host:
         specifier: workspace:^
         version: link:../agent-ide-host
+      pi-agent-documentation:
+        specifier: workspace:^
+        version: link:../pi-agent-documentation
       pi-agent-image:
         specifier: workspace:^
         version: link:../pi-agent-image

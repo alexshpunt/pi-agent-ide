@@ -37,8 +37,10 @@ export class SeenFiles {
   async saved(completion: TextEditCompletion): Promise<void> {
     if (!isTextFile(completion.resolvedBy, completion.resourceSource)) return;
     const keys = await fileTextKeys(completion.resourceSource, completion.cwd);
-    const before = completion.beforePostProcessing ?? completion.before;
-    const prior = completion.existed ? fileTextDigest(before.content) : undefined;
+    // The formatter works on a file that this session saved, also when the edit created it.
+    const before =
+      completion.beforePostProcessing ?? (completion.existed ? completion.before : undefined);
+    const prior = before && fileTextDigest(before.content);
     // An edit of one place can succeed on a version that the agent did not see completely.
     if (!this.isKnown(keys, prior)) return;
     const saved = fileTextDigest(completion.after.content);

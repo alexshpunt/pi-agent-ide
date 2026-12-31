@@ -13,7 +13,6 @@ export interface GitHubText {
 }
 
 export type GitHubAddress =
-  | { readonly kind: "help" }
   | { readonly kind: "search"; readonly query: string }
   | ({ readonly kind: "comments" | "new-comment"; readonly number: number } & Repository)
   | ({ readonly kind: "text" } & GitHubText);
@@ -28,7 +27,6 @@ const reviewForm = /^\/(?:pull|pulls)\/(\d+)\/reviews\/(\d+)$/u;
 
 /** What an address means. The paths are the ones of github.com and of the REST API. */
 export function parseGitHubAddress(address: string): GitHubAddress {
-  if (address === "github:") return { kind: "help" };
   const everywhere = queryOf(address.slice("github:".length));
   if (everywhere === "") throw emptyQuery();
   if (everywhere !== undefined) return { kind: "search", query: everywhere };

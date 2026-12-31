@@ -31,6 +31,7 @@ export async function registerWebWithOwner(host: Host, owner?: WebResolverOwner)
     id: "web",
     setup(api) {
       api.addResolver({
+        example: "https://example.com/page",
         resolver: webResolver,
       });
     },

@@ -1,3 +1,5 @@
+import type { edit, write } from "#src/api/edit.declaration.ts";
+
 /** One file as a script function receives it: no BOM and `\n` line endings. */
 export interface OpenedText {
   readonly path: string;
@@ -39,16 +41,15 @@ interface UncheckedWorkspaceEdit {
   readonly documentChanges?: unknown;
 }
 
+/** The function of a script. It gets one text or a list, as the call named one path or a list. */
+type TextChange = (text: string | readonly string[]) => unknown;
+
+/** The functions that the model reads about, and the forms that only other code sends. */
 export interface SandboxEdit {
-  edit(
-    target: string | readonly string[] | UncheckedWorkspaceEdit | null,
-    change?: (text: string | readonly string[]) => unknown,
-  ): Promise<boolean>;
-  /** Creates a file, or replaces all of its text. Returns the address if the write created one. */
-  write(
-    target: string | { readonly path: string; readonly content: string } | null,
-    content?: string,
-  ): Promise<boolean | string>;
+  readonly edit: typeof edit &
+    ((change: UncheckedWorkspaceEdit | null | undefined) => Promise<boolean>);
+  readonly write: typeof write &
+    ((file: { readonly path: string; readonly content: string }) => Promise<boolean | string>);
 }
 
 /**
@@ -97,7 +98,7 @@ export function createSandboxEdit(
   const changeOnce = async (
     paths: readonly string[],
     single: boolean,
-    change: (text: string | readonly string[]) => unknown,
+    change: TextChange,
   ): Promise<boolean> => {
     const label = paths.join(", ");
     const files = await open(paths, label);
@@ -185,7 +186,10 @@ export function createSandboxEdit(
       .join("\n");
 
   return {
-    async edit(target, change) {
+    async edit(
+      target: string | readonly string[] | UncheckedWorkspaceEdit | null | undefined,
+      change?: (text: never) => unknown,
+    ) {
       const caller = callerOf(new Error("").stack);
       const single = typeof target === "string";
       const paths = single
@@ -210,9 +214,12 @@ export function createSandboxEdit(
         throw new TypeError(
           "The function gets one array: edit([a, b], ([textA, textB]) => [newA, newB]).",
         );
-      return untilSaved(caller, () => changeOnce(paths, single, change));
+      return untilSaved(caller, () => changeOnce(paths, single, change as TextChange));
     },
-    async write(target, content) {
+    async write(
+      target: string | { readonly path: string; readonly content: string } | null,
+      content?: string,
+    ) {
       const caller = callerOf(new Error("").stack);
       // Pi's own tool takes one object, and models know that form too.
       const { path: file, content: text } =

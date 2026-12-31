@@ -23,6 +23,11 @@ export async function runProgram(
   } else if (command === "check") {
     const { runCheckCommand } = await import("./check-command.ts");
     process.exitCode = await runCheckCommand();
+  } else if (command === "describe") {
+    // Only `describeInProcess` of this program calls it, so the help does not name it.
+    const { runDescribeCommand } = await import("./describe-command.ts");
+    // The modules keep their files and connections open.
+    process.exit(await runDescribeCommand(args));
   } else if (command === undefined || ["help", "--help", "-h"].includes(command)) {
     process.stdout.write(USAGE);
   } else {

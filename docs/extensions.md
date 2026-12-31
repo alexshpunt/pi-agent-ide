@@ -39,9 +39,11 @@ A typical Pi package manifest starts like this:
   "name": "my-pi-agent-ide-plugin",
   "type": "module",
   "keywords": ["pi-package"],
+  "dependencies": {
+    "pi-agent-ide": "^1.2.0"
+  },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
-    "pi-agent-ide": "^0.1.0"
+    "@earendil-works/pi-coding-agent": "*"
   },
   "pi": {
     "extensions": ["./index.ts"]
@@ -49,7 +51,7 @@ A typical Pi package manifest starts like this:
 }
 ```
 
-Use a `pi-agent-ide` range compatible with the release you target.
+Use a `pi-agent-ide` range compatible with the release you target. Do not put it into `peerDependencies`: `pi install` does not install those.
 
 ## Settings
 
@@ -136,31 +138,78 @@ Do not emit Herdr waiting events or implement another approval popup in your pro
 
 ## Texts behind addresses
 
-Use `registerSource` from `pi-agent-ide/api/source` when your extension has texts, such as tasks, notes or comments. Codemode scripts then work with them as with files: `read(address)`, `edit(address, text => newText)` and `write(address, text)`.
+Use `registerSource` from `pi-agent-ide/api/source` when your extension has texts, such as tasks, notes or comments. Codemode scripts then work with them as with files: `read(address)`, `edit(address, text => newText)` and `write(address, text)`. The description of `read` shows your `example`, so the agent knows that the addresses exist.
+
+This package keeps notes in `~/notes`. It works in Pi and in Circus.
+
+`package.json`:
+
+```json
+{
+  "name": "my-notes",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "codemode": "./notes.ts",
+  "pi": { "extensions": ["./notes.ts"] },
+  "dependencies": { "pi-agent-ide": "*" }
+}
+```
+
+`notes.ts`:
 
 ```ts
-import { registerSource, SourceError } from "pi-agent-ide/api/source";
+import { readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { type Host, registerSource, SourceError } from "pi-agent-ide/api/source";
 
-export default (pi: ExtensionAPI) =>
-  registerSource(pi, {
+const HELP = "note:NAME is one note, such as note:shopping. write(note:NAME, text) creates it.";
+
+function fileOf(address: string): string {
+  const name = address.slice("note:".length);
+  if (!/^[a-z0-9-]+$/.test(name))
+    throw new SourceError(`${address} is no note. ${HELP}`, "refused");
+  return path.join(os.homedir(), "notes", `${name}.txt`);
+}
+
+async function textOf(address: string): Promise<string> {
+  try {
+    return await readFile(fileOf(address), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    throw new SourceError(`${address} does not exist. ${HELP}`, "refused");
+  }
+}
+
+export default (host: Host) =>
+  registerSource(host, {
     scheme: "note:",
     example: "note:shopping",
-    async read(address, { signal }) {
-      if (address === "note:") return "note:NAME gives one note. note:new creates one.\n";
-      return notes.get(address, signal);
-    },
+    help: HELP,
+    read: textOf,
     async write(address, text, before) {
-      if (address === "note:new") return `note:${await notes.create(text)}`;
-      if (before !== undefined && (await notes.get(address)) !== before)
+      if (before !== undefined && (await textOf(address)) !== before)
         throw new SourceError(`${address} changed after it was read.`, "changed");
-      await notes.save(address, text);
+      await writeFile(fileOf(address), text);
     },
   });
 ```
 
-- `read` returns the complete text. Return a short help for the scheme alone, because the description of `read` sends the model there. If you support a search, use `?query=words` and start each line of the result with its address.
+### Pi and Circus
+
+- Pi loads the files in `pi.extensions`. `pi install` installs the dependencies of a package from npm or Git. In a folder of your own, run `npm install` before `pi install <folder>`.
+- The codemode of Circus loads the file in `codemode`. It uses the packages in the `settings.json` of Pi, so `pi install` is sufficient for both. A new chat has the addresses.
+- `Host` is the part of `ExtensionAPI` that both programs have. Use only this part in the file for Circus. If your extension needs more of Pi, such as its UI, give it a second file for `pi.extensions`.
+- In Circus, you can import the modules `pi-agent-ide/api/*`, except `approval` and `content`, and the dependencies of your package. The modules of Pi do not exist there.
+- The default export can return a promise. Circus waits 10 seconds for it. If the package fails or needs more time, the agent gets the reason, and all other addresses work. The description of the tool waits only 5 seconds. A package that needs more time is not in it.
+- Your package runs with the rights of the user, as each extension of Pi does.
+
+### Rules for a source
+
+- `read` returns the complete text of an address.
+- `help` shows all forms of your addresses. A script gets it from the scheme without `//`, such as `read("note:")`, and the description of `read` sends the model there. If you support a search, use `?query=words` and start each line of the result with its address.
 - `before` is the text that the change of `edit` started from. After a `SourceError` with `changed`, `edit` reads the text again and runs its function on it. `before` is undefined for `write`.
-- Return an address from `write` when it created a text. The script gets this address.
+- Return an address from `write` when the service selects the name of a new text, for example after `write("note:new", text)`. The script gets this address.
 - A `SourceError` tells the agent that nothing was written. Throw an ordinary error if you do not know this, for example after a lost connection.
 - An error message reaches the agent. Begin it with the address and show the correct form.
 - Without `write`, the texts are read-only.

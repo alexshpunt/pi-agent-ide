@@ -47,7 +47,7 @@ tags: [toys]
 - `kind`: `fact` for the user's own statement, `reading` for an interpretation, `episode` for a past event or conversation. A catalog's `_catalog` record has `kind: catalog` and no date or session.
 - `summary`: one line, written as a search card: recall matches the user's message against summaries only, never bodies. Name the subject and its concrete hooks: people, places, names, dates, numbers, and key terms in both languages when the conversation mixes them.
 - `date`: when the statement was made, as `YYYY-MM-DD`.
-- `source_session`: the Pi session ID where it was said; the system prompt names the current one.
+- `source_session`: the ID of the session where it was said. In Pi, the system prompt names the current one.
 - `tags`: optional list of strings.
 
 A record in a catalog needs that catalog's `_catalog` record first.

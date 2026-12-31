@@ -48,6 +48,7 @@ export default async function registerIdeCore(host: Host): Promise<void> {
       skipPostProcessing()
         ? Promise.resolve({ formatting: { status: "disabled" } })
         : runIdePostEditGate(transaction),
+    explain: () => (skipPostProcessing() ? undefined : core.explainEdits()),
   });
   host.events.emit(IDE_CORE_READY_EVENT, {
     protocol: IDE_PROTOCOL,

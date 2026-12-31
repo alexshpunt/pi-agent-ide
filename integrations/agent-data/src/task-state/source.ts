@@ -4,6 +4,22 @@ import { syncSummary } from "./format.ts";
 import { resourceFailure, type TaskState, type TaskStateCall } from "./service.ts";
 import { NEW_TASK_FORM, taskError } from "./task-error.ts";
 
+const HELP = `task:// gives the tasks of the project and their memory.
+
+task://                      the list of tasks, newest first. Filters: ?status=Todo&label=Bug&assignee=me&limit=20
+task://?query=words          all titles and descriptions with the words, as address:line:text
+task://new                   write a JSON object with title, description, status and labels here to create a task
+task://LPT-12                the card, the sections, the latest milestones and comments
+task://LPT-12/title          also /status, /labels, /assignee and /description
+task://LPT-12/comments       all comments. Write a new one to /comments/new
+task://LPT-12/state          a section of the memory. findings, deviations, verification and other names work too
+task://LPT-12/state/history  its versions, such as task://LPT-12/state/v3
+task://LPT-12/milestones     the log. Write a new milestone to /milestones/new
+
+read, edit and write work with the texts. A project without a task service has only the memory.
+docs:task-memory tells what belongs into each section.
+`;
+
 /** The `task://` addresses: cards, sections, milestones and comments on the providers of the project. */
 export function taskSource(state: TaskState): TextSource {
   /** Shows a failure with the address in its canonical form and with a public code. */
@@ -23,6 +39,7 @@ export function taskSource(state: TaskState): TextSource {
   return {
     scheme: "task://",
     example: "task://LPT-12/description",
+    help: HELP,
     read: (source, context) =>
       answer(source, context, (call, address) => textOf(state, call, address)),
     write: (source, text, before, context) =>

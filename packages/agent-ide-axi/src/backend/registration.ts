@@ -33,7 +33,8 @@ export async function registerSshResources(
       markdown: `${guide.markdown}\n## Configured workspaces\n\n${targets.length === 0 ? "No SSH targets are configured. Follow the setup steps above." : targets.map((target) => `- \`${remoteLocation(target.id, target.workspace).source}\``).join("\n")}\n`,
     },
   ]);
-  if (targets.length === 0) return;
+  const [first] = targets;
+  if (first === undefined) return;
   const registry = new SshBackendRegistry(targets);
   // Reuse installed byte converters; readable images never become writable text.
   const readHost = createContentHost(host, { provider: "filesystem", capability: "read" });
@@ -48,6 +49,7 @@ export async function registerSshResources(
         // that verification reuses the editor connection rather than starting a second SSH.
         resolver: createSshResourceResolver(editorRegistry, readHost, "read"),
         priority: -50,
+        example: remoteLocation(first.id, first.workspace).source,
       });
     },
   } satisfies ReadPlugin;

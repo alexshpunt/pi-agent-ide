@@ -40,6 +40,12 @@ export default async function registerDocumentation(
     id: "agent-documentation",
     setup(api) {
       api.addResolver({
+        // The guides are registered after this.
+        get example() {
+          const [first] = registry.list();
+          return first === undefined ? "docs:" : `docs:${first.id}`;
+        },
+        help: "docs:",
         resolver: {
           id: "agent-documentation",
           tryResolve(source) {

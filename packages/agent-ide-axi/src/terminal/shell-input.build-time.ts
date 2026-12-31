@@ -1,5 +1,7 @@
+import type { bash } from "./bash.declaration.ts";
+
 /** The arguments of `bash` and `powershell` as the input of the tool. It runs in the sandbox. */
-function shellInput(command: unknown, options?: Readonly<Record<string, unknown>>): unknown {
+function shellInput(...[command, options]: Parameters<typeof bash>): unknown {
   return typeof command === "object" ? command : { ...options, command };
 }
 

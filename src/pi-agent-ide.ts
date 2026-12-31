@@ -21,7 +21,8 @@ import { createIdeSettingsDocumentation } from "#src/composite/settings-document
 import { createIdeToolAvailability } from "#src/composite/tool-availability.ts";
 import { explainCodemodeDiscoveryError } from "#src/composite/tool-discovery-guidance.ts";
 import { registerReadFunction } from "agent-ide-axi/read-function";
-import { createIdeScriptCatalog } from "#src/composite/codemode-only.ts";
+import { scriptFunctionsSection } from "agent-ide-axi/script-tool";
+import { CODEMODE, createIdeScriptCatalog } from "#src/composite/codemode-only.ts";
 import { createNestedIdeRendering } from "#src/composite/nested-tool-rendering.ts";
 import { withToolDeadlines } from "#src/composite/tool-deadlines.ts";
 import { registerDetachedResults } from "#src/composite/detached-results.ts";
@@ -130,6 +131,11 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   pi.on("before_agent_start", (event) => {
     availability.reconcile();
     writePromptSection(event.systemPromptOptions, "ide_tools", describeIdeTools());
+    writePromptSection(
+      event.systemPromptOptions,
+      "ide_script_functions",
+      pi.getActiveTools().includes(CODEMODE) ? scriptFunctionsSection(pi.getAllTools()) : "",
+    );
   });
   const flags = createFeatureFlags(pi, {
     "pi-agent-ide-no-animations": config.noAnimations ?? false,

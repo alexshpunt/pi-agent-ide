@@ -1,6 +1,5 @@
 import type { Host } from "agent-ide-host";
 
-import { declareScriptFunction } from "#src/api/codemode-script.ts";
 import {
   isTextEditorPluginRegistrationRequest,
   TEXT_EDITOR_API_VERSION,
@@ -26,9 +25,14 @@ export default async function registerTextEditorCore(host: Host): Promise<TextEd
   registerTextEditOrigins(host, core);
   const tool = createEditTool(core, new ScriptEdits(host, core), seen);
   host.registerTool(tool);
-  declareScriptFunction(host, tool.name);
   // The script function `write` replaces Pi's own tool, which would write past this extension.
-  host.registerTool({ ...tool, name: "write", label: "Write", exposure: "hidden" });
+  host.registerTool({
+    ...tool,
+    name: "write",
+    label: "Write",
+    description: "",
+    exposure: "hidden",
+  });
   host.on("tool_call", (event) => {
     if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
     if (host.getAllTools().some(({ name, exposure }) => name === "edit" && exposure !== "hidden"))

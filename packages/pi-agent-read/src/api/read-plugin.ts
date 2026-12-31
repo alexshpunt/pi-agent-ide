@@ -8,6 +8,8 @@ export interface ResourceResolverRegistration {
   readonly priority?: number;
   /** One address of this source. The description of `read` shows it to the model. */
   readonly example?: string;
+  /** The address whose text shows all forms of the addresses, such as `github:`. */
+  readonly help?: string;
 }
 
 export interface ReadGuardEvent {
@@ -97,6 +99,7 @@ const resolverRegistrationSchema = Type.Object({
   resolver: Type.Unknown(),
   priority: Type.Optional(Type.Number()),
   example: Type.Optional(Type.String()),
+  help: Type.Optional(Type.String()),
 });
 
 export function isReadCoreReady(value: unknown): value is ReadCoreReady {

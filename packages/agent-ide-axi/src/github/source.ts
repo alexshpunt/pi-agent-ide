@@ -163,9 +163,9 @@ export function createGitHubSource(gh: RunGh = runGh): TextSource {
   return {
     scheme: "github:",
     example: "github:owner/repo/issues/12",
+    help: HELP,
     async read(address, context) {
       const target = parseGitHubAddress(address);
-      if (target.kind === "help") return HELP;
       // Nothing is there yet. A write to it creates the comment.
       if (target.kind === "new-comment") return "";
       return explained(address, () => {

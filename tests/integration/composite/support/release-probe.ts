@@ -9,6 +9,7 @@ export default async function registerReleaseProbe(pi: ExtensionAPI): Promise<vo
   await registerSource(pi, {
     scheme: "probe:",
     example: "probe:text",
+    help: "probe:text is the only text.",
     read: () => Promise.resolve("external package connected"),
   });
   pi.registerTool({

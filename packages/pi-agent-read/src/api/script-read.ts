@@ -1,3 +1,5 @@
+import type { read } from "./read.declaration.ts";
+
 /** What the script function `read` asks for: a whole value, or its elements through functions. */
 export interface ReadRequest {
   readonly path: string;
@@ -25,10 +27,7 @@ export type ReadReply =
   | { readonly unfiltered: readonly string[] }
   | { readonly failed: string };
 
-export interface ReadOptions {
-  readonly filter?: (element: string, index: number) => unknown;
-  readonly map?: (element: string, index: number) => unknown;
-}
+type ReadOptions = NonNullable<Parameters<typeof read>[1]>;
 
 /**
  * Creates `read` inside the Codemode sandbox. Its source text is injected into scripts, so it must
@@ -39,7 +38,7 @@ export function createSandboxRead(
   show: (image: ReadImage) => void,
   mediaTools: () => readonly string[],
   decode: (base64: string) => Uint8Array,
-) {
+): typeof read {
   const describe = (value: ReadImage | Uint8Array, text: () => string): void => {
     for (const name of ["toJSON", "toString"])
       Object.defineProperty(value, name, { value: text, enumerable: false });

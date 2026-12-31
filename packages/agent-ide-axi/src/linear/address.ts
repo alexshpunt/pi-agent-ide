@@ -1,7 +1,6 @@
 import { queryOf, SourceError } from "#src/api/source.ts";
 
 export type LinearAddress =
-  | { readonly kind: "help" }
   | { readonly kind: "search"; readonly query: string }
   | { readonly kind: "comments"; readonly issue: string }
   | { readonly kind: "new-comment"; readonly issue: string }
@@ -27,7 +26,6 @@ const documentForm = new RegExp(
 );
 
 export function parseLinearAddress(address: string): LinearAddress {
-  if (address === "linear:") return { kind: "help" };
   const query = queryOf(address.slice("linear:".length));
   if (query === "") throw new SourceError(`The query is empty. ${FORMS}`, "refused");
   if (query !== undefined) return { kind: "search", query };

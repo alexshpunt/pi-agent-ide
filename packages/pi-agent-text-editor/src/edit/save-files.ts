@@ -24,7 +24,7 @@ export interface FailedSave {
 
 const changedMeanwhile = "The file changed while it was being edited.";
 const wouldReplaceUnseen =
-  "The file changed after you read it, and this call replaces all of its text. Read it again, or use edit(path, text => newText).";
+  "The file changed after you read it, and this call replaces all of its text. Read it again, or make the new text from the text that edit gives to your function.";
 
 /** Saves the new texts of all files or of none. It refuses when a file is no longer `before`. */
 export async function saveFiles(

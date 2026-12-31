@@ -76,8 +76,8 @@ test("a text comes complete, with ordinary line breaks", async () => {
   expect(await read("large.txt")).toBe(LARGE.replaceAll("\r\n", "\n"));
   expect(await read("empty.txt")).toBe("");
   // The index of `map` and the encoding of `readFile` change nothing.
-  expect(await Promise.all(["a.txt"].map(read))).toEqual(["one\ntwo\n"]);
-  expect(await read("a.txt", "utf8")).toBe("one\ntwo\n");
+  const untyped = read as (source: string, other: unknown) => Promise<unknown>;
+  for (const other of [0, "utf8"]) expect(await untyped("a.txt", other)).toBe("one\ntwo\n");
 });
 
 test("a folder is an array of names", async () => {

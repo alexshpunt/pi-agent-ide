@@ -96,6 +96,8 @@ export type TextPostEditHandler = (transaction: TextPostEditTransaction) => unkn
 export interface TextPostEditHandlerRegistration {
   readonly id: string;
   readonly handler: TextPostEditHandler;
+  /** What happens with a changed file, in sentences for the model. Undefined if nothing does now. */
+  readonly explain?: () => string | undefined;
 }
 
 export interface TextPostEditHandlerRegistrationRequest {
@@ -107,6 +109,7 @@ const functionSchema = Type.Function([], Type.Unknown());
 const registrationSchema = Type.Object({
   id: Type.String({ minLength: 1 }),
   handler: functionSchema,
+  explain: Type.Optional(functionSchema),
 });
 const registrationRequestSchema = Type.Object({
   registration: registrationSchema,

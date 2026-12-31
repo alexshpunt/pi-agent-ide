@@ -1,6 +1,5 @@
 import { parse, type AnyNode } from "acorn";
-import type { Host, HostTurnStart } from "agent-ide-host";
-import { writePromptSection } from "pi-agent-documentation";
+import type { Host, HostTool } from "agent-ide-host";
 
 import { sandboxFunctionSource } from "./sandbox-function-source.build-time.ts";
 
@@ -72,13 +71,8 @@ function nodesOf(body: string): AnyNode[] {
   return nodes;
 }
 
-/** The part of the host that declares a script function. */
-interface PromptHost extends Pick<Host, "getAllTools" | "getActiveTools"> {
-  on(event: "before_agent_start", handler: (event: HostTurnStart) => void): void;
-}
-
 /** The part of the host that adds a script function. */
-type ScriptHost = Pick<Host, "on" | "getAllTools" | "getActiveTools">;
+type ScriptHost = Pick<Host, "on" | "getAllTools">;
 
 /**
  * Gives scripts the global function `name`, which calls the tool `name` and throws when the call
@@ -109,11 +103,10 @@ export function toolRequestSource(name: string): string {
 }
 
 /**
- * Gives scripts the global function `name` and tells the model about it. `expression` is the code
- * that creates the function in the sandbox.
+ * Gives scripts the global function `name`. `expression` is the code that creates the function in the
+ * sandbox. The model learns about it from `scriptDeclarations`.
  */
 export function installScriptFunction(host: ScriptHost, name: string, expression: string): void {
-  declareScriptFunction(host, name);
   const setup = `globalThis.${name}=${expression};`;
   host.on("tool_call", (event) => {
     if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
@@ -141,20 +134,18 @@ export function installScriptFunction(host: ScriptHost, name: string, expression
 }
 
 /**
- * Tells the model how to call a function that exists only in scripts. Codemode lists such a tool
- * by its name alone, and nobody guesses that an argument is a function.
+ * The script functions that are there, as TypeScript for the model. The description of such a tool
+ * is the declaration of its function, so this needs no list of names. Tools can share a paragraph,
+ * and it comes once.
  */
-export function declareScriptFunction(host: PromptHost, name: string): void {
-  host.on("before_agent_start", (event) => {
-    const tool = host.getAllTools().find((candidate) => candidate.name === name);
-    const callable =
-      tool !== undefined &&
-      tool.exposure !== "hidden" &&
-      host.getActiveTools().includes("codemode");
-    writePromptSection(
-      event.systemPromptOptions,
-      `ide_script_${name}`,
-      callable ? `In codemode scripts: ${tool.description}` : "",
-    );
-  });
+export function scriptDeclarations(
+  tools: readonly Pick<HostTool, "name" | "description" | "exposure">[],
+): string {
+  const paragraphs = tools
+    .filter(
+      ({ name, description, exposure }) =>
+        exposure !== "hidden" && description.includes(`declare function ${name}(`),
+    )
+    .flatMap(({ description }) => description.split("\n\n"));
+  return [...new Set(paragraphs)].join("\n\n");
 }

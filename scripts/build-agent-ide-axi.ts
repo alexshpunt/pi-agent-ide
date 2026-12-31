@@ -30,6 +30,7 @@ const INSTALLED_PACKAGES = [
   "@vscode/ripgrep",
   "@xterm/headless",
   "cross-spawn",
+  "jiti",
   "node-pty",
   "playwright-core",
   "vscode-jsonrpc",

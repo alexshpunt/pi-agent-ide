@@ -82,6 +82,11 @@ export default defineConfig({
   },
   overrides: [
     {
+      // The model reads these types. `unknown` would tell it to check a value before each use.
+      files: ["**/*.declaration.ts"],
+      rules: { "typescript/no-explicit-any": "off" },
+    },
+    {
       // The library runs also without Pi. Pi reaches it through the `Host` of agent-ide-host.
       files: [
         "packages/agent-ide-axi/**",
