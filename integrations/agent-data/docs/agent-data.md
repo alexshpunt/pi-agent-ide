@@ -202,7 +202,7 @@ Memory is the domain that serves `memory://`: records with front matter, grouped
 
 1. `pi-agent-data.json` with `providers.memory: "local"` stores memory in `<local.folder>/<local.memoryFolder>`.
 2. While `providers.memory` is `default` and the project has no entry, the store of `pi-agent-memory.json` (the config of the standalone pi-agent-memory) keeps working in place: `{ "projects": { "/path/to/project": ["/path/to/store"] } }` in the Pi agent directory, with the exact project directory and one store. The folder holds catalogs and records directly, and the integration adds a `.agent-data` folder that Git ignores for its lock. Remove the standalone extension from Pi's settings so `memory://` is registered once.
-3. `"memory": "circus"` opens the personal memory of the user in Circus, through `hc memory` (`src/circus/memory.ts`). It needs a chat of Circus whose project may use the personal memory. It needs no `local` entry, and the integration then looks up no records at a message, because Circus does it.
+3. `"memory": "circus"` opens the memory of the project in Circus, through `hc memory` (`src/circus/memory.ts`). It needs a chat of Circus in a project. It needs no `local` entry, and the integration then looks up no records at a message, because Circus does it.
 
 To close a local store, for example after a move to another provider, put a file `CLOSED` into the folder of the memory. Its text is the reason that an agent gets for each refused change. Reading still works.
 

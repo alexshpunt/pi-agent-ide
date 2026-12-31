@@ -95,8 +95,8 @@ const changed = (): AgentDataError =>
   new AgentDataError("AGENT_DATA_CONFLICT", "The memory record changed.");
 
 /**
- * The personal memory of the user in Circus. Circus checks that this chat may use it, keeps the old
- * versions and shows each change in the chat.
+ * The memory of the project in Circus. Circus takes the project from the chat, keeps the old versions and
+ * shows each change in the chat.
  */
 export class CircusMemoryProvider implements MemoryProvider {
   readonly rules = CIRCUS_RULES;
@@ -135,7 +135,7 @@ export class CircusMemoryProvider implements MemoryProvider {
   }
 
   private async load(): Promise<Map<string, Catalog>> {
-    const found = await this.ask<Export>(["memory", "export", "--personal"], "not-applied");
+    const found = await this.ask<Export>(["memory", "export"], "not-applied");
     const catalogs = new Map<string, Catalog>();
     const byName = new Map<string, Catalog>();
     const simple = ({ name }: { readonly name: string }): boolean => MEMORY_NAME.test(name);
@@ -244,7 +244,7 @@ export class CircusMemoryProvider implements MemoryProvider {
         record
           ? ["memory", "edit", record.id, `--version=${record.version}`, ...fields]
           : [
-              ...["memory", "add", ref.name, "--personal", `--catalog=${catalog.name}`],
+              ...["memory", "add", ref.name, `--catalog=${catalog.name}`],
               ...[`--about=${catalog.description}`, ...fields],
             ],
         ref,
@@ -287,10 +287,7 @@ export class CircusMemoryProvider implements MemoryProvider {
     const version = hash(summary);
     if (catalog?.description === summary) return { status: "unchanged", version };
     if (catalog && catalog.records.size > 0) {
-      await this.ask(
-        ["memory", "catalog", catalog.name, "--personal", `--about=${summary}`],
-        "unknown",
-      );
+      await this.ask(["memory", "catalog", catalog.name, `--about=${summary}`], "unknown");
     } else await this.keepNew(address, summary);
     this.all = undefined;
     return { status: catalog ? "updated" : "created", version };

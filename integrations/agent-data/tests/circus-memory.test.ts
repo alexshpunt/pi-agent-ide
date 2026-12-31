@@ -48,7 +48,9 @@ class FakeCircus {
           return [name, value.join("=")];
         }),
     );
-    const { file, about, version, personal: _personal, ...fields } = options;
+    const { file, about, version, ...fields } = options;
+    // Without a part, Circus takes the project of the chat.
+    if ("personal" in options) throw new Error("The memory of the project is the only one");
     const text = file === undefined ? {} : { text: await readFile(file, "utf8") };
     if (command === "export") {
       const filled = [...this.catalogs].filter(([name]) =>

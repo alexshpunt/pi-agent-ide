@@ -159,7 +159,7 @@ export async function installMemory(pi: ExtensionAPI): Promise<void> {
       writePromptSection(
         event.systemPromptOptions,
         "memory",
-        "The user's personal memory is memory://: read it for the catalogs and the form of a record. " +
+        "The memory of this project is memory://: read it for the catalogs and the form of a record. " +
           "Circus keeps it, so `hc memory` shows the same records under the numbers that [[m12]] in a text names. " +
           "Circus brings the records that match a user message, if the user chose this.",
       );

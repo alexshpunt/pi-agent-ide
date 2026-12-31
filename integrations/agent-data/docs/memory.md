@@ -54,7 +54,7 @@ A record in a catalog needs that catalog's `_catalog` record first.
 
 ## Memory in Circus
 
-In a project whose memory is in Circus, `memory://` gives the personal memory of the user there. The addresses stay the same, with these differences:
+In a project whose memory is in Circus, `memory://` gives the memory of this project there. The addresses stay the same, with these differences:
 
 - `hc memory` shows the same records. It names a record by its number, such as `m12`, and a link to it is `[[m12]]`. In `memory://`, the link is `[[catalog/name]]`, and both forms work in a text that you write.
 - The kinds are `fact`, `reading` for what a book or an article says, `interpretation` for how somebody understands the facts, `episode`, `decision` and `lesson`.
