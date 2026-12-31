@@ -41,11 +41,16 @@ const NOT_FOUND = 3;
 /** For how long a task that is not in Circus is not looked up again. An import is rare. */
 const ABSENT_MS = 30_000;
 
+/** The option comes before a `--`, because all behind it is text. */
+export function withJson([topic, verb, ...rest]: readonly string[]): string[] {
+  return [topic, verb, "--json", ...rest].filter((part) => part !== undefined);
+}
+
 export function hcIn(cwd: string): RunHc {
   return (args) =>
     new Promise((resolve, reject) => {
       const options = { cwd, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT };
-      execFile("hc", [...args, "--json"], options, (error, stdout, stderr) => {
+      execFile("hc", withJson(args), options, (error, stdout, stderr) => {
         if (error) {
           reject(new CircusFailure(stderr || stdout || error.message, error.code === NOT_FOUND));
           return;
@@ -65,12 +70,16 @@ export function hcIn(cwd: string): RunHc {
  * would then get lost.
  */
 export class CircusTasks {
+  /** Names the project in a command. The chat itself can be outside of it. */
+  readonly project: readonly string[];
   private readonly run: RunHc;
   private readonly known = new Set<string>();
   private readonly absent = new Map<string, number>();
 
-  constructor(run: RunHc) {
+  /** `linearProject`: the ID in `.linear-project`. Without it, Circus takes the project of the chat. */
+  constructor(run: RunHc, linearProject?: string) {
     this.run = run;
+    this.project = linearProject ? [`--project=${linearProject}`] : [];
   }
 
   async has(taskId: string): Promise<boolean> {
@@ -89,7 +98,9 @@ export class CircusTasks {
   /** Whether new tasks of the project belong here. */
   async isHome(): Promise<boolean> {
     try {
-      const found = (await this.run(["tasks", "ls", "--limit", "1"])) as { kept_here?: boolean };
+      const found = (await this.run(["tasks", "ls", ...this.project, "--limit", "1"])) as {
+        kept_here?: boolean;
+      };
       return found.kept_here === true;
     } catch {
       return false;
