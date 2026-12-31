@@ -13,9 +13,10 @@ import {
   toCodemodeIdentifier,
 } from "@earendil-works/pi-codemode/names";
 import { type McpClient, normalizeMcpInputSchema, toLlmContent } from "@earendil-works/pi-mcp";
-import type { HostTool, ToolResult } from "agent-ide-host";
+import type { ToolResult } from "agent-ide-host";
 import { Type } from "typebox";
 
+import type { ScriptTool } from "#src/codemode/script-host.ts";
 import { agentServer, type AgentTools } from "./agent-server.ts";
 import { type Connection, connect, failureOf, LoginNeededError } from "./connection.ts";
 import { withoutSecrets } from "./secrets.ts";
@@ -42,7 +43,7 @@ export interface ScriptServers {
   /** The first part of the names of the tools, also for a server that is off: its call tells why. */
   readonly namespaces: NonNullable<CodemodeExecuteOptions["pendingNamespaces"]>;
   /** The tool with a name such as `docs__find_page`. It connects at its first call. */
-  tool(name: string): HostTool;
+  tool(name: string): ScriptTool;
   /** The functions that tell about the servers. */
   readonly globals: readonly CodemodeTool[];
 }
@@ -107,7 +108,7 @@ export class ChatServers {
     name: string,
     named: ReadonlyMap<string, McpServer>,
     session: string | undefined,
-  ): HostTool {
+  ): ScriptTool {
     const [namespace, server] = serverOf(name, named);
     const written = name.slice(namespace.length + 2);
     return {
@@ -118,6 +119,8 @@ export class ChatServers {
       parameters: Type.Unknown(),
       // It gives the script a value that is not always text.
       outputSchema: Type.Unknown(),
+      // The client has the `timeout` of the server.
+      hasOwnLimit: true,
       execute: async (_id, input, signal = new AbortController().signal) => {
         if (!server.isOn) throw new Error(offReason(server));
         const open = this.#connected(server);

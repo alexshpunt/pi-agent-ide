@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -42,7 +43,11 @@ afterEach(async () => {
 });
 
 /** The servers of the user. `changes` go into the entry of `team-docs`. */
-async function setServers(changes: { on?: boolean; tools_off?: string[] }): Promise<void> {
+async function setServers(changes: {
+  on?: boolean;
+  tools_off?: string[];
+  timeout?: number;
+}): Promise<void> {
   const command = { command: process.execPath, args: ["server.cjs"] };
   const servers = [
     { id: "docs", name: "team-docs", note: "Pages of the team", on: true, ...command, ...changes },
@@ -145,6 +150,23 @@ test("a script calls the own tools of the agent in the session that runs it", as
   // The program around the agent can have no list.
   vi.stubEnv("CODEMODE_MCP_SERVERS", undefined);
   expect((await run("return tools.opencode.find_page({})")).isError).toBe(false);
+});
+
+test("a call takes as long as the timeout of its server permits", async () => {
+  await setServers({ timeout: 600_000 });
+  const run = await start();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const slow = run('return tools.team_docs.find_page({ words: "slow" })');
+    await vi.waitFor(() => expect(existsSync(path.join(folder, "slow-started"))).toBe(true), {
+      timeout: 30_000,
+    });
+    await vi.advanceTimersByTimeAsync(300_000);
+    await writeFile(path.join(folder, "slow-go"), "");
+    expect((await slow).text).toContain('"words":"slow"');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a tool or a server that is off fails with the reason, also in a chat that runs", async () => {
