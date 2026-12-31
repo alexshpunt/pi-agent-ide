@@ -32,7 +32,9 @@ async function exitCode(check: () => Promise<void>): Promise<number> {
     await check();
     return 0;
   } catch (error) {
-    process.stderr.write(`${(error as Error).message}\n`);
+    const reason = `${(error as Error).message}\n`;
+    // Windows writes to a pipe later, and the process can end right after this.
+    await new Promise((resolve) => process.stderr.write(reason, resolve));
     return 1;
   }
 }
