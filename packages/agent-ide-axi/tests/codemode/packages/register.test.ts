@@ -121,3 +121,35 @@ test("a package can import all public modules that work without Pi", async () =>
     names.map((name) => name.replace(".", "pi-agent-ide")).toSorted(),
   );
 });
+
+test("the agent data gives tasks and memory to agents without Pi", async () => {
+  const project = path.join(folder, "project");
+  await mkdir(project);
+  const domains = ["tasks", "state", "milestones", "memory"];
+  const providers = Object.fromEntries(domains.map((domain) => [domain, "local"]));
+  const config = path.join(folder, "data.json");
+  const local = { folder: path.join(folder, "data"), taskPrefix: "APP" };
+  await writeFile(config, JSON.stringify({ projects: { [project]: { providers, local } } }));
+  vi.stubEnv("PI_AGENT_DATA_CONFIG", config);
+  await writeFile(
+    path.join(folder, "settings.json"),
+    JSON.stringify({ packages: [path.join(repository, "integrations/agent-data")] }),
+  );
+  expect(await describeTool(project, "messages", fail)).toMatch(/task:\/\/.*memory:\/\//u);
+
+  const chat = await openChat({ cwd: project, sessionId: "data", onError: fail });
+  try {
+    expect(await valueOf(chat, 'await write("task://new", \'{"title":"First"}\')')).toBe(
+      "task://APP-1",
+    );
+    await valueOf(chat, 'await write("task://APP-1/state", "one\\n")');
+    await valueOf(chat, 'await edit("task://APP-1/state", (text) => text.replace("one", "two"))');
+    expect(await valueOf(chat, 'await read("task://APP-1/state")')).toContain("two");
+    expect(await valueOf(chat, 'await read("task:")')).toContain("task://new");
+    expect(await valueOf(chat, 'await read("memory:")')).toContain("memory://?query=");
+    // Without the store, this throws.
+    expect(await valueOf(chat, 'await read("memory://")')).toEqual(expect.any(String));
+  } finally {
+    await chat.close();
+  }
+}, 60_000);
