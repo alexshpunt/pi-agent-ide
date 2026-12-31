@@ -33,6 +33,8 @@ export interface McpServer {
   readonly login: LoginStore;
   /** It has the own tools of the agent, and they work for one of its sessions. */
   readonly isOfAgent?: boolean;
+  /** Without it, scripts have all tools of the server. */
+  readonly onlyTools?: ReadonlySet<string>;
 }
 
 /** The servers of the user, also those that are off. No message of an error has a part of the file. */

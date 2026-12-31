@@ -158,3 +158,24 @@ test("a login that the user refuses or cancels leaves nothing", async () => {
   await ended;
   expect(await logins()).toEqual([]);
 });
+
+test("the check of the server of the agent tells if scripts have its tools", async () => {
+  const check = async (entry?: Readonly<Record<string, unknown>>) => {
+    const child = spawn(process.execPath, [...PROGRAM, "check-agent-server"], {
+      cwd: folder,
+      env: { ...process.env, CODEMODE_AGENT_SERVER: entry && JSON.stringify(entry) },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    const ended = new Promise<number | null>((resolve) => child.once("close", resolve));
+    return { errors: await text(child.stderr), code: await ended };
+  };
+  const command = { command: process.execPath, args: ["server.cjs"] };
+  const entry = { id: "agent", name: "claude", on: true, ...command };
+
+  expect(await check({ ...entry, only_tools: ["find-page"] })).toEqual({ code: 0, errors: "" });
+  const without = await check({ ...entry, only_tools: ["find-page", "WebSearch"] });
+  expect(without.code).toBe(1);
+  expect(without.errors).toContain("WebSearch");
+  expect(await check({ ...entry, env: { BROKEN: "1" } })).toMatchObject({ code: 1 });
+  expect(await check()).toMatchObject({ code: 1 });
+});
