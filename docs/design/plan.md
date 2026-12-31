@@ -113,7 +113,7 @@ Proof: a clean container without these programs. Pi starts at once, the programs
 ### 7. Move to the new version
 
 - Update `pi-compact` and `pi-agent-computer-use`. State on 2026-12-29: both work with the new version on their branches `agent-ide-2`. `pi-compact` gives `session:` with `registerSource`. Computer use has only its own tools and no longer depends on Pi Agent IDE. The branch of `pi-compact` waits for version 2.0, because the current version cannot load it. The branch of computer use also works beside the current version and without Pi Agent IDE.
-- Computer use gets a new design with commands in place of tools. The program `desktop-axi` is built, see [Computer use](computer-use.md).
+- Computer use gets a new design with commands in place of tools. The program `desktop-axi` is built, see [Computer use](computer-use.md). Since 2026-12-31, `pi-agent-computer-use` has no tools and only brings the two programs, so its branch `agent-ide-2` is gone.
 - The edit benchmark against `develop` ran on 2026-12-29 with three models. All tasks passed with both versions, and the new version costs 36 to 57% less, see [The benchmark](edit-risks.md#the-benchmark).
 - The user works with the branch as the main Pi. After that we merge it into `develop` as version 2.0, because the public interface for extensions changes.
 - Remove the copies and the login data of the experiment from the test machine.
