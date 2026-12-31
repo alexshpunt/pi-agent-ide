@@ -13,6 +13,7 @@ import { compactFinishedScreens, TerminalSessionManager } from "#src/terminal/se
 import { resolveShellProfile } from "#src/terminal/shell-profile.ts";
 import { registerTerminalTools } from "#src/terminal/tools.ts";
 import { registerTmuxTool } from "#src/terminal/tmux/tool.ts";
+import { OutputWatches } from "#src/terminal/output-watches.ts";
 import { TerminalNotices } from "#src/terminal/notices.ts";
 import { registerTerminalOrigins } from "#src/terminal/origin.ts";
 import { TerminalBridge, takeBridgeEndpoint } from "#src/terminal/bridge/terminal-bridge.ts";
@@ -37,6 +38,11 @@ export default async function registerTerminal(host: Host): Promise<Terminals> {
   const targets = new SshBackendRegistry(
     await readSshTargets(resolveSshConfigPaths(resolvePiAgentIdeExtensionsConfigPaths())),
   );
+  const watches = new OutputWatches(host);
+  const removeWatchListeners = [
+    manager.onDidChange((session) => watches.outputCame(session)),
+    manager.onDidComplete((session) => watches.ended(session)),
+  ];
   const notices = new TerminalNotices(host, manager);
   const removeProcessProvider = agentIdeProcessRegistry(host).add(terminalProcessProvider(manager));
 
@@ -68,7 +74,7 @@ export default async function registerTerminal(host: Host): Promise<Terminals> {
   );
   // The shell of the other OS is hidden without a target for it, so it adds nothing.
   for (const name of ["bash", "powershell"]) registerScriptFunction(host, name, shellInputSource);
-  const releaseTmuxWaits = registerTmuxTool(host, manager, currentSessionId);
+  const releaseTmuxWaits = registerTmuxTool(host, manager, watches, currentSessionId);
 
   connectAgentDocumentation(host, [
     await loadPackagedAgentGuide({
@@ -79,6 +85,11 @@ export default async function registerTerminal(host: Host): Promise<Terminals> {
 
   host.on("session_start", async (_event, context) => {
     notices.bind(context);
+    // Lines can wait since before a reload.
+    for (const { id } of manager.list()) {
+      const session = manager.getById(id);
+      if (session !== undefined) watches.outputCame(session);
+    }
     const delivered = new Set<string>();
     for (const entry of context.sessionManager.getBranch()) {
       if (entry.type !== "custom_message" || entry.customType !== "terminal-completion") continue;
@@ -113,6 +124,8 @@ export default async function registerTerminal(host: Host): Promise<Terminals> {
     removeScreenCompaction();
     bridge?.dispose();
     notices.dispose();
+    for (const removeListener of removeWatchListeners) removeListener();
+    watches.dispose();
     removeProcessProvider();
     if (event.reason !== "quit") {
       retainReloadResource("terminal", manager);

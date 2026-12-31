@@ -3,6 +3,7 @@ import { parseTmuxCommand, TMUX_HELP, type TmuxCommand } from "./command.ts";
 import { encodeKeys } from "./keys.ts";
 import { exitCodeOf, outputOf } from "#src/terminal/shell-reply.ts";
 import { formatTerminalList } from "#src/terminal/list.ts";
+import { outputEnd, type OutputWatches } from "#src/terminal/output-watches.ts";
 import type { TerminalSessionManager } from "#src/terminal/session-manager.ts";
 import type { TerminalSession, TerminalSessionSnapshot } from "#src/terminal/types.ts";
 
@@ -12,6 +13,7 @@ const LAST_LINES = 20;
 
 export interface TmuxHost {
   readonly manager: TerminalSessionManager;
+  readonly watches: OutputWatches;
   /** The sessions of other Pi sessions are not listed. */
   readonly owner: () => string | undefined;
   readonly signal: AbortSignal;
@@ -33,6 +35,7 @@ export async function runTmux(source: string, host: TmuxHost): Promise<string> {
     }
     case "kill-session": {
       session.completionDelivered = true;
+      host.watches.stop(session);
       await host.manager.stop(session.source);
       return "";
     }
@@ -42,6 +45,9 @@ export async function runTmux(source: string, host: TmuxHost): Promise<string> {
     }
     case "wait-for-silence": {
       return await waitForSilence(session, command, host);
+    }
+    case "wake-on-text": {
+      return wakeOnText(session, command.wanted, host);
     }
     case "wait-for-text": {
       return await waitForText(session, command, host);
@@ -57,6 +63,7 @@ async function sendKeys(
   if (!isRunning(session)) throw new Error(`The command of session ${session.source} ended.`);
   await session.screenReady;
   newOutputOf(session).sent(input);
+  session.knownOutputEnd = outputEnd(session);
   await manager.write(session.source, input);
 }
 
@@ -86,6 +93,27 @@ async function screenText(session: TerminalSession): Promise<string> {
     .trimEnd();
 }
 
+function wakeOnText(
+  session: TerminalSession,
+  wanted: Extract<TmuxCommand, { name: "wake-on-text" }>["wanted"],
+  { manager, watches }: TmuxHost,
+): string {
+  if (wanted === undefined) {
+    watches.stop(session);
+    return `Session ${session.source} gives no more messages about its output.`;
+  }
+  if (!isRunning(session))
+    throw new Error(
+      `The command of session ${session.source} ended with exit code ${exitCode(session, manager)}. capture-pane -S - returns its output.`,
+    );
+  const isPartGone = session.outputStart > (session.knownOutputEnd ?? 0);
+  watches.start(session, wanted.text, wanted.pattern);
+  const gone = isPartGone
+    ? " The first part of the output is not checked, because it is too long. capture-pane -S - returns it."
+    : "";
+  return `Each new line with ${JSON.stringify(wanted.text)} in session ${session.source} gives you a message.${gone}`;
+}
+
 async function waitForText(
   session: TerminalSession,
   { text, pattern, regex, limitMs }: Extract<TmuxCommand, { name: "wait-for-text" }>,
@@ -96,7 +124,11 @@ async function waitForText(
     session,
     limitMs,
     host,
-    () => output.find(pattern),
+    (end) => {
+      const text = output.find(pattern);
+      if (text !== undefined) session.knownOutputEnd = end;
+      return text;
+    },
     async () => {
       const hint = regex ? "" : regexHint(text, output);
       return `${JSON.stringify(text)} did not appear in the new output.${hint}`;
@@ -131,7 +163,7 @@ async function waitForSilence(
     limitMs,
     host,
     () => {
-      const now = session.outputStart + session.output.length;
+      const now = outputEnd(session);
       if (now !== end) {
         end = now;
         since = Date.now();
@@ -148,7 +180,7 @@ async function until<T>(
   session: TerminalSession,
   limitMs: number,
   { manager, signal }: TmuxHost,
-  check: () => T | undefined,
+  check: (outputEnd: number) => T | undefined,
   problem = async (): Promise<string> => "The command still runs.",
 ): Promise<T | undefined> {
   const deadline = Date.now() + limitMs;
@@ -156,8 +188,10 @@ async function until<T>(
     // The first check comes late, so that send-keys of the same moment comes before it.
     await delay(Math.max(0, Math.min(CHECK_MS, deadline - Date.now())));
     const running = isRunning(session);
+    // The screen has all output until here, and perhaps more.
+    const end = outputEnd(session);
     await session.screenReady;
-    const value = check();
+    const value = check(end);
     if (value !== undefined) return value;
     if (!running) {
       session.completionDelivered = true;

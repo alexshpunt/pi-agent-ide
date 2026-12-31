@@ -2,10 +2,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { HostMessage } from "agent-ide-host";
 
 /**
- * New errors in a file and the end of a background command. Other messages ask for nothing that
- * is worth a new turn, so they only come along.
+ * New errors in a file, the end of a background command and a line that the agent asked for.
+ * Other messages ask for nothing that is worth a new turn, so they only come along.
  */
-const WAKING_TYPES: ReadonlySet<string> = new Set(["ide-diagnostics", "terminal-completion"]);
+const WAKING_TYPES: ReadonlySet<string> = new Set([
+  "ide-diagnostics",
+  "terminal-completion",
+  "terminal-text",
+]);
 /** Messages that come close together wake the agent once. */
 const COLLECT_MS = 500;
 const LONGEST_WAIT_MS = 5_000;

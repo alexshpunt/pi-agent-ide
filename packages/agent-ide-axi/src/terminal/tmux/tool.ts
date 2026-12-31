@@ -3,6 +3,7 @@ import { scriptResult } from "pi-agent-resource";
 import { registerScriptFunction, type ScriptReply } from "pi-agent-text-editor/api/codemode-script";
 import { Type } from "typebox";
 
+import type { OutputWatches } from "#src/terminal/output-watches.ts";
 import type { TerminalSessionManager } from "#src/terminal/session-manager.ts";
 import { shellInputSource } from "#src/terminal/shell-input.build-time.ts";
 import { tmuxDeclaration } from "./tmux-declaration.build-time.ts";
@@ -20,6 +21,7 @@ const tmuxSchema = Type.Object(
 export function registerTmuxTool(
   host: Host,
   manager: TerminalSessionManager,
+  watches: OutputWatches,
   owner: () => string | undefined,
 ): () => void {
   const waits = new Set<AbortController>();
@@ -46,6 +48,7 @@ export function registerTmuxTool(
         return replyWith({
           result: await runTmux(command, {
             manager,
+            watches,
             owner,
             signal: signal ? AbortSignal.any([signal, steering.signal]) : steering.signal,
           }),

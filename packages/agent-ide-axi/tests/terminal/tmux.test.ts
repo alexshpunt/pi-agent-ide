@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
+import { OutputWatches } from "#src/terminal/output-watches.ts";
 import { TerminalSessionManager } from "#src/terminal/session-manager.ts";
 import { resolveShellProfile } from "#src/terminal/shell-profile.ts";
 import { runTmux } from "#src/terminal/tmux/run.ts";
@@ -17,6 +18,10 @@ afterEach(async () => {
 function terminal(command: string, cwd = process.cwd()) {
   const manager = new TerminalSessionManager();
   managers.push(manager);
+  const messages: string[] = [];
+  const watches = new OutputWatches({ sendMessage: ({ content }) => messages.push(content) });
+  manager.onDidChange((session) => watches.outputCame(session));
+  manager.onDidComplete((session) => watches.ended(session));
   const start = (next: string, name?: string) =>
     manager.start({
       command: next,
@@ -28,8 +33,8 @@ function terminal(command: string, cwd = process.cwd()) {
   const session = start(command);
   const controller = new AbortController();
   const tmux = async (input: string): Promise<string> =>
-    await runTmux(input, { manager, owner: () => undefined, signal: controller.signal });
-  return { manager, session, start, tmux, controller };
+    await runTmux(input, { manager, watches, owner: () => undefined, signal: controller.signal });
+  return { manager, session, start, tmux, controller, messages };
 }
 
 const installed = (program: string): boolean =>
@@ -69,6 +74,42 @@ describe.runIf(process.platform !== "win32")("tmux", () => {
     await tmux("send-keys y Enter");
     await expect(tmux("wait-for-text -T 0.5 '^app.*y$'")).rejects.toThrow("-E");
     expect(await tmux("wait-for-text -E '^app.*y$'")).toBe("app.py(5) y");
+  });
+
+  test("a new line of a running command gives a message, but not one that a wait returned", async () => {
+    const { tmux, messages } = terminal(
+      "echo ERROR early; sleep 0.5; echo fine; sleep 1; echo ERROR late; sleep 30",
+    );
+    await tmux("wait-for-text fine");
+    // The wait returned the early line already.
+    await tmux("wake-on-text -E '^ERROR'");
+    await expect.poll(() => messages.length, { timeout: 5_000 }).toBe(1);
+    expect(messages[0]).toContain("ERROR late");
+    expect(messages[0]).not.toContain("early");
+
+    await tmux("wake-on-text ERROR");
+    expect(await tmux("kill-session")).toBe("");
+    expect(messages).toHaveLength(1);
+  });
+
+  test("a line that nobody waited for before the request gives a message", async () => {
+    const { session, tmux, messages } = terminal("echo READY; sleep 30");
+    await expect.poll(() => session.output).toContain("READY");
+    await tmux("wake-on-text READY");
+    await expect.poll(() => messages.length, { timeout: 5_000 }).toBe(1);
+  });
+
+  test("the answer tells that the start of a very long output is not checked", async () => {
+    const { session, tmux } = terminal("head -c 1200000 /dev/zero | tr '\\0' x; echo; sleep 30");
+    await expect.poll(() => session.outputStart, { timeout: 20_000 }).toBeGreaterThan(0);
+    expect(await tmux("wake-on-text READY")).toContain("capture-pane -S -");
+  }, 30_000);
+
+  test("a command that ended or an empty text gives no messages but an error", async () => {
+    const { session, tmux } = terminal("exit 4");
+    await session.completion;
+    await expect(tmux("wake-on-text READY")).rejects.toThrow("exit code 4");
+    await expect(tmux("wake-on-text ''")).rejects.toThrow("wake-on-text");
   });
 
   test("a wait for text ends with the command and tells its exit code", async () => {
