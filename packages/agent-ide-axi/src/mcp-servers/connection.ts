@@ -21,7 +21,7 @@ import type { McpServer } from "./server-list.ts";
 
 /** The name that the user sees on the page of a login. */
 export const CLIENT_NAME = "Circus";
-/** `npx` downloads a server at its first start. */
+/** `npx` downloads a server at its first start, so the `timeout` of the user is only for calls. */
 const CONNECT_LIMIT_MS = 60_000;
 /** The last words of a command that ended tell why. */
 const MAX_LAST_WORDS = 300;
@@ -60,11 +60,12 @@ export async function connect(server: McpServer, options: ConnectOptions): Promi
   const { signal } = options;
   signal?.throwIfAborted();
   const { transport, lastWords, settled } = reach(server, options);
+  // Milliseconds, as Claude Code and OpenCode have it. In the settings of Pi it is seconds.
   const timeout = server.reach.kind === "invalid" ? undefined : server.reach.config.timeout;
   const client = new McpClient({
     name: CLIENT_NAME,
     version: "1.0.0",
-    connectTimeoutMs: timeout ?? CONNECT_LIMIT_MS,
+    connectTimeoutMs: CONNECT_LIMIT_MS,
     ...(timeout !== undefined && { requestTimeoutMs: timeout }),
   });
   const close = async () => {

@@ -8,9 +8,10 @@ import { Value } from "typebox/value";
 import { LoginStore } from "./login-store.ts";
 
 const listSchema = Type.Object({ servers: Type.Array(Type.Unknown()) });
+/** It becomes the name of a file. */
+const idSchema = Type.String({ pattern: "^[\\w-]+$" });
 const serverSchema = Type.Object({
-  // It becomes the name of a file.
-  id: Type.String({ pattern: "^[\\w-]+$" }),
+  id: idSchema,
   name: Type.String({ minLength: 1 }),
   note: Type.Optional(Type.String()),
   on: Type.Boolean(),
@@ -44,7 +45,6 @@ export async function readServers(file: string): Promise<readonly McpServer[]> {
   }
   const list = parsed(text);
   if (!Value.Check(listSchema, list)) throw new Error(`${file} is not a list of MCP servers.`);
-  const logins = path.join(path.dirname(file), "logins");
   return list.servers.map((entry, index) => {
     if (!Value.Check(serverSchema, entry))
       throw new Error(`Entry ${index + 1} of ${file} is not an MCP server.`);
@@ -55,9 +55,16 @@ export async function readServers(file: string): Promise<readonly McpServer[]> {
       isOn: entry.on,
       toolsOff: new Set(entry.tools_off),
       reach: validateMcpServerConfig(entry.name, entry),
-      login: new LoginStore(path.join(logins, `${entry.id}.json`)),
+      login: loginOf(file, entry.id),
     };
   });
+}
+
+/** The login of a server, also of one that is not in the list any more. */
+export function loginOf(file: string, id: string): LoginStore {
+  if (!Value.Check(idSchema, id))
+    throw new Error("The id of an MCP server has only letters, digits, _ and -.");
+  return new LoginStore(path.join(path.dirname(file), "logins", `${id}.json`));
 }
 
 /** The error of the parser could repeat a secret. */

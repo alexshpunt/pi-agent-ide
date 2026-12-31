@@ -7,14 +7,17 @@ import {
   type DiscoveryTool,
   namedNamespaces,
 } from "@earendil-works/pi-codemode/discovery";
-import { findToolNamed } from "@earendil-works/pi-codemode/names";
+import {
+  findToolNamed,
+  pendingNamespaceOf,
+  toCodemodeIdentifier,
+} from "@earendil-works/pi-codemode/names";
 import { type McpClient, normalizeMcpInputSchema, toLlmContent } from "@earendil-works/pi-mcp";
 import type { HostTool, ToolResult } from "agent-ide-host";
 import { Type } from "typebox";
 
 import { type Connection, connect, failureOf, LoginNeededError } from "./connection.ts";
 import { withoutSecrets } from "./secrets.ts";
-import { namespaceOf } from "./server-lines.ts";
 import { type McpServer, readServers } from "./server-list.ts";
 
 type ServerTool = Awaited<ReturnType<McpClient["listTools"]>>[number];
@@ -53,7 +56,7 @@ export class ChatServers {
   async forScript(): Promise<ScriptServers> {
     const servers = await readServers(this.options.file);
     await this.#closeChanged(servers);
-    const named = new Map(servers.map((server) => [namespaceOf(server.name), server]));
+    const named = new Map(servers.map((server) => [toCodemodeIdentifier(server.name), server]));
     return {
       namespaces: [...named.keys()],
       tool: (name) => this.#tool(name, named),
@@ -205,8 +208,7 @@ class OpenServer {
   }
 
   async tools(signal: AbortSignal): Promise<readonly ServerTool[]> {
-    this.#tools ??= this.#listTools();
-    return unlessAborted(this.#tools, signal);
+    return unlessAborted(() => (this.#tools ??= this.#listTools()), signal);
   }
 
   async call(
@@ -214,7 +216,7 @@ class OpenServer {
     input: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<CallResult> {
-    const { client } = await unlessAborted(this.#connect(), signal);
+    const { client } = await unlessAborted(() => this.#connect(), signal);
     try {
       return await client.callTool(tool.name, input, { signal });
     } catch (error) {
@@ -279,7 +281,7 @@ function isLost(error: unknown, client: McpClient): boolean {
 }
 
 /** A script that ends stops waiting, and the connection goes on for the next one. */
-async function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+async function unlessAborted<T>(start: () => Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
   let abort = () => {};
   const aborted = new Promise<never>((_resolve, reject) => {
@@ -287,7 +289,7 @@ async function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<
     signal.addEventListener("abort", abort, { once: true });
   });
   try {
-    return await Promise.race([work, aborted]);
+    return await Promise.race([start(), aborted]);
   } finally {
     signal.removeEventListener("abort", abort);
   }
@@ -301,16 +303,15 @@ function offReason({ name }: McpServer): string {
   return `${name} is off. The user can turn it on under ${SETTINGS}.`;
 }
 
-/** The server with the longest name that fits: `docs_api__find` belongs to `docs_api` and not to `docs`. */
 function serverOf(
   name: string,
   named: ReadonlyMap<string, McpServer>,
 ): readonly [string, McpServer] {
-  const [found] = [...named]
-    .filter(([namespace]) => name.startsWith(`${namespace}__`))
-    .toSorted(([one], [other]) => other.length - one.length);
-  if (found === undefined) throw new Error(`No MCP server has the tool ${name}.`);
-  return found;
+  const namespace = pendingNamespaceOf(name, [...named.keys()]);
+  const server = namespace === undefined ? undefined : named.get(namespace);
+  if (namespace === undefined || server === undefined)
+    throw new Error(`No MCP server has the tool ${name}.`);
+  return [namespace, server];
 }
 
 async function toolResult(

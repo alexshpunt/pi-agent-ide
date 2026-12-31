@@ -4,7 +4,7 @@ import type { OAuthChallenge, McpOAuthState } from "@earendil-works/pi-mcp/oauth
 
 import { connect, failureOf, LoginNeededError } from "#src/mcp-servers/connection.ts";
 import { logIn } from "#src/mcp-servers/log-in.ts";
-import { type McpServer, readServers } from "#src/mcp-servers/server-list.ts";
+import { loginOf, type McpServer, readServers } from "#src/mcp-servers/server-list.ts";
 import { serversFile } from "#src/mcp-servers/servers-file.ts";
 
 const USAGE = "Usage: agent-ide-axi mcp-servers check|login|logout <id>\n";
@@ -46,11 +46,11 @@ export async function runMcpServersCommand([action, id]: readonly string[]): Pro
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.once(signal, () => cancelled.abort());
 
-  const server = (await readServers(file)).find((entry) => entry.id === id);
   if (action === "logout") {
-    await server?.login.delete();
+    await loginOf(file, id).delete();
     return 0;
   }
+  const server = (await readServers(file)).find((entry) => entry.id === id);
   try {
     if (server === undefined) await print({ state: "failed", reason: "It is not in the list." });
     else if (action === "check") await print(await check(server, cancelled.signal));

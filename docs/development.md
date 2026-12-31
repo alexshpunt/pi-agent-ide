@@ -246,11 +246,11 @@ The codemode program can call the tools of other MCP servers. The program around
 - `id` names the file of the login and never changes. `name` is the name in scripts, where each character that is not a letter, a digit or `_` becomes `_`.
 - `note` tells the model what the server is for. The description of the tool has one line for each server that is on.
 - `tools_off` has the names of the server for tools that scripts must not call.
-- The other fields are those of an MCP server in Pi: `url` and `headers`, or `command`, `args`, `env` and `cwd`, and also `timeout` and `oauth`.
+- The other fields are those of an MCP server in Pi: `url` and `headers`, or `command`, `args`, `env` and `cwd`, and also `oauth`. `timeout` is the limit of one call in milliseconds. In Pi it is in seconds.
 
 A script calls `tools.docs.find_page(input)`, and `api("docs")` returns the tools with their inputs. A tool with an output schema gives its structured value. Each other tool gives its text, or an array of blocks if the result has pictures. The program reads the list before each script. It connects to a server at the first use and keeps the connection until the process of the chat ends.
 
-The logins are in the folder `logins` next to the list. Only the codemode program writes them. These commands are for the settings of the program around the agent. Each line of their output is a JSON object:
+The logins are in the folder `logins` next to the list. Only the codemode program writes them. `logout` also deletes the login of a server that is not in the list any more, so call it after you remove a server. These commands are for the settings of the program around the agent. Each line of their output is a JSON object:
 
 | Command                   | Output                                                                                                                |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------- |

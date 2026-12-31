@@ -25,6 +25,7 @@ beforeEach(async () => {
   web = await new LoginServer().start();
   const gone = await new LoginServer().start();
   const nowhere = `${gone.address}/mcp?key=${SECRET}`;
+  const lost = `${web.address}/keys/${SECRET}/mcp`;
   gone.close();
   await writeFile(path.join(folder, "server.cjs"), COMMAND_SERVER);
   const command = { command: process.execPath, args: ["server.cjs"], cwd: folder };
@@ -33,6 +34,7 @@ beforeEach(async () => {
     { id: "broken", name: "broken", on: true, ...command, env: { BROKEN: "1", KEY: SECRET } },
     { id: "web", name: "web", on: true, url: `${web.address}/mcp`, headers: {}, tools_off: [] },
     { id: "nowhere", name: "nowhere", on: true, url: nowhere },
+    { id: "lost", name: "lost", on: true, url: lost },
   ];
   await writeFile(path.join(folder, "servers.json"), JSON.stringify({ version: 1, servers }));
 });
@@ -90,6 +92,7 @@ test("a server that fails gives the reason without its secrets", async () => {
   for (const [id, words] of [
     ["broken", "wrong key"],
     ["nowhere", "ECONNREFUSED"],
+    ["lost", "No page"],
     ["gone", ""],
   ]) {
     const { lines, errors, code } = await run("check", id ?? "");
@@ -130,7 +133,11 @@ test("one login counts for all processes until the logout", async () => {
   expect(await run("logout", "web")).toEqual({ lines: [], errors: "", code: 0 });
   expect(await logins()).toEqual([]);
   expect((await run("check", "web")).lines).toEqual([{ state: "login" }]);
-  expect((await run("logout", "gone")).code).toBe(0);
+
+  // A login goes also when its server is not in the list any more.
+  await web.logInTo(path.join(folder, "logins/removed.json"));
+  expect((await run("logout", "removed")).code).toBe(0);
+  expect(await logins()).toEqual([]);
 });
 
 test("a login that the user refuses or cancels leaves nothing", async () => {

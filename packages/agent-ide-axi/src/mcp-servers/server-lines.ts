@@ -1,7 +1,4 @@
-/** The name of a server in a script, where `-` is no part of a name. */
-export function namespaceOf(name: string): string {
-  return name.replaceAll(/\W/gu, "_");
-}
+import { toCodemodeIdentifier } from "@earendil-works/pi-codemode/names";
 
 /** What the description of the script tool needs of a server. */
 export interface NamedServer {
@@ -9,7 +6,7 @@ export interface NamedServer {
   readonly note: string;
 }
 
-const USAGE = `// The tools of MCP servers: tools.<server>.<tool>(input). api("<server>") returns them with their inputs.
+const USAGE = `// MCP servers: tools.<server>.<tool>(input). api("<server>") returns the tools with their inputs.
 declare function api(...servers: string[]): Promise<string>;`;
 
 /** A shorter part of a note tells nothing. */
@@ -37,7 +34,7 @@ export function serverLines(servers: readonly NamedServer[], limit: number): str
 
 function lineOf({ name, note }: NamedServer, length: number): string {
   const [line = ""] = note.trim().split("\n");
-  if (line === "" || length === 0) return `// ${namespaceOf(name)}`;
+  if (line === "" || length === 0) return `// ${toCodemodeIdentifier(name)}`;
   const short = line.length <= length ? line : `${line.slice(0, length - 1).trimEnd()}…`;
-  return `// ${namespaceOf(name)}: ${short}`;
+  return `// ${toCodemodeIdentifier(name)}: ${short}`;
 }

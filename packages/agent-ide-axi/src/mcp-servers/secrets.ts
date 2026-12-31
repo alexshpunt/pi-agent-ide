@@ -17,9 +17,11 @@ function settingsOf({ reach }: McpServer): readonly string[] {
   if (reach.kind === "invalid") return [];
   if (reach.kind === "stdio") return Object.values(reach.config.env ?? {});
   const { url, headers = {}, oauth } = reach.config;
+  const { href, pathname, search, searchParams, password } = new URL(url);
   return [
     ...Object.values(headers),
-    ...new URL(url).searchParams.values(),
+    // Some services put the key into the path, and a page about an error repeats the path.
+    ...[url, href, pathname, search, password, ...searchParams.values()],
     ...(oauth?.clientSecret === undefined ? [] : [oauth.clientSecret]),
   ];
 }
