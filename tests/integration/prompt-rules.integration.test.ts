@@ -40,6 +40,9 @@ test.each([{ forced: false }, { forced: true }])(
       expect(prompt.slice(0, kept.length)).toBe(kept);
       for (const name of ["read", "edit", "bash", "tmux", "lsp"])
         expect(prompt).toContain(`declare function ${name}(`);
+      // The modules add these lines while Pi starts.
+      expect(prompt).toContain("github:");
+      expect(prompt).toMatch(/^declare function write\(.*\n\/\/ /mu);
     } finally {
       await rm(cwd, { recursive: true, force: true });
     }
