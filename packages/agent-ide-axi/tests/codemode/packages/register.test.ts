@@ -72,6 +72,35 @@ test("the package of the documentation gives its addresses to scripts and to the
   }
 }, 60_000);
 
+test("an address without the slashes of its scheme does not reach the source", async () => {
+  await install({
+    wiki: {
+      "package.json": JSON.stringify({ name: "wiki", codemode: "./index.ts" }),
+      "index.ts": `import { type Host, registerSource } from "pi-agent-ide/api/source";
+        export default (host: Host) => registerSource(host, {
+          scheme: "wiki://", example: "wiki://home", help: "wiki://NAME is a page.",
+          read: async (address) => address.slice("wiki://".length),
+          write: async (address) => address,
+        });`,
+    },
+  });
+  const chat = await openChat({ cwd: folder, sessionId: "wiki", onError: fail });
+  try {
+    expect(await valueOf(chat, 'await read("wiki://home")')).toBe("home");
+    for (const call of [
+      'read("wiki:my-home")',
+      'edit("wiki:my-home", () => "new")',
+      'write("wiki:my-home", "new")',
+    ]) {
+      const { content, isError } = await chat.run({ id: call, code: `return ${call}` });
+      expect(isError, call).toBe(true);
+      expect(JSON.stringify(content)).toContain("wiki://");
+    }
+  } finally {
+    await chat.close();
+  }
+}, 60_000);
+
 test("a package that fails or hangs only loses its own addresses, and the agent gets the reason", async () => {
   const manifest = (name: string, codemode: unknown = "./index.ts") =>
     JSON.stringify({ name, codemode });

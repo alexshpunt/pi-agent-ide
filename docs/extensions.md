@@ -201,7 +201,7 @@ export default (host: Host) =>
 - The codemode of Circus loads the file in `codemode`. It uses the packages in the `settings.json` of Pi, so `pi install` is sufficient for both. A new chat has the addresses.
 - `Host` is the part of `ExtensionAPI` that both programs have. Use only this part in the file for Circus. If your extension needs more of Pi, such as its UI, give it a second file for `pi.extensions`.
 - In Circus, you can import the modules `pi-agent-ide/api/*`, except `approval` and `content`, and the dependencies of your package. The modules of Pi do not exist there.
-- The default export can return a promise. Circus waits 10 seconds for it. If the package fails or needs more time, the agent gets the reason, and all other addresses work.
+- The default export can return a promise. Circus waits 10 seconds for it. If the package fails or needs more time, the agent gets the reason, and all other addresses work. The description of the tool waits only 5 seconds. A package that needs more time is not in it.
 - Your package runs with the rights of the user, as each extension of Pi does.
 
 ### Rules for a source

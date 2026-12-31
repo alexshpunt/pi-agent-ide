@@ -60,6 +60,22 @@ test("the first resolver in the order of priority that knows a source reads it",
   expect(tool.description).toContain("note:today");
 });
 
+test("with many sources the description names each one in a short form", async () => {
+  const names = Array.from({ length: 30 }, (_, index) => `service${index}`);
+  const { tool } = await readWith((api) => {
+    api.addResolver({ resolver: resolverOf("web"), example: "https://example.com/page" });
+    for (const name of names)
+      api.addResolver({
+        resolver: resolverOf(name),
+        example: `${name}:some/long/address`,
+        help: `${name}:`,
+      });
+  });
+  expect(tool.description).toContain("https://example.com/page");
+  expect(tool.description).not.toContain("some/long/address");
+  for (const name of names) expect(tool.description).toContain(`${name}:`);
+});
+
 test("a listener sees each successful read, and its error changes nothing", async () => {
   const events: ReadCompletionEvent[] = [];
   const { read } = await readWith((api) => {

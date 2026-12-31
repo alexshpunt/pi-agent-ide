@@ -87,12 +87,11 @@ const MAX_EXAMPLES = 400;
 function addressesOf({ resolvers }: ReadPlugins): string[] {
   const examples = resolvers.flatMap(({ example }) => example ?? []).join(", ");
   if (examples === "") return [];
-  const schemes = resolvers.flatMap(({ help }) => help ?? []);
-  if (examples.length > MAX_EXAMPLES)
-    return [`// read also takes addresses. Each of these shows its forms: ${schemes.join(", ")}.`];
-  const forms =
-    schemes[0] === undefined ? "" : ` A scheme alone, such as ${schemes[0]}, shows its forms.`;
-  return [`// read also takes ${examples}.${forms}`];
+  const short = resolvers.flatMap(({ example, help }) => help ?? example ?? []).join(", ");
+  const addresses = examples.length > MAX_EXAMPLES ? short : examples;
+  const scheme = resolvers.find(({ help }) => help !== undefined)?.help;
+  const forms = scheme === undefined ? "" : ` A scheme alone, such as ${scheme}, shows its forms.`;
+  return [`// read also takes ${addresses}.${forms}`];
 }
 
 /** Pi numbers the calls of a script below the call of Codemode, such as `call_x/1`. */

@@ -76,6 +76,12 @@ export async function registerSource(host: Host, source: TextSource): Promise<vo
     throw new Error(`A scheme needs lowercase letters and a colon, such as github:. Got ${id}.`);
   const owns = (address: unknown): address is string =>
     typeof address === "string" && address.startsWith(scheme);
+  // A source cuts the scheme off by its length, so `task:LPT-12` would become another address.
+  const complete = (address: string): string => {
+    if (address.startsWith(source.scheme)) return address;
+    const reason = `Start it with ${source.scheme}. read("${scheme}") shows all forms.`;
+    throw failureOf(new SourceError(reason, "refused"), address);
+  };
 
   await Promise.all([
     connectReadPlugin(host, {
@@ -88,7 +94,9 @@ export async function registerSource(host: Host, source: TextSource): Promise<vo
           example: source.example,
           help: scheme,
           resolver: resolverOf(id, owns, (address, context) =>
-            address === scheme ? helpOf(source, address) : readable(source, address, context),
+            address === scheme
+              ? helpOf(source, address)
+              : readable(source, complete(address), context),
           ),
         });
       },
@@ -100,11 +108,14 @@ export async function registerSource(host: Host, source: TextSource): Promise<vo
       setup(api) {
         api.addResolver({
           priority: -200,
-          resolver: resolverOf(id, owns, (address, context) => editable(source, address, context)),
+          resolver: resolverOf(id, owns, (address, context) =>
+            editable(source, complete(address), context),
+          ),
         });
         api.addAddressWriter({
           scheme,
-          write: (address, text, context) => save(source, address, text, undefined, context),
+          write: async (address, text, context) =>
+            save(source, complete(address), text, undefined, context),
         });
       },
     }),

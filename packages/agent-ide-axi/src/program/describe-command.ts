@@ -19,7 +19,8 @@ export async function runDescribeCommand([news]: readonly string[]): Promise<num
     news === "messages" ? "messages" : "results",
     (error) => process.stderr.write(`${String(error)}\n`),
   );
-  process.stdout.write(text);
+  // The process ends right after this, and Windows writes to a pipe later.
+  await new Promise((resolve) => process.stdout.write(text, resolve));
   return 0;
 }
 

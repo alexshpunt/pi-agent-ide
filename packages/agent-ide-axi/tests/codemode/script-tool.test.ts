@@ -62,6 +62,19 @@ test("the description comes from the modules and fits into Claude Code", async (
   expect(usual.size).toBeGreaterThan(8);
 }, 60_000);
 
+test("the description leaves out what the user turned off", async () => {
+  const settings = path.join(folder, "pi-agent-ide/extensions.json");
+  await writeFile(settings, JSON.stringify({ disabled: ["ide.lsp", "ide.linear"] }));
+  try {
+    const description = await describeTool(folder, "messages", fail);
+    expect(functionsOf(description)).not.toContain("lsp");
+    expect(description).not.toContain("linear:");
+    expect(description).toContain("github:");
+  } finally {
+    await rm(settings);
+  }
+}, 60_000);
+
 test("each scheme that the description names shows its forms", async () => {
   const description = await describeTool(folder, "messages", fail);
   const addresses = description.matchAll(/(?<![\w/.])(?!https?:|ssh:)[a-z]+:(?=[\w/])/gu);
