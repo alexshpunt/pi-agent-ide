@@ -8,6 +8,7 @@ import type { Readable, Writable } from "node:stream";
 import { type RunCodexScript, startCodeModeHost } from "./code-mode-host.ts";
 import { codexCommand, forgetStarter } from "./real-codex.ts";
 import { readModels, withScriptTool } from "./models.ts";
+import { withoutNestedCalls } from "./nested-calls.ts";
 import { ScriptItems } from "./script-items.ts";
 
 const SERVER_COMMAND = "app-server";
@@ -73,7 +74,10 @@ export async function runCodex(args: readonly string[], options: CodexOptions): 
     input.pipe(child.stdin);
     const [code] = await Promise.all([
       ended(child),
-      passLines(child.stdout, output, (line) => items.heard(line)),
+      passLines(child.stdout, output, (line) => {
+        items.heard(line);
+        return withoutNestedCalls(line);
+      }),
     ]);
     host.close();
     return code;
@@ -94,11 +98,14 @@ async function ended(child: ChildProcess): Promise<number> {
   }
 }
 
-/** Passes the lines on that `isWanted` permits. Each one stays whole, because other messages come between them. */
+/**
+ * Passes on what `change` makes of each line, if anything. A line stays whole, because other messages
+ * come between them.
+ */
 export async function passLines(
   from: Readable,
   to: Writable,
-  isWanted: (line: string) => boolean,
+  change: (line: string) => string | undefined,
 ): Promise<void> {
   let parts: Buffer[] = [];
   for await (const chunk of from as AsyncIterable<Buffer>) {
@@ -109,7 +116,11 @@ export async function passLines(
     }
     const lines = Buffer.concat([...parts, chunk.subarray(0, end)]).toString("utf8");
     parts = [chunk.subarray(end)];
-    const wanted = lines.split("\n").filter((line) => line !== "" && isWanted(line));
+    const wanted = lines
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => change(line))
+      .filter((line) => line !== undefined);
     if (wanted.length > 0 && !to.write(`${wanted.join("\n")}\n`)) await once(to, "drain");
   }
   const rest = Buffer.concat(parts);

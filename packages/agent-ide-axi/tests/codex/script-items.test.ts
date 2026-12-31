@@ -6,6 +6,7 @@ import { text } from "node:stream/consumers";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { withScriptTool } from "#src/codex/models.ts";
+import { withoutNestedCalls } from "#src/codex/nested-calls.ts";
 import { passLines } from "#src/codex/run-codex.ts";
 import { userOfConnection } from "#src/codex/same-user-server.ts";
 import { type ItemMessage, ScriptItems } from "#src/codex/script-items.ts";
@@ -22,8 +23,8 @@ beforeEach(async () => {
 
 afterEach(() => rm(folder, { recursive: true, force: true }));
 
-function hear(message: Readonly<Record<string, unknown>>): boolean {
-  return items.heard(JSON.stringify(message));
+function hear(message: Readonly<Record<string, unknown>>): void {
+  items.heard(JSON.stringify(message));
 }
 
 function turn(event: "started" | "completed", threadId: string): void {
@@ -76,19 +77,28 @@ test("with several threads, a script belongs to the one that has its call", asyn
 });
 
 test("the client does not get the calls of a script a second time", () => {
-  const item = (id: string, type: string) =>
-    hear({ method: "item/started", params: { item: { id, type } } });
-  expect(item("exec-1", "mcpToolCall")).toBe(false);
-  expect(item("exec-1", "imageGeneration")).toBe(true);
-  expect(item("call_1", "mcpToolCall")).toBe(true);
-  expect(hear({ method: "item/mcpToolCall/progress", params: { itemId: "exec-1" } })).toBe(false);
-  expect(hear({ method: "item/completed", params: { text: '"exec-1"' } })).toBe(true);
+  const call = { id: "exec-1", type: "mcpToolCall" };
+  const picture = { id: "exec-2", type: "imageGeneration" };
+  const own = { id: "call_1", type: "mcpToolCall" };
+  const news = (item: typeof call) => JSON.stringify({ method: "item/started", params: { item } });
+  expect(withoutNestedCalls(news(call))).toBeUndefined();
+  expect(withoutNestedCalls(news(picture))).toBe(news(picture));
+  expect(withoutNestedCalls(news(own))).toBe(news(own));
+  const progress = { method: "item/mcpToolCall/progress", params: { itemId: "exec-1" } };
+  expect(withoutNestedCalls(JSON.stringify(progress))).toBeUndefined();
+
+  const page = (...items: (typeof call)[]) =>
+    JSON.stringify({ id: 1, result: { data: items.map((item) => ({ turnId: "1", item })) } });
+  expect(withoutNestedCalls(page(own, call, picture))).toBe(page(own, picture));
+  const history = (...items: (typeof call)[]) =>
+    JSON.stringify({ id: 1, result: { thread: { turns: [{ id: "1", items }] } } });
+  expect(withoutNestedCalls(history(own, call, picture))).toBe(history(own, picture));
 });
 
 test("lines stay whole when they come in parts", async () => {
   const output = new PassThrough();
   const parts = ['{"a":', '"ä', '"}\nsecret\n{"b"', ":1}\n"].map((part) => Buffer.from(part));
-  await passLines(Readable.from(parts), output, (line) => line !== "secret");
+  await passLines(Readable.from(parts), output, (line) => (line === "secret" ? undefined : line));
   output.end();
   expect(await text(output)).toBe('{"a":"ä"}\n{"b":1}\n');
 });

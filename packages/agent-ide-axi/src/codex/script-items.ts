@@ -25,24 +25,6 @@ const ThreadNews = Type.Union([
   Type.Object({ params: Type.Object({ thread: Thread }) }),
 ]);
 
-/** A call that a script makes. */
-const NestedItem = Type.Object({
-  method: Type.TemplateLiteral("item/${string}"),
-  params: Type.Union([
-    Type.Object({ itemId: Type.String({ pattern: "^exec-" }) }),
-    Type.Object({
-      item: Type.Object({
-        id: Type.String({ pattern: "^exec-" }),
-        type: Type.Union([
-          Type.Literal("mcpToolCall"),
-          Type.Literal("dynamicToolCall"),
-          Type.Literal("webSearch"),
-        ]),
-      }),
-    }),
-  ]),
-});
-
 export interface ItemMessage {
   readonly method: "item/started" | "item/completed";
   readonly params: object;
@@ -70,20 +52,16 @@ export class ScriptItems {
   /** `write` sends a message to the client of Codex. */
   constructor(private readonly write: (message: ItemMessage) => void) {}
 
-  /**
-   * Hears each message of Codex before the client gets it, and gives whether the client needs it.
-   * A client shows the calls of a script inside of the script, so it must not get them twice.
-   */
-  heard(line: string): boolean {
-    if (line.includes('"exec-') && Value.Check(NestedItem, JSON.parse(line))) return false;
+  /** Hears each message of Codex before the client gets it. */
+  heard(line: string): void {
     // The history of a chat can come in one long line, and most lines are of no interest.
-    if (!/"turn\/(?:started|completed)"|"thread":\s*\{/u.test(line)) return true;
+    if (!/"turn\/(?:started|completed)"|"thread":\s*\{/u.test(line)) return;
     const message: unknown = JSON.parse(line);
     if (Value.Check(ThreadNews, message)) {
       const { id, path } = "result" in message ? message.result.thread : message.params.thread;
       if (typeof path === "string") this.#rollouts.set(id, path);
     }
-    if (!Value.Check(Turn, message)) return true;
+    if (!Value.Check(Turn, message)) return;
     const { threadId, turn } = message.params;
     if (message.method === "turn/started") this.#turns.set(threadId, turn.id);
     else {
@@ -93,7 +71,6 @@ export class ScriptItems {
         if (shown.turnId === turn.id)
           this.#end(shown, text("The script still ran at the end of the turn."));
     }
-    return true;
   }
 
   /** Shows the script until its result is there. */
