@@ -2,6 +2,8 @@ import type { McpServer } from "./server-list.ts";
 
 /** A shorter value, such as `true`, is no secret, and without it a text loses its words. */
 const SHORTEST = 6;
+/** A shorter part of a path is a word such as `server`, and an error needs its words. */
+const SHORTEST_IN_PATH = 12;
 
 /** Takes the secrets of a server out of a text from it, such as an error that repeats a key. */
 export async function withoutSecrets(text: string, server: McpServer): Promise<string> {
@@ -22,6 +24,7 @@ function settingsOf({ reach }: McpServer): readonly string[] {
     ...Object.values(headers),
     // Some services put the key into the path, and a page about an error repeats the path.
     ...[url, href, pathname, search, password, ...searchParams.values()],
+    ...pathname.split("/").filter(({ length }) => length >= SHORTEST_IN_PATH),
     ...(oauth?.clientSecret === undefined ? [] : [oauth.clientSecret]),
   ];
 }

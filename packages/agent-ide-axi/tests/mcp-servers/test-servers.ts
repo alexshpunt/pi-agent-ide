@@ -160,6 +160,6 @@ export class LoginServer {
         return void send({ error: "invalid_grant" }, 400);
       }
       send(this.#newTokens());
-    } else send({ error: `No page ${url.pathname}` }, 404);
+    } else send({ error: `No page ${url.pathname} for ${url.pathname.split("/")[2]}` }, 404);
   }
 }
