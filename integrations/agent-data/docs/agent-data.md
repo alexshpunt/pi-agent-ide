@@ -66,6 +66,7 @@ The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/a
 ```
 
 - `linearProjectTasks` opts in to Linear task cards in any folder with a `.linear-project` in it or an ancestor. Its JSON must contain `workspace` and `project`. The project's lead team is used, or its only team if it has no lead. For an ambiguous team, configure an explicit project entry. An explicit entry overrides this setting, including when its task provider is `default`. Omit the setting or set it to `false` to keep the default behavior.
+- `circusTasks` lets `task://` read and save the tasks that are in Circus there (see [Circus tasks](#circus-tasks)). It comes before every entry in `projects`. Omit it or set it to `false`, and no call goes to Circus.
 - The key of `projects` is the project's canonical directory (symbolic links resolved). An entry applies to a session whose working directory is that directory or a folder below it, and to a linked Git worktree of a repository whose main work tree is that directory.
 - `providers` names the provider of each domain. Allowed values: `tasks`: `default`, `local`, `linear`; `state` and `milestones`: `default`, `local`, `supabase`; `memory`: `default`, `local`. A domain without a value is `default`.
 - `default` is today's behavior: Linear tasks through `linear://`, Supabase state and milestones through this integration's Supabase provider (the same data and settings pi-agent-state used), and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project and the global opt-in, every domain is `default`.
@@ -125,6 +126,18 @@ How a Linear task maps to the interface:
 The Supabase provider keeps task state in the `task_memory` schema of a Supabase project and keeps a Linear mirror up to date: a scheduled Edge Function copies changed sections and new milestones to the Linear issue's comments. The provider reads its connection settings on every request from `${PI_CODING_AGENT_DIR:-~/.pi/agent}/config/pi-agent-state.json` (`supabaseUrl`, `secretKey`), and the environment variables `PI_AGENT_STATE_SUPABASE_URL` and `PI_AGENT_STATE_SUPABASE_SECRET_KEY` override the file. A task is a Linear issue: its first write registers it through the Edge Function, so an unknown identifier fails with `TASK_ISSUE_NOT_FOUND`. Milestone numbers are global to the database, so they grow but are not consecutive per task.
 
 The task state resources add the mirror (`sync`, mirror status) as the optional `StateProvider.mirror` capability; a provider without it, such as the local one, answers a `sync` write with a note that there is nothing to mirror.
+
+## Circus tasks
+
+With `circusTasks`, each call first looks where its task is. If `hc tasks show` finds the task, its card, sections and milestones come from Circus and are saved there. Otherwise the providers of the project serve it, also when `hc` is absent, old or does not answer. The answer "not there" stays for 30 seconds. A task that this process once found in Circus never goes back to the other providers: a call fails then, because a save in the other store would get lost. New tasks and lists use Circus if `hc tasks ls` reports `kept_here` for the working directory.
+
+- Circus has the sections `state`, `findings`, `deviations` and `verification`. It keeps no old versions and has one version for all texts of a task, so the version of a section here is a hash of its text. A save of one section thus does not make another one look changed.
+- The section `agents` is ignored: Circus knows which chats work on a task.
+- Milestones and comments are lines in the log of the task.
+- The statuses are Backlog, Next, In Progress, Done and Canceled. In Progress takes the task for the chat, and Done finishes it.
+- There is no assignee and nothing to mirror.
+
+The code is in `src/circus`: `client.ts` runs `hc`, and `provider.ts` maps the answers.
 
 ## Local folder layout
 
