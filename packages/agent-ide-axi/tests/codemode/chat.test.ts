@@ -1,10 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { type Chat, openChat } from "#src/codemode/chat.ts";
-import { scriptToolDescription } from "#src/codemode/script-tool.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 import type { NestedCallListener } from "#src/codemode/script-host.ts";
 
@@ -165,13 +164,39 @@ test("a file gets the output that is too long for the result", async () => {
   await rm(file);
 });
 
-test("the fixed description names each function of the modules and fits into Claude Code", async () => {
-  const description = scriptToolDescription("messages");
-  expect(description.length).toBeLessThanOrEqual(4096);
-  const functions = Object.entries(await chat.describe()).flatMap(([section, text]) =>
-    section.startsWith("ide_script_") && text !== "" ? [section.slice("ide_script_".length)] : [],
+test("a script replaces a file that an earlier script created and the formatter changed", async () => {
+  const project = path.join(folder, "formatted");
+  await mkdir(path.join(project, ".pi/pi-agent-ide"), { recursive: true });
+  const code = 'const fs = require("fs"); fs.appendFileSync(process.argv[1], "// formatted\\n")';
+  await writeFile(
+    path.join(project, ".pi/pi-agent-ide/formatters.json"),
+    JSON.stringify({
+      version: 1,
+      formatters: {
+        fixture: {
+          extensions: [".fixture"],
+          run: { command: [process.execPath, "-e", code, "{file}"] },
+          output: "in-place",
+        },
+      },
+    }),
   );
-  expect(functions).toContain("edit");
-  for (const name of functions)
-    expect(description).toMatch(new RegExp(`declare function ${name}\\b`, "u"));
-});
+  const formatted = await openChat({
+    cwd: project,
+    sessionId: "formatted",
+    onError: (error) => errors.push(error),
+  });
+  try {
+    const write = (value: string) =>
+      formatted.run({ id: value, code: `return write("a.fixture", "${value}\\n")` });
+    await write("first");
+    expect(await readFile(path.join(project, "a.fixture"), "utf8")).toBe("first\n// formatted\n");
+    expect(textOf(await write("second"))).toMatch(/^true/u);
+    // Another program changed it, and the script did not see that.
+    await writeFile(path.join(project, "a.fixture"), "foreign\n");
+    expect((await write("third")).isError).toBe(true);
+    expect(await readFile(path.join(project, "a.fixture"), "utf8")).toBe("foreign\n");
+  } finally {
+    await formatted.close();
+  }
+}, 60_000);
