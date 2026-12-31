@@ -42,8 +42,8 @@ const NOT_FOUND = 3;
 const ABSENT_MS = 30_000;
 
 /** The option comes before a `--`, because all behind it is text. */
-export function withJson([topic, verb, ...rest]: readonly string[]): string[] {
-  return [topic, verb, "--json", ...rest].filter((part) => part !== undefined);
+export function withJson(args: readonly string[]): string[] {
+  return [...args.slice(0, 2), "--json", ...args.slice(2)];
 }
 
 export function hcIn(cwd: string): RunHc {
