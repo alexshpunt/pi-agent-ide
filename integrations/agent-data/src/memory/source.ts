@@ -29,11 +29,13 @@ export interface OpenMemory {
 /**
  * Adds the `memory://` addresses: the records of the store of the session, with one commit in Git
  * for each change. File tools may not change the store directly. `getMemory` returns the memory of
- * the session or undefined.
+ * the session or undefined. `isOn` tells whether the project has a memory: without one, the description
+ * of `read` does not name the addresses.
  */
 export async function installMemorySource(
   host: Host,
   getMemory: () => OpenMemory | undefined,
+  isOn: () => boolean = () => getMemory() !== undefined,
 ): Promise<void> {
   /** Runs a call on the store, with failures whose code and address are safe to show. */
   const answer = async <T>(
@@ -78,7 +80,9 @@ export async function installMemorySource(
 
   await registerSource(host, {
     scheme: SCHEME,
-    example: "memory://technology/pi",
+    get example() {
+      return isOn() ? "memory://technology/pi" : undefined;
+    },
     help: HELP,
     read: (source) =>
       answer(source, async (domain) => (await domain.read(source, { observe: true })).text),

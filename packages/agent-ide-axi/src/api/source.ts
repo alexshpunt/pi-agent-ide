@@ -26,8 +26,12 @@ export interface SourceContext {
 export interface TextSource {
   /** The start of each address, such as `github:` or `task://`. */
   readonly scheme: string;
-  /** The most common address, such as `github:owner/repo/issues/12`. The model sees it in the description of `read`. */
-  readonly example: string;
+  /**
+   * The most common address, such as `github:owner/repo/issues/12`. The model sees it in the
+   * description of `read`. A getter can give undefined while the addresses do not work, such as in a
+   * project without a store: then the description does not name them.
+   */
+  readonly example: string | undefined;
   /**
    * All forms of the addresses, for the model. `read` of the scheme without `//` returns this text,
    * such as `read("task:")`, and the description of `read` sends the model there.
@@ -91,7 +95,9 @@ export async function registerSource(host: Host, source: TextSource): Promise<vo
       setup(api) {
         api.addResolver({
           priority: -200,
-          example: source.example,
+          get example() {
+            return source.example;
+          },
           help: scheme,
           resolver: resolverOf(id, owns, (address, context) =>
             address === scheme

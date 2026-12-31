@@ -212,6 +212,7 @@ export default (host: Host) =>
 - Return an address from `write` when the service selects the name of a new text, for example after `write("note:new", text)`. The script gets this address.
 - A `SourceError` tells the agent that nothing was written. Throw an ordinary error if you do not know this, for example after a lost connection.
 - An error message reaches the agent. Begin it with the address and show the correct form.
+- If the addresses do not work in each project, make `example` a getter that returns `undefined` there. Then the description does not name them.
 - Without `write`, the texts are read-only.
 - If the text of an address is a local file, return its path from `file(address)`. A script can then go through a text of any size with `filter`, as in an ordinary file.
 

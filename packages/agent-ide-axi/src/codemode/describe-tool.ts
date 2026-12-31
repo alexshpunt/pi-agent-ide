@@ -15,5 +15,7 @@ export async function describeTool(
 ): Promise<string> {
   const { host, config } = await createModuleHost({ cwd, sessionId: "description", onError });
   await registerScriptModules(host, config, PACKAGE_LIMIT_MS);
+  // A package learns the folder here, and some addresses work only in some projects.
+  await host.emit("session_start", { reason: "startup" });
   return scriptToolDescription(host.getAllTools(), news);
 }
