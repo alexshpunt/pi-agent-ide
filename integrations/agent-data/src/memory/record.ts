@@ -13,7 +13,16 @@ date: YYYY-MM-DD, when it was said
 source_session: ID of the Pi session where it was said
 ---
 Text`;
-const kinds = new Set<string>(RECORD_KINDS);
+
+/** What a store accepts as a record. */
+export interface RecordRules {
+  readonly kinds: readonly string[];
+  /** Whether a record must name its source session. Without this, the store keeps the session itself. */
+  readonly needsSession: boolean;
+  readonly form: string;
+}
+
+const LOCAL_RULES: RecordRules = { kinds: RECORD_KINDS, needsSession: true, form: RECORD_FORM };
 const invisible = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const sessionId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 const frontMatter = /^\uFEFF?---\r?\n([\s\S]*?)^---(?:\r?\n|$)/mu;
@@ -44,12 +53,15 @@ function isDate(value: unknown): value is string {
 }
 
 /** Split a record into its YAML front matter and Markdown body. */
-export function splitRecord(text: string): { readonly yaml: string; readonly body: string } {
+export function splitRecord(
+  text: string,
+  form: string = RECORD_FORM,
+): { readonly yaml: string; readonly body: string } {
   const match = frontMatter.exec(text);
   if (!match || match.index !== 0) {
     throw new RecordError(
       "MEMORY_FRONT_MATTER_MISSING",
-      `The text needs front matter. The form of a record:\n${RECORD_FORM}\n`,
+      `The text needs front matter. The form of a record:\n${form}\n`,
     );
   }
   return { yaml: match[1], body: text.slice(match[0].length) };
@@ -57,22 +69,26 @@ export function splitRecord(text: string): { readonly yaml: string; readonly bod
 
 /**
  * Validate record metadata. Catalogs need `kind: catalog` and a summary; records need
- * fact/reading/episode, a summary, the source date and the source session ID.
+ * a kind, a summary, the source date and, if the store needs it, the source session ID.
  */
-export function parseMetadata(yaml: string, catalog: boolean): RecordMetadata {
+export function parseMetadata(
+  yaml: string,
+  catalog: boolean,
+  { kinds, needsSession, form }: RecordRules = LOCAL_RULES,
+): RecordMetadata {
   const doc = parseDocument(yaml, { version: "1.2", stringKeys: true });
   if (!isMap(doc.contents) || doc.errors.length > 0 || doc.warnings.length > 0) {
     throw new RecordError(
       "MEMORY_FRONT_MATTER_INVALID",
-      `The front matter is not a valid YAML mapping. The form of a record:\n${RECORD_FORM}\n`,
+      `The front matter is not a valid YAML mapping. The form of a record:\n${form}\n`,
     );
   }
   const fields = doc.toJS({ maxAliasCount: 0 }) as Record<string, unknown>;
   const { kind, summary, date, source_session, tags } = fields;
-  if (catalog ? kind !== "catalog" : typeof kind !== "string" || !kinds.has(kind)) {
+  if (catalog ? kind !== "catalog" : typeof kind !== "string" || !kinds.includes(kind)) {
     throw catalog
       ? new RecordError("MEMORY_CATALOG_KIND_INVALID", "A catalog needs `kind: catalog`.")
-      : new RecordError("MEMORY_KIND_INVALID", "`kind` must be fact, reading or episode.");
+      : new RecordError("MEMORY_KIND_INVALID", `\`kind\` must be one of: ${kinds.join(", ")}.`);
   }
   // Pi Agent IDE shows the agent only the code, so each code names its fix.
   if (typeof summary !== "string" || !summary.trim()) {
@@ -90,7 +106,12 @@ export function parseMetadata(yaml: string, catalog: boolean): RecordMetadata {
       "`date` must be a real date written as YYYY-MM-DD.",
     );
   }
-  if (!catalog && (typeof source_session !== "string" || !sessionId.test(source_session))) {
+  const isLeftOut = source_session === undefined && !needsSession;
+  if (
+    !catalog &&
+    !isLeftOut &&
+    (typeof source_session !== "string" || !sessionId.test(source_session))
+  ) {
     throw new RecordError(
       "MEMORY_SESSION_INVALID",
       "`source_session` must be the source Pi session ID.",
@@ -105,7 +126,8 @@ export function parseMetadata(yaml: string, catalog: boolean): RecordMetadata {
   return {
     kind: kind as string,
     summary,
-    ...(catalog ? {} : { date: date as string, source_session: source_session as string }),
+    ...(catalog ? {} : { date: date as string }),
+    ...(catalog || isLeftOut ? {} : { source_session: source_session as string }),
     tags: (tags as string[] | undefined) ?? [],
   };
 }
@@ -114,9 +136,10 @@ export function parseMetadata(yaml: string, catalog: boolean): RecordMetadata {
 export function validateRecord(
   text: string,
   catalog: boolean,
+  rules: RecordRules = LOCAL_RULES,
 ): RecordMetadata & { readonly body: string } {
-  const { yaml, body } = splitRecord(text);
-  return { ...parseMetadata(yaml, catalog), body };
+  const { yaml, body } = splitRecord(text, rules.form);
+  return { ...parseMetadata(yaml, catalog, rules), body };
 }
 
 /**

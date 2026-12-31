@@ -14,15 +14,16 @@ import { git } from "#agent-data/storage/git.ts";
 /**
  * Where a domain keeps its data. `default` leaves the domain to the extension that handles it
  * without a provider of this integration: Linear for tasks, Supabase for state and milestones,
- * and the store that `pi-agent-memory.json` lists for the project, if any, for memory.
+ * and the store that `pi-agent-memory.json` lists for the project, if any, for memory. `circus` is the
+ * personal memory of the user in Circus.
  */
-export type ProviderChoice = "default" | "local" | "linear" | "supabase";
+export type ProviderChoice = "default" | "local" | "linear" | "supabase" | "circus";
 
 const ALLOWED: Readonly<Record<Domain, readonly ProviderChoice[]>> = {
   tasks: ["default", "local", "linear"],
   state: ["default", "local", "supabase"],
   milestones: ["default", "local", "supabase"],
-  memory: ["default", "local"],
+  memory: ["default", "local", "circus"],
 };
 
 export const DEFAULT_TASK_PREFIX = "TASK";

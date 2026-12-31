@@ -4,6 +4,7 @@ import { connectAgentDocumentation } from "pi-agent-ide/api/documentation";
 import { connectBeforeEditHook } from "pi-agent-ide/api/hooks";
 import { ResourceError } from "pi-agent-ide/api/resource";
 import { type Host, registerSource } from "pi-agent-ide/api/source";
+import { AgentDataError } from "#agent-data/errors.ts";
 import { MemoryError, SCHEME } from "./address.ts";
 import type { MemoryDomain } from "./domain.ts";
 import { fileAccessDenial } from "./guard.ts";
@@ -107,6 +108,8 @@ export async function installMemorySource(
 
 /** Convert a failure to a ResourceError whose code and source are safe to show, keeping the fix hint. */
 function failure(error: unknown, source: string): unknown {
+  if (error instanceof AgentDataError && error.advice !== undefined)
+    return failure(new MemoryError("MEMORY_REFUSED", source, error.advice, error.effect), source);
   if (error instanceof ResourceError) return error;
   if (error instanceof Error && error.name === "AbortError") return error;
   return error instanceof MemoryError
@@ -120,6 +123,6 @@ function disabled(source: string): MemoryError {
   return new MemoryError(
     "MEMORY_DISABLED",
     source,
-    'Memory is not enabled for this project. Set providers.memory to "local" in pi-agent-data.json, or list the store in pi-agent-memory.json.',
+    'Memory is not enabled for this project. Set providers.memory to "circus" or "local" in pi-agent-data.json, or list the store in pi-agent-memory.json.',
   );
 }

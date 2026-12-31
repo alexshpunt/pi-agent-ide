@@ -1,6 +1,8 @@
 import { readFile, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { hcIn } from "#agent-data/circus/client.ts";
+import { CircusMemoryProvider } from "#agent-data/circus/memory.ts";
 import { resolveConfig } from "#agent-data/config.ts";
 import { LocalMemoryProvider, LocalStore } from "#agent-data/local/index.ts";
 import { MEMORY_FOLDER } from "#agent-data/local/memory.ts";
@@ -9,8 +11,11 @@ import { providersFor } from "#agent-data/resolve.ts";
 
 /** `${PI_CODING_AGENT_DIR:-~/.pi/agent}/pi-agent-memory.json`, the config of the standalone pi-agent-memory. */
 export function legacyConfigPath(env: NodeJS.ProcessEnv = process.env): string {
-  const agentDir = env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
-  return path.join(agentDir, "pi-agent-memory.json");
+  return path.join(agentFolder(env), "pi-agent-memory.json");
+}
+
+function agentFolder(env: NodeJS.ProcessEnv = process.env): string {
+  return env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
 }
 
 /**
@@ -60,13 +65,13 @@ export type OpenedMemory =
   | {
       readonly kind: "ready";
       readonly provider: MemoryProvider;
-      /** The real folder that holds the record files. */
-      readonly root: string;
-      readonly source: "config" | "legacy";
+      /** The real folder that holds the record files. Circus has no such files. */
+      readonly root: string | undefined;
+      readonly source: "config" | "legacy" | "circus";
     };
 
 /**
- * The memory of the project that holds `cwd`: the local provider chosen by `pi-agent-data.json`,
+ * The memory of the project that holds `cwd`: the provider chosen by `pi-agent-data.json`,
  * or, while that file leaves memory at `default`, the store of the legacy `pi-agent-memory.json`
  * used in place (its folder holds the catalogs directly).
  */
@@ -77,6 +82,7 @@ export async function openMemory(
     readonly file?: string;
     readonly legacyFile?: string;
     readonly env?: NodeJS.ProcessEnv;
+    readonly hc?: typeof hcIn;
   } = {},
 ): Promise<OpenedMemory> {
   const session = options.session ? { session: options.session } : {};
@@ -93,6 +99,11 @@ export async function openMemory(
       );
       return { kind: "ready", provider, root: await real(root), source: "config" };
     }
+  }
+  if (config.providers.memory === "circus") {
+    const newCatalogs = path.join(agentFolder(options.env), "cache", "circus-new-catalogs.json");
+    const provider = new CircusMemoryProvider((options.hc ?? hcIn)(cwd), newCatalogs);
+    return { kind: "ready", provider, root: undefined, source: "circus" };
   }
   if (config.providers.memory !== "default") return { kind: "none" };
   const stores = await legacyStores(cwd, options.legacyFile ?? legacyConfigPath(options.env));
