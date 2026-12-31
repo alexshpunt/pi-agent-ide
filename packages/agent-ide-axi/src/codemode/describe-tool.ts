@@ -1,4 +1,6 @@
 import { createModuleHost, registerScriptModules } from "./modules.ts";
+import type { NamedServer } from "#src/mcp-servers/server-lines.ts";
+import { serversFile } from "#src/mcp-servers/servers-file.ts";
 import { type LaterNews, scriptToolDescription } from "./script-tool.ts";
 
 /** An agent waits for the description at its start, so a slow package is left out sooner. */
@@ -17,5 +19,20 @@ export async function describeTool(
   await registerScriptModules(host, config, PACKAGE_LIMIT_MS);
   // A package learns the folder here, and some addresses work only in some projects.
   await host.emit("session_start", { reason: "startup" });
-  return scriptToolDescription(host.getAllTools(), news);
+  return scriptToolDescription(host.getAllTools(), news, await serversThatAreOn(onError));
+}
+
+/** The agent works also when the list is broken. Its scripts get the reason. */
+export async function serversThatAreOn(
+  onError: (error: unknown) => void,
+): Promise<readonly NamedServer[]> {
+  const file = serversFile();
+  if (file === undefined) return [];
+  const { readServers } = await import("#src/mcp-servers/server-list.ts");
+  try {
+    return (await readServers(file)).filter(({ isOn }) => isOn);
+  } catch (error) {
+    onError(error);
+    return [];
+  }
 }
