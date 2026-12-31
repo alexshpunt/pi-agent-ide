@@ -7,7 +7,13 @@ import type {
   Task,
   TaskProvider,
 } from "#agent-data/providers.ts";
-import { issueSource, type SectionAddress, sectionSource, type TaskAddress } from "./address.ts";
+import {
+  issueSource,
+  parseTaskAddress,
+  type SectionAddress,
+  sectionSource,
+  type TaskAddress,
+} from "./address.ts";
 import { BOUND_MILESTONES, type BoundContext, type Part, STATE_LIMIT } from "./bound-context.ts";
 import { readCardView } from "./card-view.ts";
 import { TaskCards } from "./cards.ts";
@@ -30,6 +36,9 @@ export interface TaskStateStores {
   readonly milestones: MilestoneProvider;
   readonly tasks?: TaskProvider;
 }
+
+/** The stores of a task, or without one those of the project for new tasks and lists. */
+export type StoresOf = (cwd: string, task?: string) => Promise<TaskStateStores>;
 
 /** Where a call runs: the working directory selects the project's providers. */
 export interface TaskStateCall {
@@ -73,6 +82,11 @@ export function failureCode(error: unknown, source: string): string {
   return typeof code === "string" ? code : "TASK_MEMORY_FAILED";
 }
 
+function taskOf(source: string): string | undefined {
+  const address = parseTaskAddress(source);
+  return address && "identifier" in address ? address.identifier : undefined;
+}
+
 export interface SavedSection {
   readonly version: number;
   readonly status: "ok" | "unchanged";
@@ -84,7 +98,7 @@ export interface SavedSection {
  * text the session has not seen.
  */
 export class TaskState {
-  private readonly stores: (cwd: string) => Promise<TaskStateStores>;
+  private readonly stores: StoresOf;
   private readonly author: () => string;
   private readonly observed = new Map<string, number>();
   private readonly listeners = new Set<(identifier: string) => void>();
@@ -100,7 +114,7 @@ export class TaskState {
   /** The task card operations on the same providers. */
   readonly cards: TaskCards;
 
-  constructor(stores: (cwd: string) => Promise<TaskStateStores>, author: () => string) {
+  constructor(stores: StoresOf, author: () => string) {
     this.stores = stores;
     this.author = author;
     this.cards = new TaskCards(stores, author);
@@ -112,9 +126,9 @@ export class TaskState {
     this.cards.resetSession();
   }
 
-  private async open(call: TaskStateCall): Promise<TaskStateStores> {
+  private async open(call: TaskStateCall, task?: string): Promise<TaskStateStores> {
     call.signal?.throwIfAborted();
-    return this.stores(call.cwd);
+    return this.stores(call.cwd, task);
   }
 
   private observedKey(stores: TaskStateStores, source: string): string {
@@ -122,11 +136,11 @@ export class TaskState {
   }
 
   async observedVersion(call: TaskStateCall, source: string): Promise<number | undefined> {
-    return this.observed.get(this.observedKey(await this.open(call), source));
+    return this.observed.get(this.observedKey(await this.open(call, taskOf(source)), source));
   }
 
   async overview(call: TaskStateCall, identifier: string): Promise<string> {
-    const { state, milestones, tasks } = await this.open(call);
+    const { state, milestones, tasks } = await this.open(call, identifier);
     const [mirror, sections, latest, card] = await Promise.all([
       state.mirror?.status(identifier),
       state.listSections(identifier),
@@ -138,7 +152,7 @@ export class TaskState {
 
   /** Current body and version; a missing section reads as empty text at version 0. */
   async readSection(call: TaskStateCall, address: SectionAddress, options: { observe: boolean }) {
-    const stores = await this.open(call);
+    const stores = await this.open(call, address.identifier);
     const section = await stores.state.readSection(address.identifier, address.section);
     const current = { body: section?.body ?? "", version: section?.version ?? 0 };
     if (options.observe)
@@ -183,7 +197,7 @@ export class TaskState {
   ): Promise<SavedSection> {
     this.checkBody(address, body);
     const saved = await this.save(
-      await this.open(call),
+      await this.open(call, address.identifier),
       address,
       body,
       baseVersion,
@@ -204,7 +218,7 @@ export class TaskState {
     body: string,
   ): Promise<SavedSection> {
     this.checkBody(address, body);
-    const stores = await this.open(call);
+    const stores = await this.open(call, address.identifier);
     const seen = this.observed.get(this.observedKey(stores, address.source));
     const saved = await this.save(stores, address, body, seen ?? 0);
     if (saved === "conflict")
@@ -220,7 +234,7 @@ export class TaskState {
     call: TaskStateCall,
     address: Extract<TaskAddress, { kind: "history" }>,
   ): Promise<string> {
-    const { state } = await this.open(call);
+    const { state } = await this.open(call, address.identifier);
     const revisions = await state.history(address.identifier, address.section, {
       limit: HISTORY_LIMIT,
     });
@@ -231,13 +245,13 @@ export class TaskState {
     call: TaskStateCall,
     address: Extract<TaskAddress, { kind: "version" }>,
   ): Promise<string> {
-    const { state } = await this.open(call);
+    const { state } = await this.open(call, address.identifier);
     const revision = await state.readVersion(address.identifier, address.section, address.version);
     return revision.body;
   }
 
   async milestones(call: TaskStateCall, identifier: string): Promise<string> {
-    const { milestones } = await this.open(call);
+    const { milestones } = await this.open(call, identifier);
     const log = await milestones.list(identifier, { limit: MILESTONE_LOG_LIMIT });
     return formatMilestones(identifier, log, MILESTONE_LOG_LIMIT);
   }
@@ -246,7 +260,7 @@ export class TaskState {
     const body = content.trim();
     if (!body || body.length > MAX_MILESTONE_LENGTH)
       throw new ResourceError("TASK_MEMORY_INVALID_MILESTONE", source, "not-applied");
-    const { milestones } = await this.open(call);
+    const { milestones } = await this.open(call, identifier);
     const result = await milestones.append(identifier, { body, author: this.author() });
     this.changed(identifier);
     return result.milestone;
@@ -254,7 +268,7 @@ export class TaskState {
 
   /** Mirror pending changes now; undefined when the project's provider keeps no mirror. */
   async sync(call: TaskStateCall, identifier: string): Promise<MirrorReport | undefined> {
-    const { state } = await this.open(call);
+    const { state } = await this.open(call, identifier);
     return state.mirror?.sync(identifier);
   }
 
@@ -263,19 +277,19 @@ export class TaskState {
    * extension. Fails with AGENT_DATA_TASK_NOT_FOUND when the provider has no such task.
    */
   async findCard(call: TaskStateCall, identifier: string): Promise<Task | undefined> {
-    const { tasks } = await this.open(call);
+    const { tasks } = await this.open(call, identifier);
     return tasks?.get(identifier);
   }
 
   /** Read only State for the GUI without observing an edit version. */
   async summaryState(call: TaskStateCall, identifier: string) {
-    const { state } = await this.open(call);
+    const { state } = await this.open(call, identifier);
     return state.readSection(identifier, "state");
   }
 
   /** Read the panel's memory without changing the session's observed edit versions. */
   async summaryMemory(call: TaskStateCall, identifier: string) {
-    const { state, milestones } = await this.open(call);
+    const { state, milestones } = await this.open(call, identifier);
     const [section, latest] = await Promise.all([
       state.readSection(identifier, "state"),
       milestones.list(identifier, { limit: OVERVIEW_MILESTONES }),
@@ -289,7 +303,7 @@ export class TaskState {
    * State counts as read in this session, unless it was cut, so a whole write can replace it.
    */
   async boundContext(call: TaskStateCall, identifier: string): Promise<BoundContext> {
-    const stores = await this.open(call);
+    const stores = await this.open(call, identifier);
     const base = issueSource(identifier);
     const settle = async <T>(source: string, run: () => Promise<T>): Promise<Part<T>> => {
       try {

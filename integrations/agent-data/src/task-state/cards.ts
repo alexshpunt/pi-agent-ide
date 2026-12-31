@@ -11,7 +11,7 @@ import type {
 } from "#agent-data/providers.ts";
 import { type FieldAddress, listSource, type CardField, type TaskAddress } from "./address.ts";
 import { formatComments, formatTaskList } from "./format.ts";
-import type { TaskStateCall, TaskStateStores } from "./service.ts";
+import type { TaskStateCall, StoresOf } from "./service.ts";
 
 const CREATE_KEYS = new Set(["title", "description", "status", "labels", "assignee"]);
 
@@ -92,11 +92,11 @@ export interface SavedField {
  * version this session last read or saved, as with sections.
  */
 export class TaskCards {
-  private readonly stores: (cwd: string) => Promise<TaskStateStores>;
+  private readonly stores: StoresOf;
   private readonly author: () => string;
   private readonly observed = new Map<string, number>();
 
-  constructor(stores: (cwd: string) => Promise<TaskStateStores>, author: () => string) {
+  constructor(stores: StoresOf, author: () => string) {
     this.stores = stores;
     this.author = author;
   }
@@ -108,9 +108,10 @@ export class TaskCards {
   private async open(
     call: TaskStateCall,
     source: string,
+    task?: string,
   ): Promise<{ readonly key: string; readonly tasks: TaskProvider }> {
     call.signal?.throwIfAborted();
-    const stores = await this.stores(call.cwd);
+    const stores = await this.stores(call.cwd, task);
     if (!stores.tasks)
       throw new ResourceError("TASK_PROVIDER_NOT_CONFIGURED", source, "not-applied");
     return { key: stores.key, tasks: stores.tasks };
@@ -137,7 +138,7 @@ export class TaskCards {
     address: FieldAddress,
     options: { observe: boolean },
   ): Promise<{ text: string; version: number }> {
-    const { key, tasks } = await this.open(call, address.source);
+    const { key, tasks } = await this.open(call, address.source, address.identifier);
     const task = await tasks.get(address.identifier);
     if (options.observe) this.observed.set(this.observedKey(key, address.source), task.version);
     return { text: fieldText(task, address.field), version: task.version };
@@ -149,7 +150,7 @@ export class TaskCards {
     text: string,
     expectedVersion: number | undefined,
   ): Promise<SavedField> {
-    const { key, tasks } = await this.open(call, address.source);
+    const { key, tasks } = await this.open(call, address.source, address.identifier);
     try {
       const saved = await tasks.update(
         address.identifier,
@@ -184,7 +185,7 @@ export class TaskCards {
   /** Replace a whole field. A description needs a prior read in this session. */
   async writeWhole(call: TaskStateCall, address: FieldAddress, text: string): Promise<SavedField> {
     if (!TaskCards.guarded(address)) return this.update(call, address, text, undefined);
-    const { key } = await this.open(call, address.source);
+    const { key } = await this.open(call, address.source, address.identifier);
     const seen = this.observed.get(this.observedKey(key, address.source));
     if (seen === undefined)
       throw new ResourceError("TASK_MEMORY_READ_FIRST", address.source, "not-applied");
@@ -227,7 +228,7 @@ export class TaskCards {
   }
 
   async comments(call: TaskStateCall, identifier: string, source: string): Promise<string> {
-    const { tasks } = await this.open(call, source);
+    const { tasks } = await this.open(call, source, identifier);
     return formatComments(identifier, await tasks.comments(identifier));
   }
 
@@ -237,7 +238,7 @@ export class TaskCards {
     source: string,
     content: string,
   ): Promise<TaskComment> {
-    const { tasks } = await this.open(call, source);
+    const { tasks } = await this.open(call, source, identifier);
     try {
       return (await tasks.addComment(identifier, { body: content, author: this.author() })).comment;
     } catch (error) {
