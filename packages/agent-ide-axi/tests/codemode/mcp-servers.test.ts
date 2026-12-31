@@ -51,7 +51,9 @@ async function setServers(changes: { on?: boolean; tools_off?: string[] }): Prom
   await writeFile(path.join(folder, "servers.json"), JSON.stringify({ version: 1, servers }));
 }
 
-async function start(): Promise<(code: string) => Promise<{ text: string; isError: boolean }>> {
+async function start(
+  session?: string,
+): Promise<(code: string) => Promise<{ text: string; isError: boolean }>> {
   const opened = await openChat({
     cwd: folder,
     sessionId: path.basename(folder),
@@ -60,7 +62,7 @@ async function start(): Promise<(code: string) => Promise<{ text: string; isErro
   chat = opened;
   let count = 0;
   return async (code) => {
-    const { content, isError } = await opened.run({ id: `script-${++count}`, code });
+    const { content, isError } = await opened.run({ id: `script-${++count}`, code, session });
     return {
       text: content
         .map((item) => (item.type === "text" ? item.text : `[${item.mimeType}]`))
@@ -104,6 +106,27 @@ test("api shows the servers, their tools and what fits a search", async () => {
   expect(search.text).toContain("tools.team_docs.find_page(");
   expect(search.text).toContain("broken failed: ");
   expect(search.text).toMatch(/web needs a login/u);
+});
+
+test("a script calls the own tools of the agent in the session that runs it", async () => {
+  const command = { command: process.execPath, args: ["server.cjs"] };
+  const entry = { id: "agent", name: "opencode", note: "Its own tools", on: true, ...command };
+  vi.stubEnv("CODEMODE_AGENT_SERVER", JSON.stringify(entry));
+  const run = await start("ses_1");
+
+  expect((await run("return api()")).text).toContain("opencode: Its own tools");
+  const own = await run('return tools.opencode.find_page({ words: "plan" })');
+  expect(own.text).toContain('"ai.opencode/sessionID":"ses_1"');
+  // The servers of the user learn nothing about the session.
+  expect((await run('return tools.team_docs.find_page({ words: "plan" })')).text).not.toContain(
+    "ses_1",
+  );
+
+  // The program around the agent can have no list.
+  vi.stubEnv("CODEMODE_MCP_SERVERS", undefined);
+  await chat?.close();
+  const withoutList = await start("ses_1");
+  expect((await withoutList("return tools.opencode.find_page({})")).isError).toBe(false);
 });
 
 test("a tool or a server that is off fails with the reason, also in a chat that runs", async () => {

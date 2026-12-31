@@ -27,12 +27,15 @@ export async function serversThatAreOn(
   onError: (error: unknown) => void,
 ): Promise<readonly NamedServer[]> {
   const file = serversFile();
-  if (file === undefined) return [];
+  const { agentServer } = await import("#src/mcp-servers/agent-server.ts");
+  const agent = agentServer();
+  const ofAgent = agent === undefined ? [] : [agent];
+  if (file === undefined) return ofAgent;
   const { readServers } = await import("#src/mcp-servers/server-list.ts");
   try {
-    return (await readServers(file)).filter(({ isOn }) => isOn);
+    return [...ofAgent, ...(await readServers(file)).filter(({ isOn }) => isOn)];
   } catch (error) {
     onError(error);
-    return [];
+    return ofAgent;
   }
 }

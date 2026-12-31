@@ -31,7 +31,9 @@ const SETTINGS = "Settings → MCP servers";
 
 export interface ChatServersOptions {
   /** The list of the user. */
-  readonly file: string;
+  readonly file?: string | undefined;
+  /** The server with the own tools of the agent. */
+  readonly agent?: McpServer | undefined;
   /** The folder of the chat. The servers with a command start in it. */
   readonly cwd: string;
 }
@@ -46,20 +48,29 @@ export interface ScriptServers {
   readonly globals: readonly CodemodeTool[];
 }
 
+/** OpenCode names a session so in its calls, and its own tools take it from there. */
+const SESSION = "ai.opencode/sessionID";
+
 /** The servers of one chat. Its scripts share the connections. */
 export class ChatServers {
   readonly #open = new Map<string, OpenServer>();
 
   constructor(private readonly options: ChatServersOptions) {}
 
-  /** Reads the list again, because the user can change it during the chat. */
-  async forScript(): Promise<ScriptServers> {
-    const servers = await readServers(this.options.file);
+  /**
+   * Reads the list again, because the user can change it during the chat. `session` is the session
+   * of the agent that runs the script.
+   */
+  async forScript(session?: string): Promise<ScriptServers> {
+    const { file, agent } = this.options;
+    const ofUser = file === undefined ? [] : await readServers(file);
+    // With the same name, the one of the user wins, because it is the last in the map.
+    const servers = [...(agent === undefined ? [] : [agent]), ...ofUser];
     await this.#closeChanged(servers);
     const named = new Map(servers.map((server) => [toCodemodeIdentifier(server.name), server]));
     return {
       namespaces: [...named.keys()],
-      tool: (name) => this.#tool(name, named),
+      tool: (name) => this.#tool(name, named, session),
       globals: GLOBALS.map((name) => ({
         name,
         spread: true,
@@ -96,7 +107,11 @@ export class ChatServers {
     return opened;
   }
 
-  #tool(name: string, named: ReadonlyMap<string, McpServer>): HostTool {
+  #tool(
+    name: string,
+    named: ReadonlyMap<string, McpServer>,
+    session: string | undefined,
+  ): HostTool {
     const [namespace, server] = serverOf(name, named);
     const written = name.slice(namespace.length + 2);
     return {
@@ -119,7 +134,7 @@ export class ChatServers {
           throw new Error(
             `The user turned the tool ${tool.name} of ${server.name} off under ${SETTINGS}.`,
           );
-        const result = await open.call(tool, input as Record<string, unknown>, signal);
+        const result = await open.call(tool, input as Record<string, unknown>, signal, session);
         return toolResult(result, tool, server);
       },
     };
@@ -215,10 +230,15 @@ class OpenServer {
     tool: ServerTool,
     input: Record<string, unknown>,
     signal: AbortSignal,
+    session: string | undefined,
   ): Promise<CallResult> {
     const { client } = await unlessAborted(() => this.#connect(), signal);
     try {
-      return await client.callTool(tool.name, input, { signal });
+      if (this.server.isOfAgent !== true)
+        return await client.callTool(tool.name, input, { signal });
+      // `callTool` cannot send the session.
+      const params = { name: tool.name, arguments: input, _meta: { [SESSION]: session } };
+      return await client.request<CallResult>("tools/call", params, { signal });
     } catch (error) {
       signal.throwIfAborted();
       if (isLost(error, client)) this.#lose();

@@ -31,6 +31,8 @@ export interface McpServer {
   /** How to connect, or why the entry is wrong. */
   readonly reach: McpServerConfigResult;
   readonly login: LoginStore;
+  /** It has the own tools of the agent, and they work for one of its sessions. */
+  readonly isOfAgent?: boolean;
 }
 
 /** The servers of the user, also those that are off. No message of an error has a part of the file. */
@@ -46,25 +48,36 @@ export async function readServers(file: string): Promise<readonly McpServer[]> {
   const list = parsed(text);
   if (!Value.Check(listSchema, list)) throw new Error(`${file} is not a list of MCP servers.`);
   return list.servers.map((entry, index) => {
-    if (!Value.Check(serverSchema, entry))
+    const server = parseServer(entry, loginsOf(file));
+    if (server === undefined)
       throw new Error(`Entry ${index + 1} of ${file} is not an MCP server.`);
-    return {
-      id: entry.id,
-      name: entry.name,
-      note: entry.note ?? "",
-      isOn: entry.on,
-      toolsOff: new Set(entry.tools_off),
-      reach: validateMcpServerConfig(entry.name, entry),
-      login: loginOf(file, entry.id),
-    };
+    return server;
   });
+}
+
+/** Gives nothing when the entry is not one of a server. `logins` is the folder with the logins. */
+export function parseServer(entry: unknown, logins: string): McpServer | undefined {
+  if (!Value.Check(serverSchema, entry)) return undefined;
+  return {
+    id: entry.id,
+    name: entry.name,
+    note: entry.note ?? "",
+    isOn: entry.on,
+    toolsOff: new Set(entry.tools_off),
+    reach: validateMcpServerConfig(entry.name, entry),
+    login: new LoginStore(path.join(logins, `${entry.id}.json`)),
+  };
 }
 
 /** The login of a server, also of one that is not in the list any more. */
 export function loginOf(file: string, id: string): LoginStore {
   if (!Value.Check(idSchema, id))
     throw new Error("The id of an MCP server has only letters, digits, _ and -.");
-  return new LoginStore(path.join(path.dirname(file), "logins", `${id}.json`));
+  return new LoginStore(path.join(loginsOf(file), `${id}.json`));
+}
+
+function loginsOf(file: string): string {
+  return path.join(path.dirname(file), "logins");
 }
 
 /** The error of the parser could repeat a secret. */

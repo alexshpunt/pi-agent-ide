@@ -80,7 +80,11 @@ export async function runChatProcess(
       origin = request.origin ?? origin;
       const listener =
         withCalls === true ? callStates((state) => send({ type: "call", state })) : undefined;
-      const result = await chat.run({ id, code, signal, listener });
+      const session =
+        request.origin !== undefined && "session" in request.origin
+          ? request.origin.session
+          : undefined;
+      const result = await chat.run({ id, code, signal, listener, session });
       lastUse = Date.now();
       writeChatState(options.stateFile, chat.state());
       return result;

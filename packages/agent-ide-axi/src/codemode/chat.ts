@@ -35,6 +35,8 @@ export interface ScriptCall {
   readonly code: string;
   readonly signal?: AbortSignal;
   readonly listener?: NestedCallListener | undefined;
+  /** The session of the agent that runs the script, if the agent tells it. */
+  readonly session?: string | undefined;
 }
 
 /** One chat of an agent without Pi: its tools, terminals, seen files and `store`. */
@@ -75,13 +77,14 @@ export async function openChat({
   const closed = new AbortController();
   const servers = await openServers(cwd);
 
-  const execute = async ({ id, code, signal, listener }: ScriptCall): Promise<ScriptResult> => {
+  const execute = async (call: ScriptCall): Promise<ScriptResult> => {
+    const { id, code, signal, listener, session } = call;
     // The script functions put their definitions in front of the script.
     const input = { code };
     await host.emit("tool_call", { toolName: SCRIPT_TOOL, toolCallId: id, input });
     const result = await runScript({
       host,
-      servers: await scriptServers(servers, onError),
+      servers: await scriptServers(servers, session, onError),
       scriptId: id,
       code: input.code,
       store,
@@ -144,21 +147,24 @@ function messageContent({ content }: HostMessage): ScriptContent {
   return { type: "text", text: `<notice>\n${content.trimEnd()}\n</notice>` };
 }
 
-/** The MCP servers of the user, if the program around the agent has a list of them. */
+/** The MCP servers of the user and the own tools of the agent, if the program around it gives them. */
 async function openServers(cwd: string): Promise<ChatServers | undefined> {
   const file = serversFile();
-  if (file === undefined) return undefined;
+  const { agentServer } = await import("#src/mcp-servers/agent-server.ts");
+  const agent = agentServer();
+  if (file === undefined && agent === undefined) return undefined;
   const { ChatServers } = await import("#src/mcp-servers/chat-servers.ts");
-  return new ChatServers({ file, cwd });
+  return new ChatServers({ file, agent, cwd });
 }
 
 /** A list that is broken stops no script: `api` tells the reason. */
 async function scriptServers(
   servers: ChatServers | undefined,
+  session: string | undefined,
   onError: (error: unknown) => void,
 ): Promise<ScriptServers | undefined> {
   try {
-    return await servers?.forScript();
+    return await servers?.forScript(session);
   } catch (error) {
     onError(error);
     const fail = () => Promise.reject(error);
