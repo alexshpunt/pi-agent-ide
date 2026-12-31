@@ -82,7 +82,9 @@ describe("tasks in Circus", () => {
     await expect(write("SHO-1", "state", "Mine")).rejects.toMatchObject({
       code: "TASK_MEMORY_CONFLICT",
     });
-    await expect(write("SHO-1", "plans", "Mine")).rejects.toThrow();
+    await expect(write("SHO-1", "plans", "Mine")).rejects.toMatchObject({
+      code: "AGENT_DATA_INVALID_ARGUMENT",
+    });
   });
 
   test("the card, the milestones and a take work", async () => {
@@ -114,6 +116,8 @@ describe("tasks in Circus", () => {
     state = new TaskState(createStoreResolver({ file, hc: () => hc.run }), () => "me");
     await read("SHO-1", "state");
     hc.answers = false;
-    await expect(write("SHO-1", "state", "Lost?")).rejects.toThrow();
+    await expect(write("SHO-1", "state", "Lost?")).rejects.toMatchObject({
+      code: "AGENT_DATA_REQUEST_FAILED",
+    });
   });
 });

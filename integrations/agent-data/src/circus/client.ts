@@ -7,7 +7,6 @@ export interface CircusTask {
   readonly title: string;
   readonly status: "backlog" | "next" | "working" | "done" | "canceled";
   readonly labels?: readonly string[];
-  readonly created: string;
   readonly changed: string;
 }
 
@@ -16,6 +15,8 @@ export type CircusText = (typeof CIRCUS_TEXTS)[number];
 
 export interface FullCircusTask extends CircusTask, Readonly<Record<CircusText, string>> {
   readonly description: string;
+  /** Lists leave it out. */
+  readonly created: string;
   /** The version of all its texts together. */
   readonly version: number;
   readonly log: readonly { readonly time: string; readonly by: string; readonly text: string }[];
