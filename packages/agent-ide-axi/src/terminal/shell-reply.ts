@@ -1,17 +1,10 @@
 import { readFile, stat } from "node:fs/promises";
+import type { ShellResult } from "./shell.declaration.ts";
 import type { TerminalSessionSnapshot } from "./types.ts";
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 
-export type ShellReply =
-  | {
-      readonly result: {
-        readonly output: string;
-        readonly exit_code?: number;
-        readonly session: string;
-      };
-    }
-  | { readonly failed: string };
+export type ShellReply = { readonly result: ShellResult } | { readonly failed: string };
 
 /** What `bash` and `powershell` return to a script: complete output, or a reason to throw. */
 export async function shellReply(snapshot: TerminalSessionSnapshot): Promise<ShellReply> {

@@ -20,6 +20,10 @@ function assertUniqueName(kind: string, list: readonly { name: string }[], name:
   }
 }
 
+export function hasFormatters(): boolean {
+  return formatters.length > 0;
+}
+
 export function registerTools(tools: readonly IdeTool[]): void {
   const draftNames = new Set<string>();
 

@@ -1,25 +1,18 @@
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { declareScriptFunction } from "pi-agent-text-editor/api/codemode-script";
+import { scriptDeclarations } from "pi-agent-text-editor/api/codemode-script";
 import { expect, test } from "vitest";
 
-/** The prompt sections of a session with these active tools. */
-function promptSections(active: string[], exposure: ToolDefinition["exposure"]) {
-  const sections: Record<string, string> = {};
-  declareScriptFunction(
-    {
-      getAllTools: () => [{ name: "edit", description: "edit(path, change)", exposure }],
-      getActiveTools: () => active,
-      on: (_event, handler) => {
-        handler({ systemPromptOptions: { sections } });
-      },
-    },
-    "edit",
-  );
-  return Object.values(sections).join("");
-}
+const shared = "type Options = {};";
 
-test("the prompt shows how to call a script function only where scripts can call it", () => {
-  expect(promptSections(["codemode"], "codemode")).toContain("edit(path, change)");
-  expect(promptSections(["read"], "codemode")).toBe("");
-  expect(promptSections(["codemode"], "hidden")).toBe("");
+test("the model learns each script function that is there, and a shared type once", () => {
+  const text = scriptDeclarations([
+    { name: "bash", description: `${shared}\n\ndeclare function bash(): Options;` },
+    { name: "fish", description: `${shared}\n\ndeclare function fish(): Options;` },
+    { name: "off", description: "declare function off(): void;", exposure: "hidden" },
+    { name: "search", description: "Use search to find text." },
+  ]);
+  expect(text.split("\n\n")).toEqual([
+    shared,
+    "declare function bash(): Options;",
+    "declare function fish(): Options;",
+  ]);
 });

@@ -16,6 +16,10 @@
       "types": "./src/api/connect-plugin.ts",
       "default": "./src/api/connect-plugin.ts"
     },
+    "./api/edit-declaration": {
+      "types": "./src/api/edit-declaration.build-time.ts",
+      "default": "./src/api/edit-declaration.build-time.ts"
+    },
     "./api/edit-completion": {
       "types": "./src/api/edit-completion.ts",
       "default": "./src/api/edit-completion.ts"

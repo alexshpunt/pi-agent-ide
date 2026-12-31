@@ -43,6 +43,8 @@ export interface TextEditorCore {
   whenFilesAreFree<T>(sources: readonly string[], cwd: string, work: () => Promise<T>): Promise<T>;
   onDidEdit(listener: TextEditCompletionListener): () => void;
   registerPostEditHandler(registration: TextPostEditHandlerRegistration): () => void;
+  /** What the handlers do with a changed file, as lines for the model. */
+  explainEdits(): readonly string[];
   /** What a plugin adds takes effect only when its complete setup succeeded. */
   registerPlugin(plugin: TextEditorPlugin): Promise<void>;
   waitForPendingPlugins(): Promise<void>;
@@ -194,6 +196,10 @@ export function createTextEditorCore(): TextEditorCore {
     onDidEdit(listener) {
       editCompletionListeners.add(listener);
       return () => editCompletionListeners.delete(listener);
+    },
+    explainEdits() {
+      const sentences = [...postEditHandlers.values()].flatMap(({ explain }) => explain?.() ?? []);
+      return sentences.map((sentence) => `// ${sentence}`);
     },
     registerPostEditHandler(registration): () => void {
       if (!isTextPostEditHandlerRegistration(registration)) {

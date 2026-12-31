@@ -12,6 +12,7 @@ import {
   documentVersion,
   workspaceEditSchema,
 } from "#src/api/workspace-edit.ts";
+import { editDeclaration } from "#src/api/edit-declaration.build-time.ts";
 import type { MutationDetails, SavedChange } from "#src/api/mutation-result.ts";
 import type { TextEditorCore } from "#src/core/text-editor-core.ts";
 import { saveFiles } from "./save-files.ts";
@@ -51,8 +52,8 @@ type EditParameters = Static<typeof editSchema>;
 /** What the model sees: the function itself is in the description, not the requests it sends. */
 const shownSchema = Type.Object({});
 
-const description =
-  'Global function edit(path, text => newText): changes a file with your JavaScript function. Example: await edit("src/a.ts", text => text.replace("oldName", "newName")). To create a file or replace all of its text: await write("src/new.ts", text). Pass a list of paths to change several files together or not at all: edit([a, b], ([a, b]) => [newA, newB]). It also applies the WorkspaceEdit that lsp returns: edit(change).';
+/** A call that no function of the sandbox sends. */
+const FORMS = "Call edit(path, text => newText) or write(path, text) in a script.";
 
 /** The tool behind the script functions `edit` and `write`. It answers in the sandbox protocol. */
 export function createEditTool(
@@ -63,13 +64,15 @@ export function createEditTool(
   return {
     name: "edit",
     label: "Edit",
-    description,
+    get description() {
+      return [editDeclaration, ...core.explainEdits()].join("\n");
+    },
     parameters: shownSchema,
     outputSchema: {},
     exposure: "codemode",
     namespace: { name: "ide_files", description: "Read, create and change files." },
     async execute(id, input: unknown, signal, _onUpdate, { cwd }) {
-      if (!Value.Check(editSchema, input)) throw new Error(description);
+      if (!Value.Check(editSchema, input)) throw new Error(FORMS);
       const open = (paths: readonly string[]) => openTexts(core, paths, cwd, signal);
       if (input.open !== undefined) return replyWith(await open(input.open));
       if (input.write !== undefined) {
@@ -84,7 +87,7 @@ export function createEditTool(
         input.workspaceEdit === undefined
           ? input.files
           : await workspaceEditFiles(input.workspaceEdit, open);
-      if (files === undefined) throw new Error(description);
+      if (files === undefined) throw new Error(FORMS);
       if (!Array.isArray(files)) return replyWith(files);
       if (files.length === 0) return replyWith({ saved: true });
 

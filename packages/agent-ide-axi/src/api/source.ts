@@ -82,6 +82,7 @@ export async function registerSource(host: Host, source: TextSource): Promise<vo
         api.addResolver({
           priority: -200,
           example: source.example,
+          help: source.scheme,
           resolver: resolverOf(id, owns, (address, context) => readable(source, address, context)),
         });
       },

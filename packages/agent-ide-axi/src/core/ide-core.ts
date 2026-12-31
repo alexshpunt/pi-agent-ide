@@ -1,4 +1,4 @@
-import { registerTools } from "#src/toolchain/registry.ts";
+import { hasFormatters, registerTools } from "#src/toolchain/registry.ts";
 
 import { DiagnosticStore } from "#src/core/diagnostic-store.ts";
 
@@ -14,6 +14,8 @@ export interface IdeCore {
   readonly diagnostics: DiagnosticStore;
   registerPlugin(plugin: IdePlugin): Promise<void>;
   waitForPendingPlugins(): Promise<void>;
+  /** What happens with a changed file, for the model. Undefined without a formatter and checks. */
+  explainEdits(): string | undefined;
 }
 
 export function createIdeCore(): IdeCore {
@@ -99,6 +101,17 @@ export function createIdeCore(): IdeCore {
     },
     async waitForPendingPlugins(): Promise<void> {
       await Promise.all(plugins.values());
+    },
+    explainEdits() {
+      const sentences = [
+        ...(hasFormatters()
+          ? ["After the script, the formatter of the project runs on the changed files."]
+          : []),
+        ...(diagnosticSources.length > 0
+          ? ["New errors in the code come in this result or later."]
+          : []),
+      ];
+      return sentences.length === 0 ? undefined : sentences.join(" ");
     },
   };
 }

@@ -6,11 +6,13 @@ import { SshBackendRegistry, type ResolvedSshSource } from "#src/backend/registr
 import { targetOs } from "#src/backend/ssh-transport.ts";
 
 import type { Host, HostContext } from "agent-ide-host";
-import { Type } from "typebox";
+import { Type, type TSchema } from "typebox";
 
 import { scriptResult } from "pi-agent-resource";
 import { COMPACT_ROWS } from "./output-limits.ts";
 import { formatAgentTerminalSnapshot, terminalOutputTail } from "./output-limits.ts";
+import type { ShellOptions } from "./shell.declaration.ts";
+import { shellDeclarations } from "./shell-declarations.build-time.ts";
 import { shellReply } from "./shell-reply.ts";
 import { shellWithInput } from "./stdin.ts";
 
@@ -83,7 +85,7 @@ const createRunParameters = (profile: ShellProfile, scope: ShellToolScope) =>
             : "Working directory. Relative paths resolve from the current workspace.",
         }),
       ),
-    },
+    } satisfies Record<"command" | keyof ShellOptions, TSchema>,
     { additionalProperties: false },
   );
 
@@ -153,7 +155,7 @@ export function registerTerminalTools(
         ? `Run ${toolProfile.displayName} commands on ${osLabel[scope.targetOs]} machines over SSH`
         : `Run ${toolProfile.displayName} commands in terminal sessions`,
       promptGuidelines: [`Change text files with edit and write, not ${toolName}.`],
-      description: shellDescription(scope, toolProfile),
+      description: shellDescription(scope),
       parameters: runParameters,
       outputSchema: {},
       async execute(toolCallId, input, signal, onUpdate, context) {
@@ -257,16 +259,11 @@ export function registerTerminalTools(
 }
 
 /** One sentence for the model and an example that shows the arguments and the result. */
-function shellDescription(scope: ShellToolScope, profile: ShellProfile): string {
-  const tool = shellOf[scope.targetOs];
-  const where = scope.remoteOnly
-    ? ` on a ${osLabel[scope.targetOs]} machine; cwd is required`
-    : "; cwd can also be a directory on another machine, such as ssh://build/home/me/app";
-  const example =
-    scope.targetOs === "windows"
-      ? `await powershell("Get-Process | Select -First 5", { cwd: "${scope.remoteOnly ? "ssh://machine/" : ""}C:/app" })`
-      : 'await bash("rg -n timeout | head -20", { cwd: "src" })';
-  return `Global function ${tool}(command, { cwd, stdin, timeoutSeconds, background, name }): runs a command in ${profile.displayName}${where}. Example: const { output, exit_code } = ${example}. The text stdin goes to the command. A command that still runs after timeoutSeconds, 60 by default, or after up to 2 seconds with background: true, goes on in its session: exit_code is missing, and tmux controls the session.`;
+function shellDescription({ targetOs: os, remoteOnly }: ShellToolScope): string {
+  const declaration = shellDeclarations[shellOf[os]];
+  if (!remoteOnly) return declaration;
+  const example = os === "windows" ? "ssh://machine/C:/app" : "ssh://machine/home/me/app";
+  return `${declaration} // cwd is required, such as ${example}`;
 }
 
 function terminalPreview(snapshot: TerminalSessionSnapshot) {

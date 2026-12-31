@@ -5,6 +5,7 @@ import { Type } from "typebox";
 
 import type { TerminalSessionManager } from "#src/terminal/session-manager.ts";
 import { shellInputSource } from "#src/terminal/shell-input.build-time.ts";
+import { tmuxDeclaration } from "./tmux-declaration.build-time.ts";
 import { runTmux } from "./run.ts";
 
 const tmuxSchema = Type.Object(
@@ -35,8 +36,7 @@ export function registerTmuxTool(
       idempotentHint: false,
       openWorldHint: true,
     },
-    description:
-      "Global function tmux(command): controls the sessions of the shell tools and returns text. Commands: send-keys, capture-pane, wait-for-text, wait-for-silence, wait-for-exit, kill-session, list-sessions, help. Example: const { session } = await bash(\"npm run dev\", { background: true }); await tmux(`wait-for-text -t ${session} -E 'ready|Error'`); await tmux(`send-keys -t ${session} C-c`); await tmux(`wait-for-exit -t ${session}`). wait-for-text looks only at output after the last send-keys. When nothing else is left to do, end your turn: you get a message when the command ends.",
+    description: tmuxDeclaration,
     parameters: tmuxSchema,
     outputSchema: {},
     async execute(_id, { command }, signal): Promise<ToolResult<unknown>> {

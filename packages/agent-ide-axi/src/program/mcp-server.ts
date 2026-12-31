@@ -9,18 +9,16 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 import { AgentProgram, scriptOrigin } from "#src/codemode/agent-program.ts";
-import { SCRIPT_TOOL, scriptToolDescription } from "#src/codemode/script-tool.ts";
+import { SCRIPT_TOOL } from "#src/codemode/script-tool.ts";
 import { callReporter } from "./call-reporter.ts";
 import { chatClient, terminalChat } from "./chat-client.ts";
+import { describeInProcess } from "./describe-command.ts";
 
 /** Agents stop a call when they hear nothing for some time. */
 const PROGRESS_MS = 10_000;
 
-const TOOL: Tool = {
+const TOOL: Omit<Tool, "description"> = {
   name: SCRIPT_TOOL,
-  description: scriptToolDescription(
-    AgentProgram.ofEnvironment() === undefined ? "results" : "messages",
-  ),
   inputSchema: {
     type: "object",
     properties: {
@@ -35,7 +33,7 @@ const TOOL: Tool = {
 
 /**
  * Serves the tool on the standard input and output. The answer to `tools/list` does not wait for
- * the background process: Codex continues without the tools of a slow server.
+ * a chat: Codex continues without the tools of a slow server.
  */
 export async function serveMcp(): Promise<void> {
   // Without a terminal of Circus, each server belongs to one chat of its agent.
@@ -44,10 +42,14 @@ export async function serveMcp(): Promise<void> {
     terminal === undefined
       ? chatClient(`server ${randomUUID()}`, { single: true })
       : chatClient(terminal);
+  const news = AgentProgram.ofEnvironment() === undefined ? "results" : "messages";
+  const description = describeInProcess(news);
   // Claude Code reserves the name `ide` and hides the tools of a server with this name.
   const server = new Server({ name: "axi", version: "0.4.1" }, { capabilities: { tools: {} } });
 
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [TOOL] }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: [{ ...TOOL, description: await description }],
+  }));
   server.setRequestHandler(
     CallToolRequestSchema,
     async ({ params }, { signal, sendNotification }): Promise<CallToolResult> => {

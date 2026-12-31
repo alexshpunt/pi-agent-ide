@@ -7,9 +7,11 @@ import { runScripts } from "#integration/support/run-script.ts";
 /** The tools that the first request declares to the model. */
 const declared = (messages: unknown): string[] =>
   getCurrentTools(messages as Message[]).map(({ name }) => name);
-/** The functions that the system prompt explains. The part about `edit` also explains `write`. */
+/** The functions that the system prompt explains. */
 const explained = (prompt: string): string[] =>
-  [...prompt.matchAll(/^<ide_script_(\w+)>$/gmu)].map((match) => match[1] ?? "").sort();
+  [
+    ...new Set([...prompt.matchAll(/^declare function (\w+)\(/gmu)].map((match) => match[1] ?? "")),
+  ].sort();
 
 test.each([
   { machine: "no other machine", targets: [], shells: ["bash"] },
@@ -32,7 +34,7 @@ test.each([
       });
       const prompt = getProviderSystemPrompt(run);
       expect(declared(run.providerRequests[0]?.messages)).toEqual(["codemode"]);
-      expect(explained(prompt)).toEqual([...shells, "edit", "lsp", "read", "tmux"].sort());
+      expect(explained(prompt)).toEqual([...shells, "edit", "lsp", "read", "tmux", "write"].sort());
       expect(outputs[0]?.trim().split("\n").at(-1)?.split(",")).toEqual(
         [...shells, "edit", "lsp", "read", "tmux", "write"].sort(),
       );

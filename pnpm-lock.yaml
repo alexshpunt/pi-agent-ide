@@ -386,6 +386,9 @@ importers:
       agent-ide-host:
         specifier: workspace:^
         version: link:../agent-ide-host
+      pi-agent-documentation:
+        specifier: workspace:^
+        version: link:../pi-agent-documentation
       pi-agent-image:
         specifier: workspace:^
         version: link:../pi-agent-image

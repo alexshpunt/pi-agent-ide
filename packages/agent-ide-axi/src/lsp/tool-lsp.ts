@@ -5,6 +5,7 @@ import { Type } from "typebox";
 
 import { LspRequests } from "./lsp-request.ts";
 import type { LspManagerProvider } from "./manager-provider.ts";
+import { lspDeclaration } from "./lsp-declaration.build-time.ts";
 import { lspInputSource } from "./lsp-input.build-time.ts";
 
 const lspSchema = Type.Object(
@@ -29,8 +30,7 @@ export function registerLspTool(host: Host, managerFor: LspManagerProvider): voi
       idempotentHint: false,
       openWorldHint: false,
     },
-    description:
-      'Global function lsp(method, params): sends a Language Server Protocol request to the server of the document and returns its result. Servers and open documents are managed for you, and uri can be a path. Example: const change = await lsp("textDocument/rename", { textDocument: { uri: "src/a.ts" }, position: { line: 11, character: 16 }, newName: "total" }); await edit(change).',
+    description: lspDeclaration,
     parameters: lspSchema,
     outputSchema: {},
     async execute(_id, request, signal, _onUpdate, context): Promise<ToolResult<unknown>> {

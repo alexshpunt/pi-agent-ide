@@ -1,15 +1,10 @@
-import type { HostMessage, HostTurnStart } from "agent-ide-host";
+import type { HostMessage } from "agent-ide-host";
 
-import {
-  configuredFeatureFlags,
-  readPiAgentIdeExtensionsConfig,
-  resolvePiAgentIdeExtensionsConfigPaths,
-} from "#src/settings/extensions-config.ts";
 import type { PendingWork } from "#src/api/pending-work.ts";
 import { AgentWaker, type WakeAgent } from "./agent-waker.ts";
-import { registerScriptModules } from "./modules.ts";
+import { createModuleHost, registerScriptModules } from "./modules.ts";
 import { runScript, type ScriptContent, type ScriptResult, type ScriptRun } from "./run-script.ts";
-import { type NestedCallListener, ScriptHost } from "./script-host.ts";
+import { type NestedCallListener, type ScriptHost } from "./script-host.ts";
 import { SCRIPT_TOOL } from "./script-tool.ts";
 
 export interface ChatOptions {
@@ -44,8 +39,6 @@ export interface ScriptCall {
 export interface Chat {
   /** Runs a script. Several can run at the same time. */
   run(call: ScriptCall): Promise<ScriptResult>;
-  /** What the modules tell a model about their script functions, by the name of the section. */
-  describe(): Promise<Readonly<Record<string, string>>>;
   state(): ChatState;
   /** Whether a script or a background command runs, or a message is on its way to the agent. */
   isBusy(): boolean;
@@ -64,14 +57,10 @@ export async function openChat({
   onError,
   wake,
 }: ChatOptions): Promise<Chat> {
-  const config = await readPiAgentIdeExtensionsConfig(
-    resolvePiAgentIdeExtensionsConfigPaths(process.env, undefined, cwd),
-  );
   const running = new Set<Promise<unknown>>();
-  const host = new ScriptHost({
+  const { host, config } = await createModuleHost({
     cwd,
     sessionId,
-    flags: configuredFeatureFlags(config),
     onError,
     onMessage: (message) => waker?.messageCame(message),
   });
@@ -111,11 +100,6 @@ export async function openChat({
         // The modules forget the calls of a turn now. The calls of another script still need them.
         if (running.size === 0) await host.emit("agent_end", {});
       }
-    },
-    async describe() {
-      const event: HostTurnStart = { systemPromptOptions: { sections: {} } };
-      await host.emit("before_agent_start", event);
-      return event.systemPromptOptions.sections;
     },
     state: () => ({ store, messages: host.messages }),
     isBusy() {

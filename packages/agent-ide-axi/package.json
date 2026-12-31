@@ -416,6 +416,10 @@
       "types": "./src/processes/registry.ts",
       "default": "./src/processes/registry.ts"
     },
+    "./script-tool": {
+      "types": "./src/codemode/script-tool.ts",
+      "default": "./src/codemode/script-tool.ts"
+    },
     "./read-function": {
       "types": "./src/read-function.ts",
       "default": "./src/read-function.ts"

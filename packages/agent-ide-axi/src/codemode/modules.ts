@@ -2,9 +2,15 @@ import type { Host } from "agent-ide-host";
 
 import type { ModuleContext } from "#src/module-context.ts";
 import { registerReadFunction } from "#src/read-function.ts";
-import type { PiAgentIdeExtensionsConfig } from "#src/settings/extensions-config.ts";
+import {
+  configuredFeatureFlags,
+  type PiAgentIdeExtensionsConfig,
+  readPiAgentIdeExtensionsConfig,
+  resolvePiAgentIdeExtensionsConfigPaths,
+} from "#src/settings/extensions-config.ts";
 import { selectModules, type SelectableModule } from "#src/settings/module-selection.ts";
 import { loadImageTools } from "./image-tools.ts";
+import { ScriptHost, type ScriptHostOptions } from "./script-host.ts";
 
 interface ScriptModule extends SelectableModule {
   readonly register: (host: Host, context: ModuleContext) => Promise<unknown>;
@@ -51,6 +57,16 @@ const MODULES: readonly ScriptModule[] = [
     "editor.core",
   ),
 ];
+
+/** The host for the modules in a folder, and the settings of the user for them. */
+export async function createModuleHost(
+  options: Omit<ScriptHostOptions, "flags">,
+): Promise<{ readonly host: ScriptHost; readonly config: PiAgentIdeExtensionsConfig }> {
+  const config = await readPiAgentIdeExtensionsConfig(
+    resolvePiAgentIdeExtensionsConfigPaths(process.env, undefined, options.cwd),
+  );
+  return { host: new ScriptHost({ ...options, flags: configuredFeatureFlags(config) }), config };
+}
 
 /** Registers the modules that the settings of the user leave on. */
 export async function registerScriptModules(

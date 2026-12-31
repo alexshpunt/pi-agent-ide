@@ -5,12 +5,10 @@ import { Type, type Static } from "typebox";
 
 import type { ReadCompletionEvent, ReadCompletionListener } from "#src/api/read-plugin.ts";
 import type { ReadReply } from "#src/api/script-read.ts";
+import { readDeclaration } from "#src/api/read-declaration.build-time.ts";
 import type { ReadPlugins } from "./plugins.ts";
 import { firstLines } from "./first-lines.ts";
 import { readValue } from "./value/read-value.ts";
-
-const DESCRIPTION =
-  'Global function read(source): returns the whole value of a file, a folder, a web page or another address, also over SSH: text as a string, a folder as an array of names, an image for image(), any other file as a Uint8Array. read(source, { filter, map }) goes through the lines of a large file and returns an array. Example: await read("big.log", { filter: line => line.includes("ERROR"), map: (line, index) => `${index + 1}: ${line}` }).';
 
 /** What the function `read` in the sandbox asks for. */
 const readSchema = Type.Object({
@@ -48,13 +46,7 @@ export function createReadTool(
       openWorldHint: true,
     },
     get description() {
-      const examples = plugins.resolvers.flatMap(({ example }) => example ?? []);
-      const [scheme] = examples[0]?.match(/^[^:]+:/u) ?? [];
-      const addresses =
-        scheme === undefined
-          ? ""
-          : ` Texts of services have addresses: ${examples.join(", ")}. read("${scheme}") shows all their forms.`;
-      return `${DESCRIPTION}${addresses}`;
+      return [readDeclaration, ...addressesOf(plugins)].join("\n");
     },
     parameters: readSchema,
     outputSchema: {},
@@ -86,6 +78,21 @@ export function createReadTool(
         : { ...result, content: value, details: { ...result.details, summary } };
     },
   };
+}
+
+/** Longer examples would push other functions out of the description that Claude Code shows. */
+const MAX_EXAMPLES = 400;
+
+/** What the model learns about the addresses of the sources that are there. */
+function addressesOf({ resolvers }: ReadPlugins): string[] {
+  const examples = resolvers.flatMap(({ example }) => example ?? []).join(", ");
+  if (examples === "") return [];
+  const schemes = resolvers.flatMap(({ help }) => help ?? []);
+  if (examples.length > MAX_EXAMPLES)
+    return [`// read also takes addresses. Each of these shows its forms: ${schemes.join(", ")}.`];
+  const forms =
+    schemes[0] === undefined ? "" : ` A scheme alone, such as ${schemes[0]}, shows its forms.`;
+  return [`// read also takes ${examples}.${forms}`];
 }
 
 /** Pi numbers the calls of a script below the call of Codemode, such as `call_x/1`. */
