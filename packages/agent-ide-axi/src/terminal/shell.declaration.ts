@@ -5,7 +5,7 @@ export interface ShellOptions {
   background?: boolean;
   name?: string; // of the session
 }
-/** A command that fails does not throw. A command that still runs after timeoutSeconds, or after up to 2 seconds with background, goes on in its session, and exit_code is missing. */
+/** A failed command does not throw. One that still runs after timeoutSeconds, or after up to 2 seconds with background, goes on in its session, without exit_code. */
 export type ShellResult = {
   output: string;
   exit_code?: number;

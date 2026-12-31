@@ -1,3 +1,4 @@
+import type { OutputWatch } from "#src/terminal/output-watches.ts";
 import type { NewOutput } from "#src/terminal/tmux/new-output.ts";
 import type { IPty } from "node-pty";
 import type { Terminal } from "@xterm/headless";
@@ -82,6 +83,10 @@ export interface TerminalSession {
   lastActivityAt: number;
   /** The text that the agent did not wait for yet. */
   newOutput?: NewOutput;
+  /** The agent knows the output before this place. It counts from the start of the command. */
+  knownOutputEnd?: number;
+  /** The lines that wake the agent. */
+  watch?: OutputWatch;
 }
 
 export interface TerminalSessionSnapshot {

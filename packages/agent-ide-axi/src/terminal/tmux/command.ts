@@ -10,6 +10,7 @@ const HELP = [
   "send-keys -t SESSION 'text' Enter    Types text and keys, such as C-c, Escape or Up. -l types each word as text.",
   "capture-pane -p -t SESSION           Returns the screen. -S - returns all output, -S -200 also the 200 lines above the screen.",
   "wait-for-text -t SESSION TEXT        Waits for the exact text in the new output and returns the new output. -E takes a regular expression.",
+  "wake-on-text -t SESSION TEXT         Returns at once. Each new line with the exact text gives you a message later, while the command runs. -E takes a regular expression. A new text replaces the old one, and no TEXT ends the messages.",
   "wait-for-silence -t SESSION SECONDS  Waits until the output stops for this time and returns the new output.",
   "wait-for-exit -t SESSION             Waits until the command ends and returns its exit code.",
   "kill-session -t SESSION              Stops the command.",
@@ -36,6 +37,12 @@ export type TmuxCommand =
       readonly pattern: RegExp;
       readonly regex: boolean;
       readonly limitMs: number;
+    }
+  | {
+      readonly name: "wake-on-text";
+      readonly target?: string;
+      /** Without it, the messages end. */
+      readonly wanted?: { readonly text: string; readonly pattern: RegExp };
     }
   | {
       readonly name: "wait-for-silence";
@@ -89,8 +96,22 @@ export function parseTmuxCommand(command: string): TmuxCommand {
         ...at(values.t),
         text,
         regex,
-        pattern: regex ? new RegExp(text, "m") : exactly(text),
+        pattern: patternOf(text, regex),
         limitMs: limitMs(name, values.T),
+      };
+    }
+    case "wake-on-text": {
+      const { values, positionals } = options(name, rest, {
+        ...target,
+        E: { type: "boolean", short: "E" },
+      });
+      if (positionals.length === 0) return { name, ...at(values.t) };
+      const text = positionals.join(" ");
+      if (text === "") throw usage(name, "The text is empty.");
+      return {
+        name,
+        ...at(values.t),
+        wanted: { text, pattern: patternOf(text, values.E === true) },
       };
     }
     case "wait-for-silence": {
@@ -205,6 +226,10 @@ function joinNegative(args: string[]): string[] {
   return args.flatMap((arg, index) =>
     args[index - 1] === "-S" ? [] : arg === "-S" ? [`-S${args[index + 1] ?? ""}`] : [arg],
   );
+}
+
+function patternOf(text: string, regex: boolean): RegExp {
+  return regex ? new RegExp(text, "m") : exactly(text);
 }
 
 /** The text itself as a pattern. A line of the screen can lose the spaces at its end. */

@@ -109,6 +109,7 @@ Check on 2026-12-28:
 | `send-keys -t 7 'text' Enter`   | Sends text and named keys, such as `C-c`                                              |
 | `capture-pane -p -t 7`          | Returns the screen. With `-S -`, it returns all output                                |
 | `wait-for-text -t 7 TEXT`       | Waits for text in the new output and returns the new output. Our addition             |
+| `wake-on-text -t 7 TEXT`        | Returns at once. Each new line with the text wakes the agent later. Our addition      |
 | `wait-for-silence -t 7 SECONDS` | Waits until the output stops for this time and returns the new output. Our addition   |
 | `wait-for-exit -t 7`            | Waits until the command ends and returns its exit code. Our addition                  |
 | `kill-session -t 7`             | Stops the command. It does not fail if the command already ended                      |
@@ -130,6 +131,16 @@ Each other command is an error that lists the available commands. Windows, panes
 - **The wait for text ends when the command ends.** If the text did not appear, the error contains the exit code and the last lines.
 - All times are in seconds. `wait-for-silence` with a time that does not fit into the limit is an error at once, because models sometimes write milliseconds.
 - `-T SECONDS` sets the limit. The default is the same as in `bash`. After the limit, the error contains the current screen.
+
+## Messages about lines
+
+**Decided** on 2026-12-31: `wake-on-text` wakes the agent at each new line with a text, while the command runs on. It takes the place of Monitor of Claude Code, which that agent removes when its own shell is off.
+
+- It is a command of `tmux`, so it works for each shell and machine, and for a command that runs already.
+- The text and `-E` mean the same as in `wait-for-text`. A line counts if the agent does not know it yet: it came after the last `send-keys` or the last text that a wait found. Unlike there, the echo of typed text counts.
+- Lines within half a second are one message. The next message comes after 5 seconds or later. While the lines go on, this time doubles each time, up to 5 minutes, and a quiet time resets it. Each message counts all its lines and shows the last 2,000 characters.
+- A session has one text. A new one replaces it, no text ends the messages, and they end with the command.
+- The messages do not continue when a new process takes over the terminals from Core.
 
 ## What stays
 

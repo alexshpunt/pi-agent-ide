@@ -54,10 +54,10 @@ export function scriptToolDescription(
 function descriptionWith(declarations: string, news: LaterNews, limits: ScriptLimits): string {
   return `Runs a JavaScript script in a sandbox with the functions below.
 
-- The script is the body of an async function. You get back what it returns and what it gives to text(), image() and console.log(). exit() ends the script early.
-- It has no Node or browser APIs: no require, process, fs, fetch or timers.
+- The script is the body of an async function. You get back what it returns and what it gives to text(), image() and console.log(). exit() ends it early.
+- No Node or browser APIs, such as require, process, fs, fetch or timers.
 - Relative paths start in the folder of the chat.
-- A script that throws keeps the changes that it already made to files, but not its store() values.
+- A script that throws keeps its changes to files, but not its store() values.
 - ${LATER_NEWS[news]}
 - ${LIMITS[limits]}
 
