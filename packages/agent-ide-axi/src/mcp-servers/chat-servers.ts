@@ -16,6 +16,7 @@ import { type McpClient, normalizeMcpInputSchema, toLlmContent } from "@earendil
 import type { ToolResult } from "agent-ide-host";
 import { Type } from "typebox";
 
+import { callerDiscoveryTools, type CallerTools } from "#src/codemode/caller-tools.ts";
 import type { ScriptTool } from "#src/codemode/script-host.ts";
 import { agentServer, type AgentTools } from "./agent-server.ts";
 import { type Connection, connect, failureOf, LoginNeededError } from "./connection.ts";
@@ -58,13 +59,14 @@ export class ChatServers {
   constructor(private readonly options: ChatServersOptions) {}
 
   /** Reads the list again, because the user can change it during the chat. */
-  async forScript(agent?: AgentTools): Promise<ScriptServers> {
+  async forScript(agent?: AgentTools, callerTools?: CallerTools): Promise<ScriptServers> {
     const { file } = this.options;
     const ofUser = file === undefined ? [] : await readServers(file);
     // With the same name, the one of the user wins, because it is the last in the map.
     const servers = [...(agent === undefined ? [] : [agentServer(agent.entry)]), ...ofUser];
     await this.#closeChanged(servers);
     const named = new Map(servers.map((server) => [toCodemodeIdentifier(server.name), server]));
+    const ofCaller = callerTools === undefined ? [] : callerDiscoveryTools(callerTools);
     return {
       namespaces: [...named.keys()],
       tool: (name) => this.#tool(name, named, agent?.session),
@@ -72,7 +74,7 @@ export class ChatServers {
         name,
         spread: true,
         execute: (args, { signal }) =>
-          this.#describe(name, args as readonly unknown[], named, signal),
+          this.#describe(name, args as readonly unknown[], named, ofCaller, signal),
       })),
     };
   }
@@ -143,21 +145,26 @@ export class ChatServers {
     global: DiscoveryGlobal,
     args: readonly unknown[],
     named: ReadonlyMap<string, McpServer>,
+    ofCaller: readonly DiscoveryTool[],
     signal: AbortSignal,
   ): Promise<unknown> {
     const isOn = [...named].filter(([, server]) => server.isOn);
-    if (global === "api" && args.length === 0) return listed(isOn);
+    if (global === "api" && args.length === 0) return listed(isOn, ofCaller);
     const names = [...named].map(([name, { name: alias }]) => ({ name, aliases: [alias] }));
     const asked = new Set(
       namedNamespaces({ tools: [], namespaces: names }, global, args).map(({ name }) => name),
     );
+    const isOfCaller = args
+      .flat()
+      .every((arg) => typeof arg === "string" && findToolNamed(ofCaller, arg) !== undefined);
     // A search without a server goes through all of them.
-    const wanted = asked.size > 0 ? [...named].filter(([name]) => asked.has(name)) : isOn;
+    const wanted =
+      isOfCaller || asked.size > 0 ? [...named].filter(([name]) => asked.has(name)) : isOn;
     const parts = await Promise.all(
       wanted.map(([name, server]) => this.#catalogOf(name, server, signal)),
     );
     const catalog: DiscoveryCatalog = {
-      tools: parts.flatMap(({ tools }) => tools),
+      tools: [...ofCaller, ...parts.flatMap(({ tools }) => tools)],
       namespaces: parts.map(({ namespace }) => namespace),
     };
     const answer = discover(catalog, global, args);
@@ -373,9 +380,17 @@ function shown(namespace: string, tool: ServerTool): DiscoveryTool {
   };
 }
 
-function listed(servers: readonly (readonly [string, McpServer])[]): string {
-  if (servers.length === 0) return `No MCP server is on. The user can add one under ${SETTINGS}.`;
-  return servers.map(([name, { note }]) => (note === "" ? name : `${name}: ${note}`)).join("\n");
+function listed(
+  servers: readonly (readonly [string, McpServer])[],
+  ofCaller: readonly DiscoveryTool[],
+): string {
+  const names = ofCaller.map(({ name }) => name).join(", ");
+  const own = ofCaller.length === 0 ? [] : [`Tools of the agent, as tools.<name>(input): ${names}`];
+  const lines =
+    servers.length === 0
+      ? [`No MCP server is on. The user can add one under ${SETTINGS}.`]
+      : servers.map(([name, { note }]) => (note === "" ? name : `${name}: ${note}`));
+  return [...lines, ...own].join("\n");
 }
 
 /** `tools.docs.find_page` in place of `tools.docs__find_page`, as the description writes it. */

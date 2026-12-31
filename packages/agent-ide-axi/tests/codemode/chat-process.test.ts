@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import type { CallState } from "#src/codemode/call-state.ts";
 import { ChatClient, type ChatClientOptions } from "#src/codemode/process/chat-client.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 import { chatSockets, signalChatProcesses, sourceProgram } from "./chat-processes.ts";
@@ -62,6 +63,64 @@ describe.skipIf(process.platform === "win32")("the background process of a chat"
     await Promise.all([first.run('store("first", 1)'), second.run('store("second", 2)')]);
     expect(textOf(await first.run('return [load("first"), load("second")]'))).toBe("[1,2]");
     expect(await chatSockets(directory)).toHaveLength(1);
+  });
+
+  test("a script calls the tools of its caller", async () => {
+    const inputSchema = { type: "object", properties: { city: { type: "string" } } };
+    const callerTools = {
+      tools: [
+        { name: "sky__weather", description: "Tells the weather of a city.", inputSchema },
+        { name: "sky__fail", description: "Fails." },
+      ],
+      call: (name: string, input: unknown) =>
+        name === "sky__weather"
+          ? Promise.resolve({ input, degrees: 20 })
+          : Promise.reject(new Error("no sky")),
+    };
+    const code = `
+      const weather = await tools.sky__weather({ city: "Oslo" });
+      const error = await tools.sky__fail({}).catch(({ message }) => message);
+      return [weather, error, ALL_TOOLS.find(({ name }) => name === "sky__weather"), await api("sky__weather"), await api()]`;
+    const calls: CallState[] = [];
+    const chat = client();
+    const result = await chat.run(code, { callerTools, onCall: (state) => calls.push(state) });
+    const [weather, error, listed, about, all] = JSON.parse(textOf(result)) as unknown[];
+    expect(weather).toEqual({ input: { city: "Oslo" }, degrees: 20 });
+    expect(error).toBe("no sky");
+    expect(listed).toMatchObject({ description: "Tells the weather of a city." });
+    expect(about).toContain("city");
+    expect(all).toContain("sky__weather");
+    const ended = calls.filter(({ status }) => status !== "in_progress");
+    expect(ended.map(({ name, status }) => [name, status])).toEqual([
+      ["sky__weather", "completed"],
+      ["sky__fail", "failed"],
+    ]);
+  });
+
+  test("a tool of the caller stops when its script ends", async () => {
+    const stopped: string[] = [];
+    const callerTools = {
+      tools: [{ name: "slow", description: "Never ends." }],
+      call: (name: string, _input: unknown, signal: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            stopped.push(name);
+            reject(new Error("stopped"));
+          });
+        }),
+    };
+    const chat = client();
+    const code = '// @options: {"timeout_ms": 300}\nawait tools.slow({})';
+    expect((await chat.run(code, { callerTools })).isError).toBe(true);
+    await vi.waitFor(() => expect(stopped).toEqual(["slow"]));
+  });
+
+  test("the caller sets the limit of the output, and the script can change it", async () => {
+    const chat = client();
+    const long = 'return "word ".repeat(1000)';
+    expect(textOf(await chat.run(long, { maxOutputTokens: 100 })).length).toBeLessThan(1000);
+    const own = `// @options: {"max_output_tokens": 5000}\n${long}`;
+    expect(textOf(await chat.run(own, { maxOutputTokens: 100 })).length).toBe(5000);
   });
 
   test("a cancelled script stops, and the chat goes on", async () => {

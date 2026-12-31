@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -13,7 +12,7 @@ import { SCRIPT_TOOL } from "#src/codemode/script-tool.ts";
 import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 import { agentEntry } from "#src/mcp-servers/servers-file.ts";
 import { callReporter } from "./call-reporter.ts";
-import { chatClient, terminalChat } from "./chat-client.ts";
+import { chatForAgent } from "./chat-client.ts";
 import { describeInProcess } from "./describe-command.ts";
 
 /** Agents stop a call when they hear nothing for some time. */
@@ -38,16 +37,11 @@ const TOOL: Omit<Tool, "description"> = {
  * a chat: Codex continues without the tools of a slow server.
  */
 export async function serveMcp(): Promise<void> {
-  // Without a terminal of Circus, each server belongs to one chat of its agent.
-  const terminal = terminalChat();
-  const chat =
-    terminal === undefined
-      ? chatClient(`server ${randomUUID()}`, { single: true })
-      : chatClient(terminal);
+  const chat = chatForAgent();
   const news = AgentProgram.ofEnvironment() === undefined ? "results" : "messages";
   const description = describeInProcess(news);
   // Claude Code reserves the name `ide` and hides the tools of a server with this name.
-  const server = new Server({ name: "axi", version: "0.7.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "axi", version: "0.8.0" }, { capabilities: { tools: {} } });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [{ ...TOOL, description: await description }],
