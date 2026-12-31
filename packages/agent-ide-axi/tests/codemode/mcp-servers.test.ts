@@ -152,6 +152,25 @@ test("a script calls the own tools of the agent in the session that runs it", as
   expect((await run("return tools.opencode.find_page({})")).isError).toBe(false);
 });
 
+test("a script has only the tools that the entry of the agent names", async () => {
+  const run = await start(() => ({
+    entry: JSON.stringify({
+      id: "agent",
+      name: "claude",
+      on: true,
+      command: process.execPath,
+      args: ["server.cjs"],
+      only_tools: ["find-page"],
+    }),
+  }));
+
+  const shown = (await run('return api("claude")')).text;
+  expect(shown).toContain("find_page");
+  expect(shown).not.toContain("delete_page");
+  expect((await run("return tools.claude.find_page({})")).isError).toBe(false);
+  expect((await run("return tools.claude.delete_page({})")).isError).toBe(true);
+});
+
 test("a call takes as long as the timeout of its server permits", async () => {
   await setServers({ timeout: 600_000 });
   const run = await start();

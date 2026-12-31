@@ -289,7 +289,9 @@ class OpenServer {
   async #listTools(): Promise<readonly ServerTool[]> {
     try {
       const { client } = await this.#connect();
-      return client.serverCapabilities?.tools ? await client.listTools() : [];
+      const tools = client.serverCapabilities?.tools ? await client.listTools() : [];
+      const { onlyTools } = this.server;
+      return tools.filter(({ name }) => onlyTools?.has(name) ?? true);
     } catch (error) {
       // The next call tries again: the user can log in or repair the server meanwhile.
       this.#lose();
