@@ -4,6 +4,7 @@ import net, { type AddressInfo } from "node:net";
 /**
  * Listens on a free port of this computer for the programs of the same user. Codex can only reach a
  * code-mode host over TCP and sends no key, so other users of the computer could run scripts there.
+ * Only Linux tells the user of a connection. On another system nobody can connect.
  */
 export async function listenForUser(
   onConnection: (socket: net.Socket) => void,

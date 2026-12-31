@@ -8,7 +8,8 @@ import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 
 /**
  * A client opens one connection for each script. It sends one request line and gets reply lines. It
- * runs the tools of its own that the script calls, and sends their results. When it closes the connection before the result, the process cancels the script.
+ * runs the tools of its own that the script calls, and sends their results. When it closes the
+ * connection before the result, the process cancels the script.
  */
 export interface ScriptRequest {
   /** Unique in the chat. */

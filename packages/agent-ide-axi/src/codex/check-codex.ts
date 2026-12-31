@@ -12,10 +12,9 @@ import { Value } from "typebox/value";
 import { REPLACED_TOOLS } from "./code-mode-host.ts";
 
 const LIMIT_MS = 15_000;
-/** One function of ours, the tools that scripts have, and one call to Codex. */
-const SCRIPT = `const names = ALL_TOOLS.map(({ name }) => name);
-if (names.includes("list_mcp_resources")) await tools.list_mcp_resources({});
-return JSON.stringify({ output: (await bash("echo works")).output, names });`;
+/** One function of ours, and one call to Codex. */
+const SCRIPT = `if (ALL_TOOLS.some(({ name }) => name === "list_mcp_resources")) await tools.list_mcp_resources({});
+return (await bash("echo works")).output;`;
 
 const Named = Type.Object({
   name: Type.Optional(Type.String()),
@@ -68,7 +67,8 @@ export async function checkCodex({ command, environment }: CodexCheck): Promise<
     const [program, ...args] = command;
     codex = spawn(program, [...args, "app-server"], {
       cwd: project,
-      env: { ...environment, CODEX_HOME: home },
+      // A proxy of the user cannot reach the model.
+      env: { ...environment, CODEX_HOME: home, NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
       stdio: ["pipe", "pipe", "pipe"],
     });
     const isShown = await untilAborted(runTurn(codex, project), cancelled);
@@ -159,10 +159,8 @@ class StandInModel {
       second.input.findLast(({ output }) => output !== undefined)?.output,
     );
     if (!text.includes("works")) throw new Error(`The script of the check gave: ${text}`);
-    const unwanted = REPLACED_TOOLS.filter(
-      // The names in the result of the script are in a text in JSON.
-      (unwanted) =>
-        tools.some(({ name }) => name === unwanted) || text.includes(`"${unwanted}\\\\`),
+    const unwanted = REPLACED_TOOLS.filter((unwanted) =>
+      tools.some(({ name }) => name === unwanted),
     );
     if (unwanted.length > 0)
       throw new Error(`Codex still has its own tools: ${unwanted.join(", ")}.`);

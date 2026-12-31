@@ -262,6 +262,15 @@ The logins are in the folder `logins` next to the list. Only the codemode progra
 
 An error of a server that a model or the settings get has no value from `headers`, `env`, the address or the login. The successful result of a tool is not changed.
 
+## Codex on the engine of the codemode program
+
+Codex has a script tool of its own, `exec`. It can give the scripts to another program with its option `--code-mode-host`. The command `codex` of the codemode program uses this on Linux, so the model has one script tool, with our functions and the tools of Codex:
+
+- `codex <args>` stands in place of the program `codex`. For `app-server` it starts the real Codex with our engine, our description of `exec`, and without the own tools for commands and files. It passes all other commands on without a change. The variable `CODEMODE_CODEX` can have the command of the real Codex as a JSON array.
+- `check-codex` runs one turn with a stand-in for the model and ends with code 0 if it works. Codex can change this option in each version, so run the check before you use `codex`. A success counts until the version of Codex or of this program changes.
+
+Codex does not tell its client about its scripts. The program adds each script to the messages of the app-server as a call of the tool `codemode`, and takes out the calls that a script makes: `CODEMODE_CALLS_SOCKET` gets them. The code is in `packages/agent-ide-axi/src/codex`.
+
 ## Release file of the library
 
 Circus installs the program `agent-ide-axi` from a release of this repository. It is not on npm.
