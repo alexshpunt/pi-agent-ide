@@ -28,9 +28,23 @@ export type RunHc = (args: readonly string[]) => Promise<unknown>;
 
 export class CircusFailure extends Error {
   readonly isMissing: boolean;
-  constructor(message: string, isMissing: boolean) {
+  /** Why Circus refused the command, in its words for the agent. It changed nothing then. */
+  readonly refusal: string | undefined;
+  constructor(message: string, isMissing: boolean, refusal?: string) {
     super(message);
     this.isMissing = isMissing;
+    this.refusal = refusal;
+  }
+}
+
+/** The reason in an answer such as `{"error":{"kind":"invalid_params","message":"..."}}`. */
+export function refusalIn(output: string): string | undefined {
+  try {
+    const { error } = JSON.parse(output) as { error?: { kind?: unknown; message?: unknown } };
+    if (error?.kind !== "invalid_params" || typeof error.message !== "string") return undefined;
+    return error.message;
+  } catch {
+    return undefined;
   }
 }
 
@@ -52,7 +66,9 @@ export function hcIn(cwd: string): RunHc {
       const options = { cwd, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT };
       execFile("hc", withJson(args), options, (error, stdout, stderr) => {
         if (error) {
-          reject(new CircusFailure(stderr || stdout || error.message, error.code === NOT_FOUND));
+          const output = stderr || stdout;
+          const isMissing = error.code === NOT_FOUND;
+          reject(new CircusFailure(output || error.message, isMissing, refusalIn(output)));
           return;
         }
         try {
@@ -118,10 +134,10 @@ export class CircusTasks {
     try {
       return (await this.run(args)) as T;
     } catch (error) {
-      const { message, isMissing } = error as CircusFailure;
-      throw isMissing
-        ? new AgentDataError("AGENT_DATA_TASK_NOT_FOUND", message)
-        : new AgentDataError("AGENT_DATA_REQUEST_FAILED", message, effect);
+      const { message, isMissing, refusal } = error as CircusFailure;
+      if (isMissing) throw new AgentDataError("AGENT_DATA_TASK_NOT_FOUND", message);
+      const done = refusal === undefined ? effect : "not-applied";
+      throw new AgentDataError("AGENT_DATA_REQUEST_FAILED", message, done, refusal);
     }
   }
 }

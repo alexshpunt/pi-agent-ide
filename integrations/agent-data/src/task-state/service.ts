@@ -73,6 +73,7 @@ export function resourceFailure(error: unknown, source: string): unknown {
   if (error instanceof AgentDataError)
     return taskError(PUBLIC_CODES[error.code] ?? "TASK_MEMORY_FAILED", source, {
       effect: error.effect,
+      ...(error.advice === undefined ? {} : { reason: error.advice }),
     });
   if (error instanceof Error && error.name === "AbortError") return error;
   return taskError("TASK_MEMORY_FAILED", source, { effect: "unknown" });

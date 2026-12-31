@@ -3,9 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { FakeBackend } from "#agent-data-tests/fake-backend.ts";
-import { CircusFailure, CircusTasks, type RunHc, withJson } from "#agent-data/circus/client.ts";
+import {
+  CircusFailure,
+  CircusTasks,
+  refusalIn,
+  type RunHc,
+  withJson,
+} from "#agent-data/circus/client.ts";
 import { createSupabaseProviders } from "#agent-data/supabase/provider.ts";
-import { TaskState } from "#agent-data/task-state/service.ts";
+import { resourceFailure, TaskState } from "#agent-data/task-state/service.ts";
 import { createStoreResolver } from "#agent-data/task-state/stores.ts";
 
 /** The rules of `hc tasks` for one task, SHO-1. Other tasks are not there. */
@@ -38,6 +44,10 @@ class FakeHc {
       const version = args[args.indexOf("--version") + 1];
       const [, name = "", text = ""] = /^--(\w+)=(.*)$/su.exec(args[0] ?? "") ?? [];
       if (version !== String(this.task.version)) throw new CircusFailure("stale", false);
+      if (text.includes("[ ]")) {
+        const output = '{"error":{"kind":"invalid_params","message":"The steps are in `hc todo`"}}';
+        throw new CircusFailure(output, false, refusalIn(output));
+      }
       Object.assign(this.task, { [name]: text, version: this.task.version + 1 });
     }
     return structuredClone(this.task);
@@ -98,6 +108,23 @@ describe("tasks in Circus", () => {
     await expect(write("SHO-1", "plans", "Mine")).rejects.toMatchObject({
       code: "AGENT_DATA_INVALID_ARGUMENT",
     });
+  });
+
+  test("the agent reads why Circus refused a text", async () => {
+    await read("SHO-1", "state");
+    const failure = await write("SHO-1", "state", "[ ] Paint the door").catch((error: unknown) =>
+      resourceFailure(error, "task://SHO-1/state"),
+    );
+    expect(failure).toMatchObject({
+      code: "TASK_MEMORY_REQUEST_FAILED",
+      effect: "not-applied",
+      metadata: { providerReason: "The steps are in `hc todo`" },
+    });
+    expect((await read("SHO-1", "state")).body).toBe("The door is open");
+    expect(
+      refusalIn('{"error":{"kind":"internal","message":"/home/ada is full"}}'),
+    ).toBeUndefined();
+    expect(refusalIn("Segmentation fault")).toBeUndefined();
   });
 
   test("the card, the milestones and a take work", async () => {
