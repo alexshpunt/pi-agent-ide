@@ -4,8 +4,9 @@ Task memory is the persistent memory of your work on a task: named Markdown sect
 
 - **Supabase** (the default): saving makes no Linear request. A scheduled job mirrors changed sections and new milestones to the Linear issue's comments every 30 minutes, and the issue gets a link to its task memory. The mirror is one-way: edits to mirror comments in Linear are overwritten. Read the user's own comments in Linear as usual.
 - **A local folder**: Markdown files outside the project, with every version kept. Nothing is mirrored anywhere, and the task needs no Linear issue: its identifier is any `PREFIX-<number>`, such as `APP-12`.
+- **Circus**: with the setting `circusTasks`, a task that is in Circus is read and saved there. It has only the sections `state`, `findings`, `deviations` and `verification`, no history and nothing to mirror. Milestones and comments are lines in its log. Its statuses are Backlog, Next, In Progress, Done and Canceled. For the steps of your work and all else of such a task, use `hc tasks` and `hc todo`.
 
-The addresses, editing and errors below are the same for both.
+The addresses, editing and errors below are the same for all.
 
 When the project's config selects a task provider (`providers.tasks`: a local folder or Linear, or the global `linearProjectTasks` opt-in for a `.linear-project` binding), the task has a card too: title, status, labels, assignee, description and comments. See Task card. Without a task provider, `task://` shows task memory only.
 
