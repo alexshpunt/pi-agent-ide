@@ -13,6 +13,7 @@ import {
 } from "@earendil-works/pi-codemode";
 import type { HostTool, ToolResult } from "agent-ide-host";
 
+import type { ScriptServers } from "#src/mcp-servers/chat-servers.ts";
 import type { NestedCallListener, ScriptHost } from "./script-host.ts";
 
 /** A script that needs more fails, and the process of the chat goes on. */
@@ -32,6 +33,8 @@ export interface ScriptResult {
 
 export interface ScriptRun {
   readonly host: ScriptHost;
+  /** The MCP servers of the user. */
+  readonly servers?: ScriptServers | undefined;
   readonly scriptId: string;
   readonly code: string;
   /** What `load` returns. Only a script that succeeds changes it. */
@@ -51,15 +54,26 @@ export async function runScript(run: ScriptRun): Promise<ScriptResult> {
     return failure(`Script error:\n${(error as Error).message}`);
   }
 
+  const { servers } = run;
+  const callTool = toolCaller(run);
   const sandbox = new CodemodeSandbox({
-    tools: scriptTools(run),
+    tools: scriptTools(run.host, callTool),
+    globals: [...(servers?.globals ?? [])],
     timeoutMs: source.options.timeoutMs ?? Number.POSITIVE_INFINITY,
     memoryLimitBytes: MEMORY_LIMIT_BYTES,
     ...run.engine,
   });
   let result: CodemodeResult;
   try {
-    result = await sandbox.execute(source.code, { signal: run.signal, store: run.store });
+    result = await sandbox.execute(source.code, {
+      signal: run.signal,
+      store: run.store,
+      ...(servers !== undefined && {
+        pendingNamespaces: servers.namespaces,
+        executePending: async (name, input, { signal }) =>
+          callTool(servers.tool(name), input, signal),
+      }),
+    });
   } finally {
     await sandbox.close();
   }
@@ -71,22 +85,29 @@ export async function runScript(run: ScriptRun): Promise<ScriptResult> {
   return { content, isError: !result.ok };
 }
 
-function scriptTools(run: ScriptRun): CodemodeSandboxOptions["tools"] {
+type ToolCaller = (tool: HostTool, input: unknown, signal: AbortSignal) => Promise<unknown>;
+
+/** Runs the calls of one script, so that the program around the agent can show them. */
+function toolCaller({ host, scriptId, listener }: ScriptRun): ToolCaller {
   let count = 0;
-  return run.host
+  return async (tool, input, signal) => {
+    const call = {
+      id: `${scriptId}/${++count}`,
+      scriptId,
+      toolName: tool.name,
+      input: (input ?? {}) as Record<string, unknown>,
+    };
+    return scriptValue(tool, await host.callTool(tool, call, signal, listener));
+  };
+}
+
+function scriptTools(host: ScriptHost, callTool: ToolCaller): CodemodeSandboxOptions["tools"] {
+  return host
     .getAllTools()
     .filter((tool) => tool.exposure !== "hidden")
     .map((tool) => ({
       name: tool.name,
-      execute: async (input, { signal }) => {
-        const call = {
-          id: `${run.scriptId}/${++count}`,
-          scriptId: run.scriptId,
-          toolName: tool.name,
-          input: (input ?? {}) as Record<string, unknown>,
-        };
-        return scriptValue(tool, await run.host.callTool(tool, call, signal, run.listener));
-      },
+      execute: (input, { signal }) => callTool(tool, input, signal),
     }));
 }
 

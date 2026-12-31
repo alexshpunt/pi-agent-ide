@@ -1,6 +1,8 @@
 import type { HostMessage } from "agent-ide-host";
 
 import type { PendingWork } from "#src/api/pending-work.ts";
+import type { ChatServers, ScriptServers } from "#src/mcp-servers/chat-servers.ts";
+import { serversFile } from "#src/mcp-servers/servers-file.ts";
 import { AgentWaker, type WakeAgent } from "./agent-waker.ts";
 import { createModuleHost, registerScriptModules } from "./modules.ts";
 import { runScript, type ScriptContent, type ScriptResult, type ScriptRun } from "./run-script.ts";
@@ -71,6 +73,7 @@ export async function openChat({
   for (const message of state?.messages ?? []) host.sendMessage(message);
   const store: Record<string, unknown> = { ...state?.store };
   const closed = new AbortController();
+  const servers = await openServers(cwd);
 
   const execute = async ({ id, code, signal, listener }: ScriptCall): Promise<ScriptResult> => {
     // The script functions put their definitions in front of the script.
@@ -78,6 +81,7 @@ export async function openChat({
     await host.emit("tool_call", { toolName: SCRIPT_TOOL, toolCallId: id, input });
     const result = await runScript({
       host,
+      servers: await scriptServers(servers, onError),
       scriptId: id,
       code: input.code,
       store,
@@ -114,7 +118,7 @@ export async function openChat({
     async close() {
       closed.abort(new Error("The chat was closed"));
       await Promise.allSettled(running);
-      await host.emit("session_shutdown", { reason: "quit" });
+      await Promise.all([servers?.close(), host.emit("session_shutdown", { reason: "quit" })]);
     },
   };
 }
@@ -138,4 +142,32 @@ async function finish(
 
 function messageContent({ content }: HostMessage): ScriptContent {
   return { type: "text", text: `<notice>\n${content.trimEnd()}\n</notice>` };
+}
+
+/** The MCP servers of the user, if the program around the agent has a list of them. */
+async function openServers(cwd: string): Promise<ChatServers | undefined> {
+  const file = serversFile();
+  if (file === undefined) return undefined;
+  const { ChatServers } = await import("#src/mcp-servers/chat-servers.ts");
+  return new ChatServers({ file, cwd });
+}
+
+/** A list that is broken stops no script: `api` tells the reason. */
+async function scriptServers(
+  servers: ChatServers | undefined,
+  onError: (error: unknown) => void,
+): Promise<ScriptServers | undefined> {
+  try {
+    return await servers?.forScript();
+  } catch (error) {
+    onError(error);
+    const fail = () => Promise.reject(error);
+    return {
+      namespaces: [],
+      tool: () => {
+        throw error;
+      },
+      globals: [{ name: "api", execute: fail }],
+    };
+  }
 }

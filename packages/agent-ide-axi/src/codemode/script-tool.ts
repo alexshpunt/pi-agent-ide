@@ -1,6 +1,7 @@
 import type { HostTool } from "agent-ide-host";
 import { scriptDeclarations } from "pi-agent-text-editor/api/codemode-script";
 
+import { type NamedServer, serverLines } from "#src/mcp-servers/server-lines.ts";
 import { sandboxDeclaration } from "./sandbox-declaration.build-time.ts";
 
 /** The name of the tool that runs scripts. The script functions of the modules look for it. */
@@ -18,25 +19,36 @@ const LATER_NEWS = {
 
 export type LaterNews = keyof typeof LATER_NEWS;
 
+/** Claude Code cuts a longer description. */
+const MAX_DESCRIPTION = 4096;
+
 /**
- * What a model reads about `codemode` in an agent without Pi. Claude Code cuts it after 4,096
- * characters.
+ * What a model reads about `codemode` in an agent without Pi. `servers` are the MCP servers that
+ * are on.
  */
 export function scriptToolDescription(
   tools: readonly Pick<HostTool, "name" | "description" | "exposure">[],
   news: LaterNews,
+  servers: readonly NamedServer[] = [],
 ): string {
-  return `Runs a JavaScript script in a sandbox. The script reaches files, commands and language servers only through the functions below.
+  const usual = descriptionWith(scriptDeclarations(tools), news);
+  // Two line ends stand before it.
+  const lines = serverLines(servers, MAX_DESCRIPTION - usual.length - 2);
+  return lines === "" ? usual : descriptionWith(`${scriptDeclarations(tools)}\n\n${lines}`, news);
+}
+
+function descriptionWith(declarations: string, news: LaterNews): string {
+  return `Runs a JavaScript script in a sandbox with the functions below.
 
 - The script is the body of an async function. You get back what it returns and what it gives to text(), image() and console.log(). exit() ends the script early.
-- The sandbox is plain JavaScript without Node or browser APIs: no require, process, fs, fetch or timers.
+- It has no Node or browser APIs: no require, process, fs, fetch or timers.
 - Relative paths start in the folder of the chat.
 - A script that throws keeps the changes that it already made to files, but not its store() values.
 - ${LATER_NEWS[news]}
-- The first line can set limits: // @options: {"max_output_tokens": 20000, "timeout_ms": 60000}. The defaults are 10,000 tokens and no time limit. Longer output is cut, and a file gets all of it.
+- The first line can change the limits, by default 10,000 tokens and no time limit: // @options: {"max_output_tokens": 20000, "timeout_ms": 60000}
 
 \`\`\`ts
-${scriptDeclarations(tools)}
+${declarations}
 
 ${sandboxDeclaration}
 \`\`\``;

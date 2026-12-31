@@ -4,7 +4,8 @@ import type { OAuthChallenge, McpOAuthState } from "@earendil-works/pi-mcp/oauth
 
 import { connect, failureOf, LoginNeededError } from "#src/mcp-servers/connection.ts";
 import { logIn } from "#src/mcp-servers/log-in.ts";
-import { type McpServer, readServers, serversFile } from "#src/mcp-servers/server-list.ts";
+import { type McpServer, readServers } from "#src/mcp-servers/server-list.ts";
+import { serversFile } from "#src/mcp-servers/servers-file.ts";
 
 const USAGE = "Usage: agent-ide-axi mcp-servers check|login|logout <id>\n";
 

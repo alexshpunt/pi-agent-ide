@@ -71,6 +71,35 @@ test("the description comes from the modules and fits into Claude Code", async (
   expect(usual.size).toBeGreaterThan(8);
 }, 60_000);
 
+test("each MCP server that is on has a line, and 20 of them fit", async () => {
+  const servers = Array.from({ length: 20 }, (_, index) => ({
+    id: `s${index}`,
+    name: `server-${index}`,
+    note: `Notes, tasks and documents of team ${index}, with comments`,
+    on: index !== 7,
+    command: "server",
+  }));
+  const file = path.join(folder, "servers.json");
+  const describeWith = async (list: readonly object[]) => {
+    await writeFile(file, JSON.stringify({ servers: list }));
+    return describeTool(project, "messages", fail);
+  };
+  vi.stubEnv("CODEMODE_MCP_SERVERS", file);
+  try {
+    const all = await describeWith(servers);
+    expect(all.length).toBeLessThanOrEqual(4096);
+    const named = [...all.matchAll(/^\/\/ (server_\d+)/gmu)].map(([, name]) => name);
+    expect(named).toEqual(servers.filter(({ on }) => on).map(({ name }) => name.replace("-", "_")));
+
+    const few = await describeWith(servers.slice(0, 2));
+    expect(few).toContain("// server_1: Notes, tasks and documents of team 1, with comments");
+    expect(functionsOf(few)).toContain("api");
+    expect(functionsOf(await describeWith([]))).not.toContain("api");
+  } finally {
+    vi.stubEnv("CODEMODE_MCP_SERVERS", "");
+  }
+}, 60_000);
+
 test("the description leaves out what the user turned off", async () => {
   const settings = path.join(folder, "pi-agent-ide/extensions.json");
   await writeFile(settings, JSON.stringify({ disabled: ["ide.lsp", "ide.linear"] }));

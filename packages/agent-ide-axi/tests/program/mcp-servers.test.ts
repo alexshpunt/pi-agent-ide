@@ -74,6 +74,8 @@ const logins = async () => (await readdir(path.join(folder, "logins")).catch(() 
 const readyTools = [
   { name: "find-page", description: "Finds pages", changes: false },
   { name: "delete-page", description: "", changes: true },
+  { name: "count-pages", description: "", changes: true },
+  { name: "draw-page", description: "", changes: true },
 ];
 
 test("check gives the tools of a server, also of one that is off", async () => {

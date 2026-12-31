@@ -46,6 +46,8 @@ export async function describeInProcess(news: LaterNews): Promise<string> {
   } catch (error) {
     // Without the tool the agent can do nothing, and a script still tells what is wrong.
     process.stderr.write(`${(error as Error).message}\n`);
-    return scriptToolDescription(USUAL_TOOLS, news);
+    const { serversThatAreOn } = await import("#src/codemode/describe-tool.ts");
+    const servers = await serversThatAreOn(() => {});
+    return scriptToolDescription(USUAL_TOOLS, news, servers);
   }
 }

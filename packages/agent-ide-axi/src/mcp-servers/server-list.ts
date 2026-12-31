@@ -7,9 +7,6 @@ import { Value } from "typebox/value";
 
 import { LoginStore } from "./login-store.ts";
 
-/** The program around the agent keeps the list of the user in this file. */
-const FILE_VARIABLE = "CODEMODE_MCP_SERVERS";
-
 const listSchema = Type.Object({ servers: Type.Array(Type.Unknown()) });
 const serverSchema = Type.Object({
   // It becomes the name of a file.
@@ -33,11 +30,6 @@ export interface McpServer {
   /** How to connect, or why the entry is wrong. */
   readonly reach: McpServerConfigResult;
   readonly login: LoginStore;
-}
-
-/** The file with the list, or undefined when the program around the agent has none. */
-export function serversFile(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env[FILE_VARIABLE] || undefined;
 }
 
 /** The servers of the user, also those that are off. No message of an error has a part of the file. */

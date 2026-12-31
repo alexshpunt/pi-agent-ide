@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { mkdir, writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import { json, text } from "node:stream/consumers";
 
 const TOOLS = [
@@ -16,14 +18,21 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   { name: "delete-page", inputSchema: { type: "object", properties: {} } },
+  {
+    name: "count-pages",
+    inputSchema: { type: "object", properties: {} },
+    outputSchema: { type: "object", properties: { pages: { type: "number" } } },
+  },
+  { name: "draw-page", inputSchema: { type: "object", properties: {} } },
 ];
 
 interface Params {
+  readonly name?: string;
   readonly protocolVersion?: string;
   readonly arguments?: { readonly words?: string };
 }
 
-/** Answers one message of MCP. The tools repeat their input. */
+/** Answers one message of MCP. The tools repeat their input and tell their process. */
 function answer({ id, method, params }: { id?: number; method: string; params?: Params }): unknown {
   if (id === undefined) return undefined;
   const result = {
@@ -31,10 +40,17 @@ function answer({ id, method, params }: { id?: number; method: string; params?: 
       protocolVersion: params?.protocolVersion,
       capabilities: { tools: {} },
       serverInfo: { name: "test", version: "1" },
+      instructions: `Pages have names. ${"More about pages. ".repeat(200)}The end.`,
     }),
     "tools/list": () => ({ tools: TOOLS }),
     "tools/call": () => ({
-      content: [{ type: "text", text: JSON.stringify(params) }],
+      content: [
+        { type: "text", text: JSON.stringify({ ...params, process: process.pid }) },
+        ...(params?.name === "draw-page"
+          ? [{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }]
+          : []),
+      ],
+      ...(params?.name === "count-pages" && { structuredContent: { pages: 3 } }),
       isError: params?.arguments?.words === "fail",
     }),
   }[method];
@@ -71,6 +87,26 @@ export class LoginServer {
 
   get address(): string {
     return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}`;
+  }
+
+  /** Writes the login of a user who was in the browser before. */
+  async logInTo(file: string): Promise<void> {
+    const tokens = this.#newTokens();
+    const login = {
+      serverUrl: `${this.address}/mcp`,
+      clientInformation: { client_id: "client", redirect_uris: [] },
+      tokens,
+    };
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify(login));
+  }
+
+  #newTokens() {
+    const access_token = `access-${randomUUID()}`;
+    const refresh_token = `refresh-${randomUUID()}`;
+    this.tokens.add(access_token);
+    this.refreshTokens.add(refresh_token);
+    return { access_token, refresh_token, token_type: "Bearer", expires_in: 3600 };
   }
 
   close(): void {
@@ -123,10 +159,7 @@ export class LoginServer {
         this.reused++;
         return void send({ error: "invalid_grant" }, 400);
       }
-      const [access_token, refresh_token] = [`access-${randomUUID()}`, `refresh-${randomUUID()}`];
-      this.tokens.add(access_token);
-      this.refreshTokens.add(refresh_token);
-      send({ access_token, refresh_token, token_type: "Bearer", expires_in: 3600 });
+      send(this.#newTokens());
     } else send({}, 404);
   }
 }
