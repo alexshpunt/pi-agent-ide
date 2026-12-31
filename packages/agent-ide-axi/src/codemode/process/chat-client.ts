@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { ScriptOrigin } from "#src/codemode/agent-program.ts";
 import type { CallState } from "#src/codemode/call-state.ts";
+import type { CallerTools } from "#src/codemode/caller-tools.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 import {
@@ -58,6 +59,8 @@ export interface ScriptOptions {
   /** The call of the agent that runs the script. Later news about the script goes to this agent. */
   readonly origin?: ScriptOrigin | undefined;
   readonly agent?: AgentTools | undefined;
+  readonly callerTools?: CallerTools | undefined;
+  readonly maxOutputTokens?: number | undefined;
 }
 
 /** Runs the scripts of one chat in its background process, and starts the process when needed. */
@@ -85,16 +88,18 @@ export class ChatClient {
   }
 
   async run(code: string, options: ScriptOptions = {}): Promise<ScriptResult> {
-    const { signal, onCall, origin, agent } = options;
+    const { onCall, origin, agent, signal, callerTools, maxOutputTokens } = options;
     const request: ScriptRequest = {
       id: randomUUID(),
       code,
       withCalls: onCall !== undefined,
       origin,
       agent,
+      callerTools: callerTools?.tools,
+      maxOutputTokens,
     };
     for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-      const result = await exchange(await this.#connect(signal), request, signal, onCall);
+      const result = await exchange(await this.#connect(signal), request, options);
       if (result === "stopped")
         throw this.#failure(
           "The background process of the chat stopped while the script ran. The changes that the script already made remain.",
@@ -176,18 +181,27 @@ export class ChatClient {
 async function exchange(
   socket: net.Socket,
   request: ScriptRequest,
-  signal: AbortSignal | undefined,
-  onCall: ScriptOptions["onCall"],
+  { signal, onCall, callerTools }: ScriptOptions,
 ): Promise<ScriptResult | "refused" | "stopped"> {
   const cancel = () => socket.destroy();
   signal?.addEventListener("abort", cancel);
   let started = false;
+  const running = new Map<number, AbortController>();
+  const runTool = async (id: number, name: string, input: unknown) => {
+    const cancelled = new AbortController();
+    running.set(id, cancelled);
+    const result = await callTool(callerTools, name, input, cancelled.signal);
+    running.delete(id);
+    if (!socket.destroyed) sendLine(socket, { id, ...result });
+  };
   try {
     sendLine(socket, request);
     for await (const line of receiveLines(socket)) {
       const reply = line as ScriptReply;
       if (reply.type === "started") started = true;
       else if (reply.type === "call") onCall?.(reply.state);
+      else if (reply.type === "callerTool") void runTool(reply.id, reply.name, reply.input);
+      else if (reply.type === "callerToolCancelled") running.get(reply.id)?.abort();
       else return { content: reply.content, isError: reply.isError };
     }
     signal?.throwIfAborted();
@@ -195,5 +209,21 @@ async function exchange(
   } finally {
     signal?.removeEventListener("abort", cancel);
     socket.destroy();
+    for (const cancelled of running.values()) cancelled.abort();
+  }
+}
+
+async function callTool(
+  callerTools: CallerTools | undefined,
+  name: string,
+  input: unknown,
+  signal: AbortSignal,
+): Promise<{ readonly value: unknown } | { readonly error: string }> {
+  try {
+    if (callerTools === undefined) throw new Error(`Nobody runs the tool ${name}.`);
+    // A line has no `undefined`.
+    return { value: (await callerTools.call(name, input, signal)) ?? null };
+  } catch (error) {
+    return { error: (error as Error).message };
   }
 }

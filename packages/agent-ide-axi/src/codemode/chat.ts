@@ -5,6 +5,7 @@ import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 import type { ChatServers, ScriptServers } from "#src/mcp-servers/chat-servers.ts";
 import { serversFile } from "#src/mcp-servers/servers-file.ts";
 import { AgentWaker, type WakeAgent } from "./agent-waker.ts";
+import type { CallerTools } from "./caller-tools.ts";
 import { createModuleHost, registerScriptModules } from "./modules.ts";
 import { runScript, type ScriptContent, type ScriptResult, type ScriptRun } from "./run-script.ts";
 import { type NestedCallListener, type ScriptHost } from "./script-host.ts";
@@ -37,6 +38,8 @@ export interface ScriptCall {
   readonly signal?: AbortSignal;
   readonly listener?: NestedCallListener | undefined;
   readonly agent?: AgentTools | undefined;
+  readonly callerTools?: CallerTools | undefined;
+  readonly maxOutputTokens?: number | undefined;
 }
 
 /** One chat of an agent without Pi: its tools, terminals, seen files and `store`. */
@@ -78,19 +81,22 @@ export async function openChat({
   let servers: Promise<ChatServers> | undefined;
 
   const execute = async (call: ScriptCall): Promise<ScriptResult> => {
-    const { id, code, signal, listener, agent } = call;
+    const { id, code, signal, listener, agent, callerTools, maxOutputTokens } = call;
     // The script functions put their definitions in front of the script.
     const input = { code };
     await host.emit("tool_call", { toolName: SCRIPT_TOOL, toolCallId: id, input });
-    if (serversFile() !== undefined || agent !== undefined) servers ??= openServers(cwd);
+    if (serversFile() !== undefined || agent !== undefined || callerTools !== undefined)
+      servers ??= openServers(cwd);
     const result = await runScript({
       host,
-      servers: await scriptServers(await servers, agent, onError),
+      servers: await scriptServers(await servers, agent, callerTools, onError),
+      callerTools,
       scriptId: id,
       code: input.code,
       store,
       signal: signal === undefined ? closed.signal : AbortSignal.any([signal, closed.signal]),
       listener,
+      maxOutputTokens,
       engine,
     });
     return finish(host, id, result, signal?.aborted === true);
@@ -161,10 +167,11 @@ async function openServers(cwd: string): Promise<ChatServers> {
 async function scriptServers(
   servers: ChatServers | undefined,
   agent: AgentTools | undefined,
+  callerTools: CallerTools | undefined,
   onError: (error: unknown) => void,
 ): Promise<ScriptServers | undefined> {
   try {
-    return await servers?.forScript(agent);
+    return await servers?.forScript(agent, callerTools);
   } catch (error) {
     onError(error);
     const fail = () => Promise.reject(error);

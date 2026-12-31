@@ -14,6 +14,7 @@ import {
 import type { HostTool, ToolResult } from "agent-ide-host";
 
 import type { ScriptServers } from "#src/mcp-servers/chat-servers.ts";
+import { callerScriptTools, type CallerTools } from "./caller-tools.ts";
 import type { NestedCallListener, ScriptHost, ScriptTool } from "./script-host.ts";
 
 /** A script that needs more fails, and the process of the chat goes on. */
@@ -35,12 +36,16 @@ export interface ScriptRun {
   readonly host: ScriptHost;
   /** The MCP servers of the user. */
   readonly servers?: ScriptServers | undefined;
+  /** The tools of the program that runs the script. */
+  readonly callerTools?: CallerTools | undefined;
   readonly scriptId: string;
   readonly code: string;
   /** What `load` returns. Only a script that succeeds changes it. */
   readonly store: Record<string, unknown>;
   readonly signal: AbortSignal;
   readonly listener?: NestedCallListener | undefined;
+  /** For a script that does not say it itself. */
+  readonly maxOutputTokens?: number | undefined;
   /** Where the engine finds its files when it is bundled. */
   readonly engine?: Pick<CodemodeSandboxOptions, "wasm" | "workerUrl"> | undefined;
 }
@@ -54,10 +59,16 @@ export async function runScript(run: ScriptRun): Promise<ScriptResult> {
     return failure(`Script error:\n${(error as Error).message}`);
   }
 
-  const { servers } = run;
+  const { servers, callerTools } = run;
   const callTool = toolCaller(run);
   const sandbox = new CodemodeSandbox({
-    tools: scriptTools(run.host, callTool),
+    tools: scriptTools(
+      [
+        ...run.host.getAllTools().filter((tool) => tool.exposure !== "hidden"),
+        ...(callerTools === undefined ? [] : callerScriptTools(callerTools)),
+      ],
+      callTool,
+    ),
     globals: [...(servers?.globals ?? [])],
     timeoutMs: source.options.timeoutMs ?? Number.POSITIVE_INFINITY,
     memoryLimitBytes: MEMORY_LIMIT_BYTES,
@@ -80,7 +91,7 @@ export async function runScript(run: ScriptRun): Promise<ScriptResult> {
   if (result.ok) applyWrites(run.store, result.storeWrites);
   const content = await limitText(
     scriptContent(result),
-    source.options.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+    source.options.maxOutputTokens ?? run.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
   );
   return { content, isError: !result.ok };
 }
@@ -101,14 +112,16 @@ function toolCaller({ host, scriptId, listener }: ScriptRun): ToolCaller {
   };
 }
 
-function scriptTools(host: ScriptHost, callTool: ToolCaller): CodemodeSandboxOptions["tools"] {
-  return host
-    .getAllTools()
-    .filter((tool) => tool.exposure !== "hidden")
-    .map((tool) => ({
-      name: tool.name,
-      execute: (input, { signal }) => callTool(tool, input, signal),
-    }));
+function scriptTools(
+  tools: readonly ScriptTool[],
+  callTool: ToolCaller,
+): CodemodeSandboxOptions["tools"] {
+  return tools.map((tool) => ({
+    name: tool.name,
+    // The global `ALL_TOOLS` has it, and Codex tells its models to search there.
+    description: tool.description,
+    execute: (input, { signal }) => callTool(tool, input, signal),
+  }));
 }
 
 /** A tool with a schema for its output gives the script that value, each other tool its text. */

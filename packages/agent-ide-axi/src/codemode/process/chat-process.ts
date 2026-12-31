@@ -7,10 +7,12 @@ import { logDiagnostic } from "#src/api/diagnostic-log.ts";
 import { AgentProgram, type ScriptOrigin } from "#src/codemode/agent-program.ts";
 import type { WakeAgent } from "#src/codemode/agent-waker.ts";
 import { callStates } from "#src/codemode/call-state.ts";
+import type { CallTool } from "#src/codemode/caller-tools.ts";
 import type { ChatOptions, ChatState } from "#src/codemode/chat.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 import { connectSocket } from "#src/core/private-socket.ts";
 import {
+  type CallerToolResult,
   type ChatProcessOptions,
   receiveLines,
   type ScriptReply,
@@ -70,17 +72,25 @@ export async function runChatProcess(
   };
 
   server.on("connection", (socket) => {
-    void serve(socket, async (request, signal, send) => {
+    void serve(socket, async (request, signal, send, call) => {
       const chat = await opening;
       // The client sends the script to a new process when it did not get `started`.
       if (ending || signal.aborted) return undefined;
       send({ type: "started" });
       lastUse = Date.now();
-      const { id, code, withCalls } = request;
+      const { id, code, withCalls, agent, callerTools: tools, maxOutputTokens } = request;
       origin = request.origin ?? origin;
       const listener =
         withCalls === true ? callStates((state) => send({ type: "call", state })) : undefined;
-      const result = await chat.run({ id, code, signal, listener, agent: request.agent });
+      const result = await chat.run({
+        id,
+        code,
+        signal,
+        listener,
+        agent,
+        callerTools: tools && { tools, call },
+        maxOutputTokens,
+      });
       lastUse = Date.now();
       writeChatState(options.stateFile, chat.state());
       return result;
@@ -119,6 +129,7 @@ type RunRequest = (
   request: ScriptRequest,
   signal: AbortSignal,
   send: (reply: ScriptReply) => void,
+  call: CallTool,
 ) => Promise<ScriptResult | undefined>;
 
 /** Answers one connection. Its close cancels the script. */
@@ -128,15 +139,61 @@ async function serve(socket: net.Socket, run: RunRequest): Promise<void> {
   socket.on("close", () => cancelled.abort(new Error("The script was cancelled")));
   const send = (reply: ScriptReply) => sendLine(socket, reply);
   try {
-    const first = await receiveLines(socket).next();
+    const lines = receiveLines(socket);
+    const first = await lines.next();
     if (first.done === true) return;
     const request = first.value as ScriptRequest;
-    const result = await run(request, cancelled.signal, send);
+    const caller = new Caller(send);
+    void caller.receive(lines);
+    const result = await run(request, cancelled.signal, send, caller.call);
     if (result !== undefined) send({ type: "result", ...result });
   } catch (error) {
     report(error);
   } finally {
     socket.end();
+  }
+}
+
+/** Runs the tools of the client. */
+class Caller {
+  readonly #waiting = new Map<number, (result: CallerToolResult) => void>();
+  #count = 0;
+
+  constructor(private readonly send: (reply: ScriptReply) => void) {}
+
+  readonly call: CallTool = async (name, input, signal) => {
+    signal.throwIfAborted();
+    const id = ++this.#count;
+    let cancel = () => {};
+    const result = new Promise<unknown>((resolve, reject) => {
+      cancel = () => {
+        this.send({ type: "callerToolCancelled", id });
+        reject(signal.reason as Error);
+      };
+      this.#waiting.set(id, (answer) => {
+        if ("error" in answer) reject(new Error(answer.error));
+        else resolve(answer.value);
+      });
+    });
+    signal.addEventListener("abort", cancel, { once: true });
+    this.send({ type: "callerTool", id, name, input });
+    try {
+      return await result;
+    } finally {
+      this.#waiting.delete(id);
+      signal.removeEventListener("abort", cancel);
+    }
+  };
+
+  async receive(results: AsyncIterable<unknown>): Promise<void> {
+    try {
+      for await (const line of results) {
+        const result = line as CallerToolResult;
+        this.#waiting.get(result.id)?.(result);
+      }
+    } catch (error) {
+      report(error);
+    }
   }
 }
 
