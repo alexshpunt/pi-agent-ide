@@ -76,7 +76,7 @@ describe.runIf(process.platform !== "win32")("tmux", () => {
     expect(await tmux("wait-for-text -E '^app.*y$'")).toBe("app.py(5) y");
   });
 
-  test("a line of a running command gives a message, also one from before the request", async () => {
+  test("a new line of a running command gives a message, but not one that a wait returned", async () => {
     const { tmux, messages } = terminal(
       "echo ERROR early; sleep 0.5; echo fine; sleep 1; echo ERROR late; sleep 30",
     );
