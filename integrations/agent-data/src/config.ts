@@ -15,7 +15,7 @@ import { git } from "#agent-data/storage/git.ts";
  * Where a domain keeps its data. `default` leaves the domain to the extension that handles it
  * without a provider of this integration: Linear for tasks, Supabase for state and milestones,
  * and the store that `pi-agent-memory.json` lists for the project, if any, for memory. `circus` is the
- * personal memory of the user in Circus.
+ * memory of the project in Circus.
  */
 export type ProviderChoice = "default" | "local" | "linear" | "supabase" | "circus";
 
