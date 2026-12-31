@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -60,6 +61,7 @@ export async function checkCodex({ command, environment }: CodexCheck): Promise<
   const model = new StandInModel();
   const cancelled = AbortSignal.timeout(LIMIT_MS);
   let codex: ChildProcess | undefined;
+  let ended: Promise<unknown> | undefined;
   try {
     const project = path.join(home, "project");
     await mkdir(project);
@@ -71,6 +73,7 @@ export async function checkCodex({ command, environment }: CodexCheck): Promise<
       env: { ...environment, CODEX_HOME: home, NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
       stdio: ["pipe", "pipe", "pipe"],
     });
+    ended = once(codex, "exit");
     const isShown = await untilAborted(runTurn(codex, project), cancelled);
     model.verify();
     if (!isShown) throw new Error("Codex did not tell its client about the script.");
@@ -78,8 +81,9 @@ export async function checkCodex({ command, environment }: CodexCheck): Promise<
     model.close();
     codex?.stdin?.end();
     codex?.kill();
-    // Codex can still write there while it ends.
-    await rm(home, { recursive: true, force: true, maxRetries: 10 });
+    // Codex makes its folder again if it is gone before its end.
+    await ended;
+    await rm(home, { recursive: true, force: true });
   }
 }
 
