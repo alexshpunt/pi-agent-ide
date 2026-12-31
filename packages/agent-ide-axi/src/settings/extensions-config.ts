@@ -3,6 +3,7 @@ import { readAgentIdePreset } from "./presets.ts";
 import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { agentDirectoryOf } from "./agent-directory.ts";
 
 /**
  * Paths used to resolve Pi Agent IDE extension settings.
@@ -38,14 +39,12 @@ export function resolvePiAgentIdeExtensionsConfigPaths(
   homeDirectory: string = os.homedir(),
   workingDirectory: string = process.cwd(),
 ): PiAgentIdeExtensionsConfigPaths {
-  const configuredAgentDirectory = environment.PI_CODING_AGENT_DIR?.trim();
-  const agentDirectory =
-    configuredAgentDirectory === undefined || configuredAgentDirectory.length === 0
-      ? path.join(homeDirectory, ".pi", "agent")
-      : path.resolve(configuredAgentDirectory);
-
   return {
-    globalPath: path.join(agentDirectory, "pi-agent-ide", "extensions.json"),
+    globalPath: path.join(
+      agentDirectoryOf(environment, homeDirectory),
+      "pi-agent-ide",
+      "extensions.json",
+    ),
     projectPath: path.resolve(workingDirectory, ".pi", "pi-agent-ide", "extensions.json"),
   };
 }

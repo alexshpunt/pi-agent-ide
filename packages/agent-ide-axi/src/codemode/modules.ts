@@ -10,6 +10,7 @@ import {
 } from "#src/settings/extensions-config.ts";
 import { selectModules, type SelectableModule } from "#src/settings/module-selection.ts";
 import { loadImageTools } from "./image-tools.ts";
+import { registerPackages } from "./packages/register.ts";
 import { ScriptHost, type ScriptHostOptions } from "./script-host.ts";
 
 interface ScriptModule extends SelectableModule {
@@ -68,10 +69,11 @@ export async function createModuleHost(
   return { host: new ScriptHost({ ...options, flags: configuredFeatureFlags(config) }), config };
 }
 
-/** Registers the modules that the settings of the user leave on. */
+/** Registers the modules that the settings of the user leave on, and then the installed packages. */
 export async function registerScriptModules(
   host: Host,
   config: PiAgentIdeExtensionsConfig,
+  packageLimitMs?: number,
 ): Promise<void> {
   registerReadFunction(host);
   // The settings can name a module that only Pi has.
@@ -80,6 +82,7 @@ export async function registerScriptModules(
   const context: ModuleContext = { preferences: config.preferences ?? {} };
   for (const selected of selectModules(MODULES, config.disabled, enabled).enabled)
     await selected.register(host, context);
+  await registerPackages(host, packageLimitMs);
 }
 
 function module(

@@ -14,6 +14,7 @@ import {
   TEXT_EDITOR_PROTOCOL,
 } from "./text-editor.ts";
 
+export type { Host } from "agent-ide-host";
 export { addressLines, queryOf, wordsOf } from "#src/api/address-lines.ts";
 
 export interface SourceContext {
@@ -25,11 +26,13 @@ export interface SourceContext {
 export interface TextSource {
   /** The start of each address, such as `github:` or `task://`. */
   readonly scheme: string;
-  /**
-   * The most common address, such as `github:owner/repo/issues/12`. The model sees it in the
-   * description of `read`, so `read` of the scheme alone must return a short help with all forms.
-   */
+  /** The most common address, such as `github:owner/repo/issues/12`. The model sees it in the description of `read`. */
   readonly example: string;
+  /**
+   * All forms of the addresses, for the model. `read` of the scheme without `//` returns this text,
+   * such as `read("task:")`, and the description of `read` sends the model there.
+   */
+  readonly help: string;
   /**
    * The complete text of an address. An error that it throws reaches the script with its message, so
    * the message says what is wrong and shows the correct form of the address.
@@ -68,10 +71,11 @@ export class SourceError extends Error {
 /** Gives scripts the addresses of a source: `read`, `edit` and `write` then work with its texts. */
 export async function registerSource(host: Host, source: TextSource): Promise<void> {
   const id = source.scheme.replace(/:(?:\/\/)?$/u, "");
+  const scheme = `${id}:`;
   if (!/^[a-z][a-z0-9+.-]*:(?:\/\/)?$/u.test(source.scheme))
     throw new Error(`A scheme needs lowercase letters and a colon, such as github:. Got ${id}.`);
   const owns = (address: unknown): address is string =>
-    typeof address === "string" && address.startsWith(source.scheme);
+    typeof address === "string" && address.startsWith(scheme);
 
   await Promise.all([
     connectReadPlugin(host, {
@@ -82,8 +86,10 @@ export async function registerSource(host: Host, source: TextSource): Promise<vo
         api.addResolver({
           priority: -200,
           example: source.example,
-          help: source.scheme,
-          resolver: resolverOf(id, owns, (address, context) => readable(source, address, context)),
+          help: scheme,
+          resolver: resolverOf(id, owns, (address, context) =>
+            address === scheme ? helpOf(source, address) : readable(source, address, context),
+          ),
         });
       },
     }),
@@ -97,7 +103,7 @@ export async function registerSource(host: Host, source: TextSource): Promise<vo
           resolver: resolverOf(id, owns, (address, context) => editable(source, address, context)),
         });
         api.addAddressWriter({
-          scheme: source.scheme,
+          scheme,
           write: (address, text, context) => save(source, address, text, undefined, context),
         });
       },
@@ -118,6 +124,10 @@ function resolverOf(
       return { kind: "resolved", resource: await resourceOf(address, context) };
     },
   };
+}
+
+function helpOf({ help }: TextSource, address: string): Resource {
+  return { source: address, read: () => Promise.resolve(contentOf(help)) };
 }
 
 async function readable(

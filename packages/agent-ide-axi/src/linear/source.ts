@@ -96,9 +96,9 @@ const FOUND_COMMENTS = `query($filter:CommentFilter,$after:String){page:comments
 export const linearSource: TextSource = {
   scheme: "linear:",
   example: "linear:ABC-1",
+  help: HELP,
   async read(address, context) {
     const target = parseLinearAddress(address);
-    if (target.kind === "help") return HELP;
     // Nothing is there yet. A write to it creates the comment.
     if (target.kind === "new-comment") return "";
     return explained(address, () => {
@@ -119,7 +119,7 @@ export const linearSource: TextSource = {
       const { id } = toonFields(output, "comment");
       return id === undefined ? `linear:${issue}/comments` : `linear:${issue}/comments/${id}`;
     }
-    if (target.kind === "help" || target.kind === "search" || target.kind === "comments")
+    if (target.kind === "search" || target.kind === "comments")
       throw new SourceError(`${address} is a list. Change one text at its own address.`, "refused");
     await explained(address, () => save(target, address, text, before, context));
   },

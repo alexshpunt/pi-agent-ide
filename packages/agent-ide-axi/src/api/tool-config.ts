@@ -14,6 +14,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { agentDirectoryOf } from "#src/settings/agent-directory.ts";
+
 /**
 Current on-disk tool configuration version.
 */
@@ -236,14 +238,14 @@ export function resolveToolConfigPaths(
   options: LayeredToolConfigOptions = {},
 ): ToolConfigPaths {
   const environment = options.environment ?? process.env;
-  const configuredAgentDirectory = environment.PI_CODING_AGENT_DIR?.trim();
-  const agentDirectory =
-    configuredAgentDirectory === undefined || configuredAgentDirectory.length === 0
-      ? path.join(options.homeDirectory ?? os.homedir(), ".pi", "agent")
-      : path.resolve(configuredAgentDirectory);
   return {
     project: projectIdeConfigPath(projectRoot, name),
-    global: path.join(agentDirectory, "extensions", "pi-agent-ide", `${name}.json`),
+    global: path.join(
+      agentDirectoryOf(environment, options.homeDirectory),
+      "extensions",
+      "pi-agent-ide",
+      `${name}.json`,
+    ),
     builtIn: fileURLToPath(new URL(`tool-config/${name}.json`, import.meta.url)),
   };
 }

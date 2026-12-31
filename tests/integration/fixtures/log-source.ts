@@ -7,10 +7,9 @@ export default async function registerLogSource(pi: ExtensionAPI): Promise<void>
   await registerSource(pi, {
     scheme: "log:",
     example: "log:NAME",
-    read: () => Promise.resolve("log:NAME gives one log."),
+    help: "log:NAME gives one log.",
+    read: (address) => Promise.reject(new Error(`${address} has no text.`)),
     file: (address, { cwd }) =>
-      Promise.resolve(
-        address === "log:" ? undefined : path.join(cwd, `${address.slice("log:".length)}.log`),
-      ),
+      Promise.resolve(path.join(cwd, `${address.slice("log:".length)}.log`)),
   });
 }

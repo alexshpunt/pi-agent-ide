@@ -521,6 +521,7 @@
     "@xterm/headless": "^6.0.0",
     "agent-ide-host": "workspace:^",
     "cross-spawn": "^7.0.6",
+    "jiti": "^2.7.0",
     "node-pty": "1.2.0-beta.18",
     "pi-agent-doctor": "workspace:^",
     "pi-agent-documentation": "workspace:^",
