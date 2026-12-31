@@ -28,8 +28,9 @@ export async function readModels([program, ...args]: readonly [
 }
 
 /**
- * The same models with our text for the tool `exec`, and without the tool that changes files: Codex
- * has no other switch for it.
+ * The same models with our text for the tool `exec`, and without the tools for commands and for
+ * changes of files. No setting switches off the second, and the setting for the first does not count
+ * for the agents that Codex starts.
  */
 export function withScriptTool(catalog: unknown, description: string): object {
   const { models, ...rest } = Value.Parse(Catalog, catalog);
@@ -38,6 +39,7 @@ export function withScriptTool(catalog: unknown, description: string): object {
     models: models.map((model) => ({
       ...model,
       apply_patch_tool_type: null,
+      shell_type: "disabled",
       model_messages: {
         ...model.model_messages,
         tools: { ...model.model_messages?.tools, code_mode: { exec: { description } } },
