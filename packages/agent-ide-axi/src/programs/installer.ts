@@ -14,6 +14,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
+import { rootCertificates } from "node:tls";
 
 import spawn from "cross-spawn";
 
@@ -27,6 +28,16 @@ const LOCK_REFRESH_MS = 5_000;
 const LOCK_STALE_MS = 60_000;
 /** Another version of this package can still use its own programs. */
 const UNUSED_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Where micromamba looks for the certificates of a Linux. */
+const SYSTEM_CERTIFICATES = [
+  "/etc/ssl/certs/ca-certificates.crt",
+  "/etc/pki/tls/certs/ca-bundle.crt",
+  "/etc/ssl/ca-bundle.pem",
+  "/etc/pki/tls/cacert.pem",
+  "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+  "/etc/ssl/cert.pem",
+];
 
 export interface InstallOptions {
   readonly root: string;
@@ -136,7 +147,12 @@ async function installPackages(
   await writeFile(list, ["@EXPLICIT", ...addresses, ""].join("\n"));
   await run(
     installer,
-    ["create", "--prefix", folder, "--file", list, "--yes", "--quiet", "--no-rc", "--no-env"],
+    [
+      ...["create", "--prefix", folder, "--file", list, "--yes", "--no-rc", "--no-env"],
+      // With `--quiet`, a failure would have no reason.
+      ...["--log-level", "critical"],
+      ...(await certificateOptions(downloads)),
+    ],
     { ...process.env, MAMBA_ROOT_PREFIX: path.join(downloads, "conda") },
     signal,
   );
@@ -147,6 +163,15 @@ async function installPackages(
     await access(path.join(folder, "bin", command));
     await symlink(path.join(folder, "bin", command), path.join(folder, "commands", command));
   }
+}
+
+/** A small container has no certificates, and micromamba then refuses each download. */
+async function certificateOptions(downloads: string): Promise<readonly string[]> {
+  if (process.platform !== "linux") return [];
+  for (const file of SYSTEM_CERTIFICATES) if (await exists(file)) return [];
+  const file = path.join(downloads, "certificates.pem");
+  await writeFile(file, rootCertificates.join("\n"));
+  return ["--ssl-verify", file];
 }
 
 /** The file gets its name only after its checksum is correct. */
@@ -181,14 +206,12 @@ function run(
       env,
       signal,
       windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["ignore", "ignore", "pipe"],
     });
     let output = "";
-    const collect = (chunk: Buffer) => {
+    child.stderr?.on("data", (chunk: Buffer) => {
       output = (output + chunk.toString()).slice(-2_000);
-    };
-    child.stdout?.on("data", collect);
-    child.stderr?.on("data", collect);
+    });
     child.on("error", reject);
     child.on("close", (code) => {
       if (code === 0) resolve();

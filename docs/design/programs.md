@@ -39,6 +39,7 @@ Use in 379 sessions of 7 days on one machine. It had all of these programs excep
 - Each version has its own folder in `~/.local/share/pi-agent-ide/programs`. The folder of the commands is in `PATH` before the programs exist, so a running session can use them immediately.
 - All agents of a person share this folder. When several sessions start together, only one installs. An interrupted installation starts again at the next start.
 - After a failure, the next attempt is one day later. We remove a version that nobody used for 30 days.
+- `micromamba` uses the certificates of the machine. A small container has none, and it then gets the ones of Node.
 - Python comes with Pillow, but only when the machine has no Python. We do not change the Python of the person, and we do not put our own Python beside it. When it had no Pillow, three of three models used `ffmpeg` for the picture.
 - Windows and macOS have a `python` command that only offers an installation. In this case our folder is before it.
 - A Linux without glibc, such as Alpine, gets no programs.
@@ -72,6 +73,7 @@ We do not put `ffmpeg` into the npm package. Its license is GPL, and ours is MIT
 - A clean Debian container with only Node and Pi, on 2026-12-29: Pi was visible and all programs were installed 29 s after the start. The programs worked, and a second start of Pi installed nothing.
 - Linux x64: the packed release on a machine without the programs. Three models solved 9 of 9 tasks with a PDF, a picture and a browser.
 - Windows x64: all programs install and run. `ffmpeg` does not open `https` addresses there, because it does not know the certificates of Windows. The variable `SSL_CERT_FILE` would repair it, but it would also replace the certificates of other programs. The agent can download the file first.
+- Container `node:24-slim`, which has no programs and no certificates: codemode without Pi installs all programs in 16 seconds.
 - macOS and Linux arm64: not checked.
 
 ## Not dependencies of the package

@@ -3,8 +3,10 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import type { HostMessage } from "agent-ide-host";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AgentWaker } from "#src/codemode/agent-waker.ts";
 import { setInstalledProgramFolders, withSearchPrograms } from "#src/terminal/search-programs.ts";
 import { type PlatformLock, PROGRAMS } from "#src/programs/catalog.ts";
 import { type ProgramsView, registerProgramInstaller } from "#src/programs/extension.ts";
@@ -53,12 +55,12 @@ async function start({ sha256 = SHA256, env = {}, view }: Start = {}) {
   const emit = async (event: string) => {
     for (const [name, handler] of handlers) if (name === event) await handler();
   };
-  const messages: string[] = [];
+  const messages: HostMessage[] = [];
   await registerProgramInstaller(
     {
       events: { on: () => () => {}, emit: () => {} },
       on: (event: string, handler: () => unknown) => handlers.push([event, handler]),
-      sendMessage: ({ content }: { content: string }) => messages.push(content),
+      sendMessage: (message: HostMessage) => messages.push(message),
     } as never,
     { root, lock: lockWith(sha256), env: { PATH: machine, ...env } },
     view,
@@ -80,7 +82,7 @@ describe.skipIf(process.platform === "win32")("the programs extension", () => {
     await vi.waitFor(() => {
       expect(messages).toHaveLength(1);
     });
-    expect(messages[0]).toContain("jq");
+    expect(messages[0]?.content).toContain("jq");
     expect(await installed()).toHaveLength(1);
     const own = folders().findIndex((entry) => entry.startsWith(root));
     expect(own).toBeGreaterThan(folders().indexOf(machine));
@@ -100,6 +102,18 @@ describe.skipIf(process.platform === "win32")("the programs extension", () => {
     expect(await readdir(jq ?? "")).toEqual(["jq"]);
     await second.end();
     expect(second.messages).toEqual([]);
+  });
+
+  it("does not wake the agent for the result", async () => {
+    const { messages } = await start();
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(1);
+    });
+
+    const waiting = { takeMessages: () => messages, returnMessages() {} };
+    const waker = new AgentWaker(waiting, vi.fn(), () => false, vi.fn());
+    for (const message of messages) waker.messageCame(message);
+    expect(waker.works).toBe(false);
   });
 
   it("shows the installation on a screen and not in a message", async () => {
@@ -133,7 +147,7 @@ describe.skipIf(process.platform === "win32")("the programs extension", () => {
     await vi.waitFor(() => {
       expect(first.messages).toHaveLength(1);
     });
-    expect(first.messages[0]).toContain("checksum");
+    expect(first.messages[0]?.content).toContain("checksum");
 
     const second = await start();
     await new Promise((resolve) => setTimeout(resolve, 300));

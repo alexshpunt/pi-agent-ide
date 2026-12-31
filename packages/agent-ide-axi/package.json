@@ -416,22 +416,6 @@
       "types": "./src/processes/registry.ts",
       "default": "./src/processes/registry.ts"
     },
-    "./script-tool": {
-      "types": "./src/codemode/script-tool.ts",
-      "default": "./src/codemode/script-tool.ts"
-    },
-    "./read-function": {
-      "types": "./src/read-function.ts",
-      "default": "./src/read-function.ts"
-    },
-    "./settings/extensions-config": {
-      "types": "./src/settings/extensions-config.ts",
-      "default": "./src/settings/extensions-config.ts"
-    },
-    "./settings/module-selection": {
-      "types": "./src/settings/module-selection.ts",
-      "default": "./src/settings/module-selection.ts"
-    },
     "./programs": {
       "types": "./src/programs/index.ts",
       "default": "./src/programs/index.ts"
@@ -447,6 +431,22 @@
     "./programs/extension": {
       "types": "./src/programs/extension.ts",
       "default": "./src/programs/extension.ts"
+    },
+    "./script-tool": {
+      "types": "./src/codemode/script-tool.ts",
+      "default": "./src/codemode/script-tool.ts"
+    },
+    "./read-function": {
+      "types": "./src/read-function.ts",
+      "default": "./src/read-function.ts"
+    },
+    "./settings/extensions-config": {
+      "types": "./src/settings/extensions-config.ts",
+      "default": "./src/settings/extensions-config.ts"
+    },
+    "./settings/module-selection": {
+      "types": "./src/settings/module-selection.ts",
+      "default": "./src/settings/module-selection.ts"
     },
     "./settings/presets": {
       "types": "./src/settings/presets.ts",
