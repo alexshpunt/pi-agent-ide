@@ -131,11 +131,6 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
   pi.on("before_agent_start", (event) => {
     availability.reconcile();
     writePromptSection(event.systemPromptOptions, "ide_tools", describeIdeTools());
-    writePromptSection(
-      event.systemPromptOptions,
-      "ide_script_functions",
-      pi.getActiveTools().includes(CODEMODE) ? scriptFunctionsSection(pi.getAllTools()) : "",
-    );
   });
   const flags = createFeatureFlags(pi, {
     "pi-agent-ide-no-animations": config.noAnimations ?? false,
@@ -185,6 +180,14 @@ export default async function registerUnifiedPiAgentIde(host: ExtensionAPI): Pro
     { preferences: livePreferences, animationsEnabled: () => !staticEditPreviews() },
     problems,
   );
+  // The modules update the descriptions of their tools in the same event, so this comes after them.
+  pi.on("before_agent_start", (event) => {
+    writePromptSection(
+      event.systemPromptOptions,
+      "ide_script_functions",
+      pi.getActiveTools().includes(CODEMODE) ? scriptFunctionsSection(pi.getAllTools()) : "",
+    );
+  });
   pi.on("tool_result", explainCodemodeDiscoveryError);
   registerDetachedResults(pi);
 }

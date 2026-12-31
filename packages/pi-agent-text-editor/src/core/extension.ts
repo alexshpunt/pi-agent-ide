@@ -25,6 +25,8 @@ export default async function registerTextEditorCore(host: Host): Promise<TextEd
   registerTextEditOrigins(host, core);
   const tool = createEditTool(core, new ScriptEdits(host, core), seen);
   host.registerTool(tool);
+  const isCallable = () =>
+    host.getAllTools().some(({ name, exposure }) => name === tool.name && exposure !== "hidden");
   // The script function `write` replaces Pi's own tool, which would write past this extension.
   host.registerTool({
     ...tool,
@@ -33,10 +35,14 @@ export default async function registerTextEditorCore(host: Host): Promise<TextEd
     description: "",
     exposure: "hidden",
   });
+  host.on("before_agent_start", async () => {
+    await core.waitForPendingPlugins();
+    // Pi copies the description when it registers a tool, and it tells what happens with a changed file.
+    if (isCallable()) host.registerTool(tool);
+  });
   host.on("tool_call", (event) => {
     if (event.toolName !== "codemode" || typeof event.input.code !== "string") return;
-    if (host.getAllTools().some(({ name, exposure }) => name === "edit" && exposure !== "hidden"))
-      event.input.code = withEditFunction(event.input.code);
+    if (isCallable()) event.input.code = withEditFunction(event.input.code);
   });
 
   const unsubscribeRegistration = host.events.on(TEXT_EDITOR_PLUGIN_REGISTER_EVENT, (request) => {

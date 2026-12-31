@@ -40,7 +40,8 @@ export default async function registerReadCore(host: Host): Promise<void> {
   host.on("before_agent_start", async () => {
     await plugins.waitForPending();
     // Pi copies the description when it registers a tool, and plugins add addresses to it.
-    if (host.getActiveTools().includes("read")) host.registerTool(tool);
+    if (host.getAllTools().some(({ name, exposure }) => name === "read" && exposure !== "hidden"))
+      host.registerTool(tool);
   });
   host.events.emit(READ_CORE_READY_EVENT, {
     protocol: READ_PROTOCOL,
