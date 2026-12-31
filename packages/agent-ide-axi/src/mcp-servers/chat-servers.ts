@@ -16,6 +16,7 @@ import { type McpClient, normalizeMcpInputSchema, toLlmContent } from "@earendil
 import type { HostTool, ToolResult } from "agent-ide-host";
 import { Type } from "typebox";
 
+import { agentServer, type AgentTools } from "./agent-server.ts";
 import { type Connection, connect, failureOf, LoginNeededError } from "./connection.ts";
 import { withoutSecrets } from "./secrets.ts";
 import { type McpServer, readServers } from "./server-list.ts";
@@ -32,8 +33,6 @@ const SETTINGS = "Settings → MCP servers";
 export interface ChatServersOptions {
   /** The list of the user. */
   readonly file?: string | undefined;
-  /** The server with the own tools of the agent. */
-  readonly agent?: McpServer | undefined;
   /** The folder of the chat. The servers with a command start in it. */
   readonly cwd: string;
 }
@@ -57,20 +56,17 @@ export class ChatServers {
 
   constructor(private readonly options: ChatServersOptions) {}
 
-  /**
-   * Reads the list again, because the user can change it during the chat. `session` is the session
-   * of the agent that runs the script.
-   */
-  async forScript(session?: string): Promise<ScriptServers> {
-    const { file, agent } = this.options;
+  /** Reads the list again, because the user can change it during the chat. */
+  async forScript(agent?: AgentTools): Promise<ScriptServers> {
+    const { file } = this.options;
     const ofUser = file === undefined ? [] : await readServers(file);
     // With the same name, the one of the user wins, because it is the last in the map.
-    const servers = [...(agent === undefined ? [] : [agent]), ...ofUser];
+    const servers = [...(agent === undefined ? [] : [agentServer(agent.entry)]), ...ofUser];
     await this.#closeChanged(servers);
     const named = new Map(servers.map((server) => [toCodemodeIdentifier(server.name), server]));
     return {
       namespaces: [...named.keys()],
-      tool: (name) => this.#tool(name, named, session),
+      tool: (name) => this.#tool(name, named, agent?.session),
       globals: GLOBALS.map((name) => ({
         name,
         spread: true,

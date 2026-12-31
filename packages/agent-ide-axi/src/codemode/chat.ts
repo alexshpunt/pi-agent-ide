@@ -1,6 +1,7 @@
 import type { HostMessage } from "agent-ide-host";
 
 import type { PendingWork } from "#src/api/pending-work.ts";
+import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 import type { ChatServers, ScriptServers } from "#src/mcp-servers/chat-servers.ts";
 import { serversFile } from "#src/mcp-servers/servers-file.ts";
 import { AgentWaker, type WakeAgent } from "./agent-waker.ts";
@@ -35,8 +36,7 @@ export interface ScriptCall {
   readonly code: string;
   readonly signal?: AbortSignal;
   readonly listener?: NestedCallListener | undefined;
-  /** The session of the agent that runs the script, if the agent tells it. */
-  readonly session?: string | undefined;
+  readonly agent?: AgentTools | undefined;
 }
 
 /** One chat of an agent without Pi: its tools, terminals, seen files and `store`. */
@@ -75,16 +75,17 @@ export async function openChat({
   for (const message of state?.messages ?? []) host.sendMessage(message);
   const store: Record<string, unknown> = { ...state?.store };
   const closed = new AbortController();
-  const servers = await openServers(cwd);
+  let servers: Promise<ChatServers> | undefined;
 
   const execute = async (call: ScriptCall): Promise<ScriptResult> => {
-    const { id, code, signal, listener, session } = call;
+    const { id, code, signal, listener, agent } = call;
     // The script functions put their definitions in front of the script.
     const input = { code };
     await host.emit("tool_call", { toolName: SCRIPT_TOOL, toolCallId: id, input });
+    if (serversFile() !== undefined || agent !== undefined) servers ??= openServers(cwd);
     const result = await runScript({
       host,
-      servers: await scriptServers(servers, session, onError),
+      servers: await scriptServers(await servers, agent, onError),
       scriptId: id,
       code: input.code,
       store,
@@ -121,7 +122,10 @@ export async function openChat({
     async close() {
       closed.abort(new Error("The chat was closed"));
       await Promise.allSettled(running);
-      await Promise.all([servers?.close(), host.emit("session_shutdown", { reason: "quit" })]);
+      await Promise.all([
+        servers?.then((opened) => opened.close()),
+        host.emit("session_shutdown", { reason: "quit" }),
+      ]);
     },
   };
 }
@@ -147,24 +151,20 @@ function messageContent({ content }: HostMessage): ScriptContent {
   return { type: "text", text: `<notice>\n${content.trimEnd()}\n</notice>` };
 }
 
-/** The MCP servers of the user and the own tools of the agent, if the program around it gives them. */
-async function openServers(cwd: string): Promise<ChatServers | undefined> {
-  const file = serversFile();
-  const { agentServer } = await import("#src/mcp-servers/agent-server.ts");
-  const agent = agentServer();
-  if (file === undefined && agent === undefined) return undefined;
+/** The code for the servers loads only in a chat that has some. */
+async function openServers(cwd: string): Promise<ChatServers> {
   const { ChatServers } = await import("#src/mcp-servers/chat-servers.ts");
-  return new ChatServers({ file, agent, cwd });
+  return new ChatServers({ file: serversFile(), cwd });
 }
 
 /** A list that is broken stops no script: `api` tells the reason. */
 async function scriptServers(
   servers: ChatServers | undefined,
-  session: string | undefined,
+  agent: AgentTools | undefined,
   onError: (error: unknown) => void,
 ): Promise<ScriptServers | undefined> {
   try {
-    return await servers?.forScript(session);
+    return await servers?.forScript(agent);
   } catch (error) {
     onError(error);
     const fail = () => Promise.reject(error);

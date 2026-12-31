@@ -27,9 +27,9 @@ export async function serversThatAreOn(
   onError: (error: unknown) => void,
 ): Promise<readonly NamedServer[]> {
   const file = serversFile();
-  const { agentServer } = await import("#src/mcp-servers/agent-server.ts");
-  const agent = agentServer();
-  const ofAgent = agent === undefined ? [] : [agent];
+  const { agentEntry, agentServer } = await import("#src/mcp-servers/agent-server.ts");
+  const entry = agentEntry();
+  const ofAgent = entry === undefined ? [] : [agentServer(entry)];
   if (file === undefined) return ofAgent;
   const { readServers } = await import("#src/mcp-servers/server-list.ts");
   try {

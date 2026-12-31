@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { HostContext } from "agent-ide-host";
 
 import { type Chat, openChat } from "#src/codemode/chat.ts";
+import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 import { ChatServers } from "#src/mcp-servers/chat-servers.ts";
 import { COMMAND_SERVER, LoginServer } from "#tests/mcp-servers/test-servers.ts";
 
@@ -52,7 +53,7 @@ async function setServers(changes: { on?: boolean; tools_off?: string[] }): Prom
 }
 
 async function start(
-  session?: string,
+  agent?: () => AgentTools,
 ): Promise<(code: string) => Promise<{ text: string; isError: boolean }>> {
   const opened = await openChat({
     cwd: folder,
@@ -62,7 +63,11 @@ async function start(
   chat = opened;
   let count = 0;
   return async (code) => {
-    const { content, isError } = await opened.run({ id: `script-${++count}`, code, session });
+    const { content, isError } = await opened.run({
+      id: `script-${++count}`,
+      code,
+      agent: agent?.(),
+    });
     return {
       text: content
         .map((item) => (item.type === "text" ? item.text : `[${item.mimeType}]`))
@@ -109,10 +114,19 @@ test("api shows the servers, their tools and what fits a search", async () => {
 });
 
 test("a script calls the own tools of the agent in the session that runs it", async () => {
-  const command = { command: process.execPath, args: ["server.cjs"] };
-  const entry = { id: "agent", name: "opencode", note: "Its own tools", on: true, ...command };
-  vi.stubEnv("CODEMODE_AGENT_SERVER", JSON.stringify(entry));
-  const run = await start("ses_1");
+  // The agent starts again during the chat, and then its server has another address.
+  let starts = 1;
+  const run = await start(() => ({
+    session: "ses_1",
+    entry: JSON.stringify({
+      id: "agent",
+      name: "opencode",
+      note: "Its own tools",
+      on: true,
+      command: process.execPath,
+      args: ["server.cjs", String(starts)],
+    }),
+  }));
 
   expect((await run("return api()")).text).toContain("opencode: Its own tools");
   const own = await run('return tools.opencode.find_page({ words: "plan" })');
@@ -122,11 +136,15 @@ test("a script calls the own tools of the agent in the session that runs it", as
     "ses_1",
   );
 
+  const ofProcess = 'return JSON.parse(await tools.opencode.find_page({ words: "" })).process';
+  const first = await run(ofProcess);
+  expect((await run(ofProcess)).text).toBe(first.text);
+  starts = 2;
+  expect((await run(ofProcess)).text).not.toBe(first.text);
+
   // The program around the agent can have no list.
   vi.stubEnv("CODEMODE_MCP_SERVERS", undefined);
-  await chat?.close();
-  const withoutList = await start("ses_1");
-  expect((await withoutList("return tools.opencode.find_page({})")).isError).toBe(false);
+  expect((await run("return tools.opencode.find_page({})")).isError).toBe(false);
 });
 
 test("a tool or a server that is off fails with the reason, also in a chat that runs", async () => {

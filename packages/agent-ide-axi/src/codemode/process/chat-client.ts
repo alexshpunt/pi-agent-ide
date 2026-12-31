@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { ScriptOrigin } from "#src/codemode/agent-program.ts";
 import type { CallState } from "#src/codemode/call-state.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
+import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 import {
   connectSocket,
   preparePrivateDirectory,
@@ -56,6 +57,7 @@ export interface ScriptOptions {
   readonly onCall?: ((state: CallState) => void) | undefined;
   /** The call of the agent that runs the script. Later news about the script goes to this agent. */
   readonly origin?: ScriptOrigin | undefined;
+  readonly agent?: AgentTools | undefined;
 }
 
 /** Runs the scripts of one chat in its background process, and starts the process when needed. */
@@ -82,12 +84,14 @@ export class ChatClient {
     };
   }
 
-  async run(code: string, { signal, onCall, origin }: ScriptOptions = {}): Promise<ScriptResult> {
+  async run(code: string, options: ScriptOptions = {}): Promise<ScriptResult> {
+    const { signal, onCall, origin, agent } = options;
     const request: ScriptRequest = {
       id: randomUUID(),
       code,
       withCalls: onCall !== undefined,
       origin,
+      agent,
     };
     for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
       const result = await exchange(await this.#connect(signal), request, signal, onCall);
