@@ -5,7 +5,7 @@ const USAGE = `Usage: agent-ide-axi <command>
   ${SCRIPT_TOOL}   Runs a script from the standard input. --help shows the guide for scripts.
   mcp        Serves the tool ${SCRIPT_TOOL} over MCP on the standard input and output.
   check      Ends with code 0 if scripts work on this machine.
-  check codex
+  check-codex
              Ends with code 0 if this Codex can run its scripts with \`codex\`.
   codex <args>
              Runs Codex. Its app-server gets ${SCRIPT_TOOL} in place of its own script tool, shell and
@@ -29,7 +29,10 @@ export async function runProgram(
     process.exitCode = await runScriptCommand(args);
   } else if (command === "check") {
     const { runCheckCommand } = await import("./check-command.ts");
-    process.exitCode = await runCheckCommand(args);
+    process.exitCode = await runCheckCommand();
+  } else if (command === "check-codex") {
+    const { runCheckCodexCommand } = await import("./check-command.ts");
+    process.exitCode = await runCheckCodexCommand();
   } else if (command === "codex") {
     const { runCodexCommand } = await import("./codex-command.ts");
     // The input and the connections of the scripts can stay open.

@@ -9,7 +9,7 @@ import { json } from "node:stream/consumers";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-const LIMIT_MS = 20_000;
+const LIMIT_MS = 15_000;
 /** Tools of Codex that scripts have in another way. */
 const UNWANTED = ["shell", "exec_command", "write_stdin", "apply_patch", "view_image"];
 /** One function of ours, the tools that scripts have, and one call to Codex. */

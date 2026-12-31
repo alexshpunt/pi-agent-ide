@@ -13,9 +13,18 @@ const IDLE_MS = 1000;
  * Runs a script with a command in a background process of its own and gives the exit code. The program
  * around the agent asks this before it takes the own tools of the agent away.
  */
-export async function runCheckCommand([agent]: readonly string[]): Promise<number> {
+export function runCheckCommand(): Promise<number> {
+  return exitCode(checkScripts);
+}
+
+/** Checks that the installed Codex lets this program run its scripts, and gives the exit code. */
+export function runCheckCodexCommand(): Promise<number> {
+  return exitCode(checkCodexOnce);
+}
+
+async function exitCode(check: () => Promise<void>): Promise<number> {
   try {
-    await (agent === "codex" ? checkCodexOnce() : checkScripts());
+    await check();
     return 0;
   } catch (error) {
     process.stderr.write(`${(error as Error).message}\n`);
@@ -35,7 +44,8 @@ async function checkCodexOnce(): Promise<void> {
   const { checkCodex } = await import("#src/codex/check-codex.ts");
   const { codexCommand } = await import("#src/codex/real-codex.ts");
   const [program, ...args] = codexCommand();
-  const { stdout } = await promisify(execFile)(program, [...args, "--version"]);
+  // The adapter of Codex takes the long form for itself.
+  const { stdout } = await promisify(execFile)(program, [...args, "-V"]);
   const directory = privateDirectory("agent-ide-axi");
   await preparePrivateDirectory(directory);
   const passed = path.join(directory, `${shortHash(`${VERSION} ${stdout}`)}.codex-works`);
