@@ -139,6 +139,7 @@ test("a script gets the request of the model, and Codex gets its result and its 
 test("a script calls the tools of Codex and gets their values and errors", async () => {
   const fake = await FakeCodex.start(
     async ({ callerTools }, signal) => {
+      // Scripts have `bash`, so they do not get the shell of Codex.
       expect(callerTools.tools).toMatchObject([
         { name: "web__run", description: "Searches.", inputSchema: { type: "object" } },
         { name: "broken" },
@@ -163,6 +164,7 @@ test("a script calls the tools of Codex and gets their values and errors", async
         input_schema_json: Buffer.from('{"type":"object"}'),
       },
       { name: "broken", tool_name: { name: "broken" } },
+      { name: "exec_command", tool_name: { name: "exec_command" } },
     ],
   });
   expect(await outcome).toMatchObject({

@@ -29,6 +29,9 @@ const NS_PER_MS = 1e6;
 /** Codex writes this before each error itself. */
 const ERROR_HEADING = "Script error:\n";
 
+/** Tools of Codex that scripts have in another way. */
+export const REPLACED_TOOLS = ["shell", "exec_command", "write_stdin", "apply_patch", "view_image"];
+
 /** A script of the model in Codex. */
 export interface CodexScript {
   /** The call of the model. */
@@ -285,7 +288,9 @@ function retire(session: Session, cell: Cell): void {
 
 type CallCodex = (tool: ToolDefinition, input: unknown, signal: AbortSignal) => Promise<unknown>;
 
-function callerTools(definitions: readonly ToolDefinition[], call: CallCodex): CallerTools {
+function callerTools(all: readonly ToolDefinition[], call: CallCodex): CallerTools {
+  // The settings that switch these tools off do not count for each agent that Codex starts.
+  const definitions = all.filter(({ name }) => !REPLACED_TOOLS.includes(name));
   const named = new Map(definitions.map((tool) => [tool.name, tool]));
   return {
     tools: definitions.map(

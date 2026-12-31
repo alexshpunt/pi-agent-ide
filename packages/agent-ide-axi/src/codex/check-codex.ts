@@ -9,9 +9,9 @@ import { json } from "node:stream/consumers";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
+import { REPLACED_TOOLS } from "./code-mode-host.ts";
+
 const LIMIT_MS = 15_000;
-/** Tools of Codex that scripts have in another way. */
-const UNWANTED = ["shell", "exec_command", "write_stdin", "apply_patch", "view_image"];
 /** One function of ours, the tools that scripts have, and one call to Codex. */
 const SCRIPT = `const names = ALL_TOOLS.map(({ name }) => name);
 if (names.includes("list_mcp_resources")) await tools.list_mcp_resources({});
@@ -159,7 +159,7 @@ class StandInModel {
       second.input.findLast(({ output }) => output !== undefined)?.output,
     );
     if (!text.includes("works")) throw new Error(`The script of the check gave: ${text}`);
-    const unwanted = UNWANTED.filter(
+    const unwanted = REPLACED_TOOLS.filter(
       // The names in the result of the script are in a text in JSON.
       (unwanted) =>
         tools.some(({ name }) => name === unwanted) || text.includes(`"${unwanted}\\\\`),
