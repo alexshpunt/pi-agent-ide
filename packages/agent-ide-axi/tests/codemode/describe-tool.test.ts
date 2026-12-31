@@ -1,9 +1,12 @@
 import { tmpdir } from "node:os";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { describeTool } from "#src/codemode/describe-tool.ts";
 import { withSearchPrograms } from "#src/terminal/search-programs.ts";
+
+// The modules load from their TypeScript source.
+vi.setConfig({ testTimeout: 40_000 });
 
 it("leaves the installation of programs to the chat", async () => {
   const before = withSearchPrograms({ PATH: "/machine" }).PATH;
