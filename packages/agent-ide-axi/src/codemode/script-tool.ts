@@ -19,6 +19,17 @@ const LATER_NEWS = {
 
 export type LaterNews = keyof typeof LATER_NEWS;
 
+/** How a script changes its limits. */
+const LIMITS = {
+  usual:
+    'The first line can change the limits, by default 10,000 tokens and no time limit: // @options: {"max_output_tokens": 20000, "timeout_ms": 60000}',
+  /** Codex cuts the output itself, and it takes its own line away before it runs the script. */
+  codex:
+    'The output has 10,000 tokens. The first line can change this: // @exec: {"max_output_tokens": 20000}. A time limit has a line of its own, the first one or after it: // @options: {"timeout_ms": 60000}',
+} as const;
+
+export type ScriptLimits = keyof typeof LIMITS;
+
 /** Claude Code cuts a longer description. */
 const MAX_DESCRIPTION = 4096;
 
@@ -30,14 +41,17 @@ export function scriptToolDescription(
   tools: readonly Pick<HostTool, "name" | "description" | "exposure">[],
   news: LaterNews,
   servers: readonly NamedServer[] = [],
+  limits: ScriptLimits = "usual",
 ): string {
-  const usual = descriptionWith(scriptDeclarations(tools), news);
+  const usual = descriptionWith(scriptDeclarations(tools), news, limits);
   // Two line ends stand before it.
   const lines = serverLines(servers, MAX_DESCRIPTION - usual.length - 2);
-  return lines === "" ? usual : descriptionWith(`${scriptDeclarations(tools)}\n\n${lines}`, news);
+  return lines === ""
+    ? usual
+    : descriptionWith(`${scriptDeclarations(tools)}\n\n${lines}`, news, limits);
 }
 
-function descriptionWith(declarations: string, news: LaterNews): string {
+function descriptionWith(declarations: string, news: LaterNews, limits: ScriptLimits): string {
   return `Runs a JavaScript script in a sandbox with the functions below.
 
 - The script is the body of an async function. You get back what it returns and what it gives to text(), image() and console.log(). exit() ends the script early.
@@ -45,7 +59,7 @@ function descriptionWith(declarations: string, news: LaterNews): string {
 - Relative paths start in the folder of the chat.
 - A script that throws keeps the changes that it already made to files, but not its store() values.
 - ${LATER_NEWS[news]}
-- The first line can change the limits, by default 10,000 tokens and no time limit: // @options: {"max_output_tokens": 20000, "timeout_ms": 60000}
+- ${LIMITS[limits]}
 
 \`\`\`ts
 ${declarations}

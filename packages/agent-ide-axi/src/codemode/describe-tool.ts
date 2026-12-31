@@ -1,7 +1,7 @@
 import { createModuleHost, registerScriptModules } from "./modules.ts";
 import type { NamedServer } from "#src/mcp-servers/server-lines.ts";
 import { agentEntry, serversFile } from "#src/mcp-servers/servers-file.ts";
-import { type LaterNews, scriptToolDescription } from "./script-tool.ts";
+import { type LaterNews, type ScriptLimits, scriptToolDescription } from "./script-tool.ts";
 
 /** An agent waits for the description at its start, so a slow package is left out sooner. */
 const PACKAGE_LIMIT_MS = 5_000;
@@ -14,12 +14,13 @@ export async function describeTool(
   cwd: string,
   news: LaterNews,
   onError: (error: unknown) => void,
+  limits?: ScriptLimits,
 ): Promise<string> {
   const { host, config } = await createModuleHost({ cwd, sessionId: "description", onError });
   await registerScriptModules(host, config, PACKAGE_LIMIT_MS);
   // A package learns the folder here, and some addresses work only in some projects.
   await host.emit("session_start", { reason: "startup" });
-  return scriptToolDescription(host.getAllTools(), news, await serversThatAreOn(onError));
+  return scriptToolDescription(host.getAllTools(), news, await serversThatAreOn(onError), limits);
 }
 
 /** The agent works also when the list is broken. Its scripts get the reason. */

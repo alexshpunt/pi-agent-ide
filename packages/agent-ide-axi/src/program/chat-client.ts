@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { ChatClient, type ChatClientOptions } from "#src/codemode/process/chat-client.ts";
@@ -6,7 +7,7 @@ import { ChatClient, type ChatClientOptions } from "#src/codemode/process/chat-c
 declare const AGENT_IDE_AXI_BUILD: string | undefined;
 
 /** The version of the background process. All copies of the source count as one version. */
-const VERSION = typeof AGENT_IDE_AXI_BUILD === "string" ? AGENT_IDE_AXI_BUILD : "source";
+export const VERSION = typeof AGENT_IDE_AXI_BUILD === "string" ? AGENT_IDE_AXI_BUILD : "source";
 
 /** A client for the background process that is a part of this program. */
 export function chatClient(
@@ -35,4 +36,13 @@ export function terminalChat(): string | undefined {
   return process.env.HC_TERMINAL_ID === undefined
     ? undefined
     : `terminal ${process.env.HC_TERMINAL_ID}`;
+}
+
+/** The chat of the agent that started this program. */
+export function chatForAgent(): ChatClient {
+  const terminal = terminalChat();
+  // Without a terminal of Circus, each program belongs to one chat of its agent.
+  return terminal === undefined
+    ? chatClient(`server ${randomUUID()}`, { single: true })
+    : chatClient(terminal);
 }

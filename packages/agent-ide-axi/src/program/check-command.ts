@@ -1,4 +1,10 @@
-import { chatClient } from "./chat-client.ts";
+import { execFile } from "node:child_process";
+import { stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+
+import { preparePrivateDirectory, privateDirectory, shortHash } from "#src/core/private-socket.ts";
+import { chatClient, VERSION } from "./chat-client.ts";
 
 /** Nobody needs the background process after the check. */
 const IDLE_MS = 1000;
@@ -7,15 +13,39 @@ const IDLE_MS = 1000;
  * Runs a script with a command in a background process of its own and gives the exit code. The program
  * around the agent asks this before it takes the own tools of the agent away.
  */
-export async function runCheckCommand(): Promise<number> {
-  const script = 'return (await bash("echo works")).output';
+export async function runCheckCommand([agent]: readonly string[]): Promise<number> {
   try {
-    const { content, isError } = await chatClient("check", { idleMs: IDLE_MS }).run(script);
-    const text = content.map((item) => (item.type === "text" ? item.text.trim() : "")).join("\n");
-    if (!isError && text === "works") return 0;
-    throw new Error(`The script of the check gave: ${text}`);
+    await (agent === "codex" ? checkCodexOnce() : checkScripts());
+    return 0;
   } catch (error) {
     process.stderr.write(`${(error as Error).message}\n`);
     return 1;
   }
+}
+
+async function checkScripts(): Promise<void> {
+  const script = 'return (await bash("echo works")).output';
+  const { content, isError } = await chatClient("check", { idleMs: IDLE_MS }).run(script);
+  const text = content.map((item) => (item.type === "text" ? item.text.trim() : "")).join("\n");
+  if (isError || text !== "works") throw new Error(`The script of the check gave: ${text}`);
+}
+
+/** The check takes seconds, so each version of Codex and of this program gets it once. */
+async function checkCodexOnce(): Promise<void> {
+  const { checkCodex } = await import("#src/codex/check-codex.ts");
+  const { codexCommand } = await import("#src/codex/real-codex.ts");
+  const [program, ...args] = codexCommand();
+  const { stdout } = await promisify(execFile)(program, [...args, "--version"]);
+  const directory = privateDirectory("agent-ide-axi");
+  await preparePrivateDirectory(directory);
+  const passed = path.join(directory, `${shortHash(`${VERSION} ${stdout}`)}.codex-works`);
+  if (await stat(passed).catch(() => undefined)) return;
+
+  const environment = { ...process.env };
+  // The chat and the terminal around this check are not a part of it.
+  for (const name of ["CODEMODE_CALLS_SOCKET", "HC_TERMINAL_ID"]) delete environment[name];
+  const [, main = ""] = process.argv;
+  const command = [process.execPath, ...process.execArgv, main, "codex"] as const;
+  await checkCodex({ command: [...command], environment });
+  await writeFile(passed, "");
 }
