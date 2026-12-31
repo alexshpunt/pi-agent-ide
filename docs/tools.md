@@ -69,7 +69,7 @@ If another program changes a file during an edit, the function runs again on the
 `bash(command, options)` runs a command in a terminal session and returns `{ output, exit_code, session }`. The options are `cwd`, `stdin`, `timeoutSeconds`, `background` and `name`. A `cwd` of the form `ssh://target/path` runs the command on that machine.
 
 - `output` is the complete output with `\n` line ends. An output over 1 MiB throws, and the error gives the exit code and the path of the complete log.
-- A command that still runs after `timeoutSeconds`, 60 by default, or with `background: true` has no `exit_code` yet and goes on in its session. Pi wakes the agent when it ends.
+- A command that still runs after `timeoutSeconds`, 60 by default, or with `background: true` has no `exit_code` yet and goes on in its session. Pi wakes the agent when it ends. `wake-on-text` of `tmux` also wakes it at each new line with a text.
 - A nonzero exit code is a value. A command that cannot start throws.
 - `stdin` is the text for the standard input of the complete command line. In PowerShell the text is also in `$input`.
 
