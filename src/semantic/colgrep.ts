@@ -13,7 +13,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { ideDataFolder } from "#src/programs/data-folder.ts";
+import { ideDataFolder } from "agent-ide-axi/programs/data-folder";
 import { delimiter, join, resolve } from "node:path";
 
 const VERSION = "1.8.5";

@@ -46,6 +46,7 @@ const MODULES: readonly ScriptModule[] = [
   },
   module("read.web.text", () => import("pi-agent-web/text"), "read.web"),
   module("editor.core", () => import("pi-agent-text-editor/core")),
+  module("ide.programs", () => import("#src/programs/index.ts")),
   module("ide.formatter", () => import("#src/backend/formatter-registration.ts"), "ide.core"),
   module("ide.lint", () => import("#src/backend/lint-registration.ts"), "ide.core"),
   module("ide.lsp", () => import("#src/backend/lsp-registration.ts"), "ide.core", "read.core"),

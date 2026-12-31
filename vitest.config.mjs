@@ -4,6 +4,9 @@ import { defineConfig } from "vitest/config";
 
 const repoRootPath = fileURLToPath(new URL("./", import.meta.url));
 
+// A test must not download the programs for the agent.
+process.env.PI_OFFLINE = "1";
+
 export default defineConfig({
   root: repoRootPath,
   test: {

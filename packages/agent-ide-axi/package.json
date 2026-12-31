@@ -1,6 +1,6 @@
 {
   "name": "agent-ide-axi",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "imports": {
@@ -415,6 +415,22 @@
     "./processes/registry": {
       "types": "./src/processes/registry.ts",
       "default": "./src/processes/registry.ts"
+    },
+    "./programs": {
+      "types": "./src/programs/index.ts",
+      "default": "./src/programs/index.ts"
+    },
+    "./programs/catalog": {
+      "types": "./src/programs/catalog.ts",
+      "default": "./src/programs/catalog.ts"
+    },
+    "./programs/data-folder": {
+      "types": "./src/programs/data-folder.ts",
+      "default": "./src/programs/data-folder.ts"
+    },
+    "./programs/extension": {
+      "types": "./src/programs/extension.ts",
+      "default": "./src/programs/extension.ts"
     },
     "./script-tool": {
       "types": "./src/codemode/script-tool.ts",

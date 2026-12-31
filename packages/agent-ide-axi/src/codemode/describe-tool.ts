@@ -17,7 +17,9 @@ export async function describeTool(
   limits?: ScriptLimits,
 ): Promise<string> {
   const { host, config } = await createModuleHost({ cwd, sessionId: "description", onError });
-  await registerScriptModules(host, config, PACKAGE_LIMIT_MS);
+  // An installation would stop in the middle with this process, and its lock would stop the chat.
+  const disabled = [...config.disabled, "ide.programs"];
+  await registerScriptModules(host, { ...config, disabled }, PACKAGE_LIMIT_MS);
   // A package learns the folder here, and some addresses work only in some projects.
   await host.emit("session_start", { reason: "startup" });
   return scriptToolDescription(host.getAllTools(), news, await serversThatAreOn(onError), limits);

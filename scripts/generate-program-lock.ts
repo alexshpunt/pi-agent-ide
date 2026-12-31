@@ -10,7 +10,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { findRepositoryRoot } from "#scripts/repository-root.ts";
-import type { LockedFile, PlatformLock, ProgramLock } from "#src/programs/catalog.ts";
+import type { LockedFile, PlatformLock, ProgramLock } from "agent-ide-axi/programs/catalog";
 
 const JQ = "jqlang/jq/releases/tags/jq-1.8.2";
 const MICROMAMBA = "mamba-org/micromamba-releases/releases/tags/2.10.0-1";
@@ -86,5 +86,8 @@ for (const [platform, [conda, jqName, micromambaName]] of Object.entries(PLATFOR
     },
   };
 }
-const target = path.join(findRepositoryRoot(import.meta.url), "src/programs/programs.lock.json");
+const target = path.join(
+  findRepositoryRoot(import.meta.url),
+  "packages/agent-ide-axi/src/programs/programs.lock.json",
+);
 writeFileSync(target, `${JSON.stringify(lock satisfies ProgramLock, undefined, 2)}\n`);

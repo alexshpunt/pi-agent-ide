@@ -9,8 +9,18 @@ import { promisify } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { type PlatformLock, type Program, PROGRAMS, type ProgramId } from "./catalog.ts";
-import { commandFolder, installPrograms, isInstalled, programFolder } from "./installer.ts";
+import {
+  type PlatformLock,
+  type Program,
+  PROGRAMS,
+  type ProgramId,
+} from "#src/programs/catalog.ts";
+import {
+  commandFolder,
+  installPrograms,
+  isInstalled,
+  programFolder,
+} from "#src/programs/installer.ts";
 
 const JQ = "#!/bin/sh\necho jq works\n";
 /** Creates the programs that the package list names, as micromamba does. */
