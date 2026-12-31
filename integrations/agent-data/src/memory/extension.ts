@@ -108,7 +108,9 @@ const records = (count: number): string => `${count} record${count === 1 ? "" : 
  * relevant records for each user message, and the pointers that go with the message.
  */
 export async function installMemory(pi: ExtensionAPI): Promise<void> {
-  let memory: (OpenMemory & { readonly provider: MemoryProvider }) | undefined;
+  let memory:
+    | (OpenMemory & { readonly provider: MemoryProvider; readonly isInCircus: boolean })
+    | undefined;
   let status: string | undefined;
   /** Messages of the current run with their pending recall. */
   let inputs: PendingInput[] = [];
@@ -136,6 +138,7 @@ export async function installMemory(pi: ExtensionAPI): Promise<void> {
         provider: opened.provider,
         domain: new MemoryDomain(opened.provider),
         root: opened.root,
+        isInCircus: opened.source === "circus",
       };
       status = "Memory · ready";
       widget(ctx, [status]);
@@ -152,6 +155,16 @@ export async function installMemory(pi: ExtensionAPI): Promise<void> {
   pi.on("session_tree", reset);
   pi.on("before_agent_start", (event, ctx) => {
     if (!memory) return;
+    if (memory.isInCircus) {
+      writePromptSection(
+        event.systemPromptOptions,
+        "memory",
+        "The user's personal memory is memory://: read it for the catalogs and the form of a record. " +
+          "Circus keeps it, so `hc memory` shows the same records under the numbers that [[m12]] in a text names. " +
+          "Circus brings the records that match a user message, if the user chose this.",
+      );
+      return;
+    }
     writePromptSection(
       event.systemPromptOptions,
       "memory",
@@ -221,7 +234,8 @@ export async function installMemory(pi: ExtensionAPI): Promise<void> {
 
   // Look up each message the moment the user sends it, including messages sent while the agent works.
   pi.on("input", (event, ctx) => {
-    if (!memory) return;
+    // Circus looks up the message itself.
+    if (!memory || memory.isInCircus) return;
     if (!event.streamingBehavior) inputs = [];
     const text = cleanText(event.text);
     if (!text) return;

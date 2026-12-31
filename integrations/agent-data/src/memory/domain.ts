@@ -3,7 +3,7 @@ import { containsWords } from "#agent-data/words.ts";
 import { AgentDataError } from "#agent-data/errors.ts";
 import type { MemoryProvider, MemoryRef } from "#agent-data/providers.ts";
 import { SCHEME, CATALOG_NAME, MemoryError, addressOf, parseAddress } from "./address.ts";
-import { RECORD_FORM, RecordError, validateRecord } from "./record.ts";
+import { RECORD_FORM, RecordError, type RecordRules, validateRecord } from "./record.ts";
 
 /** What an address points at. */
 export type Target =
@@ -49,9 +49,9 @@ export interface MemorySaved {
   readonly from?: string;
 }
 
-function summaryOf(text: string, catalog: boolean): string {
+function summaryOf(text: string, catalog: boolean, rules?: RecordRules): string {
   try {
-    const { kind, summary } = validateRecord(text, catalog);
+    const { kind, summary } = validateRecord(text, catalog, rules);
     return `${kind} · ${summary}`;
   } catch (error) {
     return `invalid: ${error instanceof RecordError ? error.code : "MEMORY_RECORD_INVALID"}`;
@@ -65,6 +65,8 @@ function pathOf(ref: MemoryRef): string {
 /** Turn a provider failure into the memory code the agent sees. */
 function mapFailure(error: unknown, source: string, operation: "write" | "move"): unknown {
   if (!(error instanceof AgentDataError)) return error;
+  if (error.advice !== undefined)
+    return new MemoryError("MEMORY_REFUSED", source, error.advice, error.effect);
   const make = (code: string, message: string): MemoryError =>
     new MemoryError(code, source, message, error.effect);
   const exists =
@@ -137,6 +139,10 @@ export class MemoryDomain {
 
   constructor(provider: MemoryProvider) {
     this.provider = provider;
+  }
+
+  private get form(): string {
+    return this.provider.rules?.form ?? RECORD_FORM;
   }
 
   /** Resolve an address against the store: store, catalog view or a record. */
@@ -244,7 +250,7 @@ export class MemoryDomain {
     });
     return records.map(({ ref, address, text }) => ({
       address,
-      summary: summaryOf(text, ref.name === CATALOG_NAME),
+      summary: summaryOf(text, ref.name === CATALOG_NAME, this.provider.rules),
       lines: text
         .split(/\r?\n/u)
         .map((line, index) => ({ number: index + 1, text: line }))
@@ -282,7 +288,7 @@ export class MemoryDomain {
       const count = (await this.provider.listRecords(name)).length;
       let summary: string;
       try {
-        summary = validateRecord(description?.text ?? "", true).summary;
+        summary = validateRecord(description?.text ?? "", true, this.provider.rules).summary;
       } catch (error) {
         summary = `invalid catalog: ${error instanceof RecordError ? error.code : "MEMORY_RECORD_INVALID"}`;
       }
@@ -293,10 +299,12 @@ export class MemoryDomain {
       lines.push("", "Root records:");
       for (const ref of loose) {
         const record = await this.current(ref);
-        lines.push(`- ${addressOf(pathOf(ref))} · ${summaryOf(record?.text ?? "", false)}`);
+        lines.push(
+          `- ${addressOf(pathOf(ref))} · ${summaryOf(record?.text ?? "", false, this.provider.rules)}`,
+        );
       }
     }
-    lines.push("", "Read a catalog to list its records.", "", "The form of a record:", RECORD_FORM);
+    lines.push("", "Read a catalog to list its records.", "", "The form of a record:", this.form);
     return `${lines.join("\n")}\n`;
   }
 
@@ -312,16 +320,18 @@ export class MemoryDomain {
     const lines = [
       `# Catalog ${catalog}`,
       "",
-      `Description (${SCHEME}${catalog}/_catalog): ${summaryOf(description.text, true)}`,
+      `Description (${SCHEME}${catalog}/_catalog): ${summaryOf(description.text, true, this.provider.rules)}`,
       "",
       "Records:",
     ];
     const refs = await this.provider.listRecords(catalog);
     for (const ref of refs) {
       const record = await this.current(ref);
-      lines.push(`- ${addressOf(pathOf(ref))} · ${summaryOf(record?.text ?? "", false)}`);
+      lines.push(
+        `- ${addressOf(pathOf(ref))} · ${summaryOf(record?.text ?? "", false, this.provider.rules)}`,
+      );
     }
-    if (refs.length === 0) lines.push("(none)", "", "The form of a record:", RECORD_FORM);
+    if (refs.length === 0) lines.push("(none)", "", "The form of a record:", this.form);
     return `${lines.join("\n")}\n`;
   }
 
@@ -335,7 +345,7 @@ export class MemoryDomain {
       );
     }
     try {
-      validateRecord(text, target.isCatalog);
+      validateRecord(text, target.isCatalog, this.provider.rules);
     } catch (error) {
       if (error instanceof RecordError) {
         throw new MemoryError(error.code, target.source, error.message);

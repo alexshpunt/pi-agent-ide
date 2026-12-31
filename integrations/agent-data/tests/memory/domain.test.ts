@@ -56,6 +56,25 @@ describe("memory addresses", () => {
 });
 
 describe("memory domain over the local provider", () => {
+  it("changes nothing in a closed store and tells why", async () => {
+    const { domain, put, commits, dispose } = await memoryFixture();
+    try {
+      await put("CLOSED", "The memory is in Circus now.\n");
+      const refused = { code: "MEMORY_REFUSED", message: "The memory is in Circus now." };
+      const { text } = await domain.read("memory://toys/kite", { observe: true });
+      for (const change of [
+        () => domain.write("memory://toys/kite", text.replace("cupboard", "box")),
+        () => domain.write("memory://toys/ball", record()),
+        () => domain.remove("memory://toys/kite"),
+        () => domain.move("memory://toys/kite", "memory://toys/ball"),
+      ])
+        await expect(change()).rejects.toMatchObject(refused);
+      expect(commits()).toBe(1);
+    } finally {
+      await dispose();
+    }
+  });
+
   it("lists the store and a catalog, and reads records", async () => {
     const { domain, put, dispose } = await memoryFixture();
     try {
