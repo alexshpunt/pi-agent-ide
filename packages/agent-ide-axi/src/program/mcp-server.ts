@@ -10,7 +10,8 @@ import {
 
 import { AgentProgram, type ScriptOrigin, scriptOrigin } from "#src/codemode/agent-program.ts";
 import { SCRIPT_TOOL } from "#src/codemode/script-tool.ts";
-import { agentEntry, type AgentTools } from "#src/mcp-servers/agent-server.ts";
+import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
+import { agentEntry } from "#src/mcp-servers/servers-file.ts";
 import { callReporter } from "./call-reporter.ts";
 import { chatClient, terminalChat } from "./chat-client.ts";
 import { describeInProcess } from "./describe-command.ts";

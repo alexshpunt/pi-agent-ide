@@ -1,6 +1,6 @@
 import { createModuleHost, registerScriptModules } from "./modules.ts";
 import type { NamedServer } from "#src/mcp-servers/server-lines.ts";
-import { serversFile } from "#src/mcp-servers/servers-file.ts";
+import { agentEntry, serversFile } from "#src/mcp-servers/servers-file.ts";
 import { type LaterNews, scriptToolDescription } from "./script-tool.ts";
 
 /** An agent waits for the description at its start, so a slow package is left out sooner. */
@@ -27,9 +27,8 @@ export async function serversThatAreOn(
   onError: (error: unknown) => void,
 ): Promise<readonly NamedServer[]> {
   const file = serversFile();
-  const { agentEntry, agentServer } = await import("#src/mcp-servers/agent-server.ts");
   const entry = agentEntry();
-  const ofAgent = entry === undefined ? [] : [agentServer(entry)];
+  const ofAgent = entry === undefined ? [] : [await serverOfAgent(entry)];
   if (file === undefined) return ofAgent;
   const { readServers } = await import("#src/mcp-servers/server-list.ts");
   try {
@@ -38,4 +37,9 @@ export async function serversThatAreOn(
     onError(error);
     return ofAgent;
   }
+}
+
+async function serverOfAgent(entry: string): Promise<NamedServer> {
+  const { agentServer } = await import("#src/mcp-servers/agent-server.ts");
+  return agentServer(entry);
 }
