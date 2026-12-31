@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { HostContext } from "agent-ide-host";
 
 import { type Chat, openChat } from "#src/codemode/chat.ts";
+import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 import { ChatServers } from "#src/mcp-servers/chat-servers.ts";
 import { COMMAND_SERVER, LoginServer } from "#tests/mcp-servers/test-servers.ts";
 
@@ -41,7 +43,11 @@ afterEach(async () => {
 });
 
 /** The servers of the user. `changes` go into the entry of `team-docs`. */
-async function setServers(changes: { on?: boolean; tools_off?: string[] }): Promise<void> {
+async function setServers(changes: {
+  on?: boolean;
+  tools_off?: string[];
+  timeout?: number;
+}): Promise<void> {
   const command = { command: process.execPath, args: ["server.cjs"] };
   const servers = [
     { id: "docs", name: "team-docs", note: "Pages of the team", on: true, ...command, ...changes },
@@ -51,7 +57,9 @@ async function setServers(changes: { on?: boolean; tools_off?: string[] }): Prom
   await writeFile(path.join(folder, "servers.json"), JSON.stringify({ version: 1, servers }));
 }
 
-async function start(): Promise<(code: string) => Promise<{ text: string; isError: boolean }>> {
+async function start(
+  agent?: () => AgentTools,
+): Promise<(code: string) => Promise<{ text: string; isError: boolean }>> {
   const opened = await openChat({
     cwd: folder,
     sessionId: path.basename(folder),
@@ -60,7 +68,11 @@ async function start(): Promise<(code: string) => Promise<{ text: string; isErro
   chat = opened;
   let count = 0;
   return async (code) => {
-    const { content, isError } = await opened.run({ id: `script-${++count}`, code });
+    const { content, isError } = await opened.run({
+      id: `script-${++count}`,
+      code,
+      agent: agent?.(),
+    });
     return {
       text: content
         .map((item) => (item.type === "text" ? item.text : `[${item.mimeType}]`))
@@ -104,6 +116,57 @@ test("api shows the servers, their tools and what fits a search", async () => {
   expect(search.text).toContain("tools.team_docs.find_page(");
   expect(search.text).toContain("broken failed: ");
   expect(search.text).toMatch(/web needs a login/u);
+});
+
+test("a script calls the own tools of the agent in the session that runs it", async () => {
+  // The agent starts again during the chat, and then its server has another address.
+  let starts = 1;
+  const run = await start(() => ({
+    session: "ses_1",
+    entry: JSON.stringify({
+      id: "agent",
+      name: "opencode",
+      note: "Its own tools",
+      on: true,
+      command: process.execPath,
+      args: ["server.cjs", String(starts)],
+    }),
+  }));
+
+  expect((await run("return api()")).text).toContain("opencode: Its own tools");
+  const own = await run('return tools.opencode.find_page({ words: "plan" })');
+  expect(own.text).toContain('"ai.opencode/sessionID":"ses_1"');
+  // The servers of the user learn nothing about the session.
+  expect((await run('return tools.team_docs.find_page({ words: "plan" })')).text).not.toContain(
+    "ses_1",
+  );
+
+  const ofProcess = 'return JSON.parse(await tools.opencode.find_page({ words: "" })).process';
+  const first = await run(ofProcess);
+  expect((await run(ofProcess)).text).toBe(first.text);
+  starts = 2;
+  expect((await run(ofProcess)).text).not.toBe(first.text);
+
+  // The program around the agent can have no list.
+  vi.stubEnv("CODEMODE_MCP_SERVERS", undefined);
+  expect((await run("return tools.opencode.find_page({})")).isError).toBe(false);
+});
+
+test("a call takes as long as the timeout of its server permits", async () => {
+  await setServers({ timeout: 600_000 });
+  const run = await start();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const slow = run('return tools.team_docs.find_page({ words: "slow" })');
+    await vi.waitFor(() => expect(existsSync(path.join(folder, "slow-started"))).toBe(true), {
+      timeout: 30_000,
+    });
+    await vi.advanceTimersByTimeAsync(300_000);
+    await writeFile(path.join(folder, "slow-go"), "");
+    expect((await slow).text).toContain('"words":"slow"');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a tool or a server that is off fails with the reason, also in a chat that runs", async () => {

@@ -38,6 +38,12 @@ export interface NestedCallListener {
   ended(call: NestedCall, result: NestedCallResult): void;
 }
 
+/** A tool that a script calls. */
+export interface ScriptTool extends HostTool {
+  /** The tool ends its calls itself, so the usual limit does not apply. */
+  readonly hasOwnLimit?: boolean;
+}
+
 type Handler = (event: never, context: HostContext) => unknown;
 
 export interface ScriptHostOptions {
@@ -136,7 +142,7 @@ export class ScriptHost implements Host {
 
   /** Runs one tool for a script. A failure is a result with `isError`. */
   async callTool(
-    tool: HostTool,
+    tool: ScriptTool,
     call: NestedCall,
     signal: AbortSignal,
     listener: NestedCallListener | undefined,
@@ -153,7 +159,7 @@ export class ScriptHost implements Host {
   }
 
   async #run(
-    tool: HostTool,
+    tool: ScriptTool,
     call: NestedCall,
     signal: AbortSignal,
     listener: NestedCallListener | undefined,
@@ -179,7 +185,7 @@ export class ScriptHost implements Host {
           (partial) => listener?.updated?.(call, partial),
           this.context,
         );
-      const budget = ideToolTimeoutMs(tool.name);
+      const budget = tool.hasOwnLimit === true ? undefined : ideToolTimeoutMs(tool.name);
       if (budget === undefined) return await run(signal);
       return await runWithToolDeadline(
         tool.name,

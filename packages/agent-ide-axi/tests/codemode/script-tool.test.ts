@@ -84,18 +84,31 @@ test("each MCP server that is on has a line, and 20 of them fit", async () => {
     await writeFile(file, JSON.stringify({ servers: list }));
     return describeTool(project, "messages", fail);
   };
+  const agent = {
+    id: "agent",
+    name: "opencode",
+    note: "webfetch and more",
+    on: true,
+    url: "http://a",
+  };
   vi.stubEnv("CODEMODE_MCP_SERVERS", file);
+  vi.stubEnv("CODEMODE_AGENT_SERVER", JSON.stringify(agent));
   try {
     const all = await describeWith(servers);
     expect(all.length).toBeLessThanOrEqual(4096);
     const named = [...all.matchAll(/^\/\/ (server_\d+)/gmu)].map(([, name]) => name);
     expect(named).toEqual(servers.filter(({ on }) => on).map(({ name }) => name.replace("-", "_")));
 
+    expect(all).toMatch(/^\/\/ opencode/mu);
+
     const few = await describeWith(servers.slice(0, 2));
+    expect(few).toContain("// opencode: webfetch and more");
     expect(few).toContain("// server_1: Notes, tasks and documents of team 1, with comments");
     expect(functionsOf(few)).toContain("api");
+    vi.stubEnv("CODEMODE_AGENT_SERVER", "");
     expect(functionsOf(await describeWith([]))).not.toContain("api");
   } finally {
+    vi.stubEnv("CODEMODE_AGENT_SERVER", "");
     vi.stubEnv("CODEMODE_MCP_SERVERS", "");
   }
 }, 60_000);

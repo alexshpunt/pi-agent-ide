@@ -8,8 +8,10 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 
-import { AgentProgram, scriptOrigin } from "#src/codemode/agent-program.ts";
+import { AgentProgram, type ScriptOrigin, scriptOrigin } from "#src/codemode/agent-program.ts";
 import { SCRIPT_TOOL } from "#src/codemode/script-tool.ts";
+import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
+import { agentEntry } from "#src/mcp-servers/servers-file.ts";
 import { callReporter } from "./call-reporter.ts";
 import { chatClient, terminalChat } from "./chat-client.ts";
 import { describeInProcess } from "./describe-command.ts";
@@ -45,7 +47,7 @@ export async function serveMcp(): Promise<void> {
   const news = AgentProgram.ofEnvironment() === undefined ? "results" : "messages";
   const description = describeInProcess(news);
   // Claude Code reserves the name `ide` and hides the tools of a server with this name.
-  const server = new Server({ name: "axi", version: "0.6.1" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "axi", version: "0.7.0" }, { capabilities: { tools: {} } });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [{ ...TOOL, description: await description }],
@@ -74,6 +76,7 @@ export async function serveMcp(): Promise<void> {
         const { content, isError } = await chat.run(code, {
           signal,
           origin,
+          agent: agentTools(origin),
           onCall: reporter && ((state) => reporter.report(state)),
         });
         return { content: [...content], isError };
@@ -88,6 +91,12 @@ export async function serveMcp(): Promise<void> {
   await server.connect(new StdioServerTransport());
   // The end of the input is the end of the agent. Its scripts stop with this process.
   process.stdin.once("end", () => process.exit(0));
+}
+
+function agentTools(origin: ScriptOrigin | undefined): AgentTools | undefined {
+  const entry = agentEntry();
+  if (entry === undefined) return undefined;
+  return { entry, session: origin && "session" in origin ? origin.session : undefined };
 }
 
 function failure(text: string): CallToolResult {

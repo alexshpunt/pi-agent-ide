@@ -14,7 +14,7 @@ import {
 import type { HostTool, ToolResult } from "agent-ide-host";
 
 import type { ScriptServers } from "#src/mcp-servers/chat-servers.ts";
-import type { NestedCallListener, ScriptHost } from "./script-host.ts";
+import type { NestedCallListener, ScriptHost, ScriptTool } from "./script-host.ts";
 
 /** A script that needs more fails, and the process of the chat goes on. */
 const MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
@@ -85,7 +85,7 @@ export async function runScript(run: ScriptRun): Promise<ScriptResult> {
   return { content, isError: !result.ok };
 }
 
-type ToolCaller = (tool: HostTool, input: unknown, signal: AbortSignal) => Promise<unknown>;
+type ToolCaller = (tool: ScriptTool, input: unknown, signal: AbortSignal) => Promise<unknown>;
 
 /** Runs the calls of one script, so that the program around the agent can show them. */
 function toolCaller({ host, scriptId, listener }: ScriptRun): ToolCaller {

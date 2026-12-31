@@ -13,9 +13,11 @@ import {
   toCodemodeIdentifier,
 } from "@earendil-works/pi-codemode/names";
 import { type McpClient, normalizeMcpInputSchema, toLlmContent } from "@earendil-works/pi-mcp";
-import type { HostTool, ToolResult } from "agent-ide-host";
+import type { ToolResult } from "agent-ide-host";
 import { Type } from "typebox";
 
+import type { ScriptTool } from "#src/codemode/script-host.ts";
+import { agentServer, type AgentTools } from "./agent-server.ts";
 import { type Connection, connect, failureOf, LoginNeededError } from "./connection.ts";
 import { withoutSecrets } from "./secrets.ts";
 import { type McpServer, readServers } from "./server-list.ts";
@@ -31,7 +33,7 @@ const SETTINGS = "Settings → MCP servers";
 
 export interface ChatServersOptions {
   /** The list of the user. */
-  readonly file: string;
+  readonly file?: string | undefined;
   /** The folder of the chat. The servers with a command start in it. */
   readonly cwd: string;
 }
@@ -41,10 +43,13 @@ export interface ScriptServers {
   /** The first part of the names of the tools, also for a server that is off: its call tells why. */
   readonly namespaces: NonNullable<CodemodeExecuteOptions["pendingNamespaces"]>;
   /** The tool with a name such as `docs__find_page`. It connects at its first call. */
-  tool(name: string): HostTool;
+  tool(name: string): ScriptTool;
   /** The functions that tell about the servers. */
   readonly globals: readonly CodemodeTool[];
 }
+
+/** OpenCode names a session so in its calls, and its own tools take it from there. */
+const SESSION = "ai.opencode/sessionID";
 
 /** The servers of one chat. Its scripts share the connections. */
 export class ChatServers {
@@ -53,13 +58,16 @@ export class ChatServers {
   constructor(private readonly options: ChatServersOptions) {}
 
   /** Reads the list again, because the user can change it during the chat. */
-  async forScript(): Promise<ScriptServers> {
-    const servers = await readServers(this.options.file);
+  async forScript(agent?: AgentTools): Promise<ScriptServers> {
+    const { file } = this.options;
+    const ofUser = file === undefined ? [] : await readServers(file);
+    // With the same name, the one of the user wins, because it is the last in the map.
+    const servers = [...(agent === undefined ? [] : [agentServer(agent.entry)]), ...ofUser];
     await this.#closeChanged(servers);
     const named = new Map(servers.map((server) => [toCodemodeIdentifier(server.name), server]));
     return {
       namespaces: [...named.keys()],
-      tool: (name) => this.#tool(name, named),
+      tool: (name) => this.#tool(name, named, agent?.session),
       globals: GLOBALS.map((name) => ({
         name,
         spread: true,
@@ -96,7 +104,11 @@ export class ChatServers {
     return opened;
   }
 
-  #tool(name: string, named: ReadonlyMap<string, McpServer>): HostTool {
+  #tool(
+    name: string,
+    named: ReadonlyMap<string, McpServer>,
+    session: string | undefined,
+  ): ScriptTool {
     const [namespace, server] = serverOf(name, named);
     const written = name.slice(namespace.length + 2);
     return {
@@ -107,6 +119,8 @@ export class ChatServers {
       parameters: Type.Unknown(),
       // It gives the script a value that is not always text.
       outputSchema: Type.Unknown(),
+      // The client has the `timeout` of the server.
+      hasOwnLimit: true,
       execute: async (_id, input, signal = new AbortController().signal) => {
         if (!server.isOn) throw new Error(offReason(server));
         const open = this.#connected(server);
@@ -119,7 +133,7 @@ export class ChatServers {
           throw new Error(
             `The user turned the tool ${tool.name} of ${server.name} off under ${SETTINGS}.`,
           );
-        const result = await open.call(tool, input as Record<string, unknown>, signal);
+        const result = await open.call(tool, input as Record<string, unknown>, signal, session);
         return toolResult(result, tool, server);
       },
     };
@@ -215,10 +229,15 @@ class OpenServer {
     tool: ServerTool,
     input: Record<string, unknown>,
     signal: AbortSignal,
+    session: string | undefined,
   ): Promise<CallResult> {
     const { client } = await unlessAborted(() => this.#connect(), signal);
     try {
-      return await client.callTool(tool.name, input, { signal });
+      if (this.server.isOfAgent !== true)
+        return await client.callTool(tool.name, input, { signal });
+      // `callTool` cannot send the session.
+      const params = { name: tool.name, arguments: input, _meta: { [SESSION]: session } };
+      return await client.request<CallResult>("tools/call", params, { signal });
     } catch (error) {
       signal.throwIfAborted();
       if (isLost(error, client)) this.#lose();

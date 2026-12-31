@@ -3,6 +3,7 @@ import type net from "node:net";
 import type { ScriptOrigin } from "#src/codemode/agent-program.ts";
 import type { CallState } from "#src/codemode/call-state.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
+import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 
 /**
  * A client opens one connection for each script. It sends one request line and gets reply lines.
@@ -16,6 +17,7 @@ export interface ScriptRequest {
   readonly withCalls?: boolean;
   /** The call of the agent that runs the script. */
   readonly origin?: ScriptOrigin | undefined;
+  readonly agent?: AgentTools | undefined;
 }
 
 export type ScriptReply =

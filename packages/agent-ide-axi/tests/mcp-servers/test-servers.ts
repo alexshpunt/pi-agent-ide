@@ -64,9 +64,19 @@ export const COMMAND_SERVER = `
 const TOOLS = ${JSON.stringify(TOOLS)};
 const answer = ${answer.toString()};
 if (process.env.BROKEN) { console.error("wrong key", process.env.KEY, process.argv[2] ?? ""); process.exit(1); }
+const { existsSync, writeFileSync } = require("node:fs");
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
-  const reply = answer(JSON.parse(line));
-  if (reply) console.log(JSON.stringify(reply));
+  const message = JSON.parse(line);
+  const reply = answer(message);
+  if (!reply) return;
+  const send = () => console.log(JSON.stringify(reply));
+  if (message.params?.arguments?.words !== "slow") return send();
+  writeFileSync("slow-started", "");
+  const timer = setInterval(() => {
+    if (!existsSync("slow-go")) return;
+    clearInterval(timer);
+    send();
+  }, 20);
 });
 `;
 
