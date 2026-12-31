@@ -137,7 +137,7 @@ Each other command is an error that lists the available commands. Windows, panes
 **Decided** on 2026-12-31: `wake-on-text` wakes the agent at each new line with a text, while the command runs on. It takes the place of Monitor of Claude Code, which that agent removes when its own shell is off.
 
 - It is a command of `tmux`, so it works for each shell and machine, and for a command that runs already.
-- The text and `-E` mean the same as in `wait-for-text`. A line counts if the agent does not know it yet: it came after the last `send-keys` or the last text that a wait found. Unlike there, the echo of typed text counts.
+- The text and `-E` mean the same as in `wait-for-text`. A line counts if the agent does not know it yet: it came after the last `send-keys`, the last text that a wait found and the last message about lines. Unlike there, the echo of typed text counts.
 - Lines within half a second are one message. The next message comes after 5 seconds or later. While the lines go on, this time doubles each time, up to 5 minutes, and a quiet time resets it. Each message counts all its lines and shows the last 2,000 characters.
 - A session has one text. A new one replaces it, no text ends the messages, and they end with the command.
 - The messages do not continue when a new process takes over the terminals from Core.

@@ -87,6 +87,8 @@ export class OutputWatches {
     watch.sentAt = now;
     watch.count = 0;
     watch.lines = "";
+    // Without this, a narrower text would give the same lines again.
+    session.knownOutputEnd = Math.max(session.knownOutputEnd ?? 0, watch.place);
     const isCut = lines.length > NOTICE_OUTPUT_CHARS;
     const { source } = session;
     const heading = `Session ${source} printed ${count === 1 ? "a line" : `${count} lines`} with ${JSON.stringify(text)}${isCut ? ", the last of them" : ""}:`;

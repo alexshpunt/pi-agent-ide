@@ -83,7 +83,7 @@ export interface TerminalSession {
   lastActivityAt: number;
   /** The text that the agent did not wait for yet. */
   newOutput?: NewOutput;
-  /** The agent knows the output before this place. It counts from the start of the command. */
+  /** The output before this place is old for the agent. It counts from the start of the command. */
   knownOutputEnd?: number;
   /** The lines that wake the agent. */
   watch?: OutputWatch;

@@ -2,8 +2,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { HostMessage } from "agent-ide-host";
 
 /**
- * New errors in a file, the end of a background command and a line that the agent asked for. Other messages ask for nothing that
- * is worth a new turn, so they only come along.
+ * New errors in a file, the end of a background command and a line that the agent asked for.
+ * Other messages ask for nothing that is worth a new turn, so they only come along.
  */
 const WAKING_TYPES: ReadonlySet<string> = new Set([
   "ide-diagnostics",

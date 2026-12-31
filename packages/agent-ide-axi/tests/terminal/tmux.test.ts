@@ -99,6 +99,12 @@ describe.runIf(process.platform !== "win32")("tmux", () => {
     await expect.poll(() => messages.length, { timeout: 5_000 }).toBe(1);
   });
 
+  test("the answer tells that the start of a very long output is not checked", async () => {
+    const { session, tmux } = terminal("head -c 1200000 /dev/zero | tr '\\0' x; echo; sleep 30");
+    await expect.poll(() => session.outputStart, { timeout: 20_000 }).toBeGreaterThan(0);
+    expect(await tmux("wake-on-text READY")).toContain("capture-pane -S -");
+  }, 30_000);
+
   test("a command that ended or an empty text gives no messages but an error", async () => {
     const { session, tmux } = terminal("exit 4");
     await session.completion;

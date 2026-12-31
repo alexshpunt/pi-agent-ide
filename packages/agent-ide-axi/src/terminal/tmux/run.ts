@@ -106,8 +106,12 @@ function wakeOnText(
     throw new Error(
       `The command of session ${session.source} ended with exit code ${exitCode(session, manager)}. capture-pane -S - returns its output.`,
     );
+  const isPartGone = session.outputStart > (session.knownOutputEnd ?? 0);
   watches.start(session, wanted.text, wanted.pattern);
-  return `Each new line with ${JSON.stringify(wanted.text)} in session ${session.source} gives you a message.`;
+  const gone = isPartGone
+    ? " The first part of the output is not checked, because it is too long. capture-pane -S - returns it."
+    : "";
+  return `Each new line with ${JSON.stringify(wanted.text)} in session ${session.source} gives you a message.${gone}`;
 }
 
 async function waitForText(

@@ -101,3 +101,15 @@ test("a watch goes on after a reload", () => {
   vi.advanceTimersByTime(500);
   expect(messages).toHaveLength(1);
 });
+
+test("a new text does not give the lines of an earlier message again", () => {
+  const { messages, watches, session, print } = watched(/ERROR/u);
+  print("ERROR one\n");
+  vi.advanceTimersByTime(500);
+  watches.start(session, "ERROR one", /ERROR one/u);
+  vi.advanceTimersByTime(600_000);
+  expect(messages).toHaveLength(1);
+  print("ERROR one\n");
+  vi.advanceTimersByTime(500);
+  expect(messages).toHaveLength(2);
+});
