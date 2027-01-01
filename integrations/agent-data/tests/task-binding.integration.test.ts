@@ -164,7 +164,7 @@ test("binding labels and clears a terminal and records its session in task memor
   try {
     const bin = path.dirname(kit.file);
     const log = path.join(bin, "hc-calls");
-    await writeFile(path.join(bin, "hc"), FAKE_HC, {
+    await writeFile(path.join(bin, "circus"), FAKE_HC, {
       mode: 0o755,
     });
     const ide = await currentIde();
@@ -222,7 +222,7 @@ test.each([false, true])(
       const bin = path.dirname(kit.file);
       const log = path.join(bin, "hc-restore-calls");
       const session = path.join(bin, "bound-session.jsonl");
-      await writeFile(path.join(bin, "hc"), FAKE_HC, {
+      await writeFile(path.join(bin, "circus"), FAKE_HC, {
         mode: 0o755,
       });
       const ide = await currentIde();

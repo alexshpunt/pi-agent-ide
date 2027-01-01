@@ -19,7 +19,7 @@ The old tools served these addresses in 7 days of 380 sessions. The replacement 
 | `task://`                  | 4,580 | `read`, `edit` and `write`                           |
 | `memory://`                | 3,349 | `read` and `edit` for text, `memory-axi` for actions |
 | `shell:`                   | 2,002 | `tmux`                                               |
-| `herdr:`                   | 1,111 | `hc`                                                 |
+| `herdr:`                   | 1,111 | `circus`                                             |
 | `github:`                  | 1,059 | `read` and `edit` for text, `gh` for actions         |
 | `linear:`                  | 842   | `read` and `edit` for text, `linear-axi` for actions |
 | `session:` of `pi-compact` | 552   | `read` with `filter`                                 |
@@ -80,7 +80,7 @@ Result for the addresses on 2026-12-28: done. A script reads, edits and creates 
 - Linear: `linear-axi` exists. GitHub: `gh`, or `gh-axi`, which agents already use. Their addresses stay for text and call these programs, see [Integrations](integrations.md#text-of-services). The own API clients, logins and tools go away. The old integration for GitHub is removed already, so `github:` is a small new source (**Confirmed** on 2026-12-28).
 - State on 2026-12-28: `registerSource`, `github:` and `linear:` are done, and the package `pi-agent-linear` is removed. `websearch-axi` exists, and the package `pi-web-search` is removed. The Herdr integration is removed. Step 4 is complete, except `task://` and `memory://`, which move to `registerSource` in step 5.
 - Memory keeps its address. It moves to step 3 and needs an address that gives all records, see [Integrations](integrations.md#memory).
-- `herdr:`, `replicate`, `subagent`, `tame`, `park` and `restore`: the complete integration is removed, `hc` replaces it. See [Integrations](integrations.md#agents-of-herdr).
+- `herdr:`, `replicate`, `subagent`, `tame`, `park` and `restore`: the complete integration is removed, `circus` replaces it. See [Integrations](integrations.md#agents-of-herdr).
 - Web search: a new command in its own repository, see [Integrations](integrations.md#web-search).
 - The notices of these extensions stay. They name the command in place of the address.
 

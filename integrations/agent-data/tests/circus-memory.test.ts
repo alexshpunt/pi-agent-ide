@@ -18,7 +18,7 @@ interface Stored {
   from: { agent: string; session: string } | null;
 }
 
-/** The memory of Circus as `hc memory` shows it. */
+/** The memory of Circus as `circus memory` shows it. */
 class FakeCircus {
   records: Stored[] = [];
   readonly catalogs = new Map<string, string>();

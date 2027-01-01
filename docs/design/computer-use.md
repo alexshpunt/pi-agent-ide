@@ -12,7 +12,7 @@ Status: built on 2026-12-29 as the program [desktop-axi](https://github.com/alex
 
 The user also gave this direction on 2026-12-29. It is the basis of the design:
 
-- Computer use gets the new design too: commands that each agent can use, as with `gh-axi`, `linear-axi` and `hc`.
+- Computer use gets the new design too: commands that each agent can use, as with `gh-axi`, `linear-axi` and `circus`.
 - One program works with applications, and one works with web pages.
 - Circus contains both by default.
 
@@ -97,7 +97,7 @@ any agent: Pi, Claude Code, Codex
 - **`desktop-axi` is a separate program,** not new code in the fork. Each line in the fork can conflict with an update of the original. The fork already differs in 239 files of the driver.
 - It starts the driver in the background at the first call and stops it when nobody uses it. `agent-browser` does the same with its browser.
 - Each agent gets its own driver process, as today. Then the ownership of a window, the stop with Escape and the shared lock for input need no change.
-- The program knows the agent from its environment, such as the terminal ID of `hc`. The agent does not start or end a session.
+- The program knows the agent from its environment, such as the terminal ID of `circus`. The agent does not start or end a session.
 - **We do not fork `agent-browser`.** It won our measurement without a change. A fork costs work with each update.
 
 ## The commands

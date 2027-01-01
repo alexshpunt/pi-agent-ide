@@ -40,8 +40,8 @@ const answerSchema = Type.Object({
 
 const MAX_OUTPUT = 256 * 1024 * 1024;
 
-/** Circus brings `linear-axi` only as a command of `hc`. */
-const COMMANDS = [["linear-axi"], ["hc", "linear"]] as const;
+/** Circus brings `linear-axi` only as a command of `circus`. */
+const COMMANDS = [["linear-axi"], ["circus", "linear"]] as const;
 
 /** Runs `linear-axi` and returns its output. */
 export function runLinearAxi(

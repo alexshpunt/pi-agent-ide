@@ -1,6 +1,6 @@
 # How other extensions work with the new tools
 
-Status: proposal of 2026-12-28. **Decided** on 2026-12-28 are the commands `linear-axi`, web search and `hc`, and the address for memory.
+Status: proposal of 2026-12-28. **Decided** on 2026-12-28 are the commands `linear-axi`, web search and `circus`, and the address for memory.
 
 A newer proposal replaces the tools of computer use with commands, see [Computer use](computer-use.md).
 
@@ -42,8 +42,8 @@ An extension cannot add a view, a parameter or a selection to `read` and `edit`.
 | Linear                                             | Command   | `linear-axi`. It exists                                                                                                    |
 | GitHub                                             | Command   | `gh`, or `gh-axi`. Both exist                                                                                              |
 | Memory                                             | Address   | **Decided**: `read` and `edit` for text, `memory-axi` for actions. See [Memory](#memory)                                   |
-| `herdr:`                                           | Command   | **Decided**: `hc`. See [Agents of Herdr](#agents-of-herdr)                                                                 |
-| `replicate`, `subagent`, `tame`, `park`, `restore` | Command   | **Decided**: `hc agents`. A separate task adds the profiles there                                                          |
+| `herdr:`                                           | Command   | **Decided**: `circus`. See [Agents of Herdr](#agents-of-herdr)                                                             |
+| `replicate`, `subagent`, `tame`, `park`, `restore` | Command   | **Decided**: `circus agents`. A separate task adds the profiles there                                                      |
 | `task://`                                          | Address   | Agents read and change the text of a task about 4,600 times in 7 days, more than any other address. `edit` fits this work  |
 | `session:`                                         | Address   | Only text. `read` with `filter` replaces the search                                                                        |
 | Web search                                         | Command   | **Decided**: a new command, such as `websearch-axi`, in its own repository, as `linear-axi`. See [Web search](#web-search) |
@@ -188,36 +188,36 @@ The program is in the package `pi-agent-data`, because it uses the same code for
 
 ## Agents of Herdr
 
-**Decided** on 2026-12-28: `hc` replaces the complete integration of Herdr. What is missing is added to `hc` and not to the IDE. Pi Agent IDE then has no integration of Herdr.
+**Decided** on 2026-12-28: `circus` replaces the complete integration of Herdr. What is missing is added to `circus` and not to the IDE. Pi Agent IDE then has no integration of Herdr.
 
 ```js
-await bash('hc agents start "Review src/x.ts. Read-only."');
-await bash('hc send t7 "Use the new config"');
-text((await bash("hc agents last t7")).output);
+await bash('circus agents start "Review src/x.ts. Read-only."');
+await bash('circus send t7 "Use the new config"');
+text((await bash("circus agents last t7")).output);
 ```
 
-| Today                       | With `hc`                                    | Test on 2026-12-28 with small helpers                                                                                  |
-| --------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Write to `herdr:t7`         | `hc send t7 "..."`                           | The helper received `<hc from="t215n">...</hc>`, the address of the Pi that ran the script                             |
-| Read `herdr:t7`             | `hc agents last t7`, `hc read t7`            | Both work, also for a helper that sleeps                                                                               |
-| `subagent`                  | `hc agents start "..."`                      | Works. The helper lives on after the command of `bash` ends                                                            |
-| `replicate`                 | `hc agents start --fork "..."`               | The copy knew a word from the earlier conversation                                                                     |
-| Message when a helper stops | Comes by itself                              | Came after each stop, with the last answer. It does not come if the script itself waits with `hc wait`                 |
-| `tame`                      | `hc agents claim t7`, `hc agents release t7` | Both work. `hc` refuses to claim the helper of another agent                                                           |
-| `park`, `restore`           | `hc sleep t7`, then `hc send t7 "..."`       | The message woke the helper, and it still knew the conversation. An idle helper also sleeps by itself after 15 minutes |
+| Today                       | With `circus`                                        | Test on 2026-12-28 with small helpers                                                                                  |
+| --------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Write to `herdr:t7`         | `circus send t7 "..."`                               | The helper received `<hc from="t215n">...</hc>`, the address of the Pi that ran the script                             |
+| Read `herdr:t7`             | `circus agents last t7`, `circus read t7`            | Both work, also for a helper that sleeps                                                                               |
+| `subagent`                  | `circus agents start "..."`                          | Works. The helper lives on after the command of `bash` ends                                                            |
+| `replicate`                 | `circus agents start --fork "..."`                   | The copy knew a word from the earlier conversation                                                                     |
+| Message when a helper stops | Comes by itself                                      | Came after each stop, with the last answer. It does not come if the script itself waits with `circus wait`             |
+| `tame`                      | `circus agents claim t7`, `circus agents release t7` | Both work. `circus` refuses to claim the helper of another agent                                                       |
+| `park`, `restore`           | `circus sleep t7`, then `circus send t7 "..."`       | The message woke the helper, and it still knew the conversation. An idle helper also sleeps by itself after 15 minutes |
 
-A program that a script starts with `hc run --bg` ends together with the command of `bash`. Helpers start with `hc agents start`.
+A program that a script starts with `circus run --bg` ends together with the command of `bash`. Helpers start with `circus agents start`.
 
-The integration with 10,692 lines is removed since 2026-12-28. The profiles of the user, which were missing, exist: `hc agents profiles` lists them, and `hc agents start --profile NAME` uses one.
+The integration with 10,692 lines is removed since 2026-12-28. The profiles of the user, which were missing, exist: `circus agents profiles` lists them, and `circus agents start --profile NAME` uses one.
 
-Two parts of it stay useful and use `hc` now:
+Two parts of it stay useful and use `circus` now:
 
-- After a compaction and a reload, the list of live processes also names the agents that this agent started. It comes from `hc ls --json`.
+- After a compaction and a reload, the list of live processes also names the agents that this agent started. It comes from `circus ls --json`.
 - The memory of a task names the terminal and the machine of each agent that is bound to it.
 
 These parts are gone:
 
-- **Stops that need nothing.** `hc` also reports the stop of a helper that only waits for its own helper. Our extension did not wake the owner for it. This costs some extra turns. We propose the same rule in `hc`.
+- **Stops that need nothing.** `circus` also reports the stop of a helper that only waits for its own helper. Our extension did not wake the owner for it. This costs some extra turns. We propose the same rule in `circus`.
 - **Open questions of a helper.** Our extension told the owner that a helper waits for an answer of the user.
 - **`pi-reload-all` and `pi-restart-all`**, two commands for the user that reloaded all Pi agents of one machine. **Decided** on 2026-12-28: they have no replacement. The user restarts a chat himself.
 

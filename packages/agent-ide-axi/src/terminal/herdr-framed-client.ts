@@ -53,7 +53,7 @@ export class HerdrFramedClient {
   }
 
   /** Use Core's own endpoint discovery, including Windows pipe and custom socket settings. */
-  static connect(executable = "hc"): HerdrFramedClient {
+  static connect(executable = "circus"): HerdrFramedClient {
     const child = spawn(executable, ["connect"], { stdio: ["pipe", "pipe", "pipe"] });
     child.stderr.resume();
     return new HerdrFramedClient(child.stdout, child.stdin, child);

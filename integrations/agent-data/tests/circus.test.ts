@@ -14,7 +14,7 @@ import { createSupabaseProviders } from "#agent-data/supabase/provider.ts";
 import { resourceFailure, TaskState } from "#agent-data/task-state/service.ts";
 import { createStoreResolver } from "#agent-data/task-state/stores.ts";
 
-/** The rules of `hc tasks` for one task, SHO-1. Other tasks are not there. */
+/** The rules of `circus tasks` for one task, SHO-1. Other tasks are not there. */
 class FakeHc {
   answers = true;
   readonly task = {
@@ -45,7 +45,8 @@ class FakeHc {
       const [, name = "", text = ""] = /^--(\w+)=(.*)$/su.exec(args[0] ?? "") ?? [];
       if (version !== String(this.task.version)) throw new CircusFailure("stale", false);
       if (text.includes("[ ]")) {
-        const output = '{"error":{"kind":"invalid_params","message":"The steps are in `hc todo`"}}';
+        const output =
+          '{"error":{"kind":"invalid_params","message":"The steps are in `circus todo`"}}';
         throw new CircusFailure(output, false, refusalIn(output));
       }
       Object.assign(this.task, { [name]: text, version: this.task.version + 1 });
@@ -118,7 +119,7 @@ describe("tasks in Circus", () => {
     expect(failure).toMatchObject({
       code: "TASK_MEMORY_REQUEST_FAILED",
       effect: "not-applied",
-      metadata: { providerReason: "The steps are in `hc todo`" },
+      metadata: { providerReason: "The steps are in `circus todo`" },
     });
     expect((await read("SHO-1", "state")).body).toBe("The door is open");
     expect(
