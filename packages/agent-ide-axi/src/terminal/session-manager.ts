@@ -41,7 +41,7 @@ const MAX_OUTPUT_CHARS = 1_000_000;
 const DEFAULT_COLS = 100;
 const DEFAULT_ROWS = 30;
 const STOP_GRACE_MS = 2_000;
-// An update of Core on a busy machine took 10 seconds, and `hc` itself waits 15 for a new Core.
+// An update of Core on a busy machine took 10 seconds, and `circus` itself waits 15 for a new Core.
 const CORE_RETURN_MS = 60_000;
 const CORE_RETRY_MS = 250;
 const OUTPUT_LOST_TEXT = "\r\n[Core terminal output was lost]\r\n";

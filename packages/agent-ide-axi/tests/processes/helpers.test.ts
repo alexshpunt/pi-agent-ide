@@ -19,9 +19,13 @@ it("lists only the agents that this terminal started", async () => {
     { address: "t5", state: "idle", agent: "pi", parent: "t9", name: "Other" },
     { address: "t1", state: "working", agent: "pi" },
   ];
-  await writeFile(path.join(folder, "hc"), `#!/bin/sh\necho '${JSON.stringify({ terminals })}'\n`, {
-    mode: 0o755,
-  });
+  await writeFile(
+    path.join(folder, "circus"),
+    `#!/bin/sh\necho '${JSON.stringify({ terminals })}'\n`,
+    {
+      mode: 0o755,
+    },
+  );
   vi.stubEnv("PATH", folder);
   const helpers = await helpersOf("t1");
   expect(helpers).toHaveLength(2);

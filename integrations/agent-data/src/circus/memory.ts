@@ -15,7 +15,7 @@ import type {
 } from "#agent-data/providers.ts";
 import type { CircusFailure, RunHc } from "./client.ts";
 
-/** A record as `hc memory export` gives it. */
+/** A record as `circus memory export` gives it. */
 interface Exported {
   readonly id: string;
   readonly version: number;

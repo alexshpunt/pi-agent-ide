@@ -17,12 +17,12 @@ const TERMINALS = Type.Object({
   ),
 });
 
-/** The agents that the agent in `terminal` started with `hc`, one line for each. */
+/** The agents that the agent in `terminal` started with `circus`, one line for each. */
 export async function helpersOf(terminal: string): Promise<string[]> {
-  const { stdout } = await run("hc", ["ls", "--json"], { timeout: 10_000, maxBuffer: 2 ** 24 });
+  const { stdout } = await run("circus", ["ls", "--json"], { timeout: 10_000, maxBuffer: 2 ** 24 });
   return Value.Parse(TERMINALS, JSON.parse(stdout))
     .terminals.filter((item) => item.parent === terminal && item.agent !== undefined)
     .map(({ address, name, state }) =>
-      ["hc agent " + address, name, state].filter(Boolean).join(" · "),
+      ["circus agent " + address, name, state].filter(Boolean).join(" · "),
     );
 }

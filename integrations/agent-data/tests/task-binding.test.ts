@@ -238,7 +238,7 @@ describe("the binding extension", () => {
     const { folder, dispose } = await temporaryFolder("binding-unbound");
     disposers.push(dispose);
     const log = path.join(folder, "calls");
-    await writeFile(path.join(folder, "hc"), FAKE_HC, { mode: 0o755 });
+    await writeFile(path.join(folder, "circus"), FAKE_HC, { mode: 0o755 });
     vi.stubEnv("PATH", folder);
     vi.stubEnv("HC_TEST_LOG", log);
     vi.stubEnv("HC_TERMINAL_ID", "t9");
@@ -253,7 +253,7 @@ describe("the binding extension", () => {
     const { folder, dispose } = await temporaryFolder("binding-restore");
     disposers.push(dispose);
     const log = path.join(folder, "calls");
-    await writeFile(path.join(folder, "hc"), FAKE_HC, { mode: 0o755 });
+    await writeFile(path.join(folder, "circus"), FAKE_HC, { mode: 0o755 });
     vi.stubEnv("PATH", folder);
     vi.stubEnv("HC_TEST_LOG", log);
     vi.stubEnv("HC_TERMINAL_ID", "t9");

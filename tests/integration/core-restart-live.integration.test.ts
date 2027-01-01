@@ -33,7 +33,7 @@ describe.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")("a restart of a real Cor
     process.env.HC_SOCKET = path.join(root, "core.sock");
     process.env.XDG_STATE_HOME = path.join(root, "state");
     process.env.XDG_CONFIG_HOME = path.join(root, "config");
-    await exec("hc", ["server", "start"]);
+    await exec("circus", ["server", "start"]);
     client = await HerdrTerminal.connect();
     if (!client) throw new Error("Core feature negotiation failed");
     const parent = (await client.call("terminal.run", {
@@ -52,7 +52,7 @@ describe.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")("a restart of a real Cor
   afterEach(async () => {
     await manager.dispose();
     client?.close();
-    await exec("hc", ["server", "stop"]);
+    await exec("circus", ["server", "stop"]);
     for (const [key, value] of previous) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -84,7 +84,7 @@ describe.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")("a restart of a real Cor
     for (const awayMs of [0, 700]) {
       await expect.poll(() => session.core?.reconnecting).toBeUndefined();
       reachable = awayMs === 0;
-      await exec("hc", ["server", "restart"]);
+      await exec("circus", ["server", "restart"]);
       await new Promise((resolve) => setTimeout(resolve, awayMs));
       expect(session.status).toBe("running");
       reachable = true;
@@ -102,7 +102,7 @@ describe.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")("a restart of a real Cor
     );
     await expect.poll(() => session.output).toContain("a".repeat(200));
     reachable = false;
-    await exec("hc", ["server", "restart"]);
+    await exec("circus", ["server", "restart"]);
     await writeFile(path.join(root, "go"), "");
     await new Promise((resolve) => setTimeout(resolve, 500));
     reachable = true;

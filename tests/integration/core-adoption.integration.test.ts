@@ -74,7 +74,7 @@ export default function fixture(pi) {
 }
 `;
 
-// This provider records protocol events outside the terminal so `hc restart` can replace the
+// This provider records protocol events outside the terminal so `circus restart` can replace the
 // actual Pi process without a test-owned RPC pipe keeping it alive.
 const restartProvider = provider
   .replace(
@@ -236,9 +236,9 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1").each(["after-attach", "between
     let client: HerdrFramedClient | undefined;
     try {
       await mkdir(path.join(root, "home"), { recursive: true });
-      await exec("hc", ["server", "start"], { env });
+      await exec("circus", ["server", "start"], { env });
       started = true;
-      const connection = spawn("hc", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const connection = spawn("circus", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
       connection.stderr.resume();
       client = new HerdrFramedClient(connection.stdout, connection.stdin, connection);
       await client.open();
@@ -348,7 +348,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1").each(["after-attach", "between
     } finally {
       for (const child of children) await child.kill();
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env });
+      if (started) await exec("circus", ["server", "stop"], { env });
       await rm(root, { recursive: true, force: true });
     }
   },
@@ -356,7 +356,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1").each(["after-attach", "between
 );
 
 it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
-  "adopts the same running shell after hc restarts its Pi terminal",
+  "adopts the same running shell after circus restarts its Pi terminal",
   async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "pi-core-restart-"));
     const env: NodeJS.ProcessEnv = {
@@ -380,9 +380,9 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       await mkdir(path.join(root, "sessions"), { recursive: true });
       const fixture = path.join(root, "provider.mjs");
       await writeFile(fixture, restartProvider);
-      await exec("hc", ["server", "start"], { env });
+      await exec("circus", ["server", "start"], { env });
       started = true;
-      const connection = spawn("hc", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const connection = spawn("circus", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
       connection.stderr.resume();
       client = new HerdrFramedClient(connection.stdout, connection.stdin, connection);
       await client.open();
@@ -439,7 +439,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
         waitUntil(async () => (await readWhenPresent(file)) || undefined, file);
       const prompt = () =>
         exec(
-          "hc",
+          "circus",
           [
             "send",
             "--force",
@@ -469,7 +469,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       if (!rawLabel) throw new Error("Core terminal has no shell label");
       const label = JSON.parse(rawLabel) as { session: string };
       await writeFile(path.join(root, "input-required"), "1");
-      await exec("hc", ["restart", parent.address], { env });
+      await exec("circus", ["restart", parent.address], { env });
       await waitFile(`${overrides.ADOPTION_READY}resume`);
       expect((await list()).find((terminal) => terminal.address === shell.address)?.state).toBe(
         "live",
@@ -488,14 +488,14 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       await writeFile(path.join(root, "gate"), "release");
       await waitUntil(
         async () => (notices(await entries(sessionFile), label.session) === 1 ? true : undefined),
-        "one completion notice after hc restart",
+        "one completion notice after circus restart",
       );
       expect(await readFile(path.join(root, "starts"), "utf8")).toBe("start\n");
       await delay(500);
       expect(notices(await entries(sessionFile), label.session)).toBe(1);
     } finally {
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env });
+      if (started) await exec("circus", ["server", "stop"], { env });
       await rm(root, { recursive: true, force: true });
     }
   },

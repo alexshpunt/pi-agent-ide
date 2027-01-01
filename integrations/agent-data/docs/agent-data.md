@@ -129,7 +129,7 @@ The task state resources add the mirror (`sync`, mirror status) as the optional 
 
 ## Circus tasks
 
-With `circusTasks`, each call first looks where its task is. If `hc tasks show` finds the task, its card, sections and milestones come from Circus and are saved there. Otherwise the providers of the project serve it, also when `hc` is absent, old or does not answer. The answer "not there" stays for 30 seconds. A task that this process once found in Circus never goes back to the other providers: a call fails then, because a save in the other store would get lost. New tasks and lists use Circus if `hc tasks ls` reports `kept_here` for the working directory.
+With `circusTasks`, each call first looks where its task is. If `circus tasks show` finds the task, its card, sections and milestones come from Circus and are saved there. Otherwise the providers of the project serve it, also when `circus` is absent, old or does not answer. The answer "not there" stays for 30 seconds. A task that this process once found in Circus never goes back to the other providers: a call fails then, because a save in the other store would get lost. New tasks and lists use Circus if `circus tasks ls` reports `kept_here` for the working directory.
 
 - Circus has the sections `state`, `findings`, `deviations` and `verification`. It keeps no old versions and has one version for all texts of a task, so the version of a section here is a hash of its text. A save of one section thus does not make another one look changed.
 - The section `agents` is ignored: Circus knows which chats work on a task.
@@ -137,7 +137,7 @@ With `circusTasks`, each call first looks where its task is. If `hc tasks show` 
 - The statuses are Backlog, Next, In Progress, Done and Canceled. In Progress takes the task for the chat, and Done finishes it.
 - There is no assignee and nothing to mirror.
 
-The code is in `src/circus`: `client.ts` runs `hc`, and `provider.ts` maps the answers.
+The code is in `src/circus`: `client.ts` runs `circus`, and `provider.ts` maps the answers.
 
 ## Local folder layout
 
@@ -202,7 +202,7 @@ Memory is the domain that serves `memory://`: records with front matter, grouped
 
 1. `pi-agent-data.json` with `providers.memory: "local"` stores memory in `<local.folder>/<local.memoryFolder>`.
 2. While `providers.memory` is `default` and the project has no entry, the store of `pi-agent-memory.json` (the config of the standalone pi-agent-memory) keeps working in place: `{ "projects": { "/path/to/project": ["/path/to/store"] } }` in the Pi agent directory, with the exact project directory and one store. The folder holds catalogs and records directly, and the integration adds a `.agent-data` folder that Git ignores for its lock. Remove the standalone extension from Pi's settings so `memory://` is registered once.
-3. `"memory": "circus"` opens the memory of the project in Circus, through `hc memory` (`src/circus/memory.ts`). It needs a chat of Circus in a project. It needs no `local` entry, and the integration then looks up no records at a message, because Circus does it.
+3. `"memory": "circus"` opens the memory of the project in Circus, through `circus memory` (`src/circus/memory.ts`). It needs a chat of Circus in a project. It needs no `local` entry, and the integration then looks up no records at a message, because Circus does it.
 
 To close a local store, for example after a move to another provider, put a file `CLOSED` into the folder of the memory. Its text is the reason that an agent gets for each refused change. Reading still works.
 

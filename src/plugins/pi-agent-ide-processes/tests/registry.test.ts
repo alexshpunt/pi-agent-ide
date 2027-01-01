@@ -387,12 +387,12 @@ describe("recovery notice", () => {
       onDidChange: () => () => undefined,
     });
     const notice = registry.compactionNotice("current", [
-      "hc agent host/t123 · researcher · working",
+      "circus agent host/t123 · researcher · working",
     ]);
     expect(notice).toContain("shell:watch");
     expect(notice).toContain("elapsed 123s");
     expect(notice).toContain("latest-output-427");
-    expect(notice).toContain("hc agent host/t123");
+    expect(notice).toContain("circus agent host/t123");
   });
 
   test("retains both the end of a long output and an owned agent when processes are numerous", () => {
@@ -406,9 +406,9 @@ describe("recovery notice", () => {
         })),
       onDidChange: () => () => undefined,
     });
-    const notice = registry.compactionNotice("current", ["hc agent host/t123"]);
+    const notice = registry.compactionNotice("current", ["circus agent host/t123"]);
     expect(notice).toContain("output-tail-843");
-    expect(notice).toContain("hc agent host/t123");
+    expect(notice).toContain("circus agent host/t123");
     expect(notice?.length).toBeLessThanOrEqual(6000);
   });
 
@@ -416,12 +416,12 @@ describe("recovery notice", () => {
     const registry = new AgentIdeProcessRegistry();
     const notice = registry.compactionNotice(
       "current",
-      Array.from({ length: 200 }, (_, i) => `hc agent host/t${i} ${"x".repeat(2000)}`),
+      Array.from({ length: 200 }, (_, i) => `circus agent host/t${i} ${"x".repeat(2000)}`),
     );
     expect(notice).toBeDefined();
     expect(notice?.length).toBeLessThanOrEqual(6000);
-    expect(notice).toContain("hc agent host/t0");
-    expect(notice).toContain("hc ls");
+    expect(notice).toContain("circus agent host/t0");
+    expect(notice).toContain("circus ls");
   });
 });
 
@@ -439,7 +439,7 @@ describe("recovery lifecycle", () => {
           on: () => () => undefined,
           emit(name: string, request: { provide(provider: unknown): void }) {
             if (name !== "agent-ide:recovery-providers") return;
-            request.provide({ id: "hc", list: () => new Promise(() => {}) });
+            request.provide({ id: "circus", list: () => new Promise(() => {}) });
           },
         },
         sendMessage: sent,
@@ -453,7 +453,7 @@ describe("recovery lifecycle", () => {
       await pending;
       expect(sent).toHaveBeenCalledTimes(1);
       const message = sent.mock.calls[0]?.[0] as { content: string } | undefined;
-      expect(message?.content).toContain("hc ls");
+      expect(message?.content).toContain("circus ls");
     } finally {
       vi.useRealTimers();
     }
@@ -469,7 +469,7 @@ describe("recovery lifecycle", () => {
         on: () => () => undefined,
         emit(name: string, request: { provide(provider: unknown): void }) {
           if (name !== "agent-ide:recovery-providers") return;
-          request.provide({ id: "fixture", list: async () => ["hc agent host/t987"] });
+          request.provide({ id: "fixture", list: async () => ["circus agent host/t987"] });
         },
       },
       sendMessage: sent,
@@ -485,13 +485,13 @@ describe("recovery lifecycle", () => {
     expect(sent).toHaveBeenCalledTimes(1);
     const compact = sent.mock.calls[0]?.[0] as { content: string };
     expect(compact.content).toContain("shell:live-fixture");
-    expect(compact.content).toContain("hc agent host/t987");
+    expect(compact.content).toContain("circus agent host/t987");
     hooks.get("session_start")?.({ reason: "reload" }, context);
     const result = (await hooks.get("before_agent_start")?.({}, context)) as {
       message: { content: string };
     };
     expect(result.message.content).toContain("shell:live-fixture");
-    expect(result.message.content).toContain("hc agent host/t987");
+    expect(result.message.content).toContain("circus agent host/t987");
     expect(await hooks.get("before_agent_start")?.({}, context)).toBeUndefined();
   });
 });
