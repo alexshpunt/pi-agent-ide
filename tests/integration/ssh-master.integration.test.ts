@@ -3,8 +3,8 @@ import { readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, expect, test, vi } from "vitest";
-import { SshBackend } from "#src/backend/ssh.ts";
-import { stopSshMasters } from "#src/backend/ssh-master.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { stopSshMasters } from "agent-ide-axi/backend/ssh-master";
 import { startSshFixture, type SshFixture } from "#integration/support/ssh-fixture.ts";
 
 const run = promisify(execFile);
@@ -104,37 +104,18 @@ test("a bounded read recovers when its reused master was killed", async () => {
   expect(sockets[0]).not.toBe(first);
 }, 60_000);
 
-test.each([
-  {
-    operation: "journal cleanup",
-    run: (backend: SshBackend, workspace: string) => backend.releaseJournal(workspace),
-    effect: "not-applied",
-  },
-  {
-    operation: "arbitrary Git command",
-    run: (backend: SshBackend, workspace: string) => backend.queryGit(workspace, ["--version"]),
-    effect: "not-applied",
-  },
-  {
-    operation: "directory creation",
-    run: (backend: SshBackend, workspace: string) =>
-      backend.ensureObjectDirectory(`${workspace}/new-directory`, 0o755, null),
+test("a failed reused channel does not replay a write", async () => {
+  const { fixture, backend } = await backendFor();
+  await backend.lstat(fixture.workspace);
+  const [socket = ""] = await ownSockets();
+  process.kill(await masterPid(fixture.config, socket), "SIGKILL");
+  await expect(
+    backend.write(`${fixture.workspace}/new.txt`, Buffer.from("new"), null),
+  ).rejects.toMatchObject({
+    code: expect.stringMatching(/^(TRANSPORT_FAILED|INPUT_CLOSED)$/u) as unknown,
     effect: "unknown",
-  },
-])(
-  "a failed reused channel does not replay $operation",
-  async ({ run, effect }) => {
-    const { fixture, backend } = await backendFor();
-    await backend.lstat(fixture.workspace);
-    const [socket = ""] = await ownSockets();
-    process.kill(await masterPid(fixture.config, socket), "SIGKILL");
-    await expect(run(backend, fixture.workspace)).rejects.toMatchObject({
-      code: expect.stringMatching(/^(TRANSPORT_FAILED|INPUT_CLOSED)$/u) as unknown,
-      effect,
-    });
-  },
-  60_000,
-);
+  });
+}, 60_000);
 
 test("stopping removes the socket of a master that died unnoticed", async () => {
   const { fixture, backend } = await backendFor();
@@ -175,7 +156,7 @@ test("a reloaded module starts its own masters without touching earlier ones", a
   const pid = await masterPid(fixture.config, first);
   // Pi loads extension modules anew on every reload.
   vi.resetModules();
-  const reloaded = await import("#src/backend/ssh.ts");
+  const reloaded = await import("agent-ide-axi/backend/ssh");
   await new reloaded.SshBackend({
     id: "fixture",
     host: "fixture",

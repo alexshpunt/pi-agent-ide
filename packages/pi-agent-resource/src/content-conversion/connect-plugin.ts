@@ -8,10 +8,10 @@ import {
 import { isContentConverterRegistration } from "./validation.ts";
 
 import type { ContentConverterRegistration } from "./content-converter.ts";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Host } from "agent-ide-host";
 
 export function connectContentConverter(
-  pi: ExtensionAPI,
+  pi: Host,
   registration: ContentConverterRegistration,
 ): void | Promise<void> {
   if (!isContentConverterRegistration(registration)) {

@@ -1,0 +1,227 @@
+import type { Host, HostContext } from "agent-ide-host";
+
+import { NOTICE_OUTPUT_CHARS, noticeSnapshot } from "./output-limits.ts";
+import type { TerminalSessionManager } from "./session-manager.ts";
+import type { TerminalSession, TerminalSessionSnapshot } from "./types.ts";
+
+const COMPLETION_DELAY_MS = 120;
+const DEFAULT_STALE_INTERVAL_MS = 120_000;
+
+/** Tells the agent and the person that a background command ended or went quiet. */
+export class TerminalNotices {
+  readonly #pending = new Map<string, TerminalSession>();
+  #deliveryTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly #staleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #overdue = new Set<string>();
+  #context: HostContext | undefined;
+  #closed = false;
+  readonly #removeManagerListeners: readonly (() => void)[];
+
+  constructor(
+    private readonly host: Pick<Host, "sendMessage" | "appendEntry">,
+    private readonly manager: TerminalSessionManager,
+    private readonly staleIntervalMs = DEFAULT_STALE_INTERVAL_MS,
+  ) {
+    this.#removeManagerListeners = [
+      manager.onDidChange((session) => this.#refreshStaleTimer(session)),
+      manager.onDidComplete((session) => {
+        this.#clearStaleTimer(session.id);
+        if (session.background) this.#queueCompletion(session);
+      }),
+    ];
+  }
+
+  bind(context: HostContext): void {
+    this.#context = context;
+    // A retained manager can finish work while a reload replaces the previous notices.
+    for (const snapshot of this.manager.list()) {
+      const session = this.manager.getById(snapshot.id);
+      if (session === undefined || !session.background) continue;
+      if (session.status === "running") this.#refreshStaleTimer(session);
+      else if (session.status !== "stopping") this.#queueCompletion(session);
+    }
+  }
+
+  /** Deliver deferred stale notices when the agent has no work left. */
+  onAgentSettled(context: HostContext): void {
+    this.#context = context;
+    for (const id of [...this.#overdue]) {
+      this.#overdue.delete(id);
+      const session = this.manager.getById(id);
+      if (session !== undefined) this.#refreshStaleTimer(session, true);
+    }
+  }
+
+  /** Notify the agent when an aborted tool result may no longer be deliverable. */
+  notifyWaitTransition(session: TerminalSession): void {
+    const snapshot = this.#snapshot(session);
+    this.host.sendMessage(
+      {
+        customType: "terminal-wait-transition",
+        display: false,
+        content: `Terminal wait ended; ${snapshot.source} is still running in background. In a script, tmux("capture-pane -t ${snapshot.source}") shows its screen.`,
+        details: snapshot,
+      },
+      { triggerTurn: true, deliverAs: "steer" },
+    );
+  }
+
+  /** Stop a terminal at the user’s request and retain its ordinary completion notice. */
+  async stopByUser(session: TerminalSession): Promise<void> {
+    await this.manager.stop(session.source, "stopped", true);
+  }
+
+  dispose(): void {
+    this.#closed = true;
+    if (this.#deliveryTimer !== undefined) clearTimeout(this.#deliveryTimer);
+    this.#deliveryTimer = undefined;
+    this.#pending.clear();
+    for (const timer of this.#staleTimers.values()) clearTimeout(timer);
+    this.#staleTimers.clear();
+    this.#overdue.clear();
+    this.#context = undefined;
+    for (const removeListener of this.#removeManagerListeners) removeListener();
+  }
+
+  #refreshStaleTimer(session: TerminalSession, checkNow = false): void {
+    this.#clearStaleTimer(session.id);
+    if (
+      this.#closed ||
+      session.staleReminderDelivered ||
+      !session.background ||
+      session.status !== "running"
+    )
+      return;
+    const snapshot = this.#snapshot(session);
+    const remaining = Math.max(0, this.staleIntervalMs - snapshot.idleMs);
+    if (checkNow && remaining === 0) {
+      this.#handleStale(session);
+      return;
+    }
+    this.#staleTimers.set(
+      session.id,
+      setTimeout(() => this.#handleStale(session), remaining),
+    );
+  }
+
+  #handleStale(session: TerminalSession): void {
+    this.#staleTimers.delete(session.id);
+    if (
+      this.#closed ||
+      session.staleReminderDelivered ||
+      session.status !== "running" ||
+      !session.background
+    )
+      return;
+    if (this.#context?.isIdle() !== true) {
+      this.#overdue.add(session.id);
+      return;
+    }
+    session.staleReminderDelivered = true;
+    const snapshot = this.#snapshot(session);
+    this.host.sendMessage(
+      {
+        customType: "terminal-stale",
+        display: false,
+        content: formatStaleMessage(snapshot),
+        details: snapshot,
+      },
+      { triggerTurn: true, deliverAs: "followUp" },
+    );
+    this.host.appendEntry("terminal-stale-display", {
+      ...snapshot,
+      ...this.#visibleOwner(snapshot),
+    });
+  }
+
+  /** Snapshot for a notice. It is persisted in the session, so it keeps only the shown excerpt. */
+  #snapshot(session: TerminalSession): TerminalSessionSnapshot {
+    // The process manager can be an instance retained from before origin metadata existed.
+    return noticeSnapshot({
+      ...this.manager.snapshot(session),
+      ...(session.origin === undefined ? {} : { origin: session.origin }),
+    });
+  }
+  #visibleOwner(snapshot: TerminalSessionSnapshot): { readonly parentToolCallId?: string } {
+    const origin = snapshot.origin;
+    // Retained processes may outlive their session. Never attach them to a reused call ID.
+    return origin !== undefined &&
+      origin.parentToolCallId !== "" &&
+      origin.sessionId === this.#context?.sessionManager.getSessionId()
+      ? { parentToolCallId: origin.parentToolCallId }
+      : {};
+  }
+  #clearStaleTimer(id: string): void {
+    const timer = this.#staleTimers.get(id);
+    if (timer !== undefined) clearTimeout(timer);
+    this.#staleTimers.delete(id);
+    this.#overdue.delete(id);
+  }
+
+  #queueCompletion(session: TerminalSession): void {
+    if (this.#closed || session.completionDelivered) return;
+    this.#pending.set(session.id, session);
+    if (this.#deliveryTimer !== undefined) return;
+    this.#deliveryTimer = setTimeout(() => {
+      this.#deliveryTimer = undefined;
+      const sessions = [...this.#pending.values()].filter(
+        (candidate) => !candidate.completionDelivered,
+      );
+      this.#pending.clear();
+      if (this.#closed || sessions.length === 0) return;
+      for (const completed of sessions) completed.completionDelivered = true;
+      const snapshots = sessions.map((completed) => this.#snapshot(completed));
+      this.host.sendMessage(
+        {
+          customType: "terminal-completion",
+          display: false,
+          content: formatCompletionMessage(snapshots),
+          details: { sessions: snapshots },
+        },
+        { triggerTurn: true, deliverAs: "steer" },
+      );
+      const groups = new Map<string | undefined, TerminalSessionSnapshot[]>();
+      for (const snapshot of snapshots) {
+        const owner = this.#visibleOwner(snapshot).parentToolCallId;
+        const group = groups.get(owner) ?? [];
+        group.push(snapshot);
+        groups.set(owner, group);
+      }
+      for (const [parentToolCallId, sessions] of groups) {
+        this.host.appendEntry("terminal-completion-display", {
+          sessions,
+          ...(parentToolCallId === undefined ? {} : { parentToolCallId }),
+        });
+      }
+    }, COMPLETION_DELAY_MS);
+  }
+}
+
+function formatCompletionMessage(sessions: readonly TerminalSessionSnapshot[]): string {
+  const heading =
+    sessions.length === 1 ? "Background terminal completed:" : "Background terminals completed:";
+  return `${heading}\n${sessions
+    .map((session) => {
+      const exit = session.exitCode === undefined ? "" : `, exit ${session.exitCode}`;
+      const reason =
+        session.completionReason === undefined ? "" : `, reason ${session.completionReason}`;
+      const input = session.stoppedByUser
+        ? ", stopped by the user"
+        : session.userInput
+          ? ", ended after the user's input"
+          : "";
+      const excerpt = session.output.trimEnd().slice(-NOTICE_OUTPUT_CHARS);
+      return `- ${session.source}: ${session.status}${exit}${reason}${input}, ${formatElapsed(session.elapsedMs)}\n${excerpt || "(no output)"}`;
+    })
+    .join("\n")}`;
+}
+function formatStaleMessage(session: TerminalSessionSnapshot): string {
+  const excerpt = session.output.trimEnd().slice(-NOTICE_OUTPUT_CHARS);
+  return `Background terminal ${session.source} has produced no output for ${formatElapsed(session.idleMs)}. Look at its screen with tmux("capture-pane -t ${session.source}"). If it is healthy, keep waiting; otherwise send input or stop it.\n${excerpt || "(no output)"}`;
+}
+
+function formatElapsed(milliseconds: number): string {
+  return milliseconds < 1_000
+    ? `${milliseconds}ms`
+    : `${(milliseconds / 1_000).toFixed(milliseconds < 10_000 ? 1 : 0)}s`;
+}

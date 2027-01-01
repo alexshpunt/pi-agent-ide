@@ -17,7 +17,7 @@ const clean = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
 
 // The optional consumer is supplied by the verification host, never patched by this suite.
 test.skipIf(!stereo).each(["rows", "columns"])(
-  "late review stays at direct and deferred nested edits in Stereo %s",
+  "late review stays at the script that made the edit in Stereo %s",
   async (layout) => {
     await mkdir(path.resolve(".tmp"), { recursive: true });
     const cwd = await mkdtemp(path.resolve(".tmp/linked-review-"));
@@ -71,7 +71,7 @@ test.skipIf(!stereo).each(["rows", "columns"])(
           path.resolve("tests/integration/code-review/fixture.ts"),
           path.resolve("tests/integration/code-review/capture.ts"),
         ],
-        tools: ["codemode", "write", "replace", "read", "wait_review"],
+        tools: ["codemode", "wait_review"],
         rawMode: false,
         tuiSize: { cols: 180, rows: 60 },
         timeoutMs: 45_000,
@@ -82,11 +82,13 @@ test.skipIf(!stereo).each(["rows", "columns"])(
           OPENROUTER_API_KEY: "",
         },
         conversation: [
-          call("direct-edit", "write", { path: "direct.ts", content: "return null;\n" }),
-          call("nested-root", "codemode", {
-            code: 'await tools.read({path:"nested.ts"}); const edited = await tools.replace({path:"nested.ts",at:"throw nestedError;",text:"return false;"}); await tools.replace({path:edited,text:"return null;"});',
+          call("direct-edit", "codemode", {
+            code: 'await write("direct.ts", "return null;\\n");',
           }),
-          call("unrelated-read", "read", { path: "direct.ts" }),
+          call("nested-root", "codemode", {
+            code: 'await edit("nested.ts", text => text.replace("throw nestedError;", "return false;")); await edit("nested.ts", text => text.replace("false", "null"));',
+          }),
+          call("unrelated-read", "codemode", { code: 'await read("direct.ts");' }),
           call("release", "wait_review", {}),
           assistantMessage([text("Review delivery finished.")]),
         ],

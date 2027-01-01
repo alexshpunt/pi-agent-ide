@@ -13,6 +13,8 @@
  * - `taskId` is a task identifier such as `AGENT-12`, in any letter case; results use upper case.
  */
 
+import type { RecordRules } from "#agent-data/memory/record.ts";
+
 export const DOMAINS = ["tasks", "state", "milestones", "memory"] as const;
 export type Domain = (typeof DOMAINS)[number];
 
@@ -289,6 +291,8 @@ export interface MemoryWrite {
  * rules (front matter, kinds, summaries) belong to the memory domain above it.
  */
 export interface MemoryProvider {
+  /** Of a store whose records have another form than those of the local store. */
+  readonly rules?: RecordRules;
   /** Names of the catalogs that have a description, sorted. */
   listCatalogs(): Promise<readonly string[]>;
   /** Records of a catalog, or of the store root, sorted by name; descriptions are not listed. */

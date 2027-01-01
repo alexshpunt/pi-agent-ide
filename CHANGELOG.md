@@ -1,16 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Changed
-
-- When Pi runs in a terminal of Herdr Core without Herdr App, the Herdr tools now tell the agent to use `hc` instead of asking for Herdr App.
-
-### Fixed
-
-- Starting a debug session no longer fails and ends the program when the program runs for more than 30 seconds before it stops. The session stays `running`, and reading it again shows the stop once the program reaches it. `continue` and the step commands no longer report an error in the same situation.
-- Reading a running debug session whose debug adapter has ended now shows it as `terminated` and says why, instead of `running`.
-
 ## 1.2.1 — 2026-12-25
 
 ### Fixed

@@ -1,0 +1,39 @@
+{
+  "name": "pi-agent-filesystem",
+  "version": "0.1.0",
+  "type": "module",
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/extension.ts",
+      "default": "./src/extension.ts"
+    },
+    "./image": {
+      "types": "./src/image.ts",
+      "default": "./src/image.ts"
+    },
+    "./resolver": {
+      "types": "./src/resolver.ts",
+      "default": "./src/resolver.ts"
+    },
+    "./text": {
+      "types": "./src/text.ts",
+      "default": "./src/text.ts"
+    }
+  },
+  "dependencies": {
+    "agent-ide-host": "workspace:^",
+    "pi-agent-image": "workspace:^",
+    "pi-agent-read": "workspace:^",
+    "pi-agent-resource": "workspace:^",
+    "pi-agent-text": "workspace:^",
+    "pi-agent-text-editor": "workspace:^"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "pi-coding-agent-test": "^0.1.1",
+    "vitest": "^4.1.10"
+  }
+}

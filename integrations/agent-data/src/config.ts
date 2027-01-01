@@ -14,15 +14,16 @@ import { git } from "#agent-data/storage/git.ts";
 /**
  * Where a domain keeps its data. `default` leaves the domain to the extension that handles it
  * without a provider of this integration: Linear for tasks, Supabase for state and milestones,
- * and the store that `pi-agent-memory.json` lists for the project, if any, for memory.
+ * and the store that `pi-agent-memory.json` lists for the project, if any, for memory. `circus` is the
+ * memory of the project in Circus.
  */
-export type ProviderChoice = "default" | "local" | "linear" | "supabase";
+export type ProviderChoice = "default" | "local" | "linear" | "supabase" | "circus";
 
 const ALLOWED: Readonly<Record<Domain, readonly ProviderChoice[]>> = {
   tasks: ["default", "local", "linear"],
   state: ["default", "local", "supabase"],
   milestones: ["default", "local", "supabase"],
-  memory: ["default", "local"],
+  memory: ["default", "local", "circus"],
 };
 
 export const DEFAULT_TASK_PREFIX = "TASK";
@@ -73,6 +74,16 @@ export function configPath(env: NodeJS.ProcessEnv = process.env): string {
   if (env.PI_AGENT_DATA_CONFIG) return path.resolve(env.PI_AGENT_DATA_CONFIG);
   const agentDir = env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
   return path.join(agentDir, "config", "pi-agent-data.json");
+}
+
+/** Whether a task that is in Circus is read and saved there. Another mistake in the file fails in `resolveConfig`. */
+export async function usesCircusTasks(file: string): Promise<boolean> {
+  try {
+    const config = JSON.parse(await readFile(file, "utf8")) as { circusTasks?: unknown } | null;
+    return config?.circusTasks === true;
+  } catch {
+    return false;
+  }
 }
 
 function bad(message: string): AgentDataError {
@@ -216,7 +227,9 @@ export async function resolveConfig(
   let linearProjectTasks: boolean;
   try {
     const parsed = record(JSON.parse(raw), "The config");
-    noOtherKeys(parsed, ["projects", "linearProjectTasks"], "The config");
+    noOtherKeys(parsed, ["projects", "linearProjectTasks", "circusTasks"], "The config");
+    if (parsed.circusTasks !== undefined && typeof parsed.circusTasks !== "boolean")
+      throw bad("circusTasks must be a boolean.");
     if (parsed.linearProjectTasks !== undefined && typeof parsed.linearProjectTasks !== "boolean")
       throw bad("linearProjectTasks must be a boolean.");
     linearProjectTasks = parsed.linearProjectTasks === true;

@@ -1,7 +1,7 @@
 import { probeOwnedCommandCancellation } from "#integration/support/ssh-command-probe.ts";
 import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
 
 test.each(["cancel", "deadline"] as const)(

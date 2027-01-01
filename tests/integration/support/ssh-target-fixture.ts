@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 
-import type { SshTarget } from "#src/backend/ssh.ts";
+import type { SshTarget } from "agent-ide-axi/backend/ssh";
 import { startSshFixture } from "./ssh-fixture.ts";
 
 /** The operating system family of the machine running Pi, or of the SSH server it reaches. */

@@ -79,7 +79,7 @@ test.runIf(process.platform !== "win32")(
     expect(running?.version).toBe(1);
     expect(running?.processes).toHaveLength(1);
     expect(running?.processes[0]).toMatchObject({
-      address: "shell:watcher",
+      address: "watcher",
       kind: "terminal",
       status: "running",
     });

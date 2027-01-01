@@ -57,6 +57,28 @@ describe("opening the memory of a project", () => {
     }
   });
 
+  it("opens the memory of Circus in place of an old store", async () => {
+    const { project, store, file, legacyFile, writeLegacy, dispose } = await setup();
+    try {
+      await writeLegacy({ projects: { [project]: [store] } });
+      await writeFile(
+        file,
+        JSON.stringify({ projects: { [project]: { providers: { memory: "circus" } } } }),
+      );
+      const hc = () => async () => ({
+        catalogs: [{ name: "garden", description: "What grows" }],
+        records: [{ id: "m1", version: 1, catalog: "garden", name: "rose" }],
+      });
+      const env = { PI_CODING_AGENT_DIR: project };
+      const opened = await openMemory(project, { file, legacyFile, env, hc });
+      expect(opened).toMatchObject({ kind: "ready", source: "circus", root: undefined });
+      if (opened.kind !== "ready") throw new Error("not ready");
+      expect(await opened.provider.listCatalogs()).toEqual(["garden"]);
+    } finally {
+      await dispose();
+    }
+  });
+
   it("reports a legacy project with several stores as unavailable", async () => {
     const { project, store, root, file, legacyFile, writeLegacy, dispose } = await setup();
     try {

@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
 import { startSshCarrierFixture } from "#integration/support/ssh-carrier-fixture.ts";
-import { SshBackend, SshBackendError } from "#src/backend/ssh.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackend, SshBackendError } from "agent-ide-axi/backend/ssh";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
-import type { SshProcessChannel } from "#src/backend/ssh-channel.ts";
+import type { SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
 
 test.each(["pipe", "pty", "execute"] as const)(
   "real SSH TCP carrier loss keeps %s unknown and reconciles only its native command",

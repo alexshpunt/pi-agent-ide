@@ -10,16 +10,24 @@ The user's memory store holds Markdown records: one piece of knowledge per recor
 - `memory://<catalog>/_catalog`: the catalog's own description, a record with `kind: catalog`.
 - `memory://<name>`: a record outside any catalog, when no catalog has that name. Prefer catalogs.
 
-## Tools
+- `memory://?query=words`, `memory://<catalog>?query=words`: the complete records that contain all the words, each line as `address:line:text`.
+- `memory://*`, `memory://<catalog>/*`: the same form with all records, for your own search in a script.
 
-- `read` an address. Read a record before you replace it with `write`.
-- `search` with `path: "memory://"`, a catalog or a record finds text line by line; `regex:` queries work.
-- `write` creates a record, or replaces the whole text of a record you read in this session.
-- `replace`, `insert` and `delete` with a selection edit a record's text.
-- `move` with `path` and `target` renames a record or moves it to another catalog.
-- `delete` with `path` alone deletes a record, or an empty catalog given as `memory://<catalog>`.
+## Work with records
 
-In a Git store the tool result names the commit, such as `Committed 03727ec.` Copy is not supported: read a record and write a new one.
+```js
+await read("memory://toys/top");
+await edit("memory://toys/top", (text) => text.replace("top drawer", "red box"));
+await write("memory://toys/kite", record); // creates it, or replaces a record that you read
+```
+
+The command `memory-axi` does the rest in the shell, also for agents without `memory://`:
+
+```sh
+memory-axi search "red box"        # the records with all the words, and the lines that match
+memory-axi mv toys/top toys/spinning-top
+memory-axi rm toys/kite            # a record, or an empty catalog
+```
 
 ## Record format
 
@@ -39,36 +47,22 @@ tags: [toys]
 - `kind`: `fact` for the user's own statement, `reading` for an interpretation, `episode` for a past event or conversation. A catalog's `_catalog` record has `kind: catalog` and no date or session.
 - `summary`: one line, written as a search card: recall matches the user's message against summaries only, never bodies. Name the subject and its concrete hooks: people, places, names, dates, numbers, and key terms in both languages when the conversation mixes them.
 - `date`: when the statement was made, as `YYYY-MM-DD`.
-- `source_session`: the Pi session ID where it was said; the system prompt names the current one.
+- `source_session`: the ID of the session where it was said. In Pi, the system prompt names the current one.
 - `tags`: optional list of strings.
 
 A record in a catalog needs that catalog's `_catalog` record first.
 
+## Memory in Circus
+
+In a project whose memory is in Circus, `memory://` gives the memory of this project there. The addresses stay the same, with these differences:
+
+- `circus memory` shows the same records. It names a record by its number, such as `m12`, and a link to it is `[[m12]]`. In `memory://`, the link is `[[catalog/name]]`, and both forms work in a text that you write.
+- The kinds are `fact`, `reading` for what a book or an article says, `interpretation` for how somebody understands the facts, `episode`, `decision` and `lesson`.
+- Circus keeps the chat that stored a record first. Leave out `source_session`: a change of it has no effect.
+- Tags have no field in Circus. The `tags` that you write become the last line of the text.
+- A record always needs a catalog. If the name of a record is not a possible address, its number is the address, such as `memory://toys/m12`.
+- The user sees each change in the chat and can undo it.
+
 ## Errors
 
-A failed change writes and commits nothing. Fix the cause and try again.
-
-- `MEMORY_FRONT_MATTER_MISSING`, `MEMORY_FRONT_MATTER_INVALID`: the record does not start with valid YAML between `---` lines.
-- `MEMORY_KIND_INVALID`, `MEMORY_CATALOG_KIND_INVALID`: wrong `kind`.
-- `MEMORY_SUMMARY_MISSING`, `MEMORY_SUMMARY_NOT_ONE_LINE`: write `summary` as one non-empty line.
-- `MEMORY_DATE_INVALID`, `MEMORY_SESSION_INVALID`, `MEMORY_TAGS_INVALID`: that field breaks the format above.
-- `MEMORY_ADDRESS_INVALID`: the address is not one of the forms above.
-- `MEMORY_CATALOG_MISSING`: write `memory://<catalog>/_catalog` first.
-- `MEMORY_CATALOG_NOT_EMPTY`: move or delete the catalog's records before deleting it.
-- `MEMORY_NAME_TAKEN`: a catalog and a root record cannot share a name.
-- `MEMORY_TARGET_EXISTS`: the move target exists.
-- `MEMORY_NOT_FOUND`: the record or catalog does not exist; read `memory://`.
-- `MEMORY_NOT_A_RECORD`, `MEMORY_READ_ONLY`: `memory://` and catalog listings cannot be edited; edit a record or `_catalog`.
-- `MEMORY_READ_FIRST`: read the record, then write it again.
-- `MEMORY_CONFLICT`: someone changed the record since you read it; read it again and redo your edit.
-- `MEMORY_EMPTY_RECORD`: delete a record with `path` alone instead of emptying it.
-- `MEMORY_COPY_UNSUPPORTED`, `MEMORY_MOVE_OUTSIDE`, `MEMORY_CATALOG_MOVE_UNSUPPORTED`: the operation is not supported.
-- `MEMORY_TEXT_REQUIRED`: write the record as text `content`, not an image.
-- `MEMORY_SEARCH_INVALID`: the `regex:` query is not a valid regular expression.
-- `MEMORY_SEARCH_MULTILINE`: memory search matches within one line; omit `multiline`.
-- `MEMORY_COMMIT_FAILED`: Git refused the commit and the change was undone; try again once, then tell the user.
-- `MEMORY_BUSY`: another process held the store for too long and nothing changed; try again once, then tell the user.
-- `MEMORY_DISABLED`: memory is not enabled for this project.
-- `MEMORY_FAILED`: an unexpected error; try again once, then tell the user.
-
-A change that leaves the files as Git already has them, such as deleting a record that was never committed, makes no commit; the tool result says so.
+An error names the problem and the next step. With `MEMORY_REFUSED`, the store does not permit the change, so do not try again without a change. A failed change writes and commits nothing. After `MEMORY_COMMIT_FAILED`, `MEMORY_BUSY` or `MEMORY_FAILED`, try once more, then tell the user.

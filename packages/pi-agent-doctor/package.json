@@ -23,17 +23,13 @@
       "types": "./src/executable.ts",
       "default": "./src/executable.ts"
     },
-    "./api/project-probes": {
-      "types": "./src/project-probes.ts",
-      "default": "./src/project-probes.ts"
-    },
     "./api/plugin-protocol": {
       "types": "./src/plugin-protocol.ts",
       "default": "./src/plugin-protocol.ts"
     }
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.5.2",
+    "agent-ide-host": "workspace:^",
     "cross-spawn": "^7.0.6"
   }
 }

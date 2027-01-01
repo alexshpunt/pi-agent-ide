@@ -2,8 +2,8 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import path from "node:path";
 import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { createOwnedFormatterRuntime } from "#src/backend/formatter-registration.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createOwnedFormatterRuntime } from "agent-ide-axi/backend/formatter-registration";
 
 test("a slow owner formatter reuses its file worker, then releases it when idle", async () => {
   const fixture = await startSshFixture();

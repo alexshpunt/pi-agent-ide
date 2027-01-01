@@ -9,6 +9,8 @@ const repoRootPath = fileURLToPath(repoRoot);
 const require = createRequire(import.meta.url);
 process.chdir(repoRootPath);
 process.env.PI_SKIP_VERSION_CHECK = "1";
+// A test must not download the programs for the agent.
+process.env.PI_OFFLINE = "1";
 process.env.PI_AGENT_IDE_TEST_SKIP_GUIDE_GATE = "1";
 
 const GIB = 1024 ** 3;
@@ -90,6 +92,7 @@ export default defineConfig({
       "tests/integration/**/*.integration.test.ts",
       "integrations/**/*.integration.test.ts",
       "src/**/integration/**/*.integration.test.ts",
+      "packages/**/integration/**/*.integration.test.ts",
     ],
     fileParallelism: parallel,
     ...(parallel && { pool: "forks", maxWorkers, maxConcurrency: 1 }),

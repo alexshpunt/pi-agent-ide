@@ -3,16 +3,18 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { findRepositoryRoot } from "#scripts/repository-root.ts";
-import { requestDiagnostics } from "#src/plugins/pi-agent-ide-lsp/src/lsp/diagnostics.ts";
-import { withLspDocuments } from "#src/plugins/pi-agent-ide-lsp/src/lsp/document-leases.ts";
-import type * as ServerLimits from "#src/plugins/pi-agent-ide-lsp/src/lsp/server-limits.ts";
-import { LspManager } from "#src/plugins/pi-agent-ide-lsp/src/lsp/manager.ts";
-import { LspServerRegistry } from "#src/plugins/pi-agent-ide-lsp/src/lsp/registry.ts";
-import { LspSharedServers } from "#src/plugins/pi-agent-ide-lsp/src/lsp/shared-servers.ts";
-import { searchSymbols } from "#src/plugins/pi-agent-ide-lsp/src/lsp/symbol-search.ts";
+import { requestDiagnostics } from "agent-ide-axi/lsp/servers/diagnostics";
+import { withLspDocuments } from "agent-ide-axi/lsp/servers/document-leases";
+import type * as ServerLimits from "agent-ide-axi/lsp/servers/server-limits";
+import { LspManager } from "agent-ide-axi/lsp/servers/manager";
+import { LspServerRegistry } from "agent-ide-axi/lsp/servers/registry";
+import { LspSharedServers } from "agent-ide-axi/lsp/servers/shared-servers";
+import { LspRequests } from "agent-ide-axi/lsp/lsp-request";
 import { descendants, listProcesses, memAvailableBytes } from "./proc.ts";
 import { median, type RunResult, type WorktreeResult } from "./results.ts";
 
@@ -92,7 +94,7 @@ if (values.limits !== undefined) {
   // Only checkouts that have server limits can import this module.
   const { defaultLspServerLimits } = (await import(
     pathToFileURL(
-      path.join(repositoryRoot, "src/plugins/pi-agent-ide-lsp/src/lsp/server-limits.ts"),
+      path.join(repositoryRoot, "packages/agent-ide-axi/src/lsp/servers/server-limits.ts"),
     ).href
   )) as typeof ServerLimits;
   const overrides = JSON.parse(values.limits) as {
@@ -144,7 +146,10 @@ function deepMerge(base: unknown, extra: unknown): unknown {
 }
 
 const builtIn = JSON.parse(
-  await readFile(path.join(repositoryRoot, "src/api/tool-config/lsp-servers.json"), "utf8"),
+  await readFile(
+    path.join(repositoryRoot, "packages/agent-ide-axi/src/api/tool-config/lsp-servers.json"),
+    "utf8",
+  ),
 ) as { servers: Record<string, JsonObject> };
 const baseServer = builtIn.servers["rust-analyzer"];
 if (!baseServer) throw new Error("No built-in rust-analyzer entry");
@@ -262,6 +267,19 @@ async function untilLoaded<T>(run: () => Promise<T>): Promise<{ value: T; retrie
   }
 }
 
+const symbolsSchema = Type.Array(
+  Type.Object({
+    name: Type.String(),
+    kind: Type.Number(),
+    location: Type.Object({
+      uri: Type.String(),
+      range: Type.Object({
+        start: Type.Object({ line: Type.Number(), character: Type.Number() }),
+      }),
+    }),
+  }),
+);
+
 async function ask(worktree: string): Promise<WorktreeResult> {
   const signal = abortController.signal;
   const started = Date.now();
@@ -275,25 +293,24 @@ async function ask(worktree: string): Promise<WorktreeResult> {
     const begin = Date.now();
     const manager = managerFor(rootOf(worktree, "src/settings.rs"));
     const { value: found, retries: used } = await untilLoaded(() =>
-      searchSymbols(query, manager.workspaceRoot, 100, signal, {}, manager),
+      new LspRequests(async () => manager).send(
+        { method: "workspace/symbol", params: { query } },
+        manager.workspaceRoot,
+        signal,
+      ),
     );
     retries += used;
     queryMs.push(Date.now() - begin);
     firstResultMs ??= Date.now() - started;
-    queries[query] = {
-      complete: found.complete,
-      candidateLimits: found.candidateLimits ?? [],
-      hits: found.hits
-        .map((hit) => ({
-          role: hit.role,
-          name: hit.symbol.name,
-          kind: hit.symbol.kind,
-          source: relative(worktree, hit.source),
-          line: hit.symbol.range.startLine,
-          column: hit.symbol.range.startColumn,
-        }))
-        .toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-    };
+    if (!Value.Check(symbolsSchema, found)) throw new Error(`Unexpected answer to ${query}`);
+    queries[query] = found
+      .map(({ name, kind, location }) => ({
+        name,
+        kind,
+        source: relative(worktree, fileURLToPath(location.uri)),
+        ...location.range.start,
+      }))
+      .toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   }
   for (const file of DIAGNOSTIC_FILES) {
     const begin = Date.now();

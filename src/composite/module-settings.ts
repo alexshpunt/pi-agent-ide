@@ -7,10 +7,14 @@ import {
   readPiAgentIdeExtensionsConfig,
   resolvePiAgentIdeExtensionsConfigPaths,
   type PiAgentIdeExtensionsConfig,
-} from "./extensions-config.ts";
+} from "agent-ide-axi/settings/extensions-config";
 import type { FeatureFlag } from "./feature-flags.ts";
 import type { AgentIdePreference } from "./preferences.ts";
-import { AGENT_IDE_PRESET_OPTIONS, disabledByPreset, type AgentIdePreset } from "./presets.ts";
+import {
+  AGENT_IDE_PRESET_OPTIONS,
+  disabledByPreset,
+  type AgentIdePreset,
+} from "agent-ide-axi/settings/presets";
 import { saveModuleChoices, type ModuleChoice } from "./module-settings-store.ts";
 import { createSettingsPanel } from "./settings-panel.ts";
 import { selectBuiltinExtensions } from "./selection.ts";

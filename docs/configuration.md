@@ -8,9 +8,9 @@ Default removes the selected scope’s override. Module descriptions show effect
 
 Boolean overrides are stored under `flags` in `extensions.json`, keyed by their registered setting ID. Choice and text values are stored under `preferences`. External settings use the same menu and scopes but do not add CLI switches. Existing `noAnimations` and `noPostProcessing` fields still work; changing the corresponding feature in the menu replaces that field with its flag override.
 
-The UI tab contains separate presentation settings for diffs, Read, Search, and terminal output. Each setting supports **Full**, **Compact**, and **Disabled**. Compact is the product default. Full shows all available content, while Disabled keeps only a concise, honest status and still shows failures and warnings. Expanding a tool call always shows the full presentation, regardless of its collapsed preference. These settings affect only the TUI; agent-facing results and tool behavior do not change.
+The UI tab contains separate presentation settings for diffs and terminal output. Each setting supports **Full**, **Compact**, and **Disabled**. Compact is the default. Full shows all available content, while Disabled keeps only a short status and still shows failures and warnings. Expanding a tool call always shows the full presentation. These settings affect only the TUI. The results of the agent do not change.
 
-**Show tool results from Codemode** in the UI tab controls extra Agent IDE result panels, not Codemode itself. **Off** is the default: successful IDE panels stay hidden and errors remain visible. **On** shows IDE panels using each tool's own Read, Search, terminal or diff presentation setting. Expanding shows the full retained IDE panels in either mode. Codemode's JavaScript, output and other tools are unchanged. The saved value is `preferences["ui.codemode"]`: `off` or `on`. Project overrides Global; Default removes only the selected scope's override. Reload or restart applies the saved choice.
+**Show tool results from Codemode** in the UI tab controls extra Agent IDE result panels, not Codemode itself. **Off** is the default: successful IDE panels stay hidden and errors remain visible. **On** shows IDE panels with the terminal or diff presentation setting. Expanding shows the full retained IDE panels in either mode. Codemode's JavaScript, output and other tools are unchanged. The saved value is `preferences["ui.codemode"]`: `off` or `on`. Project overrides Global; Default removes only the selected scope's override. Reload or restart applies the saved choice.
 
 Changes made outside `/agent-ide-settings`, such as an edit of `extensions.json` in an editor, also reach a running Pi. Pi watches both files: settings that apply live take effect after such a change, and the status line reports settings that wait for a reload.
 
@@ -18,7 +18,7 @@ All user-configurable presentation and behavior preferences belong in Agent IDE 
 
 Built-in boolean options that need a Pi CLI flag use `createFeatureFlags().register` with an ID, human name, description and default. External extensions use the [public settings API](extensions.md#settings) for boolean, choice and text settings; no separate menu entry or storage implementation is needed.
 
-Obsolete IDs in `disabled` are ignored. They do not stop IDE startup. Malformed configuration and unknown IDs in `enabled` still report configuration errors.
+Obsolete IDs in `disabled` are ignored. They do not stop IDE startup. IDs of modules that version 2 removed are ignored in `enabled` too. Malformed configuration and other unknown IDs in `enabled` still report configuration errors.
 
 Pi Agent IDE enables every built-in extension by default. Project and global config files can disable built-ins by their stable IDs and turn on built-ins that are off by default.
 
@@ -27,10 +27,9 @@ Pi Agent IDE enables every built-in extension by default. Project and global con
 Open `/agent-ide-settings`, choose Project or Global, and find the YOLO controls in the Behavior tab:
 
 - **YOLO: allow all operations** (`pi-agent-ide-yolo`) skips existing operation dialogs from participating extensions.
-- **YOLO: filesystem operations** (`pi-agent-ide-filesystem-yolo`) controls filesystem dialogs separately.
 - Loaded extensions can register their own controls, including GitHub and Linear YOLO.
 
-These YOLO settings default to Off. Project overrides Global for each key. An explicit extension On or Off wins over the common setting. Default removes only the selected scope's override: it inherits an extension value from the lower scope, if present, then the common YOLO setting. Set the filesystem override to Off to disable its persistent permission even when common YOLO is On; a remembered session grant still applies. Save with Ctrl+S; YOLO changes apply to following operations without a reload.
+These YOLO settings default to Off. Project overrides Global for each key. An explicit extension On or Off wins over the common setting. Default removes only the selected scope's override: it inherits an extension value from the lower scope, if present, then the common YOLO setting. Save with Ctrl+S; YOLO changes apply to following operations without a reload.
 
 A required operation dialog offers **Deny**, **Allow once**, and **Allow for session**, and points to `/agent-ide-settings`. Deny or dismissal leaves the operation unapplied. Allow once covers only the current request. Allow for session covers later requests with the same extension owner and dialog category, including other targets. It is available when the host can store session entries.
 
@@ -48,26 +47,13 @@ When the setup skill is available, an interactive TUI session shows a short setu
 
 For development, enable **Developer mode** in the Behavior tab and reload. This setting (`pi-agent-ide-developer-mode`) defaults to Off and follows Project/Global flag inheritance. Only then is `/agent-ide-tip` available to show the setup hint manually. The command does not reset its one-time state or start a model turn. Automatic startup hints do not require Developer mode.
 
-## Native tool availability
+## Tools of the agent
 
-Tools use fixed native exposure; there are no IDE exposure overrides or named profiles.
+Pi Agent IDE gives the agent `read`, `write`, `edit`, `bash`, `tmux` and `lsp`. With a Windows machine, local or over SSH, it also gives `powershell`. All of them are functions of [Codemode](./tools.md), and Pi Agent IDE turns Codemode on. There are no exposure settings.
 
-| Namespace      | Tools                            | Exposure   |
-| -------------- | -------------------------------- | ---------- |
-| `ide_read`     | `read`, `diff`                   | `direct`   |
-| `ide_search`   | `search`                         | `direct`   |
-| `ide_edit`     | Standalone editing tools         | `direct`   |
-| `ide_terminal` | `bash` (`powershell` on Windows) | `direct`   |
-| `ide_git`      | `stage`, `unstage`               | `deferred` |
-| `ide_debug`    | `debug`                          | `deferred` |
+`bash` runs commands on Linux and macOS machines and `powershell` on Windows machines. For the shell of the other system, `cwd` must be an `ssh://` address.
 
-`ide_terminal` also registers `remote_powershell` on Linux and macOS hosts, or `remote_bash` on Windows hosts, when an SSH target of the other OS is configured. It runs only on remote targets; the local tool keeps its name and also covers same-OS targets.
-
-Direct tools keep their normal calls and can also run through Codemode while active. Edits consume the snapshot-bound targets that Read and Search return.
-
-Git staging and debugger tools are not declared ahead of time. Agent guidance names the enabled capabilities and distinguishes [direct discovery from Codemode](./tools.md#tool-discovery). IDE activates `tool_search` when an enabled deferred capability needs it and the host allows it. Native namespace filtering, BM25 ranking and Codemode declaration budgets apply; workspace `search` still searches workspace content.
-
-Explicit `-name` entries in Pi's `defaultTools` hide matching IDE tools from direct calls, discovery and nested calls. A later `+name` restores the capability and selects it at startup. Pi's CLI allowlist and exclusions still apply: IDE does not restore a tool removed from the host registry. Disabling an IDE module removes its tools rather than leaving a deferred path behind. Discovery guidance omits disabled capabilities.
+An entry `-name` in Pi's `defaultTools` removes that function. Pi's CLI allowlist and exclusions apply too. Disabling a module removes its functions.
 
 ## Config files
 
@@ -76,8 +62,6 @@ Pi Agent IDE reads these optional files:
 ```text
 <project>/.pi/pi-agent-ide/extensions.json
 ~/.pi/agent/pi-agent-ide/extensions.json
-<project>/.pi/pi-agent-ide/search.json
-~/.pi/agent/pi-agent-ide/search.json
 ```
 
 For `extensions.json`, the project file is read first and the global file is also applied. The lists are merged: if either file disables an ID, that extension stays disabled; `enabled` works the same way for extensions that are off by default.
@@ -99,7 +83,7 @@ default-off dependencies unless they are explicitly disabled.
 
 A project config is useful for repository-specific choices. The global config applies to every project. When Pi uses a custom `PI_CODING_AGENT_DIR`, the global config follows that directory.
 
-Restart Pi or use `/reload` after changing extension selection. Search timeout settings are read for every search call.
+Restart Pi or use `/reload` after changing extension selection.
 
 Built-in entry modules are imported only after selection. Disabled built-ins, including those disabled through a dependency, are not imported by the catalog. Selected built-ins still register in catalog order. Shared libraries used by a selected built-in may still load.
 
@@ -117,25 +101,21 @@ Configure targets in the current project's `.pi/pi-agent-ide/ssh.json` by defaul
 
 `host` is a trusted OpenSSH alias, optionally `user@alias`. Keys, passwords, host-key trust and agent access stay in OpenSSH configuration, not this file. Optional `configFile` selects a local OpenSSH config; relative paths resolve beside that `ssh.json`. Duplicate IDs within one scope, unknown fields and malformed records stop startup rather than silently enabling a different target.
 
-Use `ssh://sandbox/srv/work/file.txt` with the existing read and text mutation tools. Workspace is the remote path base, not an access boundary; the account's permissions control access. Connections use batch mode and strict host-key verification. Python 3 must be available remotely; no permanent helper is installed.
+Use `ssh://sandbox/srv/work/file.txt` with `read`, `write` and `edit`. Workspace is the remote path base, not an access boundary; the account's permissions control access. Connections use batch mode and strict host-key verification. Python 3 must be available remotely; no permanent helper is installed.
 
 Remote command channels use Linux child-subreaper support and Python's standard `ctypes` module. The kernel keeps orphaned descendants with their owning channel, including children that open new sessions. While the command runs, the channel collects adopted descendants that have exited, so none stays a zombie and a PID-namespace sandbox such as Bubblewrap can finish. Cleanup waits for those children to exit and be reaped; it does not scan or signal unrelated processes. A denied signal or a cleanup deadline remains an explicit unknown result, not proof that the whole tree stopped.
 
-The terminal module reads the same targets. Set `bash`'s `cwd` to `ssh://sandbox/srv/work` to run remote Bash with a PTY. Existing shell resources support input and session cleanup. Remote process identity includes its target; it is never treated as a local PID.
+The terminal module reads the same targets. Set `bash`'s `cwd` to `ssh://sandbox/srv/work` to run remote Bash with a PTY. `tmux` controls the sessions on that machine too. Remote process identity includes its target; it is never treated as a local PID.
 
-Use `raw:ssh://sandbox/path/file.bin` for original bytes. Offsets and limits count bytes; raw reads do not use text converters or accept views. Byte ranges can cross the text snapshot limit.
-
-Remote resources also support Search, selections, text undo, Git changes and index operations, local/remote transfers, language servers, diagnostics, formatters, linters, and debugger sessions. These providers use the selected Linux target's tools and configuration. Run `/agent-ide-doctor ssh://sandbox/srv/work --no-apply` to inspect an explicitly selected remote project without suggested writes.
+Language servers, diagnostics, formatters and linters use the tools and the configuration of the target. Run `/agent-ide-doctor ssh://sandbox/srv/work --no-apply` to inspect them.
 
 For target-native web text access, use `web:ssh://sandbox/https://example.com`; ordinary HTTP(S) URLs execute locally. Browser rendering requires Node, `playwright-core`, and Chrome or Chromium on the target. Missing dependencies fail without a local fallback.
 
-Text snapshots are limited to 32 MiB. Directory transfers and interrupted remote writes have no distributed rollback; inspect reported effects and both endpoints before retrying an uncertain operation. The settings UI can enable or disable SSH file support; target records are edited in JSON. The agent setup and resource workflow is in the [SSH guide](./agent-guides/ssh.md), available through `read` as `docs:ssh` even before a target is configured.
+A text file is limited to 32 MiB. An interrupted remote write has no rollback, so read the file before you try again. The settings UI can enable or disable SSH file support; target records are edited in JSON. The setup is in the [SSH guide](./agent-guides/ssh.md), available through `read` as `docs:ssh` even before a target is configured.
 
 ## Animations and post-edit processing
 
-Standalone editing tools validate source snapshots before writing. Native Codemode commits eligible pending local edits before a dependent tool or when the script ends. Accepted child calls are not proof of persistence. Ordinary script errors keep accepted edits; aborts discard only pending work. Batched edits finish formatting and diagnostics at script end. Write commits earlier pending edits and finishes its own post-edit processing before returning. Text copy/move destinations receive post-processing; binary contents stay unchanged.
-
-Automatic diagnostic findings are grouped for five seconds from the first finding. The UI tab’s **Immediate diagnostic notices** option (`pi-agent-ide-no-diagnostic-buffer`) disables this delay. Combined notices keep each file and reporting tool identifiable. Empty completed diagnostic reads tell the agent that checks finished without findings, but do not draw an empty diagnostic panel. Pending, unavailable and incomplete checks are not reported as clean.
+After an edit, the agent gets each new error with its line and message. It does not get warnings, hints or errors that it already got. The user sees the counts of all severities. Automatic diagnostic findings are grouped for five seconds from the first finding. The UI tab’s **Immediate diagnostic notices** option (`pi-agent-ide-no-diagnostic-buffer`) disables this delay. Combined notices keep each file and reporting tool identifiable. Empty completed diagnostic reads tell the agent that checks finished without findings, but do not draw an empty diagnostic panel. Pending, unavailable and incomplete checks are not reported as clean.
 
 Late diagnostic summaries retain the tool call that produced the checked file version, when known. Split-history extensions can place them beside that call without making edits wait or rewriting completed tool results. A buffered agent notification can cover several calls; the visible summaries keep those owners separate.
 
@@ -156,9 +136,9 @@ Both settings also belong in `extensions.json`:
 
 Both default to `false`. A project boolean overrides the global boolean, including an explicit `false`. A command-line flag forces its setting on for that invocation. Restart Pi or reload after changing the config.
 
-`noAnimations` skips IDE mutation preview playback, interpolation timers and preview preparation. The pending tool header and final static diff remain visible. It does not change model-facing results or disable Pi's own activity indicator.
+`noAnimations` skips the playback of edit previews, interpolation timers and preview preparation. The pending tool header and final static diff remain visible. It does not change model-facing results or disable Pi's own activity indicator.
 
-`noPostProcessing` skips syntax checks used by the post-edit formatting gate, automatic formatting, and automatic diagnostic scheduling after an edit. Requested edits and their safety checks still run. Explicit diagnostic and AST reads remain available and may run their normal tools. This is useful when a benchmark requires exact byte preservation without automatic formatting or diagnostic cache files.
+`noPostProcessing` skips syntax checks used by the post-edit formatting gate, automatic formatting, and automatic diagnostic scheduling after an edit. Requested edits and their safety checks still run. `lsp` still works. This is useful when a benchmark requires exact byte preservation without automatic formatting or diagnostic cache files.
 
 ## Problem reports
 
@@ -172,23 +152,9 @@ Turning the panel off does not change error handling: a module that fails to loa
 
 Text written to the terminal behind the back of the interactive TUI lands over its screen. While the TUI is on the screen, Pi Agent IDE therefore writes every `console` method, every `process.stderr` write, Node warnings and worker output of the whole Pi process to a log file, also output of other extensions. Before the TUI starts, after it stops, while it is suspended or an external editor runs, and in print, JSON and RPC modes, output reaches the terminal as usual. Child processes that inherit the terminal and native code that writes to it directly are not caught.
 
-The log is `<PI_CODING_AGENT_DIR or ~/.pi/agent>/pi-agent-ide/console.log`; `/agent-ide-doctor` prints its path. Each entry starts with its time and process ID. At 1 MiB the file moves to `console.log.1`, which replaces the older copy. Set `PI_DEBUG_DAP_TRACE=1` to add debug adapter traces to the log.
+The log is `<PI_CODING_AGENT_DIR or ~/.pi/agent>/pi-agent-ide/console.log`; `/agent-ide-doctor` prints its path. Each entry starts with its time and process ID. At 1 MiB the file moves to `console.log.1`, which replaces the older copy.
 
 Extensions that build on Pi Agent IDE report their own diagnostics with `logDiagnostic` from `pi-agent-ide/api/diagnostic-log`: it writes to the log, and also to stderr when no TUI is on the screen.
-
-## Search timeout
-
-The `search` tool has a 30-second deadline by default. This includes resolving the scope and formatting results. On timeout, the tool cancels the active resolver and reports the target and elapsed limit. If the search has confirmed matches, it can return them as an incomplete result without editable selections.
-
-Set the global deadline in `~/.pi/agent/pi-agent-ide/search.json`:
-
-```json
-{
-  "timeoutMs": 30000
-}
-```
-
-A project can override it in `<project>/.pi/pi-agent-ide/search.json`. Give `timeoutMs` a positive integer in milliseconds. Pi Agent IDE caps the deadline at 120 seconds; `null` uses that cap. Invalid settings fail the call and name the config file. This setting does not change the 30-second deadline for `file_search`.
 
 ## Tool configuration
 
@@ -221,7 +187,7 @@ When `PI_CODING_AGENT_DIR` is set, the global directory follows it as `<PI_CODIN
 
 ### Rust diagnostics without compilation
 
-The built-in Rust diagnostics do not compile the workspace. Clippy is disabled by default. The built-in rust-analyzer starts with `checkOnSave: false`, `cargo.buildScripts.enable: false`, and `procMacro.enable: false`, before workspace loading begins. This applies to diagnostic Read views, the `diagnostics` tool, and automatic post-edit diagnostics.
+The built-in Rust diagnostics do not compile the workspace. Clippy is disabled by default. The built-in rust-analyzer starts with `checkOnSave: false`, `cargo.buildScripts.enable: false`, and `procMacro.enable: false`, before workspace loading begins. This applies to the diagnostics after an edit and to `lsp`.
 
 rust-analyzer still loads Cargo metadata and indexes source for native diagnostics and navigation. Loading metadata can create a missing `Cargo.lock`, just as it can in an editor. Large workspaces can still take time and memory to index; these defaults prevent build-backed checks, not all background work. Native diagnostics are less complete than compiler or Clippy results. Generated build-script output and procedural macro expansion are unavailable. Pending or incomplete results are not a clean compiler check.
 
@@ -272,7 +238,7 @@ These options can start Cargo compilation during workspace loading, not just aft
 
 Use the global tool configuration directory for a machine-wide opt-in instead. Restart Pi or use `/reload` after changing either file. Remove the overrides to restore the safe defaults. See [rust-analyzer configuration](https://rust-analyzer.github.io/book/configuration.html) for its individual check options.
 
-Memory: on a large workspace (herdr-app, about 5.4 GiB per server) no further rust-analyzer option gave a large saving with identical answers, so the built-in entry adds none. `lru.capacity` and `numThreads` did not change memory. `cachePriming.enable: false` saves about 0.5 GiB per server with the same answers, but the first `lsp_search` result comes about 10 seconds later; add it to a custom entry only when memory matters more than that delay. `cargo.noDeps: true` cuts a server to under 1 GiB but makes rust-analyzer report false type errors and lose cross-crate references, so do not use it for diagnostics. The language server memory limits below bound the total instead.
+Memory: on a large workspace (herdr-app, about 5.4 GiB per server) no further rust-analyzer option gave a large saving with identical answers, so the built-in entry adds none. `lru.capacity` and `numThreads` did not change memory. `cachePriming.enable: false` saves about 0.5 GiB per server with the same answers, but the first symbol search result comes about 10 seconds later; add it to a custom entry only when memory matters more than that delay. `cargo.noDeps: true` cuts a server to under 1 GiB but makes rust-analyzer report false type errors and lose cross-crate references, so do not use it for diagnostics. The language server memory limits below bound the total instead.
 
 ### Language server memory limits
 
@@ -287,7 +253,7 @@ Language servers can hold gigabytes each, and the Pi sessions of one machine sha
 | `lsp.low-memory-threshold`        | `3`     | Gigabytes of available system memory below which idle language servers stop, least recently used first. `0` turns it off.                                                   |
 | `lsp.restart-above-memory`        | `8`     | Gigabytes of resident memory, including child processes, above which a language server is stopped and started again by the next request. `0` turns it off.                  |
 
-A TypeScript server counts as in use for `lsp.idle-timeout` after its last request. While in use it does not stop for low memory: it starts quickly, so agents that pause between two edits would otherwise make it load its project again and again. When every slot holds a server in use, an edit in one more project is not checked and does not wait: instead of diagnostics, the agent gets a message that names the setting and the projects that hold the slots. `lsp_search` and rename instead stop the least recently used server that no request is using, or wait like rust-analyzer does. Raise the limit if edits often report it; each TypeScript server of a large project can hold over 1 GB.
+A TypeScript server counts as in use for `lsp.idle-timeout` after its last request. While in use it does not stop for low memory: it starts quickly, so agents that pause between two edits would otherwise make it load its project again and again. When every slot holds a server in use, an edit in one more project is not checked and does not wait, and the agent gets no message about it. The answer of `diagnostics` names the setting and the projects that hold the slots. An `lsp` request instead stops the least recently used server that no request is using, or waits like rust-analyzer does. Raise the limit if this happens often; each TypeScript server of a large project can hold over 1 GB.
 
 Each server project is a separate rust-analyzer. When a third project needs one, the host stops the least recently used server that no request is using; the stopped project starts again with its next request. If every server is busy, the request waits up to 10 seconds for one to free up and tells the agent that it waited; after that it fails with a message that names the busy projects. A server that the host stopped because it exceeded the memory limit, or that was stopped to stay within the limits, is reported in the result of the request that starts it again.
 
@@ -330,39 +296,11 @@ Regex diagnostic parsers run with multiline matching. Set `columnBase: 0` when a
 
 A runtime being installed does not prove its modules or language-server features are installed. For example, Taplo's npm build can format TOML but does not include its LSP. Use an LSP-enabled Taplo build for language-server diagnostics. Doctor reports the actual startup failure rather than treating that file as clean.
 
-## VS Code debugger
-
-When the project is open in VS Code, `debug` can run the session there through Microsoft's [DebugMCP](https://github.com/microsoft/DebugMCP) extension. You see the session and its breakpoints in VS Code, and VS Code chooses the debugger from `launch.json` or the file type. Install the extension yourself:
-
-```bash
-code --install-extension ozzafar.debugmcpextension
-```
-
-The default `backend: "auto"` uses VS Code only when a VS Code window with DebugMCP has the local project open, that window has no active debug session, and the call passes no `args` or `mainClass`. Otherwise it uses the native adapter. `backend: "vscode"` fails with the reason instead of falling back, and `backend: "native"` never uses VS Code. Pass program arguments or environment through a `launch.json` configuration named in `configuration`, or debug one test with `test`. VS Code picks a debugger from a source file's type, so a compiled executable such as an `.exe` always needs a `configuration`, for example a `cppvsdbg` or `cppdbg` entry. The debugger extension that configuration uses must be installed in the VS Code profile of that window; if VS Code does not start the session within 60 seconds, `start` fails with that hint and the session can be started again.
-
-Pi stops only the VS Code session it started and removes only the breakpoints it added; a breakpoint you already set at the same line is reused and kept. DebugMCP listens on port 3001. If you changed `debugmcp.serverPort`, set `PI_DEBUGMCP_PORT` to the same port before starting Pi. Doctor reports whether the VS Code backend is available.
-
-In remote VS Code windows such as Remote-WSL, DebugMCP does not report the stopped frame's file. Pi then takes it from its breakpoint on that line or from the previous stop in the same function, and otherwise shows only the function and line.
-
-## Java debugger
-
-Java uses Microsoft java-debug through a private JDT LS process on Linux and native Windows. Kotlin still uses fwcd's adapter.
-
-Install JDK 21 or newer, JDT LS 1.61.0, and `com.microsoft.java.debug.plugin-0.53.2.jar` from vscode-java-debug 0.59.0. Set these variables before starting Pi:
-
-- `PI_JAVA_PATH`: the Java executable. Otherwise Pi uses `JAVA_HOME/bin/java` (`java.exe` on Windows), then `java` on PATH.
-- `PI_JDTLS_HOME`: the extracted JDT LS directory, containing `plugins` and `config_linux` or `config_win`.
-- `PI_JAVA_DEBUG_PLUGIN_PATH`: the Java debug plugin jar.
-
-Compile with debug information (`javac -g`) before starting the session. Pi finds the main class in `build/classes/java/main`, `target/classes`, `out/production`, `bin`, or the project directory. This launch path does not resolve Maven/Gradle dependency classpaths.
-
-Create the session with `adapter: "java"` and the fully qualified `mainClass`. Use the returned resources to read source, set an anchored breakpoint, start, inspect locals, and continue. Pi keeps the target suspended until attach and breakpoint configuration finish. Deleting the session closes only its own target JVM and JDT LS process. Doctor checks the actual bridge rather than treating a Kotlin adapter as a Java dependency.
-
 ## Doctor
 
 Run `/agent-ide-doctor` to check the effective tools for the current project. Doctor uses the same layered entries as runtime. For each applicable entry it shows the stable ID, source layer, command, and real probe result. A missing or failing command is reported instead of falling back to a lower layer.
 
-Use `/agent-ide-doctor ssh://target/path` for an explicitly configured Linux SSH project. Its inventory, project/user-global config and target-sensitive probes belong to that target. Native managed debugger path overrides are read from the target, not the controller. Pure-content adapters, such as jq and fetched-source parsers, stay local. Without a source, the command and passive startup tips keep their local scope. An unused target is not probed.
+Use `/agent-ide-doctor ssh://target/path` for an explicitly configured Linux SSH project. Its inventory, project/user-global config and target-sensitive probes belong to that target. Without a source, the command and passive startup tips keep their local scope. An unused target is not probed.
 
 Doctor can still suggest a project override when project evidence points to a better installed tool. It shows the report before changing anything. `--apply` writes only to `<project>/.pi/pi-agent-ide/`; it never changes the global directory or built-in files. `--agent` delegates remaining setup work, and `--no-apply` skips suggested writes.
 
@@ -373,9 +311,7 @@ The project directory may also contain extension and editor settings:
 ├── extensions.json
 ├── formatters.json
 ├── linters.json
-├── lsp-servers.json
-├── search.json
-└── text-editor.json
+└── lsp-servers.json
 ```
 
 Doctor can send a redacted report and the relevant contributed recipes to the agent when setup still needs work. It runs the checks again after that agent turn.
@@ -402,54 +338,6 @@ No tip appears when built-in mappings already cover the project. Empty projects,
 
 Each actionable state has its own stable fingerprint. The same state is shown once per project, while a materially different later problem can produce a new tip. Like other startup tips, it never enters model context. See [Startup tip provider](./extensions.md#startup-tip-provider) for the provider contract and persistence behavior.
 
-### Temporary-directory deletion
-
-For SSH Delete and Move removal checks, all paths and settings belong to the selected target: its account home, system temp, `PI_CODING_AGENT_DIR`, and project config. Local settings do not grant permission to remote paths.
-
-Delete and Move removal checks skip the external/non-Git confirmation for temporary roots and their descendants. By default, any exact `tmp`, `.tmp`, `temp`, or `.temp` component in the resolved path makes it temporary. Similar names such as `my-tmp` do not qualify. The system temporary directory also qualifies and follows the OS environment, such as `TMPDIR` on Linux or `TEMP`/`TMP` on Windows.
-
-Configure this in `<agent-dir>/pi-agent-ide/deletion.json` globally, or `<project>/.pi/pi-agent-ide/deletion.json` for one project. `<agent-dir>` defaults to `~/.pi/agent` and follows `PI_CODING_AGENT_DIR`.
-
-```json
-{
-  "temporaryDirectories": {
-    "mode": "extend",
-    "paths": ["scratch", "~/build-scratch"]
-  }
-}
-```
-
-`extend` adds to the lower layer; `replace` replaces it. Layers apply in this order: defaults, global, project. A project replacement overrides both defaults and global settings. Use `{"temporaryDirectories":{"mode":"replace","paths":[]}}` to disable the exception.
-
-Relative global paths start at your home directory; relative project paths start at the worktree root, or cwd without Git. Absolute paths and a leading `~/` are supported. Globs and other shell expansion are not supported. Custom roots resolve symlinks; default name matching uses resolved parent paths, not a symlink spelling. Missing configured roots are skipped. Settings are read for each removal and checked again before effects. Invalid settings block directory/symlink removal rather than falling back.
-
-Tracked/staged contents, failed Git checks inside the current project, and protected project/Git/filesystem paths keep their safeguards. Parent links must resolve inside an allowed root or to a path with an eligible name. Unlinking the final symlink leaves its destination alone. Hooks still apply. Move checks its source and any replaced directory separately; a temporary source does not exempt an ordinary destination. Copy still merges directories and keeps destination-only files. Deleting a regular file, tracked or not, never needs this confirmation; see [File hooks](./user-hooks.md).
-
-### Exact text recovery
-
-Exact text anchors work without configuration. Optional recovery settings live in `.pi/pi-agent-ide/text-editor.json`:
-
-```json
-{
-  "recovery": {
-    "contextLines": 5,
-    "timeoutMs": 2000,
-    "exactText": {
-      "fuzzyEnabled": true,
-      "threshold": 0.8,
-      "exactCandidateLimit": 20,
-      "fuzzyCandidateLimit": 5,
-      "maxFileSizeMiB": 20,
-      "maxQuerySizeKiB": 1024,
-      "seedLimit": 3,
-      "blockLineVariance": 2
-    }
-  }
-}
-```
-
-Missing fields use these defaults. Invalid values stop the editor from loading. Fuzzy recovery only returns candidates; it never applies an edit. The safe maxima are 100 exact candidates, 20 fuzzy candidates, 20 context lines, a 10-second timeout, a 100 MiB file, a 4 MiB query, 10 seed lines, and a block variance of 10 lines.
-
 ### Diff presentation
 
 Use **Diff presentation** in the Agent IDE settings UI to choose Full, Compact, or Disabled diff panels. Compact is the default and shows a focused sliding window. Full shows every available diff row. Disabled hides diff rows but keeps mutation totals, status, failures, and warnings visible. Expanding a tool call temporarily shows the full diff. The setting applies to standalone mutations, native Codemode edit panels, and the `diff` tool.
@@ -460,7 +348,7 @@ Use **Diff presentation** in the Agent IDE settings UI to choose Full, Compact, 
 - `disabled` and `enabled` must each be an array of unique, non-empty extension IDs.
 - The project and global lists are merged; a setting wins at either level.
 - Invalid JSON stops Pi Agent IDE from loading.
-- Unknown `disabled` IDs are ignored. Unknown `enabled` IDs remain configuration errors.
+- Unknown `disabled` IDs are ignored. Unknown `enabled` IDs remain configuration errors, except the IDs of modules that version 2 removed.
 - Disabling a core also disables built-ins that depend on it.
 - The config controls bundled extensions only. It does not disable external Pi extensions.
 
@@ -468,60 +356,49 @@ Use **Diff presentation** in the Agent IDE settings UI to choose Full, Compact, 
 
 ### Core tools
 
-| ID                | Contribution                                  |
-| ----------------- | --------------------------------------------- |
-| `ide.core`        | IDE toolchain protocol                        |
-| `ide.tips`        | Passive startup-tip provider core             |
-| `ide.doctor`      | `/agent-ide-doctor` and contribution protocol |
-| `ide.languages`   | Project language definitions for doctor       |
-| `read.core`       | `read` tool and read plugin protocol          |
-| `search.core`     | `search` tool and search plugin protocol      |
-| `editor.core`     | Text mutation tools and editor protocol       |
-| `editor.renderer` | Standard mutation and diff rendering          |
+| ID                  | Contribution                                                               |
+| ------------------- | -------------------------------------------------------------------------- |
+| `ide.core`          | IDE toolchain protocol                                                     |
+| `ide.tips`          | Passive startup-tip provider core                                          |
+| `ide.doctor`        | `/agent-ide-doctor` and contribution protocol                              |
+| `ide.languages`     | Project language definitions for doctor                                    |
+| `ide.programs`      | Installs `jq`, `ffmpeg`, PDF commands and Python when the machine has none |
+| `ide.documentation` | Guides at `docs:` addresses                                                |
+| `ide.terminal`      | `bash`, `powershell` and `tmux`                                            |
+| `ide.processes`     | The list of active terminal sessions                                       |
+| `read.core`         | `read` and the read plugin protocol                                        |
+| `editor.core`       | `write`, `edit` and the editor protocol                                    |
+| `editor.renderer`   | Diffs of edits                                                             |
 
 ### Read
 
-| ID                      | Contribution                              |
-| ----------------------- | ----------------------------------------- |
-| `read.filesystem`       | Filesystem Resource resolver              |
-| `read.filesystem.image` | Filesystem image content                  |
-| `read.filesystem.pdf`   | Filesystem PDF content                    |
-| `read.filesystem.text`  | Filesystem text content                   |
-| `read.web`              | Direct and browser-rendered web Resources |
-| `read.web.html`         | Web HTML conversion                       |
-| `read.web.image`        | Web image content                         |
-| `read.web.pdf`          | Web PDF content                           |
-| `read.web.text`         | Web text content                          |
+| ID                      | Contribution                                                |
+| ----------------------- | ----------------------------------------------------------- |
+| `read.filesystem`       | Filesystem Resource resolver                                |
+| `read.filesystem.image` | Filesystem image content                                    |
+| `read.filesystem.text`  | Filesystem text content                                     |
+| `read.ssh`              | Files of SSH targets at `ssh://` and `web:ssh://` addresses |
+| `read.web`              | Direct and browser-rendered web Resources                   |
+| `read.web.html`         | Web HTML conversion                                         |
+| `read.web.image`        | Web image content                                           |
+| `read.web.text`         | Web text content                                            |
 
 ### Search
 
-| ID            | Contribution               |
-| ------------- | -------------------------- |
-| `search.text` | Local file and text search |
-
-### Editing and anchors
-
-| ID                        | Contribution                         |
-| ------------------------- | ------------------------------------ |
-| `editor.anchor.constant`  | `begin` and `end` anchors            |
-| `editor.anchor.line-hash` | Content-derived line anchors         |
-| `editor.anchor.exact`     | Unique exact text spans and recovery |
-| `editor.stale-anchor`     | Stale-anchor recovery behavior       |
+| ID                | Contribution                                                           |
+| ----------------- | ---------------------------------------------------------------------- |
+| `search.semantic` | `/semantic-index` and the search program of the engine, off by default |
 
 ### Code intelligence and feedback
 
-| ID              | Contribution                                     |
-| --------------- | ------------------------------------------------ |
-| `ide.ast`       | AST scopes, outlines, and structural search      |
-| `ide.formatter` | Formatter toolchain integration                  |
-| `ide.lint`      | Lint toolchain integration                       |
-| `ide.changes`   | Git changes, staging, and undo support           |
-| `ide.lsp`       | `lsp_search`, diagnostics, and compiler feedback |
+| ID              | Contribution                              |
+| --------------- | ----------------------------------------- |
+| `ide.formatter` | Formatter toolchain integration           |
+| `ide.lint`      | Lint toolchain integration                |
+| `ide.lsp`       | `lsp`, diagnostics, and compiler feedback |
 
 ## Dependency examples
 
-Disabling `search.core` also disables `search.text` and built-ins that contribute search behavior such as `ide.ast` and `ide.lsp`.
-
-Disabling `editor.core` also disables editor anchors, mutation rendering, writable filesystem support, and IDE plugins that require edit events.
+Disabling `editor.core` also disables the diffs, the writable sources and the IDE plugins that need edit events.
 
 For a complete dependency graph, see `src/composite/builtin-extensions.ts`. That registry is the executable source of truth.

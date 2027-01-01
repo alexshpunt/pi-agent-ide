@@ -13,6 +13,7 @@ import {
   text,
   toolCall,
 } from "#integration/support/pi-runtime/native-pi-coding-agent-test.ts";
+import { enableNativeCodemode } from "#integration/support/pi-runtime/fixtures.ts";
 
 const exec = promisify(execFile);
 
@@ -65,6 +66,7 @@ test("a server stops when its Git worktree is removed while Pi is still using it
       }),
     );
 
+    await enableNativeCodemode(worktree);
     const result = await new PiIntegrationTest({
       testName: "lsp-deleted-worktree",
       artifactsDir: testArtifactsDir(import.meta.filename),
@@ -73,16 +75,18 @@ test("a server stops when its Git worktree is removed while Pi is still using it
       transport: "rpc",
       isolateUserResources: true,
       environment: { TMPDIR: tmp, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
-      extensions: [path.resolve("src/pi-agent-ide.ts")],
-      tools: ["lsp_search", "bash"],
+      extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
+      tools: ["codemode", "lsp", "bash"],
       timeoutMs: 60_000,
       conversation: [
         assistantMessage(
           [
             toolCall({
               id: "search",
-              name: "lsp_search",
-              arguments: { query: "label", path: "note.ts" },
+              name: "codemode",
+              arguments: {
+                code: 'text(await lsp("textDocument/documentSymbol", { textDocument: { uri: "note.ts" } }));',
+              },
             }),
           ],
           { stopReason: "toolUse" },

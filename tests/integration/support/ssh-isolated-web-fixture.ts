@@ -1,6 +1,6 @@
 import { readFile, readlink } from "node:fs/promises";
 import path from "node:path";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { startSshWebFixture } from "./ssh-web-fixture.ts";
 
 /** Start HTTP and SSH in a private network namespace, reachable only through the owned Unix socket. */

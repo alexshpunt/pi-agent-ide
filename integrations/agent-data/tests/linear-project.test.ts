@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { projectTeam } from "#agent-data/linear/project.ts";
 import type { LinearOperations } from "#agent-data/linear/provider.ts";
 
-function backend(data: unknown): LinearOperations {
+function backend(data: unknown): Pick<LinearOperations, "invoke"> {
   return { invoke: async () => ({ effect: "applied", data }) };
 }
 

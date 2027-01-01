@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackend } from "#src/backend/ssh.ts";
-import { resolveSshToolProject } from "#src/backend/tool-project.ts";
-import { LSP_RECIPES } from "#src/plugins/pi-agent-ide-lsp/index.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { resolveSshToolProject } from "agent-ide-axi/backend/tool-project";
+import { LSP_RECIPES } from "agent-ide-axi/lsp";
 
 test("an explicit SSH file discovers its nearest native project rather than the default workspace", async () => {
   const fixture = await startSshFixture();
@@ -23,10 +23,7 @@ test("an explicit SSH file discovers its nearest native project rather than the 
     expect(
       await resolveSshToolProject(backend, file, fixture.workspace, "lsp-servers", LSP_RECIPES),
     ).toEqual({ cwd: `ssh://fixture${fixture.workspace}`, external: false });
-    await backend.remove(
-      `${project}/tsconfig.json`,
-      (await backend.read(`${project}/tsconfig.json`)).version,
-    );
+    await backend.execute("rm", [`${project}/tsconfig.json`], fixture.workspace);
     await backend.write(
       `${project}/.pi/pi-agent-ide/lsp-servers.json`,
       Buffer.from('{"version":1,"servers":{}}'),

@@ -39,7 +39,6 @@ test.skipIf(process.platform !== "win32")(
             "ide.lint",
             "ide.changes",
             "ide.diagnostics",
-            "ide.debugger",
           ],
         }),
       );

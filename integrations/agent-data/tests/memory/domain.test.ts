@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { addressOf, parseAddress } from "#agent-data/memory/address.ts";
 import { MemoryDomain } from "#agent-data/memory/domain.ts";
 import { fileAccessDenial } from "#agent-data/memory/guard.ts";
+import { RECORD_FORM } from "#agent-data/memory/record.ts";
 import { git } from "#agent-data-tests/support.ts";
 import { catalog, memoryFixture, plainStore, record } from "./support.ts";
 
@@ -31,7 +32,14 @@ describe("memory addresses", () => {
       kind: "catalog-record",
       catalog: "toys",
     });
+    expect(parseAddress("memory://?query=blue%20kite")).toEqual({
+      kind: "texts",
+      query: "blue kite",
+    });
+    expect(parseAddress("memory://toys/*")).toEqual({ kind: "texts", catalog: "toys", query: "" });
     for (const bad of [
+      "memory://toys?query=",
+      "memory://?limit=2",
       "memory://Toys",
       "memory://a/b/c",
       "memory://toys/Bad Name",
@@ -48,6 +56,25 @@ describe("memory addresses", () => {
 });
 
 describe("memory domain over the local provider", () => {
+  it("changes nothing in a closed store and tells why", async () => {
+    const { domain, put, commits, dispose } = await memoryFixture();
+    try {
+      await put("CLOSED", "The memory is in Circus now.\n");
+      const refused = { code: "MEMORY_REFUSED", message: "The memory is in Circus now." };
+      const { text } = await domain.read("memory://toys/kite", { observe: true });
+      for (const change of [
+        () => domain.write("memory://toys/kite", text.replace("cupboard", "box")),
+        () => domain.write("memory://toys/ball", record()),
+        () => domain.remove("memory://toys/kite"),
+        () => domain.move("memory://toys/kite", "memory://toys/ball"),
+      ])
+        await expect(change()).rejects.toMatchObject(refused);
+      expect(commits()).toBe(1);
+    } finally {
+      await dispose();
+    }
+  });
+
   it("lists the store and a catalog, and reads records", async () => {
     const { domain, put, dispose } = await memoryFixture();
     try {
@@ -59,6 +86,39 @@ describe("memory domain over the local provider", () => {
       expect(listing).toContain("memory://toys/broken · invalid: MEMORY_FRONT_MATTER_MISSING");
       expect((await domain.read("memory://toys/kite")).text).toBe(record());
       await expectMemoryCode(domain.read("memory://toys/ball"), "MEMORY_NOT_FOUND");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("gives the complete records with all words, each line with its address", async () => {
+    const { domain, put, dispose } = await memoryFixture();
+    try {
+      await put("toys/ball.md", record("Where the round ball is stored."));
+      const address = "memory://toys/ball";
+      const complete = record("Where the round ball is stored.")
+        .trimEnd()
+        .split("\n")
+        .map((line, index) => `${address}:${index + 1}:${line}\n`)
+        .join("");
+      for (const source of ["memory://?query=CUPBOARD%20round", "memory://toys?query=ball"])
+        expect((await domain.read(source)).text).toBe(complete);
+      expect((await domain.read("memory://?query=absent")).text).toBe("");
+      const all = (await domain.read("memory://*")).text;
+      for (const name of ["_catalog", "ball", "kite"])
+        expect(all).toContain(`memory://toys/${name}:1:---\n`);
+      expect((await domain.read("memory://toys/*")).text).toBe(all);
+      await expectMemoryCode(domain.read("memory://games/*"), "MEMORY_NOT_FOUND");
+      await expectMemoryCode(domain.remove("memory://*"), "MEMORY_READ_ONLY");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("shows the form of a record where a record without it fails", async () => {
+    const { domain, dispose } = await memoryFixture();
+    try {
+      await expect(domain.write("memory://toys/ball", "no header")).rejects.toThrow(RECORD_FORM);
     } finally {
       await dispose();
     }
@@ -245,30 +305,6 @@ describe("memory domain over the local provider", () => {
         code: "ENOENT",
       });
       expect(git(repository, "status", "--porcelain")).toBe("");
-    } finally {
-      await dispose();
-    }
-  });
-
-  it("searches records line by line under a scope", async () => {
-    const { domain, dispose } = await memoryFixture();
-    try {
-      await domain.write("memory://toys/ball", record("Where the ball is."));
-      const all = await domain.search("memory://", "cupboard");
-      expect(all.matches.map(({ source, lineNumber }) => [source, lineNumber])).toEqual([
-        ["memory://toys/ball", 8],
-        ["memory://toys/kite", 8],
-      ]);
-      expect(
-        (await domain.search("memory://toys/kite", "regex:blue \\w+")).matches[0]?.matchedText,
-      ).toBe("blue kite");
-      expect(
-        (await domain.search("memory://toys", "CUPBOARD", { caseSensitive: true })).matches,
-      ).toHaveLength(0);
-      const limited = await domain.search("memory://", "cupboard", { limit: 1 });
-      expect(limited.matches).toHaveLength(1);
-      expect(limited.complete).toBe(false);
-      await expectMemoryCode(domain.search("memory://", "regex:("), "MEMORY_SEARCH_INVALID");
     } finally {
       await dispose();
     }

@@ -1,8 +1,8 @@
 import path from "node:path";
 import { expect, test } from "vitest";
 import { startSshCarrierFixture } from "#integration/support/ssh-carrier-fixture.ts";
-import { SshBackend, SshBackendError } from "#src/backend/ssh.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackend, SshBackendError } from "agent-ide-axi/backend/ssh";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
 
 test.each([

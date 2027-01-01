@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir } from "node:fs/promises";
 import { expect, test } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackend } from "#src/backend/ssh.ts";
-import { remoteLocation } from "#src/backend/identity.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { remoteLocation } from "agent-ide-axi/backend/identity";
 
 function checksum(bytes: Uint8Array) {
   return createHash("sha256").update(bytes).digest("hex");

@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { withConfigLock, writeConfigAtomically } from "./config-write.ts";
-import { readExtensionSettingsScope } from "./extensions-config.ts";
-import type { AgentIdePreset } from "./presets.ts";
+import { readExtensionSettingsScope } from "agent-ide-axi/settings/extensions-config";
+import type { AgentIdePreset } from "agent-ide-axi/settings/presets";
 
 /** A scope override; default removes this scope's explicit choice. */
 export type ModuleChoice = "default" | "enabled" | "disabled";

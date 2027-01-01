@@ -8,6 +8,7 @@ import {
   PiIntegrationTest,
   assistantMessage,
   getToolExecution,
+  getToolResultText,
   testArtifactsDir,
   text,
   toolCall,
@@ -40,10 +41,7 @@ test("Unity declarations include built-in and discovered fixture schemas", async
             toolCall({
               id: "discover",
               name: "unity_search",
-              arguments: {
-                path: `unity://project/${encodeURIComponent(project)}/tools`,
-                query: "fixture",
-              },
+              arguments: { project, query: "fixture" },
             }),
           ],
           { stopReason: "toolUse" },
@@ -61,8 +59,10 @@ test("Unity declarations include built-in and discovered fixture schemas", async
         assistantMessage([text("Done")]),
       ],
     }).run("Inspect the fixture.");
-    expect(getToolExecution(run, "discover").isError).toBe(false);
-    expect(getToolExecution(run, "invoke").isError).toBe(false);
+    expect(getToolExecution(run, "discover").isError, getToolResultText(run, "discover")).toBe(
+      false,
+    );
+    expect(getToolExecution(run, "invoke").isError, getToolResultText(run, "invoke")).toBe(false);
     const initial = getCurrentTools(run.providerRequests[0]?.messages as Message[]);
     const afterDiscovery = run.providerRequests.find((request) =>
       (request.messages as Message[]).some(

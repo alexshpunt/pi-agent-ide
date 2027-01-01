@@ -1,8 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "vitest";
 import { startSshCarrierFixture } from "#integration/support/ssh-carrier-fixture.ts";
-import { describeSshConnectionLoss } from "#src/backend/ssh-connection-loss.ts";
-import { SshBackend, SshBackendError } from "#src/backend/ssh.ts";
+import { describeSshConnectionLoss } from "agent-ide-axi/backend/ssh-connection-loss";
+import { SshBackend, SshBackendError } from "agent-ide-axi/backend/ssh";
 
 /** The code, the source and the description of the classified loss the error carries. */
 function expectedMessage(error: SshBackendError): string {

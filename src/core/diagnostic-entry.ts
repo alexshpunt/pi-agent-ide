@@ -1,83 +1,11 @@
 import { requiredValue } from "pi-agent-invariant";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Text, type Component } from "@earendil-works/pi-tui";
-import type { IdeDiagnosticResult } from "#src/api/plugin-protocol.ts";
-import type { DiagnosticNotification } from "#src/core/diagnostic-store.ts";
-
-export const DIAGNOSTIC_ENTRY_TYPE = "ide-diagnostic-summary";
-
-/** Display-only counts. Provider messages and source excerpts stay out of this entry. */
-export interface DiagnosticEntryData {
-  readonly filePath: string;
-  readonly sources: readonly {
-    readonly source: string;
-    readonly status: IdeDiagnosticResult["status"];
-    readonly counts: Readonly<Record<"error" | "warning" | "info" | "hint", number>>;
-  }[];
-}
-
-/** One persisted UI summary owned by one visible execution, or explicitly left unowned. */
-export interface DiagnosticEntryBatch {
-  readonly files: readonly DiagnosticEntryData[];
-  readonly parentToolCallId?: string;
-}
-
-/** A failed check alone, such as one that found no free language server, is not a finding. */
-function hasFindings(notification: DiagnosticNotification): boolean {
-  return notification.results.some((result) => result.diagnostics.length > 0);
-}
-
-/**
- * Send one buffered delivery to the agent, with its chat summaries. A finding asks for work, so it
- * wakes an idle agent. A failed check alone waits for the next turn. During a run both are steered.
- */
-export function sendDiagnostics(
-  pi: Pick<ExtensionAPI, "sendMessage" | "appendEntry">,
-  notifications: readonly DiagnosticNotification[],
-): void {
-  pi.sendMessage(
-    {
-      customType: "ide-diagnostics",
-      display: false,
-      content: `File diagnostics:\n${notifications.map((item) => item.text).join("\n")}`,
-    },
-    // Leave the key out: Pi holds a message with `triggerTurn: false` until the turn ends.
-    { ...(notifications.some(hasFindings) ? { triggerTurn: true } : {}), deliverAs: "steer" },
-  );
-  for (const group of diagnosticEntryGroups(notifications)) {
-    pi.appendEntry(DIAGNOSTIC_ENTRY_TYPE, group);
-  }
-}
-
-/** Split a buffered delivery by real execution ownership without copying private findings. */
-export function diagnosticEntryGroups(
-  notifications: readonly DiagnosticNotification[],
-): DiagnosticEntryBatch[] {
-  const groups = new Map<string | undefined, DiagnosticEntryData[]>();
-  // A file with only a failed check has nothing to show in the chat.
-  const found = notifications.filter(hasFindings);
-  for (const notification of found) {
-    const owner = notification.parentToolCallId;
-    const files = groups.get(owner) ?? [];
-    files.push(diagnosticEntryData(notification));
-    groups.set(owner, files);
-  }
-  return [...groups].map(([parentToolCallId, files]) => ({
-    files,
-    ...(parentToolCallId === undefined ? {} : { parentToolCallId }),
-  }));
-}
-/** Derive visible data from the exact report delivered to the model. */
-export function diagnosticEntryData(notification: DiagnosticNotification): DiagnosticEntryData {
-  return {
-    filePath: notification.filePath,
-    sources: notification.results.map((result) => {
-      const counts = { error: 0, warning: 0, info: 0, hint: 0 };
-      for (const item of result.diagnostics) counts[item.severity]++;
-      return { source: result.source, status: result.status, counts };
-    }),
-  };
-}
+import {
+  DIAGNOSTIC_ENTRY_TYPE,
+  type DiagnosticEntryBatch,
+  type DiagnosticEntryData,
+} from "agent-ide-axi/core/diagnostic-notice";
 
 /** Render nonempty counts with their tool names; expanded entries also show completion state. */
 export function renderDiagnosticEntry(

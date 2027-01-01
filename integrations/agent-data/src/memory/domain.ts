@@ -1,12 +1,20 @@
+import { addressLines, wordsOf } from "pi-agent-ide/api/address-lines";
+import { containsWords } from "#agent-data/words.ts";
 import { AgentDataError } from "#agent-data/errors.ts";
 import type { MemoryProvider, MemoryRef } from "#agent-data/providers.ts";
 import { SCHEME, CATALOG_NAME, MemoryError, addressOf, parseAddress } from "./address.ts";
-import { RecordError, validateRecord } from "./record.ts";
+import { RECORD_FORM, RecordError, type RecordRules, validateRecord } from "./record.ts";
 
 /** What an address points at. */
 export type Target =
   | { readonly kind: "store"; readonly source: string }
   | { readonly kind: "catalog"; readonly catalog: string; readonly source: string }
+  | {
+      readonly kind: "texts";
+      readonly catalog?: string;
+      readonly query: string;
+      readonly source: string;
+    }
   | {
       readonly kind: "record";
       readonly ref: MemoryRef;
@@ -25,6 +33,13 @@ export interface MemoryReadResult {
   readonly version?: string;
 }
 
+/** A record that contains all words of a search, with its lines that contain one of them. */
+export interface MemoryMatch {
+  readonly address: string;
+  readonly summary: string;
+  readonly lines: readonly { readonly number: number; readonly text: string }[];
+}
+
 export interface MemorySaved {
   readonly source: string;
   readonly created?: boolean;
@@ -34,24 +49,9 @@ export interface MemorySaved {
   readonly from?: string;
 }
 
-export interface SearchMatch {
-  readonly source: string;
-  readonly lineNumber: number;
-  readonly startColumn: number;
-  readonly endColumn: number;
-  readonly matchedText: string;
-  readonly lineText: string;
-}
-
-export interface SearchOptions {
-  readonly caseSensitive?: boolean;
-  readonly wholeWord?: boolean;
-  readonly limit?: number;
-}
-
-function summaryOf(text: string, catalog: boolean): string {
+function summaryOf(text: string, catalog: boolean, rules?: RecordRules): string {
   try {
-    const { kind, summary } = validateRecord(text, catalog);
+    const { kind, summary } = validateRecord(text, catalog, rules);
     return `${kind} · ${summary}`;
   } catch (error) {
     return `invalid: ${error instanceof RecordError ? error.code : "MEMORY_RECORD_INVALID"}`;
@@ -65,6 +65,8 @@ function pathOf(ref: MemoryRef): string {
 /** Turn a provider failure into the memory code the agent sees. */
 function mapFailure(error: unknown, source: string, operation: "write" | "move"): unknown {
   if (!(error instanceof AgentDataError)) return error;
+  if (error.advice !== undefined)
+    return new MemoryError("MEMORY_REFUSED", source, error.advice, error.effect);
   const make = (code: string, message: string): MemoryError =>
     new MemoryError(code, source, message, error.effect);
   const exists =
@@ -139,10 +141,15 @@ export class MemoryDomain {
     this.provider = provider;
   }
 
+  private get form(): string {
+    return this.provider.rules?.form ?? RECORD_FORM;
+  }
+
   /** Resolve an address against the store: store, catalog view or a record. */
   async target(source: string): Promise<Target> {
     const address = parseAddress(source);
     if (address.kind === "store") return { kind: "store", source: SCHEME };
+    if (address.kind === "texts") return { ...address, source };
     if (address.kind === "catalog") {
       return { kind: "catalog", catalog: address.catalog, source: SCHEME + address.catalog };
     }
@@ -179,7 +186,7 @@ export class MemoryDomain {
       throw new MemoryError(
         "MEMORY_NOT_A_RECORD",
         target.source,
-        target.kind === "store"
+        target.kind !== "catalog"
           ? "memory:// is the store index. Address a record such as memory://<catalog>/<name>."
           : `${target.source} lists a catalog. Edit its description at ${target.source}/_catalog or address a record in it.`,
       );
@@ -209,6 +216,7 @@ export class MemoryDomain {
   ): Promise<MemoryReadResult> {
     const target = await this.target(source);
     if (target.kind === "store") return { target, text: await this.indexText() };
+    if (target.kind === "texts") return { target, text: await this.texts(target) };
     if (target.kind === "catalog") return { target, text: await this.catalogText(target.catalog) };
     const current = await this.current(target.ref);
     if (!current) {
@@ -222,6 +230,57 @@ export class MemoryDomain {
     return { target, text: current.text, version: current.version };
   }
 
+  /** The complete records with all words of the query. Each line starts with its address. */
+  private async texts(target: Extract<Target, { readonly kind: "texts" }>): Promise<string> {
+    let texts = "";
+    for (const { address, text } of await this.recordsWith(target))
+      texts += addressLines(address, text);
+    return texts;
+  }
+
+  /** The records of the store or of one catalog that contain all words. */
+  async search(query: string, catalog?: string): Promise<readonly MemoryMatch[]> {
+    const words = wordsOf(query);
+    const source = SCHEME + (catalog ?? "");
+    const records = await this.recordsWith({
+      kind: "texts",
+      query,
+      source,
+      ...(catalog === undefined ? {} : { catalog }),
+    });
+    return records.map(({ ref, address, text }) => ({
+      address,
+      summary: summaryOf(text, ref.name === CATALOG_NAME, this.provider.rules),
+      lines: text
+        .split(/\r?\n/u)
+        .map((line, index) => ({ number: index + 1, text: line }))
+        .filter(({ text: line }) => words.some((word) => containsWords(line, [word]))),
+    }));
+  }
+
+  private async recordsWith({
+    catalog,
+    query,
+    source,
+  }: Extract<Target, { readonly kind: "texts" }>): Promise<
+    { readonly ref: MemoryRef; readonly address: string; readonly text: string }[]
+  > {
+    if (catalog !== undefined && !(await this.catalogNames()).includes(catalog))
+      throw new MemoryError(
+        "MEMORY_NOT_FOUND",
+        source,
+        `There is no catalog ${catalog}. Read memory:// for the catalogs.`,
+      );
+    const words = wordsOf(query);
+    const records = [];
+    for (const ref of await this.refsOf(catalog)) {
+      const address = addressOf(pathOf(ref));
+      const text = (await this.current(ref))?.text ?? "";
+      if (containsWords(`${address}\n${text}`, words)) records.push({ ref, address, text });
+    }
+    return records;
+  }
+
   private async indexText(): Promise<string> {
     const lines = ["# Memory store", "", "Catalogs:"];
     for (const name of await this.catalogNames()) {
@@ -229,7 +288,7 @@ export class MemoryDomain {
       const count = (await this.provider.listRecords(name)).length;
       let summary: string;
       try {
-        summary = validateRecord(description?.text ?? "", true).summary;
+        summary = validateRecord(description?.text ?? "", true, this.provider.rules).summary;
       } catch (error) {
         summary = `invalid catalog: ${error instanceof RecordError ? error.code : "MEMORY_RECORD_INVALID"}`;
       }
@@ -240,10 +299,12 @@ export class MemoryDomain {
       lines.push("", "Root records:");
       for (const ref of loose) {
         const record = await this.current(ref);
-        lines.push(`- ${addressOf(pathOf(ref))} · ${summaryOf(record?.text ?? "", false)}`);
+        lines.push(
+          `- ${addressOf(pathOf(ref))} · ${summaryOf(record?.text ?? "", false, this.provider.rules)}`,
+        );
       }
     }
-    lines.push("", "Read a catalog to list its records. Read docs:memory before writing.");
+    lines.push("", "Read a catalog to list its records.", "", "The form of a record:", this.form);
     return `${lines.join("\n")}\n`;
   }
 
@@ -259,23 +320,32 @@ export class MemoryDomain {
     const lines = [
       `# Catalog ${catalog}`,
       "",
-      `Description (${SCHEME}${catalog}/_catalog): ${summaryOf(description.text, true)}`,
+      `Description (${SCHEME}${catalog}/_catalog): ${summaryOf(description.text, true, this.provider.rules)}`,
       "",
       "Records:",
     ];
     const refs = await this.provider.listRecords(catalog);
     for (const ref of refs) {
       const record = await this.current(ref);
-      lines.push(`- ${addressOf(pathOf(ref))} · ${summaryOf(record?.text ?? "", false)}`);
+      lines.push(
+        `- ${addressOf(pathOf(ref))} · ${summaryOf(record?.text ?? "", false, this.provider.rules)}`,
+      );
     }
-    if (refs.length === 0) lines.push("(none)");
+    if (refs.length === 0) lines.push("(none)", "", "The form of a record:", this.form);
     return `${lines.join("\n")}\n`;
   }
 
   /** Check a record's text against the record rules; throws MemoryError naming the problem. */
   private validate(target: RecordTarget, text: string): void {
+    if (text.trim() === "") {
+      throw new MemoryError(
+        "MEMORY_EMPTY_RECORD",
+        target.source,
+        `${target.source}: a record cannot be empty. The command memory-axi rm ${target.source} deletes it.`,
+      );
+    }
     try {
-      validateRecord(text, target.isCatalog);
+      validateRecord(text, target.isCatalog, this.provider.rules);
     } catch (error) {
       if (error instanceof RecordError) {
         throw new MemoryError(error.code, target.source, error.message);
@@ -294,7 +364,7 @@ export class MemoryDomain {
         throw new MemoryError(
           "MEMORY_READ_FIRST",
           target.source,
-          `${target.source} exists. Read it, then write again, or edit it with replace.`,
+          `${target.source} exists. Read it, then write again, or use edit.`,
         );
       }
       if (seen !== current.version) {
@@ -340,13 +410,6 @@ export class MemoryDomain {
     if (current.text === text) {
       return { source: target.source, unchanged: true, version: baseVersion };
     }
-    if (text.trim() === "") {
-      throw new MemoryError(
-        "MEMORY_EMPTY_RECORD",
-        target.source,
-        `To remove ${target.source}, delete it with path alone.`,
-      );
-    }
     this.validate(target, text);
     const saved = await guarded(target.source, "write", () =>
       this.provider.write(target.ref, text, { expectedVersion: baseVersion }),
@@ -363,8 +426,12 @@ export class MemoryDomain {
   /** Delete a record, or an empty catalog with its description. */
   async remove(source: string): Promise<MemorySaved> {
     let target = await this.target(source);
-    if (target.kind === "store") {
-      throw new MemoryError("MEMORY_READ_ONLY", SCHEME, "The store itself cannot be deleted.");
+    if (target.kind === "store" || target.kind === "texts") {
+      throw new MemoryError(
+        "MEMORY_READ_ONLY",
+        target.source,
+        "Only a record or an empty catalog can be deleted.",
+      );
     }
     if (target.kind === "catalog") {
       target = this.recordTarget({ catalog: target.catalog, name: CATALOG_NAME });
@@ -416,71 +483,14 @@ export class MemoryDomain {
     };
   }
 
-  /** The refs of the records under a scope target. */
-  private async refsOf(target: Target): Promise<MemoryRef[]> {
-    if (target.kind === "record") return [target.ref];
-    if (target.kind === "catalog") {
-      return [
-        { catalog: target.catalog, name: CATALOG_NAME },
-        ...(await this.provider.listRecords(target.catalog)),
-      ];
-    }
+  /** The refs of the records of one catalog or of the whole store. */
+  private async refsOf(catalog?: string): Promise<MemoryRef[]> {
+    if (catalog !== undefined)
+      return [{ catalog, name: CATALOG_NAME }, ...(await this.provider.listRecords(catalog))];
     const refs: MemoryRef[] = [...(await this.provider.listRecords())];
-    for (const catalog of await this.catalogNames()) {
-      refs.push({ catalog, name: CATALOG_NAME }, ...(await this.provider.listRecords(catalog)));
+    for (const name of await this.catalogNames()) {
+      refs.push({ catalog: name, name: CATALOG_NAME }, ...(await this.provider.listRecords(name)));
     }
     return refs;
-  }
-
-  /** Find literal or `regex:` matches line by line in the records under a scope address. */
-  async search(
-    scope: string,
-    query: string,
-    options: SearchOptions = {},
-  ): Promise<{
-    readonly source: string;
-    readonly matches: SearchMatch[];
-    readonly complete: boolean;
-  }> {
-    const { caseSensitive = false, wholeWord = false, limit = 50 } = options;
-    const target = await this.target(scope);
-    const refs = await this.refsOf(target);
-    let pattern: RegExp;
-    try {
-      const body = query.startsWith("regex:")
-        ? query.slice(6)
-        : query.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-      pattern = new RegExp(wholeWord ? `\\b(?:${body})\\b` : body, caseSensitive ? "gu" : "giu");
-    } catch {
-      throw new MemoryError(
-        "MEMORY_SEARCH_INVALID",
-        target.source,
-        "The regular expression is invalid.",
-      );
-    }
-    const matches: SearchMatch[] = [];
-    let complete = true;
-    scan: for (const ref of refs) {
-      const record = await this.current(ref).catch(() => undefined);
-      if (!record) continue;
-      for (const [index, lineText] of record.text.split(/\r?\n/u).entries()) {
-        for (const match of lineText.matchAll(pattern)) {
-          if (!match[0]) continue;
-          if (matches.length >= limit) {
-            complete = false;
-            break scan;
-          }
-          matches.push({
-            source: addressOf(pathOf(ref)),
-            lineNumber: index + 1,
-            startColumn: match.index,
-            endColumn: match.index + match[0].length,
-            matchedText: match[0],
-            lineText,
-          });
-        }
-      }
-    }
-    return { source: target.source, matches, complete };
   }
 }

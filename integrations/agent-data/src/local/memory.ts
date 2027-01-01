@@ -16,6 +16,8 @@ export function memoryVersion(text: string): string {
 }
 
 export const MEMORY_FOLDER = "memory";
+/** With this file in the folder of the memory, nothing in it changes. Its text tells an agent why. */
+export const CLOSED_FILE = "CLOSED";
 
 function describe(ref: MemoryRef): string {
   return ref.catalog === undefined ? ref.name : `${ref.catalog}/${ref.name}`;
@@ -47,6 +49,19 @@ export class LocalMemoryProvider implements MemoryProvider {
   private folder(catalog?: string): string {
     const parts = [this.prefix, catalog].filter((part): part is string => Boolean(part));
     return parts.join("/");
+  }
+
+  private changing<T>(work: () => Promise<T>): Promise<T> {
+    return this.store.transaction(async () => {
+      const reason = await this.store.read(`${this.folder()}/${CLOSED_FILE}`.replace(/^\//u, ""));
+      if (reason === undefined) return work();
+      throw new AgentDataError(
+        "AGENT_DATA_REQUEST_FAILED",
+        "The memory is closed.",
+        "not-applied",
+        reason.trim(),
+      );
+    });
   }
 
   private file(ref: MemoryRef): string {
@@ -117,7 +132,7 @@ export class LocalMemoryProvider implements MemoryProvider {
     if (typeof text !== "string") throw invalid("A record is text.");
     if (ref.catalog === undefined && ref.name === CATALOG_RECORD)
       throw invalid("A catalog description needs its catalog.");
-    return this.store.transaction(async () => {
+    return this.changing(async () => {
       const current = await this.store.read(this.file(ref));
       if (options.expectedVersion === null) {
         if (current !== undefined) {
@@ -159,7 +174,7 @@ export class LocalMemoryProvider implements MemoryProvider {
     options: { readonly expectedVersion?: string } = {},
   ): Promise<Receipt> {
     check(ref);
-    return this.store.transaction(async () => {
+    return this.changing(async () => {
       const current = await this.store.read(this.file(ref));
       if (current === undefined) {
         throw new AgentDataError(
@@ -195,7 +210,7 @@ export class LocalMemoryProvider implements MemoryProvider {
     if (from.name === CATALOG_RECORD || to.name === CATALOG_RECORD) {
       throw invalid("A catalog description cannot move.");
     }
-    return this.store.transaction(async () => {
+    return this.changing(async () => {
       const text = await this.store.read(this.file(from));
       if (text === undefined) {
         throw new AgentDataError(

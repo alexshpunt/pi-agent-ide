@@ -16,6 +16,8 @@ Run `pnpm install` at the repository root to link the workspace dependencies. In
 
 Task state uses Supabase unless the project config says `local`. Its connection settings are the ones pi-agent-state used: `${PI_CODING_AGENT_DIR:-~/.pi/agent}/config/pi-agent-state.json` with `supabaseUrl` and `secretKey`, or the environment variables `PI_AGENT_STATE_SUPABASE_URL` and `PI_AGENT_STATE_SUPABASE_SECRET_KEY`. The database schema and the Edge Function that mirrors task memory to Linear comments live in [alexshpunt/supabase-config](https://github.com/alexshpunt/supabase-config).
 
+The program `memory-axi` works with the same store from any shell, for people and for agents without `memory://`: it reads, searches, writes, renames and deletes records. `memory-axi --help` lists its commands. `npm install --global <path of this package>` puts it into the `PATH`.
+
 See [the guide](docs/agent-data.md) for the config, the local folder layout and the error codes. The agent guide for `task://` is `src/task-state/task-memory.md`, available in Pi as `docs:task-memory`.
 
 ## Verification

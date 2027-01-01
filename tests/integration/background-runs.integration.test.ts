@@ -1,11 +1,8 @@
-import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getCurrentTools, type Message } from "@earendil-works/pi-ai";
 import {
   assistantMessage,
   getToolExecution,
-  getToolResultText,
   PiIntegrationTest,
   testArtifactsDir,
   text,
@@ -30,11 +27,10 @@ for (const mode of ["terminal", "review", "queue", "abort"] as const) {
     async () => {
       await mkdir(temporary, { recursive: true });
       const cwd = await mkdtemp(path.join(temporary, `${mode}-`));
-      const view = `generation-${randomUUID()}`;
       try {
         const config = path.join(cwd, ".pi/pi-agent-ide");
         await mkdir(config, { recursive: true });
-        await writeFile(path.join(cwd, "background-case.json"), JSON.stringify({ mode, view }));
+        await writeFile(path.join(cwd, "background-case.json"), JSON.stringify({ mode }));
         await writeFile(path.join(cwd, "review-case.json"), JSON.stringify({ mode: "idle" }));
         await writeFile(path.join(cwd, "file.ts"), "throw error;\n");
         await writeFile(
@@ -76,15 +72,21 @@ for (const mode of ["terminal", "review", "queue", "abort"] as const) {
             : mode === "review"
               ? [
                   assistantMessage(
-                    [toolCall({ id: "before", name: "read", arguments: { path: "file.ts" } })],
+                    [
+                      toolCall({
+                        id: "before",
+                        name: "codemode",
+                        arguments: { code: 'await read("file.ts");' },
+                      }),
+                    ],
                     { stopReason: "toolUse" },
                   ),
                   assistantMessage(
                     [
                       toolCall({
                         id: "edit",
-                        name: "write",
-                        arguments: { path: "file.ts", content: "return null;\n" },
+                        name: "codemode",
+                        arguments: { code: 'await write("file.ts", "return null;\\n");' },
                       }),
                     ],
                     { stopReason: "toolUse" },
@@ -94,16 +96,6 @@ for (const mode of ["terminal", "review", "queue", "abort"] as const) {
         const conversation = [
           ...initial,
           assistantMessage([text("The initial run is finished.", { delayMs: 0 })]),
-          assistantMessage(
-            [
-              toolCall({
-                id: "late-read",
-                name: "read",
-                arguments: { path: "file.ts", views: [view] },
-              }),
-            ],
-            { stopReason: "toolUse" },
-          ),
           assistantMessage([toolCall({ id: "ack", name: "background_probe", arguments: {} })], {
             stopReason: "toolUse",
           }),
@@ -118,7 +110,7 @@ for (const mode of ["terminal", "review", "queue", "abort"] as const) {
             probe,
             ...(mode === "review" ? [review] : []),
           ],
-          tools: ["read", "write", "background_probe", ...(mode === "terminal" ? ["bash"] : [])],
+          tools: ["codemode", "background_probe", ...(mode === "terminal" ? ["bash"] : [])],
           piCommand: process.env.PI_COMMAND ?? "pi",
           rawMode: false,
           transport: "tui",
@@ -135,15 +127,6 @@ for (const mode of ["terminal", "review", "queue", "abort"] as const) {
           conversation,
         }).run("Finish the initial work and handle the background notification.");
 
-        // Check a generated capability identifier, not the prose of any instruction or guide.
-        const readSchema = (request: number) =>
-          getCurrentTools(result.providerRequests[request]?.messages as Message[]).find(
-            (tool) => tool.name === "read",
-          )?.parameters;
-        expect(JSON.stringify(readSchema(0))).not.toContain(view);
-        expect(JSON.stringify(readSchema(initial.length + 1))).toContain(view);
-        expect(getToolExecution(result, "late-read").isError).toBe(false);
-        expect(getToolResultText(result, "late-read")).toContain(`${view}|`);
         expect(getToolExecution(result, "ack").isError).toBe(false);
         const observation = JSON.parse(
           await readFile(path.join(cwd, "background-observation.json"), "utf8"),

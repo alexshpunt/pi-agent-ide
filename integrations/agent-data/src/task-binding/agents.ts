@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { sectionSource, type SectionAddress } from "#agent-data/task-state/address.ts";
 import type { TaskState, TaskStateCall } from "#agent-data/task-state/service.ts";
 
@@ -28,7 +27,7 @@ export async function recordAgent(
     source: sectionSource(identifier, "agents"),
   };
   const marker = `- session ${agent.session} | `;
-  const line = `${marker}terminal: herdr:${agent.terminal} | machine: ${agent.machine} | last bind: ${agent.time}`;
+  const line = `${marker}terminal: ${agent.terminal} | machine: ${agent.machine} | last bind: ${agent.time}`;
   for (let attempt = 0; attempt < RETRIES; attempt++) {
     const current = await state.readSection(call, address, { observe: false });
     const lines = current.body.split("\n");
@@ -67,9 +66,8 @@ async function localMachine(): Promise<string> {
   return core.name;
 }
 
-/** Apply the Core label and, when the App identifies this session, record its address on the task. */
+/** Label the terminal of this session with the task, and record its address on the task. */
 export async function publishBinding(
-  pi: Pick<ExtensionAPI, "events">,
   state: TaskState,
   call: TaskStateCall,
   session: string,
@@ -90,27 +88,12 @@ export async function publishBinding(
   }
   if (!identifier) return notes;
   try {
-    let bridge:
-      | { origin?: () => Promise<{ terminal?: string; machine?: string | null }> }
-      | undefined;
-    pi.events.emit("herdr:bridge", {
-      provide: (value: typeof bridge) => {
-        bridge = value;
-      },
+    await recordAgent(state, call, identifier, {
+      session,
+      terminal,
+      machine: await localMachine(),
+      time: new Date().toISOString(),
     });
-    const origin = await bridge?.origin?.();
-    if (!origin?.terminal) {
-      notes.push("Agent address was not recorded: Herdr origin is unavailable.");
-    } else {
-      // App uses a bare terminal and a null machine for its local Core.
-      const machine = origin.machine || (await localMachine());
-      await recordAgent(state, call, identifier, {
-        session,
-        terminal: origin.terminal,
-        machine,
-        time: new Date().toISOString(),
-      });
-    }
   } catch {
     notes.push("Agent address update was not confirmed; inspect task memory before retrying.");
   }

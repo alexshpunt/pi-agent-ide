@@ -13,7 +13,7 @@ import {
   configuredFeatureFlags,
   readExtensionSettingsScope,
   resolvePiAgentIdeExtensionsConfigPaths,
-} from "./extensions-config.ts";
+} from "agent-ide-axi/settings/extensions-config";
 import type { FeatureFlag } from "./feature-flags.ts";
 import type { AgentIdePreference } from "./preferences.ts";
 

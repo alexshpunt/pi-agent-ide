@@ -6,12 +6,12 @@ import {
   probeAbandonedLspCleanup,
   probeOwnedLspCleanup,
 } from "#integration/support/lsp-cleanup-probe.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { createSshLspWorkspaceOwner } from "#src/backend/lsp-workspace-owner.ts";
-import { createSshLspTransport } from "#src/backend/lsp-transport.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshLspWorkspaceOwner } from "agent-ide-axi/backend/lsp-workspace-owner";
+import { createSshLspTransport } from "agent-ide-axi/backend/lsp-transport";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
-import { LspManager } from "#src/plugins/pi-agent-ide-lsp/src/lsp/manager.ts";
-import { LspServerRegistry } from "#src/plugins/pi-agent-ide-lsp/src/lsp/registry.ts";
+import { LspManager } from "agent-ide-axi/lsp/servers/manager";
+import { LspServerRegistry } from "agent-ide-axi/lsp/servers/registry";
 
 test("a reported SSH stop failure cannot skip another server's physical cleanup", async () => {
   const proof = await probeOwnedLspCleanup();

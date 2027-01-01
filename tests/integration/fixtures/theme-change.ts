@@ -5,10 +5,8 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Container, Image, visibleWidth } from "@earendil-works/pi-tui";
-import { ReadResultPanel } from "#src/extensions/pi-agent-read/src/core/tools/read/read-renderer.ts";
-import { SearchResultPanel } from "#src/extensions/pi-agent-search/plugins/pi-agent-search-text/src/search-renderer.ts";
-import { MutationPanel } from "#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/src/mutation-panel.ts";
-import { createDiffModel } from "#src/extensions/pi-agent-text-editor/plugins/pi-agent-text-editor-renderer/src/diff-model.ts";
+import { MutationPanel } from "#src/extensions/pi-agent-text-editor/renderer/mutation-panel.ts";
+import { createDiffModel } from "#src/extensions/pi-agent-text-editor/renderer/diff-model.ts";
 import { createSettingsPanel } from "#src/composite/settings-panel.ts";
 import { renderRunResult } from "#src/plugins/pi-agent-ide-terminal/src/renderer.ts";
 
@@ -144,54 +142,6 @@ export default function themeChangeFixture(pi: ExtensionAPI): void {
     mutation.setResultResources([resource]);
     container.addChild(mutation);
     const source = `long/${"nested/".repeat(8)}unicode-界.ts`;
-    const content = 'const greeting = "hello 界 👋";';
-    const details = {
-      source,
-      resolvedBy: "theme-fixture",
-      startLine: 1,
-      endLine: 2,
-      totalLines: 2,
-      lines: [
-        { lineNumber: 1, content, lineEnding: "\n" as const },
-        { lineNumber: 2, content: "// second source line", lineEnding: "" as const },
-      ],
-    };
-    container.addChild(
-      new ReadResultPanel({
-        result: { content: [{ type: "text", text: content }], details },
-        details,
-        options: { kind: "code-view" },
-        expanded: true,
-        theme,
-      }),
-    );
-    container.addChild(
-      new SearchResultPanel(
-        {
-          query: "hello",
-          matchCount: 1,
-          fileCount: 1,
-          complete: true,
-          files: [
-            {
-              path: source,
-              link: "file:///theme-fixture.ts",
-              matchCount: 1,
-              lines: [
-                {
-                  lineNumber: 1,
-                  text: content,
-                  matchCount: 1,
-                  ranges: [{ from: content.indexOf("hello"), to: content.indexOf("hello") + 5 }],
-                },
-              ],
-            },
-          ],
-        },
-        theme,
-        true,
-      ),
-    );
     // Terminal results are rebuilt by Pi on invalidation, rather than retaining a panel cache.
     container.addChild({
       invalidate() {},

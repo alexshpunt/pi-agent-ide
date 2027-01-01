@@ -2,11 +2,11 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, vi } from "vitest";
 import { createSshDoctorWorkspace } from "#src/backend/doctor-workspace.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import * as channels from "#src/backend/ssh-channel.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import * as channels from "agent-ide-axi/backend/ssh-channel";
 import { startSshFixture } from "./support/ssh-fixture.ts";
 import { probeOwnedDoctorAllocation } from "./support/ssh-doctor-allocation-probe.ts";
-import type { SshCommand } from "#src/backend/ssh-transport.ts";
+import type { SshCommand } from "agent-ide-axi/backend/ssh-transport";
 
 /** Prepend fixture code to the doctor probe program. */
 const prefixed = (command: SshCommand, prefix: string): SshCommand =>

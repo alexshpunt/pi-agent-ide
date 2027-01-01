@@ -172,7 +172,6 @@ async function prepareProjects(options: Options): Promise<PlannedAgent[]> {
       ),
     );
     const sharedContent = sources.map((source) => source.content).join("");
-    let lineOffset = 0;
     for (const [position, agent] of agents.entries()) {
       const source = sources[position];
       if (source === undefined) throw new Error(`No generated source for ${agent}`);
@@ -181,8 +180,6 @@ async function prepareProjects(options: Options): Promise<PlannedAgent[]> {
       const content = shared ? sharedContent : source.content;
       if (!shared || position === 0) await writeFile(path.join(projectDir, file), content);
       await writeFile(path.join(projectDir, scratch), `${spec.scratchHeader(agent, 0)}\n`);
-      const unitLines = source.unitLines.map((line) => line + lineOffset);
-      if (shared) lineOffset += source.content.split("\n").length - 1;
       const agentDir = path.join(options.out, "agents", agent);
       await mkdir(agentDir, { recursive: true });
       planned.push({
@@ -194,7 +191,6 @@ async function prepareProjects(options: Options): Promise<PlannedAgent[]> {
           scratch,
           unitCount: source.unitCount,
           sizeBytes: Buffer.byteLength(content),
-          unitLines,
           sharedWith: shared ? agents.length - 1 : 0,
           projectDir,
           agentDir,

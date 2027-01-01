@@ -44,7 +44,7 @@ it.skipIf(process.platform === "win32")(
         ],
       }).run("Run the terminal command.");
       const execution = getToolExecution(result, "fallback");
-      expect(execution.isError).toBe(false);
+      expect(execution.isError, getToolResultText(result, "fallback")).toBe(false);
       expect(getToolResultText(result, "fallback")).toContain("fallback-pty-ok");
       const details = getToolExecutionDetails(execution) as {
         status: string;

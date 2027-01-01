@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { BUILTIN_EXTENSIONS } from "./builtin-extensions.ts";
-import { disabledByPreset } from "./presets.ts";
+import { disabledByPreset } from "agent-ide-axi/settings/presets";
 import { selectBuiltinExtensions } from "./selection.ts";
 
 describe("built-in extension catalog", () => {
@@ -18,7 +18,7 @@ describe("built-in extension catalog", () => {
     const ids = BUILTIN_EXTENSIONS.map((extension) => extension.id);
     expect(ids).not.toContain("editor.argument-order");
     expect(ids).not.toContain("editor.overwrite");
-    expect(ids).toContain("editor.stale-anchor");
+    expect(ids).not.toContain("editor.stale-anchor");
   });
 
   test("keeps terminal sessions independently selectable and enabled by default", () => {
@@ -40,9 +40,7 @@ describe("built-in extension catalog", () => {
     expect(disabled).not.toContain("ide.ast");
 
     expect(disabled).toContain("ide.terminal");
-    expect(disabled).toContain("ide.debugger");
     expect(disabled).not.toContain("ide.vision");
-    expect(disabled).toContain("ide.diagnostics");
     expect(disabled).toContain("ide.lsp");
     expect(disabledByPreset(BUILTIN_EXTENSIONS, "full")).toEqual([]);
   });

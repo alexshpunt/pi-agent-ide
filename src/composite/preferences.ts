@@ -1,4 +1,4 @@
-import { DEFAULT_TYPESCRIPT_MAX_INSTANCES } from "#src/plugins/pi-agent-ide-lsp/src/lsp/server-limits.ts";
+import { DEFAULT_TYPESCRIPT_MAX_INSTANCES } from "agent-ide-axi/lsp/servers/server-limits";
 
 /** One user-facing Agent IDE preference rendered in the Settings UI. */
 interface AgentIdePreferenceBase {
@@ -38,7 +38,7 @@ export const AGENT_IDE_PREFERENCES: readonly AgentIdePreference[] = [
     kind: "choice",
     id: "search.semantic.engine",
     name: "Semantic search engine",
-    description: "Choose the engine used by /semantic-index and semantic_search.",
+    description: "Choose the engine used by /semantic-index.",
     default: "colgrep",
     group: "features",
     values: [
@@ -63,12 +63,6 @@ export const AGENT_IDE_PREFERENCES: readonly AgentIdePreference[] = [
     "ui.diffs",
     "Diffs",
     "Choose how mutation and comparison diffs are displayed.",
-  ),
-  presentationPreference("ui.read", "Read", "Choose how Read calls and results are displayed."),
-  presentationPreference(
-    "ui.search",
-    "Search",
-    "Choose how Search calls and results are displayed.",
   ),
   presentationPreference(
     "ui.terminal",
@@ -124,7 +118,7 @@ export const AGENT_IDE_PREFERENCES: readonly AgentIdePreference[] = [
     id: "lsp.typescript.max-instances",
     name: "TypeScript servers per machine",
     description:
-      "Most TypeScript language servers (TypeScript, JavaScript and Vue) that run at once across all Pi sessions on this machine. A server counts as in use for the language server idle timeout after its last request. When all are in use, an edit in one more project gets a message instead of diagnostics, while lsp_search and rename stop a server that no request is using, or wait briefly. Use a whole number; 0 means no limit.",
+      "Most TypeScript language servers (TypeScript, JavaScript and Vue) that run at once across all Pi sessions on this machine. A server counts as in use for the language server idle timeout after its last request. When all are in use, an edit in one more project gets a message instead of diagnostics, while a request of the lsp tool stops a server that no request is using, or waits briefly. Use a whole number; 0 means no limit.",
     default: DEFAULT_TYPESCRIPT_MAX_INSTANCES,
     group: "features",
     placeholder: DEFAULT_TYPESCRIPT_MAX_INSTANCES,
