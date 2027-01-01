@@ -6,6 +6,23 @@ export interface SelectableModule {
   readonly defaultEnabled?: boolean;
 }
 
+/** Modules of version 1 that version 2 removed. The settings of a user can still enable them. */
+const REMOVED_MODULES: ReadonlySet<string> = new Set([
+  "editor.anchor.constant",
+  "editor.anchor.exact",
+  "editor.anchor.line-hash",
+  "editor.stale-anchor",
+  "ide.ast",
+  "ide.changes",
+  "ide.debugger",
+  "ide.diagnostics",
+  "read.filesystem.jq",
+  "read.filesystem.pdf",
+  "read.web.pdf",
+  "search.core",
+  "search.text",
+]);
+
 /** Selects the enabled modules. A module goes off with one that it depends on. */
 export function selectModules<T extends SelectableModule>(
   modules: readonly T[],
@@ -39,7 +56,7 @@ export function selectModules<T extends SelectableModule>(
   }
 
   for (const id of configuredEnabled) {
-    if (!byId.has(id)) {
+    if (!byId.has(id) && !REMOVED_MODULES.has(id)) {
       throw new Error(`Unknown Pi Agent IDE extension ID in enabled: ${id}`);
     }
   }

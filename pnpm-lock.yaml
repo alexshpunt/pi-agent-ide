@@ -148,7 +148,7 @@ importers:
         specifier: ^5.31.1
         version: 5.32.0
       pi-agent-ide:
-        specifier: workspace:^1.2.0
+        specifier: workspace:*
         version: link:../..
       yaml:
         specifier: ^2.9.0
@@ -179,7 +179,7 @@ importers:
   integrations/skill-usage:
     dependencies:
       pi-agent-ide:
-        specifier: workspace:^1.2.0
+        specifier: workspace:*
         version: link:../..
     devDependencies:
       '@earendil-works/pi-coding-agent':

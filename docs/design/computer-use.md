@@ -6,7 +6,9 @@ Status: built on 2026-12-29 as the program [desktop-axi](https://github.com/alex
 
 - `agent-browser` stays the command for web pages (2026-12-29), see [Browser](browser.md).
 - We build our own program over our fork of Cua Driver, and the complete version at once. There is no prototype and no comparison with `agent-desktop` before it (2026-12-29).
-- Version 2.0 comes without isolated sessions and without timed input. They come later (2026-12-29).
+- Version 2.0 comes without isolated sessions and without timed input (2026-12-29).
+- Isolated sessions, Windows Sandbox, timed input and Safe mode get no replacement. An agent can use the `wsb` command of Windows or write a script (2026-12-31).
+- The extension `pi-agent-computer-use` stays, for people who use Pi without Circus. It has no tools: it puts `desktop-axi` and `agent-browser` into `PATH` and names them in the system prompt (2026-12-31).
 
 The user also gave this direction on 2026-12-29. It is the basis of the design:
 
@@ -196,17 +198,18 @@ The program makes the picture small enough that the model gets it without a seco
 | Bridge to the browser of VS Code                          | Goes away                                                                                  |
 | Addresses `computer:`, views, viewports, names of windows | Go away                                                                                    |
 | OCR, regions of icons                                     | Go away. The model reads the picture                                                       |
-| Isolated sessions and Windows Sandbox                     | Not in the first version. The old extension stays available for them                       |
-| Timed input for games                                     | Not in the first version. The driver keeps it                                              |
+| Isolated sessions and Windows Sandbox                     | Go away. An agent can use the `wsb` command of Windows                                     |
+| Timed input for games                                     | Goes away. An agent can write a script                                                     |
 | Clipboard, files on the machine                           | Ordinary commands                                                                          |
 | Display in Pi and settings                                | Go away. The chat shows the command and the picture                                        |
+| Safe mode                                                 | Goes away. Three presses of Escape stop the agent                                          |
 
 ## Circus and other agents
 
 - Circus brings both programs and puts them into `PATH` of each terminal. All agents of Circus then have them without an install.
 - One sentence in the text that Circus gives to each agent names them. A model cannot know the name `desktop-axi`.
 - Pi Agent IDE does not depend on these programs and does not name them, see [Browser](browser.md#what-belongs-where). The user decided this on 2026-12-29.
-- Other people install it with `npm install --global`.
+- People who use Pi without Circus install `pi-agent-computer-use`, which brings both programs. With Circus, they disable this extension: it does not look for Circus. Other people install `desktop-axi` with `npm install --global`.
 - The first version supports Windows, and WSL on Windows. The original of Cua Driver also supports macOS and Linux, so the same commands can work there later. We have not tried this.
 
 ## Steps
@@ -214,9 +217,9 @@ The program makes the picture small enough that the model gets it without a seco
 1. The program with all commands of this document. Done.
 2. A check with three models without a guide. Done, see [The check with models](#the-check-with-models).
 3. Delivery with Pi Agent IDE 2.0. Done.
-4. Delivery with Circus. Circus has no way yet to bring programs for agents, so this is a separate task. Until then, `npm install --global` gives the program to all agents of a machine. Then remove the extension from the setup of the user.
-5. Update the fork to the present version of Cua Driver.
-6. Isolated sessions and timed input.
+4. Delivery with Circus. Done.
+5. Delivery with `pi-agent-computer-use` 1.0. The change is merged, and the release on npm is open.
+6. Update the fork to the present version of Cua Driver.
 
 ## The check with models
 
