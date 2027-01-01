@@ -40,10 +40,6 @@
       "types": "./src/api/hooks.ts",
       "default": "./src/api/hooks.ts"
     },
-    "./api/linear-axi": {
-      "types": "./src/api/linear-axi.ts",
-      "default": "./src/api/linear-axi.ts"
-    },
     "./api/linear-project": {
       "types": "./src/api/linear-project.ts",
       "default": "./src/api/linear-project.ts"
@@ -288,22 +284,6 @@
       "types": "./src/formatter/rustfmt.ts",
       "default": "./src/formatter/rustfmt.ts"
     },
-    "./github/address": {
-      "types": "./src/github/address.ts",
-      "default": "./src/github/address.ts"
-    },
-    "./github/extension": {
-      "types": "./src/github/extension.ts",
-      "default": "./src/github/extension.ts"
-    },
-    "./github/gh": {
-      "types": "./src/github/gh.ts",
-      "default": "./src/github/gh.ts"
-    },
-    "./github/source": {
-      "types": "./src/github/source.ts",
-      "default": "./src/github/source.ts"
-    },
     "./languages": {
       "types": "./src/languages/index.ts",
       "default": "./src/languages/index.ts"
@@ -311,18 +291,6 @@
     "./languages/languages": {
       "types": "./src/languages/languages.ts",
       "default": "./src/languages/languages.ts"
-    },
-    "./linear/address": {
-      "types": "./src/linear/address.ts",
-      "default": "./src/linear/address.ts"
-    },
-    "./linear/extension": {
-      "types": "./src/linear/extension.ts",
-      "default": "./src/linear/extension.ts"
-    },
-    "./linear/source": {
-      "types": "./src/linear/source.ts",
-      "default": "./src/linear/source.ts"
     },
     "./lint": {
       "types": "./src/lint/index.ts",

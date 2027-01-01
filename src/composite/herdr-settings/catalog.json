@@ -265,20 +265,6 @@
       "defaultEnabled": true
     },
     {
-      "id": "ide.github",
-      "name": "GitHub texts",
-      "description": "Read, search and edit issues, pull requests and comments at github: addresses with gh.",
-      "dependencies": ["read.core", "editor.core"],
-      "defaultEnabled": true
-    },
-    {
-      "id": "ide.linear",
-      "name": "Linear texts",
-      "description": "Read, search and edit issues, comments and documents at linear: addresses with linear-axi.",
-      "dependencies": ["read.core", "editor.core"],
-      "defaultEnabled": true
-    },
-    {
       "id": "read.web",
       "name": "Web sources",
       "description": "Read remote sources over HTTP and HTTPS.",
@@ -387,8 +373,6 @@
         "ide.documentation",
         "read.ssh",
         "read.filesystem.image",
-        "ide.github",
-        "ide.linear",
         "read.web",
         "read.web.html",
         "read.web.image",

@@ -1,6 +1,4 @@
-import type { Host } from "agent-ide-host";
-
-import { registerSource } from "#src/api/source.ts";
+import { registerSource, type Host } from "pi-agent-ide/api/source";
 import { createGitHubSource } from "./source.ts";
 
 /** Texts of GitHub at `github:` addresses. Actions, such as a merge, are commands of `gh`. */

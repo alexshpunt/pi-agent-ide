@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
-import { queryLinear } from "pi-agent-ide/api/linear-axi";
+import { queryLinear } from "pi-agent-linear/linear-axi";
 import { createLinearOperations } from "#agent-data/linear/operations.ts";
 import { createLocalProviders } from "#agent-data/local/index.ts";
 import { runScript } from "./run-script.ts";

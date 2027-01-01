@@ -382,8 +382,6 @@ Use **Diff presentation** in the Agent IDE settings UI to choose Full, Compact, 
 | `read.web.html`         | Web HTML conversion                                         |
 | `read.web.image`        | Web image content                                           |
 | `read.web.text`         | Web text content                                            |
-| `ide.github`            | Texts of GitHub at `github:` addresses, needs `gh`          |
-| `ide.linear`            | Texts of Linear at `linear:` addresses, needs `linear-axi`  |
 
 ### Search
 

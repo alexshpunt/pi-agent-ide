@@ -6,7 +6,7 @@ import path from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-import type { SourceContext } from "./source.ts";
+import type { SourceContext } from "pi-agent-ide/api/source";
 
 export interface LinearAxiContext extends SourceContext {
   /** Who asks. `linear-axi` counts the requests of each one. */

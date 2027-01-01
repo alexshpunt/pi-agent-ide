@@ -20,7 +20,7 @@ export async function installFakeLinear(folder: string, state: FakeLinearState) 
   const file = path.join(folder, "linear.json");
   const program = path.join(bin, "linear-axi.mjs");
   await mkdir(bin, { recursive: true });
-  await copyFile(path.resolve("tests/integration/fixtures/fake-linear-axi.mjs"), program);
+  await copyFile(path.join(import.meta.dirname, "fixtures/fake-linear-axi.mjs"), program);
   const command = path.join(bin, "linear-axi");
   await writeFile(command, `#!/bin/sh\nexec "${process.execPath}" "${program}" "$@"\n`);
   await chmod(command, 0o755);
