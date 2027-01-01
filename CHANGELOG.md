@@ -1,5 +1,69 @@
 # Changelog
 
+## 2.0.0 — 2027-01-01
+
+Every tool takes up space in the model’s context, even when the agent never calls it. Pi Agent IDE 1.x had more than 20 of them. Meanwhile, even inexpensive models have become comfortable with JavaScript and ordinary shell commands, so most of those tools no longer earn their place.
+
+Version 2.0 removes them. The agent now works through one tool, Pi’s Codemode, and writes short scripts with a handful of functions: `read`, `write`, `edit`, `lsp`, `tmux` and `bash`, or `powershell` on Windows.
+
+One script can find files with `rg`, edit them, run the tests and return only the names of the failed ones. The full test log stays out of the context, and the model does not have to respond after every step.
+
+Shell commands have one drawback: they can overwrite a file before the IDE sees the change. That is why `edit` remains. The agent passes it a JavaScript function that takes the current text and returns the new text, and the IDE checks the result before saving it. The same function works on a local file, a file over SSH or any text behind a protocol that an extension adds.
+
+### Upgrading from 1.x
+
+- Pi 1.5.2 or later is required, because 2.0 is not fully tested on older versions. The previous minimum was 0.99.1.
+- Codemode turns on automatically unless `defaultTools` excludes it. Tools from other extensions stay as they are.
+- If `/reload` is not enough to finish the update, Pi Agent IDE shows a warning that Pi needs a restart.
+- Prompts and skills that mention 1.x tools may need changes. The table below lists the replacements.
+- Settings that enable removed modules are ignored. `deletion.json`, `search.json` and `text-editor.json` are no longer read.
+- Extensions can no longer import `api/search`, `api/standalone`, `api/code-view` or `api/capabilities`.
+- The hooks before and after file deletion are gone from `api/hooks`. Hooks for reads and edits remain, but shell commands such as `rm` and `mv` do not trigger them.
+
+| Tool or feature in 1.x                                    | Options in 2.0                                                      |
+| --------------------------------------------------------- | ------------------------------------------------------------------- |
+| `search`, `file_search`, `ast_search`                     | `rg` and `ast-grep`                                                 |
+| `outline`, `lsp_search`                                   | `lsp`                                                               |
+| `semantic_search`                                         | The selected search engine’s command after `/semantic-index`        |
+| `replace`, `insert`, line anchors and result IDs in edits | `edit` and `write`                                                  |
+| `delete`, `copy`, `move`                                  | `rm`, `cp`, `mv` and `scp`                                          |
+| `undo`                                                    | No direct equivalent                                                |
+| `diff`, `stage`, `unstage`                                | Git                                                                 |
+| `diagnostics`                                             | Automatic error reports after edits, `lsp` or the project’s linter  |
+| `debug` and debugger adapters                             | Console debuggers such as `pdb`, `gdb` and `node inspect` in `tmux` |
+| `remote_bash`, `remote_powershell`                        | `bash` and `powershell` with an `ssh://` working directory          |
+| `offset`, `limit`, `views` and `jq` filters in `read`     | JavaScript filters and array methods                                |
+| PDF text extraction in `read`                             | `pdftotext`                                                         |
+| `shell:` addresses                                        | `tmux` for terminal output                                          |
+| Terminal screenshots                                      | No direct equivalent                                                |
+
+File deletion no longer asks for confirmation. The old prompt covered only the `delete` tool, never shell commands such as `rm`.
+
+### Files and code
+
+- `read` can filter a large file inside the script, so only the relevant lines reach the model.
+- `edit` also accepts a list of paths instead of one. The function then takes the texts of all these files and returns the new texts in the same order, for example to move a function from one file to another: `edit(["a.ts", "b.ts"], ([a, b]) => [newA, newB])`. All changes are checked before the first file is saved. If saving then fails partway, the IDE tries to restore the files, but some changes may remain.
+- If a file changes while `edit` is working on it, the function runs again on the latest text.
+- `lsp` gives scripts direct access to language servers. A rename across the project can go straight from the language server to `edit`.
+- Guides no longer appear in tool results. The agent opens them when it needs them.
+
+### Commands and terminals
+
+- `bash` and `powershell` run commands both locally and over SSH. Separate remote tools are gone.
+- `tmux` lets the agent control interactive programs, such as a console debugger: type, read the screen and wait for specific text. It also works over SSH, and tmux itself does not have to be installed.
+- `rg` and `ast-grep` come with the package.
+- In interactive sessions, Pi Agent IDE can download other common programs if they are missing: `jq`, `ffmpeg`, PDF utilities and Python with Pillow. Turning off the `ide.programs` module or setting `PI_OFFLINE` prevents this.
+
+### Custom protocols
+
+An extension can add its own protocol, such as `notes:`. It calls `registerSource` from `pi-agent-ide/api/source` and defines how to read the text and, optionally, how to save it. `read`, `edit` and `write` then work with these addresses as they do with files. Without a way to save, the addresses are read-only.
+
+### Fixes
+
+- Files that `oxfmt` is set to ignore no longer cause a formatting error after an edit.
+- Command output no longer contains an extra carriage return at the end of each line.
+- In Bash over SSH, `git`, `gh` and `systemctl` no longer open a pager by default and wait for a keypress.
+
 ## 1.2.1 — 2026-12-25
 
 ### Fixed
