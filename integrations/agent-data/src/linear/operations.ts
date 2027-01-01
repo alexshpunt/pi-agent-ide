@@ -7,7 +7,7 @@ import {
   toonFields,
   withTextFile,
   type LinearAxiContext,
-} from "pi-agent-ide/api/linear-axi";
+} from "pi-agent-linear/linear-axi";
 import { wordsOf } from "pi-agent-ide/api/address-lines";
 import { AgentDataError } from "#agent-data/errors.ts";
 import type { LinearIssueFilter, LinearOperations, LinearReceipt } from "./provider.ts";

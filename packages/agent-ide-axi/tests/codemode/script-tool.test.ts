@@ -17,7 +17,7 @@ const repository = import.meta.dirname.split(`${path.sep}packages${path.sep}`)[0
 let folder: string;
 let project: string;
 
-/** A user with all that makes the description longer: two kinds of machines and a package. */
+/** A user with all that makes the description longer: two kinds of machines and our packages. */
 beforeAll(async () => {
   folder = await mkdtemp(path.join(os.tmpdir(), "script-tool-"));
   project = path.join(folder, "project");
@@ -29,7 +29,9 @@ beforeAll(async () => {
     { id: "windows", host: "windows", workspace: "C:/projects/app", os: "windows" },
   ];
   await writeFile(path.join(folder, "pi-agent-ide/ssh.json"), JSON.stringify({ targets }));
-  const packages = [path.join(repository, "integrations/agent-data")];
+  const packages = ["agent-data", "github", "linear"].map((name) =>
+    path.join(repository, "integrations", name),
+  );
   await writeFile(path.join(folder, "settings.json"), JSON.stringify({ packages }));
   // Only a project with a memory has its addresses in the description.
   const data = path.join(folder, "data.json");
@@ -115,11 +117,11 @@ test("each MCP server that is on has a line, and 20 of them fit", async () => {
 
 test("the description leaves out what the user turned off", async () => {
   const settings = path.join(folder, "pi-agent-ide/extensions.json");
-  await writeFile(settings, JSON.stringify({ disabled: ["ide.lsp", "ide.linear"] }));
+  await writeFile(settings, JSON.stringify({ disabled: ["ide.lsp", "ide.documentation"] }));
   try {
     const description = await describeTool(project, "messages", fail);
     expect(functionsOf(description)).not.toContain("lsp");
-    expect(description).not.toContain("linear:");
+    expect(description).not.toContain("docs:");
     expect(description).toContain("github:");
   } finally {
     await rm(settings);

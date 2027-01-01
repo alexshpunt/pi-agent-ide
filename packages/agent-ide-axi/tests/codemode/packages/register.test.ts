@@ -72,6 +72,28 @@ test("the package of the documentation gives its addresses to scripts and to the
   }
 }, 60_000);
 
+test("services have no addresses until a package adds them, and any package can", async () => {
+  const before = await describeTool(folder, "messages", fail);
+  expect(before).not.toContain("github:");
+  expect(before).not.toContain("linear:");
+
+  const source = (scheme: string) => ({
+    "package.json": JSON.stringify({ name: scheme, codemode: "./index.ts" }),
+    "index.ts": `import { type Host, registerSource } from "pi-agent-ide/api/source";
+      export default (host: Host) => registerSource(host, {
+        scheme: "${scheme}:", example: "${scheme}:one", help: "", read: async (address) => "own " + address,
+      });`,
+  });
+  await install({ github: source("github"), linear: source("linear") });
+  const chat = await openChat({ cwd: folder, sessionId: "own", onError: fail });
+  try {
+    expect(await valueOf(chat, 'await read("github:one")')).toBe("own github:one");
+    expect(await valueOf(chat, 'await read("linear:one")')).toBe("own linear:one");
+  } finally {
+    await chat.close();
+  }
+}, 60_000);
+
 test("an address without the slashes of its scheme does not reach the source", async () => {
   await install({
     wiki: {

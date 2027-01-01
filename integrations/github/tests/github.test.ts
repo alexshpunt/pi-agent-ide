@@ -1,10 +1,12 @@
+import { mkdtempDisposable } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 
-import type { TextSource } from "agent-ide-axi/api/source";
-import { installFakeGitHub, type FakeGitHubState } from "#integration/support/fake-github.ts";
-import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
-import { parseGitHubAddress } from "agent-ide-axi/github/address";
-import { createGitHubSource } from "agent-ide-axi/github/source";
+import type { TextSource } from "pi-agent-ide/api/source";
+import { installFakeGitHub, type FakeGitHubState } from "./fake-github.ts";
+import { parseGitHubAddress } from "#github/address.ts";
+import { createGitHubSource } from "#github/source.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -25,13 +27,13 @@ async function withGitHub(
     text: (endpoint: string) => Promise<unknown>,
   ) => Promise<void>,
 ) {
-  await withTempWorkspace(async (cwd) => {
-    const { environment, text } = await installFakeGitHub(cwd, state);
-    for (const [name, value] of Object.entries(environment)) vi.stubEnv(name, value);
-    const { write, ...source } = createGitHubSource();
-    if (write === undefined) throw new Error("GitHub texts can be written.");
-    await work({ ...source, write }, { cwd }, text);
-  });
+  await using folder = await mkdtempDisposable(path.join(tmpdir(), "github-"));
+  const cwd = folder.path;
+  const { environment, text } = await installFakeGitHub(cwd, state);
+  for (const [name, value] of Object.entries(environment)) vi.stubEnv(name, value);
+  const { write, ...source } = createGitHubSource();
+  if (write === undefined) throw new Error("GitHub texts can be written.");
+  await work({ ...source, write }, { cwd }, text);
 }
 
 test.each([

@@ -89,11 +89,13 @@ The own code for Linear and GitHub had about 27,000 lines. The integration for G
 
 **Confirmed** on 2026-12-28: the address `github:` comes back for text. It is a small new source that calls `gh`, and not the old integration. Most of the code for Linear can go. The notices, such as the end of CI, stay.
 
+**Decided** on 2027-01-01: the addresses of services are extensions in `integrations/`, and no part of the IDE. Each one registers its protocol when it loads, and a user can install another one in its place.
+
 Open for the implementation:
 
 - `gh` does not check the version of the text. The extension reads the text again directly before it writes. A small gap remains.
 
-`github:` exists since 2026-12-28 (`src/github`), the first source of `registerSource`:
+`github:` exists since 2026-12-28 (`integrations/github`), the first source of `registerSource`:
 
 | Address                                    | What it is                                                                |
 | ------------------------------------------ | ------------------------------------------------------------------------- |
@@ -109,7 +111,7 @@ Checks on 2026-12-28:
 - With a `gh` that answers from a file: three models got only the address in the request. sol, Haiku and DeepSeek solved four tasks each, 12 of 12 correct: correct a description, find a word, write a comment, and correct one comment of a pull request. No model used `gh` or a guide.
 - Not tested: the creation and the change of a comment with the real GitHub, and GitHub Enterprise.
 
-`linear:` exists since 2026-12-28 (`src/linear`). It calls `linear-axi` 0.4.2, and the package `pi-agent-linear` with 12,164 lines is gone:
+`linear:` exists since 2026-12-28 (`integrations/linear`). It calls `linear-axi` 0.4.2, and replaces the old code of `pi-agent-linear` with 12,164 lines:
 
 | Address                        | What it is                                                          |
 | ------------------------------ | ------------------------------------------------------------------- |

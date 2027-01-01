@@ -35,8 +35,6 @@ const MODULES: readonly ScriptModule[] = [
       (await import("pi-agent-filesystem/image")).default(host, loadImageTools),
   },
   module("read.filesystem.text", () => import("pi-agent-filesystem/text"), "read.filesystem"),
-  module("ide.github", () => import("#src/github/extension.ts"), "read.core", "editor.core"),
-  module("ide.linear", () => import("#src/linear/extension.ts"), "read.core", "editor.core"),
   module("read.web", () => import("#src/backend/web-registration.ts"), "read.core"),
   module("read.web.html", () => import("pi-agent-web/html"), "read.web"),
   {

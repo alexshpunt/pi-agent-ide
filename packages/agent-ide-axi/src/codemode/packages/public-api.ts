@@ -6,7 +6,6 @@ import * as diagnosticLog from "#src/api/diagnostic-log.ts";
 import * as doctor from "#src/api/doctor.ts";
 import * as documentation from "#src/api/documentation.ts";
 import * as hooks from "#src/api/hooks.ts";
-import * as linearAxi from "#src/api/linear-axi.ts";
 import * as linearProject from "#src/api/linear-project.ts";
 import * as pathIdentity from "#src/api/path-identity.ts";
 import * as pluginProtocol from "#src/api/plugin-protocol.ts";
@@ -35,7 +34,6 @@ export const PUBLIC_API: Readonly<Record<string, unknown>> = {
   "pi-agent-ide/api/doctor": doctor,
   "pi-agent-ide/api/documentation": documentation,
   "pi-agent-ide/api/hooks": hooks,
-  "pi-agent-ide/api/linear-axi": linearAxi,
   "pi-agent-ide/api/linear-project": linearProject,
   "pi-agent-ide/api/path-identity": pathIdentity,
   "pi-agent-ide/api/plugin-protocol": pluginProtocol,

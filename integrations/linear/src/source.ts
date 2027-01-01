@@ -9,14 +9,14 @@ import {
   runLinearAxi,
   toonFields,
   withTextFile,
-} from "#src/api/linear-axi.ts";
+} from "./linear-axi.ts";
 import {
   addressLines,
   SourceError,
   wordsOf,
   type SourceContext,
   type TextSource,
-} from "#src/api/source.ts";
+} from "pi-agent-ide/api/source";
 import { parseLinearAddress, type LinearText } from "./address.ts";
 
 const HELP = `linear: gives the text of issues, comments and documents. linear-axi does the work.
