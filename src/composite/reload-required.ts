@@ -1,15 +1,14 @@
-import type { PiAgentIdeExtensionsConfig } from "./extensions-config.ts";
-import { configuredFeatureFlags } from "./extensions-config.ts";
+import type { PiAgentIdeExtensionsConfig } from "agent-ide-axi/settings/extensions-config";
+import { configuredFeatureFlags } from "agent-ide-axi/settings/extensions-config";
 import type { FeatureFlag } from "./feature-flags.ts";
 import type { AgentIdePreference } from "./preferences.ts";
-import { disabledByPreset } from "./presets.ts";
+import { disabledByPreset } from "agent-ide-axi/settings/presets";
 import { selectBuiltinExtensions, type BuiltinExtension } from "./selection.ts";
 
 // These settings are consumed dynamically. Unknown extension settings are conservative:
 // their owner may have read the value only during registration.
 const LIVE_FLAGS = new Set([
   "pi-agent-ide-yolo",
-  "pi-agent-ide-filesystem-yolo",
   "pi-agent-ide-no-post-processing",
   "pi-agent-ide-no-animations",
   "pi-agent-ide-code-review",
@@ -20,8 +19,6 @@ const LIVE_PREFERENCES = new Set([
   "search.semantic.engine",
   "ui.codemode",
   "ui.diffs",
-  "ui.read",
-  "ui.search",
   "ui.terminal",
   "processes.activity",
 ]);

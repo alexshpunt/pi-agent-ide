@@ -1,7 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Problem } from "pi-problem-report";
 import type { GuardOwner } from "./problem-reports.ts";
-import type { BuiltinExtension, BuiltinExtensionContext } from "./selection.ts";
+import type { ModuleContext } from "agent-ide-axi/module-context";
+import type { BuiltinExtension } from "./selection.ts";
 import { failedOnStaleManifest } from "./stale-package.ts";
 
 /**
@@ -12,7 +13,7 @@ import { failedOnStaleManifest } from "./stale-package.ts";
 export async function registerBuiltinModules<TApi extends ExtensionAPI>(
   modules: readonly BuiltinExtension[],
   api: TApi,
-  context: BuiltinExtensionContext,
+  context: ModuleContext,
   problems: {
     guard(api: TApi, owner: GuardOwner): TApi;
     report(problem: Problem): void;

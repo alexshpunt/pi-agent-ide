@@ -1,23 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { BRIDGE_LIMITS } from "#src/plugins/pi-agent-ide-terminal/src/bridge/protocol.ts";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
-import {
-  BridgeHarness,
-  must,
-  sleep,
-} from "#src/plugins/pi-agent-ide-terminal/tests/support/bridge-harness.ts";
-import {
-  checkPages,
-  lf,
-  REPLACEMENT,
-} from "#src/plugins/pi-agent-ide-terminal/tests/support/page-checks.ts";
-import {
-  numberedText,
-  unicodeText,
-} from "#src/plugins/pi-agent-ide-terminal/tests/support/text-lines.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { BRIDGE_LIMITS } from "agent-ide-axi/terminal/bridge/protocol";
+import { TerminalSessionManager } from "agent-ide-axi/terminal/session-manager";
+import { BridgeHarness, must, sleep } from "#library-tests/terminal/support/bridge-harness.ts";
+import { checkPages, lf, REPLACEMENT } from "#library-tests/terminal/support/page-checks.ts";
+import { numberedText, unicodeText } from "#library-tests/terminal/support/text-lines.ts";
 import {
   selectedDirections,
   startTargetFixture,
@@ -26,7 +15,7 @@ import {
 
 /**
  * The terminal bridge against real remote shells: Bash over SSH to a Linux sshd, and Windows
- * PowerShell over SSH (the profile that `remote_powershell` uses) to a Windows host. The bridge
+ * PowerShell over SSH (the profile that `powershell` uses) to a Windows host. The bridge
  * runs against a real session manager and a real socket; the remote side is a real sshd and a real
  * PTY. The output is synthetic text uploaded to the target and printed there.
  *
@@ -139,7 +128,7 @@ describe.each(selectedDirections())("terminal bridge over SSH, %s", (direction) 
         background: true,
       });
       expect(h.lastItem(session.id).cwd.startsWith(`ssh://${fixture.target.id}`)).toBe(true);
-      expect(h.lastItem(session.id).source).toBe(`shell:${session.id}`);
+      expect(h.lastItem(session.id).source).toBe(String(session.number));
       await finish(h, session.id);
     } finally {
       await close();

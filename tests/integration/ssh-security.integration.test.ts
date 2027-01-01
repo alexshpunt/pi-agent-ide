@@ -5,7 +5,7 @@ import net from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
-import { SshBackend, SshBackendError } from "#src/backend/ssh.ts";
+import { SshBackend, SshBackendError } from "agent-ide-axi/backend/ssh";
 import { startSshFixture } from "./support/ssh-fixture.ts";
 import { startSshPrivateDiagnosticFixture } from "./support/ssh-private-diagnostic-fixture.ts";
 

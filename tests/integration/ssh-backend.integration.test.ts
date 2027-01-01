@@ -1,14 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { chmod, link, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, readFile, stat, symlink, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createContentRunner } from "pi-agent-resource";
 import { createTextContentConverter } from "pi-agent-text";
 
-import { SshBackend } from "#src/backend/ssh.ts";
-import { readSshFileStream } from "#src/backend/ssh-file-stream.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { createSshResourceResolver } from "#src/backend/resource-resolver.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { readSshFileStream } from "agent-ide-axi/backend/ssh-file-stream";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshResourceResolver } from "agent-ide-axi/backend/resource-resolver";
 import { startSshFixture, type SshFixture } from "#integration/support/ssh-fixture.ts";
 
 let fixture: SshFixture;
@@ -26,54 +26,6 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await stopFixture?.();
-});
-
-test("SSH copy and move create missing destination parents after preflight", async () => {
-  const source = path.join(fixture.workspace, "parent-source.bin");
-  await writeFile(source, Buffer.from([0, 255, 1]));
-  await chmod(source, 0o644);
-  const original = await backend.lstat(source);
-  const refused = path.join(fixture.workspace, "refused-parents", "nested", "copy.bin");
-  await expect(backend.copy(source, refused, "a".repeat(64), null)).rejects.toMatchObject({
-    code: "CONFLICT",
-    effect: "not-applied",
-  });
-  await expect(stat(path.dirname(refused))).rejects.toMatchObject({ code: "ENOENT" });
-  const target = path.join(fixture.workspace, "copy-parents", "nested", "copy.bin");
-  await backend.copy(source, target, original.revision, null);
-  expect((await readFile(target)).equals(Buffer.from([0, 255, 1]))).toBe(true);
-  const moved = path.join(fixture.workspace, "move-parents", "nested", "moved.bin");
-  const current = await backend.lstat(source);
-  await backend.move(source, moved, current.revision, null);
-  expect((await backend.lstat(moved)).identity).toEqual(current.identity);
-  await expect(stat(source)).rejects.toMatchObject({ code: "ENOENT" });
-});
-test("SSH journals keep large binary snapshots off the content transport", async () => {
-  const filename = path.join(fixture.workspace, "journal-large.bin");
-  const expected = Buffer.alloc(33 * 1024 * 1024 + 7, 255);
-  expected.set([0, 13, 10, 239, 187, 191]);
-  await writeFile(filename, expected);
-  await chmod(filename, 0o644);
-  const journal = await backend.captureJournal(filename);
-  try {
-    expect(journal.sha256).toMatch(/^[a-f0-9]{64}$/u);
-    expect(journal).not.toHaveProperty("bytes");
-    expect((await readFile(journal.path)).equals(expected)).toBe(true);
-    await writeFile(filename, "changed");
-    const changed = await backend.lstat(filename);
-    await backend.copy(journal.path, filename, journal.revision, changed.revision);
-    expect((await readFile(filename)).equals(expected)).toBe(true);
-    expect((await stat(filename)).mode & 0o777).toBe(0o644);
-    const beforeExternal = await backend.lstat(filename);
-    await writeFile(filename, "external");
-    await expect(
-      backend.copy(journal.path, filename, journal.revision, beforeExternal.revision),
-    ).rejects.toMatchObject({ code: "CONFLICT", effect: "not-applied" });
-    expect(await readFile(filename, "utf8")).toBe("external");
-  } finally {
-    await backend.releaseJournal(journal.directory);
-  }
-  await expect(stat(journal.directory)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 test("SSH whole-file inspection distinguishes symlinks and hard-link identity without reading bytes", async () => {
@@ -100,114 +52,6 @@ test("SSH whole-file inspection distinguishes symlinks and hard-link identity wi
     code: "ENOENT",
     effect: "not-applied",
   });
-});
-
-test("SSH file copies preserve large binary contents and reject stale or linked destinations", async () => {
-  const filename = path.join(fixture.workspace, "copy-large.bin");
-  const destination = path.join(fixture.workspace, "copy-destination.bin");
-  const alias = path.join(fixture.workspace, "copy-alias.bin");
-  const expected = Buffer.alloc(33 * 1024 * 1024 + 3, 255);
-  expected.set([0, 13, 10], expected.length - 3);
-  await writeFile(filename, expected);
-  await chmod(filename, 0o644);
-  const snapshot = await backend.lstat(filename);
-  await backend.copy(filename, destination, snapshot.revision, null);
-  expect((await readFile(destination)).equals(expected)).toBe(true);
-  expect((await stat(destination)).mode & 0o777).toBe(0o644);
-  await expect(backend.copy(filename, destination, snapshot.revision, null)).rejects.toMatchObject({
-    code: "CONFLICT",
-    effect: "not-applied",
-  });
-  await link(filename, alias);
-  const current = await backend.lstat(filename);
-  const linked = await backend.lstat(alias);
-  await expect(
-    backend.copy(filename, alias, current.revision, linked.revision),
-  ).rejects.toMatchObject({
-    code: "SAME_FILE",
-    effect: "not-applied",
-  });
-  const before = await backend.lstat(destination);
-  await writeFile(destination, "external");
-  await expect(
-    backend.copy(filename, destination, current.revision, before.revision),
-  ).rejects.toMatchObject({
-    code: "CONFLICT",
-    effect: "not-applied",
-  });
-  expect(await readFile(destination, "utf8")).toBe("external");
-  const symbolic = path.join(fixture.workspace, "copy-symbolic.bin");
-  await symlink(filename, symbolic);
-  const symbolicSnapshot = await backend.lstat(symbolic);
-  await expect(
-    backend.copy(symbolic, destination, symbolicSnapshot.revision, null),
-  ).rejects.toMatchObject({
-    code: "INVALID_FILE_TYPE",
-    effect: "not-applied",
-  });
-});
-
-test("SSH whole-file moves keep the inode and guarded removal does not need a content snapshot", async () => {
-  const filename = path.join(fixture.workspace, "move-large.bin");
-  const destination = path.join(fixture.workspace, "move-large-destination.bin");
-  await writeFile(filename, Buffer.alloc(33 * 1024 * 1024, 128));
-  const before = await backend.lstat(filename);
-  await backend.move(filename, destination, before.revision, null);
-  await expect(backend.lstat(filename)).rejects.toMatchObject({ code: "ENOENT" });
-  const moved = await backend.lstat(destination);
-  expect(moved.identity).toEqual(before.identity);
-  expect(moved.size).toBe(before.size);
-  await chmod(destination, 0o640);
-  await expect(backend.removeEntry(destination, moved.revision)).rejects.toMatchObject({
-    code: "CONFLICT",
-    effect: "not-applied",
-  });
-  expect((await stat(destination)).size).toBe(before.size);
-  const current = await backend.lstat(destination);
-  await backend.removeEntry(destination, current.revision);
-  await expect(backend.lstat(destination)).rejects.toMatchObject({ code: "ENOENT" });
-  const symbolic = path.join(fixture.workspace, "remove-link.bin");
-  await symlink(filename, symbolic);
-  const linked = await backend.lstat(symbolic);
-  await expect(backend.removeEntry(symbolic, linked.revision)).rejects.toMatchObject({
-    code: "INVALID_FILE_TYPE",
-    effect: "not-applied",
-  });
-});
-
-test("SSH moves across filesystems copy bytes before removing the guarded source", async () => {
-  const created = await backend.execute(
-    "python3",
-    ["-c", "import tempfile; print(tempfile.mkdtemp(prefix='.tmp-pi-ide-ssh-', dir='/dev/shm'))"],
-    fixture.workspace,
-  );
-  expect(created.exitCode).toBe(0);
-  const directory = created.stdout.toString().trim();
-  if (!/^\/dev\/shm\/\.tmp-pi-ide-ssh-[a-zA-Z0-9_-]+$/u.test(directory))
-    throw new Error("Unexpected owned transfer workspace");
-  const filename = path.join(fixture.workspace, "move-cross-device.bin");
-  const destination = path.join(directory, "destination.bin");
-  const expected = Buffer.from([0, 255, 128, 13, 10]);
-  try {
-    await writeFile(filename, expected);
-    expect((await stat(filename)).dev).not.toBe((await stat(directory)).dev);
-    const before = await backend.lstat(filename);
-    await backend.move(filename, destination, before.revision, null);
-    expect(await readFile(destination)).toEqual(expected);
-    await expect(readFile(filename)).rejects.toMatchObject({ code: "ENOENT" });
-  } finally {
-    const removed = await backend.execute(
-      "python3",
-      [
-        "-c",
-        "import os,sys; path=sys.argv[1]; os.unlink(path) if os.path.lexists(path) else None; os.rmdir(sys.argv[2])",
-        destination,
-        directory,
-      ],
-      fixture.workspace,
-    );
-    expect(removed.exitCode).toBe(0);
-  }
 });
 
 test("SSH resources reuse content conversion and keep their own guarded write snapshot", async () => {
@@ -317,9 +161,6 @@ test("parallel SSH commits serialize and only one can consume the same snapshot"
   expect(results.filter((result) => result.status === "rejected")).toMatchObject([
     { reason: { code: "CONFLICT", effect: "not-applied" } },
   ]);
-  const current = await backend.read(filename);
-  await backend.remove(filename, current.version);
-  await expect(backend.read(filename)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 test("a transport deadline reports an uncertain command effect, not a made-up program exit", async () => {
@@ -400,7 +241,7 @@ test("an external change is rejected rather than restored over by a stale SSH wr
 test("replacing a file with identical bytes still invalidates its SSH snapshot", async () => {
   const filename = path.join(fixture.workspace, "recreated.txt");
   const version = await backend.write(filename, Buffer.from("same"), null);
-  await backend.remove(filename, version);
+  await rm(filename);
   await backend.write(filename, Buffer.from("same"), null);
   await expect(backend.write(filename, Buffer.from("wrong inode"), version)).rejects.toMatchObject({
     code: "CONFLICT",
@@ -452,9 +293,6 @@ test("SSH text replacement follows the symlink target and preserves file permiss
   const before = await backend.read(link);
   await backend.write(link, Buffer.from("after"), before.version);
   expect(await readFile(filename, "utf8")).toBe("after");
-  await expect(backend.remove(link, before.version)).rejects.toMatchObject({
-    code: "INVALID_FILE_TYPE",
-  });
   await chmod(filename, 0o444);
   const current = await backend.read(filename);
   await expect(

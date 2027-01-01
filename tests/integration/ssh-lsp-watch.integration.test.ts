@@ -2,10 +2,10 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, vi } from "vitest";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
-import { createSshLspTransport } from "#src/backend/lsp-transport.ts";
-import { createSshLspFileWatchers } from "#src/backend/lsp-file-watchers.ts";
-import { LspClient } from "#src/plugins/pi-agent-ide-lsp/src/lsp/client.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { createSshLspTransport } from "agent-ide-axi/backend/lsp-transport";
+import { createSshLspFileWatchers } from "agent-ide-axi/backend/lsp-file-watchers";
+import { LspClient } from "agent-ide-axi/lsp/servers/client";
 
 interface WatchStatus {
   watching: { dynamicRegistration: boolean };
@@ -70,10 +70,7 @@ test("remote language-server subscriptions observe their owner and release the w
     await expect
       .poll(async () => (await status()).watchChanges, { timeout: 5000 })
       .toContainEqual({ uri: `${root}/created.ts`, type: 1 });
-    await owner.backend.remove(
-      `${fixture.workspace}/created.ts`,
-      (await owner.backend.read(`${fixture.workspace}/created.ts`)).version,
-    );
+    await owner.backend.execute("rm", [`${fixture.workspace}/created.ts`], fixture.workspace);
     await expect
       .poll(async () => (await status()).watchChanges, { timeout: 5000 })
       .toContainEqual({ uri: `${root}/created.ts`, type: 3 });

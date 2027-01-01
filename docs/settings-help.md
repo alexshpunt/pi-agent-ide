@@ -20,9 +20,9 @@ Press **Ctrl+S** to save. On **Esc**, if there are unsaved changes, choose **Yes
 
 ## Reduce noise or inspect details
 
-**Show tool results from Codemode** defaults to **Off**. It hides extra successful Agent IDE panels, while errors stay visible. Turn it **On** to show those panels using each tool's own Read, Search, terminal or diff presentation setting. It does not change Codemode's JavaScript, output or other tools.
+**Show tool results from Codemode** defaults to **Off**. It hides extra successful Agent IDE panels, while errors stay visible. Turn it **On** to show those panels with the terminal or diff presentation setting. It does not change Codemode's JavaScript, output or other tools.
 
-Use Pi's tool-output expansion shortcut (**Ctrl+O** by default) to inspect full retained IDE panels temporarily, even when this setting is Off. Read, Search, terminal and diff presentation have separate choices. Start with Compact; change only the output that gets in your way.
+Use Pi's tool-output expansion shortcut (**Ctrl+O** by default) to inspect full retained IDE panels temporarily, even when this setting is Off. Terminal and diff presentation have separate choices. Start with Compact; change only the output that gets in your way.
 
 ## Change sensitive options deliberately
 

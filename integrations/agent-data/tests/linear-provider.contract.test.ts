@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { describeTaskProviderContract } from "#agent-data-tests/contract/tasks.ts";
 import { FakeLinear } from "#agent-data-tests/fake-linear.ts";
 import { expectCode } from "#agent-data-tests/support.ts";
-import { LinearTaskProvider } from "#agent-data/linear/provider.ts";
+import {
+  LinearTaskProvider,
+  type LinearOperations,
+  type LinearReceipt,
+} from "#agent-data/linear/provider.ts";
 
 const open = (statuses = { open: "Backlog", closed: "Done" }) => {
   const linear = new FakeLinear("FAKE");
@@ -11,12 +15,18 @@ const open = (statuses = { open: "Backlog", closed: "Done" }) => {
 };
 
 // The Linear provider keeps the task contract over an in-memory Linear that answers like the
-// backend of pi-agent-linear. The integration test runs the same calls against a real workspace.
+// operations of linear-axi. The integration test runs the same calls against a real workspace.
 describeTaskProviderContract(
   "Linear provider",
   () => Promise.resolve({ provider: open().provider, dispose: () => Promise.resolve() }),
   { searchesLabels: false, keepsCommentAuthor: false },
 );
+
+/** Gives one answer to every request. */
+function answering(receipt: LinearReceipt): LinearOperations {
+  const answer = () => Promise.resolve(receipt);
+  return { invoke: answer, issues: answer };
+}
 
 describe("Linear provider failures", () => {
   it("reports a service failure with its effect and a stable code", async () => {
@@ -77,7 +87,7 @@ describe("Linear provider failures", () => {
     };
     const provider = new LinearTaskProvider({
       team: "LPT",
-      operations: { invoke: () => Promise.resolve({ effect: "applied", data: real }) },
+      operations: answering({ effect: "applied", data: real }),
     });
     expect(await provider.get("LPT-1880")).toMatchObject({
       status: "Duplicate",
@@ -86,10 +96,7 @@ describe("Linear provider failures", () => {
     // A category this code does not know is left out, so that the name decides.
     const unknown = new LinearTaskProvider({
       team: "LPT",
-      operations: {
-        invoke: () =>
-          Promise.resolve({ effect: "applied", data: { ...real, statusType: "future" } }),
-      },
+      operations: answering({ effect: "applied", data: { ...real, statusType: "future" } }),
     });
     expect((await unknown.get("LPT-1880")).statusType).toBeUndefined();
   });
@@ -104,23 +111,24 @@ describe("Linear provider failures", () => {
 
   it("creates and lists within the bound project", async () => {
     const linear = new FakeLinear("FAKE");
-    const inputs: Array<{ operation: string; input: Readonly<Record<string, unknown>> }> = [];
+    const projects: unknown[] = [];
     const provider = new LinearTaskProvider({
       team: "FAKE",
       project: "project-id",
       operations: {
         invoke: (operation, input) => {
-          inputs.push({ operation, input });
+          projects.push(input.project);
           return linear.invoke(operation, input);
+        },
+        issues: (filter, page) => {
+          projects.push(filter.project);
+          return linear.issues(filter, page);
         },
       },
     });
     await provider.create({ title: "Scoped" });
     await provider.search("Scoped");
-    expect(inputs.map(({ operation, input }) => [operation, input.project])).toEqual([
-      ["save_issue", "project-id"],
-      ["list_issues", "project-id"],
-    ]);
+    expect(projects).toEqual(["project-id", "project-id"]);
   });
 
   it("creates in its team and lists only what Linear returns for it", async () => {

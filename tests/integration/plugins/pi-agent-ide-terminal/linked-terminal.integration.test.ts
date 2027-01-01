@@ -16,7 +16,7 @@ import {
   enableNativeCodemode,
   withTempWorkspace,
 } from "#integration/support/pi-runtime/fixtures.ts";
-import type { TerminalSessionSnapshot } from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
+import type { TerminalSessionSnapshot } from "agent-ide-axi/terminal/types";
 
 const stereo = process.env.PI_TERMINAL_STEREO;
 const layouts = stereo ? ["columns", "rows"] : ["native"];
@@ -78,7 +78,7 @@ test.runIf(process.platform !== "win32").each(layouts)(
           ...(stereo ? [stereo] : []),
           path.resolve("tests/integration/fixtures/linked-terminal.ts"),
         ],
-        tools: ["codemode", "bash", "read", "write", "nested_terminal", "release_terminals"],
+        tools: ["codemode", "bash", "read", "tmux", "nested_terminal", "release_terminals"],
         conversation: [
           call("direct-launch", "bash", {
             command: "IFS= read -r answer; printf 'ALPHA-LATE:%s' \"$answer\"",
@@ -111,9 +111,10 @@ test.runIf(process.platform !== "win32").each(layouts)(
         (entry) => entry.type === "custom" && entry.customType === "terminal-completion-display",
       );
       expect(displays).toHaveLength(2);
-      expect(displays.map((entry) => entry.data?.parentToolCallId)).toEqual([
-        "outer-launch",
+      // The two commands end at the same time, in any order.
+      expect(displays.map((entry) => entry.data?.parentToolCallId).toSorted()).toEqual([
         "direct-launch",
+        "outer-launch",
       ]);
       for (const entry of displays) {
         const snapshot = entry.data?.sessions[0];

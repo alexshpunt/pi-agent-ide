@@ -36,7 +36,6 @@ test("real Pi bash selects remote cwd without mapping SSH references to local di
           "ide.lint",
           "ide.changes",
           "ide.diagnostics",
-          "ide.debugger",
         ],
       }),
     );

@@ -17,7 +17,6 @@ afterAll(() => rm(temporary, { recursive: true, force: true }));
 
 test.each([
   "enabled",
-  "batch",
   "disabled",
   "capture-only",
   "disconnected",
@@ -65,11 +64,11 @@ test.each([
     cwd,
     extensions: [
       path.join(root, "src/pi-agent-ide.ts"),
-      ...(mode === "batch" ? ["builtin:codemode"] : []),
+      "builtin:codemode",
       path.join(root, "tests/integration/code-review/fixture.ts"),
     ],
     skills: [path.join(root, "skills/capture-code-review-rule/SKILL.md")],
-    tools: ["write", "wait_review", ...(mode === "batch" ? ["codemode"] : [])],
+    tools: ["edit", "wait_review", "codemode"],
     rawMode: false,
     isolateUserResources: true,
     environment: {
@@ -87,13 +86,8 @@ test.each([
         [
           toolCall({
             id: "edit",
-            name: mode === "batch" ? "codemode" : "write",
-            arguments:
-              mode === "batch"
-                ? {
-                    code: `text(await tools.read({path:"file.ts"})); text(await tools.write({path:"file.ts",content:"return null;\\n"}));`,
-                  }
-                : { path: "file.ts", content: "return null;\n" },
+            name: "codemode",
+            arguments: { code: 'await write("file.ts", "return null;\\n");' },
           }),
         ],
         { stopReason: "toolUse" },
@@ -113,12 +107,12 @@ test.each([
       (event) => event.type === "message_end" || event.type === "session_snapshot",
     ),
   );
-  if (["enabled", "batch", "failure"].includes(mode)) {
+  if (["enabled", "failure"].includes(mode)) {
     expect(calls).toContain("+return null;");
     expect(calls).toContain("-throw error;");
     expect(calls.trim().split("\n")).toHaveLength(1);
   } else expect(calls).toBe("");
-  if (mode === "enabled" || mode === "batch") {
+  if (mode === "enabled") {
     expect(messages).toContain("ide-code-review");
     expect(messages).toContain("hidden-errors (95%)");
     expect(messages).toContain("Inspected diff");

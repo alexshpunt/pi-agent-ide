@@ -7,7 +7,9 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -110,6 +112,13 @@ const sourceManifest = readJson(join(repositoryRoot, "package.json"));
 const releaseVersion = sourceManifest.version;
 const internalPackages = discoverInternalPackages();
 const internalNames = new Set(internalPackages.map((entry) => entry.manifest.name));
+/** Dependencies from a release archive. pnpm refuses such a dependency of a dependency, so they are bundled. */
+const archivePackages = Object.entries(sourceManifest.dependencies ?? {})
+  .filter(([, specifier]) => specifier.startsWith("https://"))
+  .map(([name]) => {
+    const directory = realpathSync(join(repositoryRoot, "node_modules", name));
+    return { name, directory, manifest: readJson(join(directory, "package.json")) };
+  });
 const packageDirectories = new Set(internalPackages.map((entry) => entry.directory));
 
 assert(
@@ -147,6 +156,17 @@ for (const entry of internalPackages) {
   if (existsSync(embeddedManifestPath)) {
     writeJson(embeddedManifestPath, sanitizeInternalManifest(entry.manifest));
   }
+}
+
+for (const { name, directory, manifest } of archivePackages) {
+  assert(
+    Object.keys(manifest.dependencies ?? {}).length === 0,
+    `${name} has dependencies, which the bundle does not contain`,
+  );
+  const bundledDirectory = join(stageDirectory, "node_modules", name);
+  copyRuntimeTree(directory, bundledDirectory);
+  const { private: _private, devDependencies: _dev, scripts: _scripts, ...bundled } = manifest;
+  writeJson(join(bundledDirectory, "package.json"), bundled);
 }
 
 const releaseManifest = createReleaseManifest();
@@ -236,13 +256,20 @@ function createReleaseManifest(): PackageManifest {
     }
   }
 
+  for (const { name, manifest: bundled } of archivePackages) {
+    dependencies.set(name, bundled.version);
+  }
+
   manifest.dependencies = Object.fromEntries(
     [...dependencies].sort(([left], [right]) => left.localeCompare(right)),
   );
   manifest.peerDependencies = Object.fromEntries(
     [...piPeerNames].sort().map((name) => [name, "*"]),
   );
-  manifest.bundledDependencies = [...internalNames].sort();
+  manifest.bundledDependencies = [
+    ...internalNames,
+    ...archivePackages.map((entry) => entry.name),
+  ].sort();
   return manifest;
 }
 
@@ -460,6 +487,17 @@ function validatePackage(
       existsSync(join(packageRoot, "node_modules", name, "package.json")),
       `Missing bundled package ${name}`,
     );
+  }
+
+  for (const [name, specifier] of Object.entries(packagedManifest.dependencies ?? {})) {
+    assert(!specifier.includes(":"), `${name} is not from the registry: ${specifier}`);
+  }
+  for (const { name, manifest } of archivePackages) {
+    for (const target of Object.values((manifest.bin ?? {}) as StringRecord)) {
+      const program = join(packageRoot, "node_modules", name, target);
+      assert(existsSync(program), `Missing bundled program ${name}/${target}`);
+      assert((statSync(program).mode & 0o111) !== 0, `${name}/${target} is not executable`);
+    }
   }
 
   // Compiled directories carry an empty package.json that removes the module type, so Pi's loader

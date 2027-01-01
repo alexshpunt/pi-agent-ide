@@ -5,8 +5,8 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import { HerdrTerminal } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
-import { HerdrFramedClient } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
+import { HerdrTerminal } from "agent-ide-axi/terminal/core-terminal";
+import { HerdrFramedClient } from "agent-ide-axi/terminal/herdr-framed-client";
 
 const exec = promisify(execFile);
 const DATA = 0;

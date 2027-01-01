@@ -68,7 +68,7 @@ The other 14 rules returned no findings. This is not a full review of all
   or advancing timers. Locations: `tests/post-edit/diagnostic-protocol.test.ts:137`,
   `src/api/tool-config.test.ts:71`, `src/core/diagnostic-store.test.ts:264`,
   `src/extensions/pi-agent-search/src/core/search-timeout.test.ts:13`, and
-  `src/plugins/pi-agent-ide-lsp/src/lsp/diagnostics.test.ts:185`.
+  `packages/agent-ide-axi/src/lsp/servers/diagnostics.test.ts:185`.
 - **Duplicate assertions:** `registry.test.ts:110,121` checks the same UI hints
   or render request before and after state changes. These are separate phases,
   not redundant assertions.

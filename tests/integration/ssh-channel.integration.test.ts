@@ -2,8 +2,8 @@ import { ChildProcess } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { SshBackend } from "#src/backend/ssh.ts";
-import { startSshProcess, type SshProcessChannel } from "#src/backend/ssh-channel.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { startSshProcess, type SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
 import { startSshFixture, type SshFixture } from "#integration/support/ssh-fixture.ts";
 
 let fixture: SshFixture;

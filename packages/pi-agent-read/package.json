@@ -1,0 +1,46 @@
+{
+  "name": "pi-agent-read",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#src/*": "./src/*",
+    "#tests/*": "./tests/*"
+  },
+  "exports": {
+    "./api/connect-plugin": {
+      "types": "./src/api/connect-plugin.ts",
+      "default": "./src/api/connect-plugin.ts"
+    },
+    "./api/read-declaration": {
+      "types": "./src/api/read-declaration.build-time.ts",
+      "default": "./src/api/read-declaration.build-time.ts"
+    },
+    "./api/read-plugin": {
+      "types": "./src/api/read-plugin.ts",
+      "default": "./src/api/read-plugin.ts"
+    },
+    "./api/script-read-source": {
+      "types": "./src/api/script-read-source.build-time.ts",
+      "default": "./src/api/script-read-source.build-time.ts"
+    },
+    "./core": {
+      "types": "./src/core/extension.ts",
+      "default": "./src/core/extension.ts"
+    }
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.5.2",
+    "agent-ide-host": "workspace:^",
+    "pi-agent-documentation": "workspace:^",
+    "pi-agent-image": "workspace:^",
+    "pi-agent-resource": "workspace:^",
+    "pi-agent-text": "workspace:^",
+    "typebox": "^1.3.27"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "pi-coding-agent-test": "^0.1.1",
+    "vitest": "^4.1.10"
+  }
+}

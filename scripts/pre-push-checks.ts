@@ -60,13 +60,7 @@ function workspacePackages(root: string): Integration[] {
       }
     }
   }
-  for (const directory of [
-    "packages",
-    "integrations",
-    "src/extensions",
-    "src/plugins",
-    "tests/integration/support",
-  ])
+  for (const directory of ["packages", "integrations", "src/plugins", "tests/integration/support"])
     visit(directory);
   return found;
 }

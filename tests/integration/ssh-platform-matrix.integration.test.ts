@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { SshBackend } from "#src/backend/ssh.ts";
-import { remotePython } from "#src/backend/ssh-transport.ts";
-import { remoteShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { remotePython } from "agent-ide-axi/backend/ssh-transport";
+import { remoteShellProfile } from "agent-ide-axi/terminal/shell-profile";
 import {
   selectedDirections,
   startTargetFixture,
@@ -159,7 +159,7 @@ describe.each(selectedDirections())("SSH direction %s", (direction) => {
   });
 
   test("a terminal command that runs for a minute reports all its output and its exit code", async () => {
-    // The shell and PTY that remote_powershell and Bash over SSH use.
+    // The shell and PTY that `bash` and `powershell` use over SSH.
     const shell = remoteShellProfile(targetOs);
     const command =
       targetOs === "windows"

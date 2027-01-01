@@ -50,7 +50,7 @@ test("an excluded IDE tool stays hidden when registered again and keeps live met
       active = names;
     },
   };
-  const availability = createIdeToolAvailability(pi);
+  const availability = createIdeToolAvailability(pi, () => {});
   const read = defineTool({
     name: "read",
     label: "Read",
@@ -80,82 +80,106 @@ test("an excluded IDE tool stays hidden when registered again and keeps live met
   expect(hidden?.annotations).toBe(read.annotations);
   selection = ["+read"];
   availability.reconcile(true);
-  expect(tools.get("read")).toBe(read);
+  expect(tools.get("read")).toMatchObject({ exposure: "direct", namespace: read.namespace });
   expect(active).toContain("read");
 });
 
-test.each([undefined, { name: "external_fixture", description: "Fixture namespace" }])(
-  "capability loader exclusions apply before reconciliation regardless of namespace (%s)",
-  (namespace) => {
-    const name = "ide_capability_fixture";
-    let selection = [`+${name}`, `-${name}`];
-    let description = "fixture-initial";
-    let parameters = Type.Object({});
-    const tools = new Map<
-      string,
-      Pick<
-        ToolDefinition,
-        "exposure" | "parameters" | "description" | "promptGuidelines" | "namespace"
-      > & { execute: unknown }
-    >();
-    const registerTool: ExtensionAPI["registerTool"] = (tool) => {
-      tools.set(tool.name, defineTool(tool));
-    };
-    const availability = createIdeToolAvailability({
-      registerTool,
-      getSettings: () => ({ defaultTools: selection }),
-      getAllTools: () => [],
-      getActiveTools: () => [],
-      setActiveTools: () => {},
-    });
-    const loader = defineTool({
+test("a tool for scripts is not offered for direct calls, even when the host activates its name", () => {
+  const tools = new Map<string, ToolDefinition["exposure"]>();
+  let active = ["read", "edit"];
+  const availability = createIdeToolAvailability(
+    {
+      registerTool: (tool) => {
+        tools.set(tool.name, tool.exposure);
+      },
+      getSettings: () => ({}),
+      getAllTools: () =>
+        [...tools].map(([name, exposure]) => ({
+          name,
+          description: name,
+          parameters: Type.Object({}),
+          exposure: exposure ?? "direct",
+          sourceInfo: { path: "test", source: "inline", scope: "temporary", origin: "top-level" },
+        })),
+      getActiveTools: () => active,
+      setActiveTools: (names) => {
+        active = names;
+      },
+    },
+    () => {},
+  );
+  for (const [name, exposure] of [
+    ["read", "direct"],
+    ["edit", "codemode"],
+  ] as const)
+    availability.api.registerTool({
       name,
       label: name,
-      exposure: "deferred",
-      namespace,
-      get description() {
-        return description;
-      },
-      get promptGuidelines() {
-        return [description];
-      },
-      get parameters() {
-        return parameters;
-      },
-      async execute() {
-        return { content: [], details: undefined };
-      },
+      exposure,
+      description: name,
+      namespace: { name: "ide_fixture", description: "Fixture." },
+      parameters: Type.Object({}),
+      execute: async () => ({ content: [], details: undefined }),
     });
-    availability.api.registerTool(loader);
-    const hidden = tools.get(name);
-    expect(hidden?.exposure).toBe("hidden");
-    expect(hidden?.execute).toBe(loader.execute);
-    expect(hidden?.namespace).toBe(namespace);
-    description = "fixture-updated";
-    parameters = Type.Object({});
-    expect(hidden?.description).toBe(description);
-    expect(hidden?.promptGuidelines).toEqual([description]);
-    expect(hidden?.parameters).toBe(parameters);
-    selection = [`-${name}`, `+${name}`];
-    availability.api.registerTool(loader);
-    expect(tools.get(name)).toBe(loader);
-    selection = [`-${name}`];
-    availability.reconcile();
-    expect(tools.get(name)?.exposure).toBe("hidden");
-    selection = [`-${name}`, name];
-    availability.api.registerTool(loader);
-    expect(tools.get(name)).toBe(loader);
-    selection = [`-${name}`];
-    availability.api.registerTool(loader);
-    expect(tools.get(name)?.exposure).toBe("hidden");
-    selection = [];
-    availability.reconcile();
-    expect(tools.get(name)).toBe(loader);
+
+  availability.reconcile(true);
+
+  expect(active).toEqual(["read"]);
+  expect(tools.get("edit")).toBe("codemode");
+});
+
+test.each<{ settings: string[]; tools: string[]; activated: string[] }>([
+  { settings: [], tools: ["codemode"], activated: ["codemode"] },
+  { settings: ["-codemode"], tools: ["codemode"], activated: [] },
+  { settings: [], tools: [], activated: ["codemode"] },
+])(
+  "with $tools and the setting $settings the IDE activates $activated",
+  ({ settings, tools, activated }) => {
+    const registered = new Map<string, ToolDefinition["exposure"]>(
+      tools.map((name) => [name, "model-only"]),
+    );
+    let active: string[] = [];
+    const availability = createIdeToolAvailability(
+      {
+        registerTool: (tool) => {
+          registered.set(tool.name, tool.exposure);
+        },
+        getSettings: () => ({ defaultTools: settings }),
+        getAllTools: () =>
+          [...registered].map(([name, exposure]) => ({
+            name,
+            description: name,
+            parameters: Type.Object({}),
+            exposure: exposure ?? "direct",
+            sourceInfo: { path: "test", source: "inline", scope: "temporary", origin: "top-level" },
+          })),
+        getActiveTools: () => active,
+        setActiveTools: (names) => {
+          active = names;
+        },
+      },
+      () => {
+        registered.set("codemode", "model-only");
+      },
+    );
+    availability.api.registerTool({
+      name: "deferred_fixture",
+      label: "deferred_fixture",
+      exposure: "deferred",
+      description: "Fixture",
+      namespace: { name: "ide_fixture", description: "Fixture." },
+      parameters: Type.Object({}),
+      execute: async () => ({ content: [], details: undefined }),
+    });
+
+    availability.reconcile(true, true);
+
+    expect(active).toEqual(activated);
   },
 );
 
-test.each(["ast_search", "lsp_search", "diff", "undo"])(
-  "optional IDE tool %s stays deferred through exclusion and restoration",
+test.each(["optional_fixture"])(
+  "deferred IDE tool %s stays deferred through exclusion and restoration",
   (name) => {
     let selection: string[] = [];
     let metadata: ToolDefinition["parameters"] = Type.Object({ initial: Type.String() });
@@ -163,17 +187,20 @@ test.each(["ast_search", "lsp_search", "diff", "undo"])(
     const registerTool: ExtensionAPI["registerTool"] = (definition) => {
       tools.set(definition.name, defineTool(definition));
     };
-    const availability = createIdeToolAvailability({
-      registerTool,
-      getSettings: () => ({ defaultTools: selection }),
-      getAllTools: () => [],
-      getActiveTools: () => [],
-      setActiveTools: () => {},
-    });
+    const availability = createIdeToolAvailability(
+      {
+        registerTool,
+        getSettings: () => ({ defaultTools: selection }),
+        getAllTools: () => [],
+        getActiveTools: () => [],
+        setActiveTools: () => {},
+      },
+      () => {},
+    );
     const definition = defineTool({
       name,
       label: name,
-      exposure: "direct",
+      exposure: "deferred",
       namespace: { name: "ide_fixture", description: "Fixture namespace" },
       description: "Fixture tool",
       get parameters() {

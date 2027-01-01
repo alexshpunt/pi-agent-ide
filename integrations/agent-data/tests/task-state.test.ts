@@ -7,17 +7,18 @@ import { createSupabaseProviders } from "#agent-data/supabase/provider.ts";
 import { parseTaskAddress, type SectionAddress } from "#agent-data/task-state/address.ts";
 import { formatOverview, syncStatus } from "#agent-data/task-state/format.ts";
 import {
-  createEditorResolver,
-  executeWrite,
-  isWholeTaskObjectCall,
-} from "#agent-data/task-state/resources.ts";
-import {
   resourceFailure,
   TaskState,
   type TaskStateStores,
 } from "#agent-data/task-state/service.ts";
+import { taskSource } from "#agent-data/task-state/source.ts";
 
 const call = { cwd: "/project" };
+
+const readText = (state: TaskState, address: string) => taskSource(state).read(address, call);
+/** Without `before`, the text is replaced without a look at it. */
+const writeText = async (state: TaskState, address: string, text: string, before?: string) =>
+  taskSource(state).write?.(address, text, before, call);
 const section = (value: string) => parseTaskAddress(value) as SectionAddress;
 
 async function code(promise: Promise<unknown>): Promise<string> {
@@ -236,15 +237,11 @@ describe.each(kits)("task state on the $label", ({ open }) => {
 
   it("write routes sections, milestones and sync", async () => {
     const { state } = await setup();
-    expect(
-      (await executeWrite(state, call, { path: "task://lpt-7/findings", content: "None yet." }))
-        .summary,
-    ).toBe("Saved task://LPT-7/findings as v1.");
-    const added = await executeWrite(state, call, {
-      path: "task://LPT-7/milestones/new",
-      content: " Did a thing \n",
-    });
-    expect(added.data).toMatchObject({ kind: "task-memory-milestone", effect: "applied" });
+    expect(await writeText(state, "task://lpt-7/findings", "None yet.")).toBeUndefined();
+    expect(await readText(state, "task://LPT-7/findings")).toBe("None yet.");
+    expect(await writeText(state, "task://LPT-7/milestones/new", " Did a thing \n")).toBe(
+      "task://LPT-7/milestones",
+    );
     expect(await state.milestones(call, "LPT-7")).toContain("Did a thing");
     for (const path of [
       "task://LPT-7",
@@ -252,39 +249,22 @@ describe.each(kits)("task state on the $label", ({ open }) => {
       "task://LPT-7/findings/history",
       "task://LPT-7/findings/v1",
     ])
-      expect(await code(executeWrite(state, call, { path, content: "x" }))).toBe(
-        "TASK_MEMORY_READ_ONLY",
-      );
-    expect(await code(executeWrite(state, call, { path: "task://LPT-7/Bad", content: "x" }))).toBe(
+      expect(await code(writeText(state, path, "x"))).toBe("TASK_MEMORY_READ_ONLY");
+    expect(await code(writeText(state, "task://LPT-7/Bad", "x"))).toBe(
       "TASK_MEMORY_INVALID_ADDRESS",
-    );
-    expect(await code(executeWrite(state, call, { path: "task://LPT-7/findings" }))).toBe(
-      "TASK_MEMORY_TEXT_REQUIRED",
     );
   });
 
-  it("the editor resource saves against the version it resolved", async () => {
+  it("a write saves against the text that the change started from", async () => {
     const { kit, state } = await setup();
-    await state.writeWhole(call, section("task://LPT-7/state"), "one");
-    const resolver = createEditorResolver(state);
-    const attempt = await resolver.tryResolve("task://LPT-7/state", call);
-    if (attempt.kind !== "resolved" || !attempt.resource.write || !attempt.resource.read)
-      throw new Error("not resolved");
-    expect(await attempt.resource.read({})).toEqual([{ type: "text", text: "one" }]);
+    await writeText(state, "task://LPT-7/state", "one");
     await kit.foreignWrite("state", "foreign", 1);
-    expect(await code(attempt.resource.write([{ type: "text", text: "mine" }], {}))).toBe(
+    expect(await code(writeText(state, "task://LPT-7/state", "mine", "one"))).toBe(
       "TASK_MEMORY_CONFLICT",
     );
-    const fresh = await resolver.tryResolve("task://LPT-7/state", call);
-    if (fresh.kind !== "resolved" || !fresh.resource.write) throw new Error("not resolved");
-    await fresh.resource.write([{ type: "text", text: "foreign\nmine" }], {});
-    expect((await kit.stores.state.readSection("LPT-7", "state"))?.version).toBe(3);
+    await writeText(state, "task://LPT-7/state", "foreign\nmine", "foreign");
+    expect(await readText(state, "task://LPT-7/state")).toBe("foreign\nmine");
     expect(await state.observedVersion(call, "task://LPT-7/state")).toBe(3);
-    const overview = await resolver.tryResolve("task://LPT-7", call);
-    if (overview.kind !== "resolved" || !overview.resource.write) throw new Error("not resolved");
-    expect(await code(overview.resource.write([{ type: "text", text: "x" }], {}))).toBe(
-      "TASK_MEMORY_READ_ONLY",
-    );
   });
 });
 
@@ -329,17 +309,14 @@ describe("task state on the Supabase provider only", () => {
   it("sync reports the mirror run and its failures", async () => {
     const { backend, state } = setup();
     await state.writeWhole(call, section("task://LPT-7/state"), "one");
-    expect(
-      (await executeWrite(state, call, { path: "task://LPT-7/sync", content: "" })).summary,
-    ).toContain("1 comment(s) created");
+    await writeText(state, "task://LPT-7/sync", "");
     backend.syncErrors = ["Linear said no"];
-    const failed = await executeWrite(state, call, { path: "task://LPT-7/sync", content: "" });
-    expect(failed.data).toMatchObject({ ok: false });
-    expect(failed.summary).toContain("Linear said no");
+    await expect(writeText(state, "task://LPT-7/sync", "")).rejects.toMatchObject({
+      code: "TASK_MEMORY_FUNCTION_FAILED",
+      metadata: { providerReason: expect.stringContaining("Linear said no") as unknown },
+    });
     backend.syncBusy = true;
-    expect(await code(executeWrite(state, call, { path: "task://LPT-7/sync", content: "" }))).toBe(
-      "TASK_SYNC_BUSY",
-    );
+    expect(await code(writeText(state, "task://LPT-7/sync", ""))).toBe("TASK_SYNC_BUSY");
   });
 
   it("the overview shows mirror status", async () => {
@@ -365,8 +342,7 @@ describe("task state on the local provider only", () => {
       expect(await state.overview(call, "APP-3")).toContain("No task memory yet.");
       await state.writeWhole(call, section("task://APP-3/state"), "one");
       await state.addMilestone(call, "APP-3", "task://APP-3/milestones/new", "Began");
-      const sync = await executeWrite(state, call, { path: "task://APP-3/sync", content: "" });
-      expect(sync.data).toMatchObject({ ok: true, mirrored: false });
+      await writeText(state, "task://APP-3/sync", "");
       const overview = await state.overview(call, "APP-3");
       expect(overview).toContain("task://APP-3/state: v1");
       expect(overview).not.toContain("Linear");
@@ -374,32 +350,6 @@ describe("task state on the local provider only", () => {
     } finally {
       await dispose();
     }
-  });
-});
-
-describe("resources", () => {
-  it("whole delete and move are refused, range edits are not", () => {
-    expect(isWholeTaskObjectCall({ path: "task://LPT-7/state" })).toBe(true);
-    expect(isWholeTaskObjectCall({ path: "notes.md", target: "task://LPT-7/state" })).toBe(true);
-    const task = "task://LPT-7/state";
-    expect(isWholeTaskObjectCall({ path: task, target: "notes.md" })).toBe(true);
-    for (const selector of ["at", "from", "after", "through", "before"])
-      expect(isWholeTaskObjectCall({ path: task, [selector]: "a" }), selector).toBe(false);
-    for (const selector of [
-      "targetAt",
-      "targetFrom",
-      "targetAfter",
-      "targetThrough",
-      "targetBefore",
-    ]) {
-      expect(isWholeTaskObjectCall({ path: "notes.md", target: task, [selector]: "a" })).toBe(
-        false,
-      );
-      expect(isWholeTaskObjectCall({ path: task, target: "notes.md", [selector]: "a" })).toBe(
-        false,
-      );
-    }
-    expect(isWholeTaskObjectCall({ path: "notes.md" })).toBe(false);
   });
 });
 

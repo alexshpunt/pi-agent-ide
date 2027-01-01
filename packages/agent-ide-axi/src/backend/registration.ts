@@ -1,0 +1,88 @@
+import { connectIdePlugin } from "#src/api/connect-plugin.ts";
+import { IDE_PROTOCOL, IDE_API_VERSION } from "#src/api/plugin-protocol.ts";
+import type { Host } from "agent-ide-host";
+import { connectReadPlugin } from "pi-agent-read/api/connect-plugin";
+import { READ_API_VERSION, READ_PROTOCOL, type ReadPlugin } from "pi-agent-read/api/read-plugin";
+import { connectAgentDocumentation, loadPackagedAgentGuide } from "pi-agent-documentation";
+import { createContentHost } from "pi-agent-resource";
+import { connectTextEditorPlugin } from "pi-agent-text-editor/api/connect-plugin";
+import {
+  TEXT_EDITOR_API_VERSION,
+  TEXT_EDITOR_PROTOCOL,
+  type TextEditorPlugin,
+} from "pi-agent-text-editor/api/plugin-protocol";
+
+import { remoteLocation } from "./identity.ts";
+import { SshBackendRegistry } from "./registry.ts";
+import { createSshResourceResolver } from "./resource-resolver.ts";
+import type { SshTarget } from "./ssh.ts";
+
+/** Connect explicitly configured targets to the existing tools, without startup connections. */
+export async function registerSshResources(
+  host: Host,
+  targets: readonly SshTarget[],
+  editorRegistry = new SshBackendRegistry(targets),
+): Promise<void> {
+  const guide = await loadPackagedAgentGuide({
+    id: "ssh",
+    description: "Set up SSH targets and use remote resources",
+  });
+  connectAgentDocumentation(host, [
+    {
+      ...guide,
+      markdown: `${guide.markdown}\n## Configured workspaces\n\n${targets.length === 0 ? "No SSH targets are configured. Follow the setup steps above." : targets.map((target) => `- \`${remoteLocation(target.id, target.workspace).source}\``).join("\n")}\n`,
+    },
+  ]);
+  const [first] = targets;
+  if (first === undefined) return;
+  const registry = new SshBackendRegistry(targets);
+  // Reuse installed byte converters; readable images never become writable text.
+  const readHost = createContentHost(host, { provider: "filesystem", capability: "read" });
+  const writeHost = createContentHost(host, { provider: "filesystem", capability: "write" });
+  const readPlugin = {
+    protocol: READ_PROTOCOL,
+    apiVersion: READ_API_VERSION,
+    id: "ssh",
+    setup(api) {
+      api.addResolver({
+        // Write-result verification reads through the normal Read plugin. Share its worker so
+        // that verification reuses the editor connection rather than starting a second SSH.
+        resolver: createSshResourceResolver(editorRegistry, readHost, "read"),
+        priority: -50,
+        example: remoteLocation(first.id, first.workspace).source,
+      });
+    },
+  } satisfies ReadPlugin;
+  const editorPlugin = {
+    protocol: TEXT_EDITOR_PROTOCOL,
+    apiVersion: TEXT_EDITOR_API_VERSION,
+    id: "ssh",
+    setup(api) {
+      api.addResolver({
+        resolver: createSshResourceResolver(editorRegistry, writeHost, "write"),
+        priority: -50,
+      });
+    },
+  } satisfies TextEditorPlugin;
+  await Promise.all([
+    connectIdePlugin(host, {
+      protocol: IDE_PROTOCOL,
+      apiVersion: IDE_API_VERSION,
+      id: "ssh-diagnostic-files",
+      setup(api) {
+        api.addDiagnosticFileReader({
+          id: "ssh",
+          async readText(source, context) {
+            const owner = registry.resolve(source, context.cwd);
+            if (!owner) return undefined;
+            return (
+              await owner.backend.read(owner.location.path, { signal: context.signal })
+            ).bytes.toString("utf8");
+          },
+        });
+      },
+    }),
+    connectReadPlugin(host, readPlugin),
+    connectTextEditorPlugin(host, editorPlugin),
+  ]);
+}

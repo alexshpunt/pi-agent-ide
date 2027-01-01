@@ -3,9 +3,9 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   readPiAgentIdeExtensionsConfig,
   resolvePiAgentIdeExtensionsConfigPaths,
-} from "#src/composite/extensions-config.ts";
+} from "agent-ide-axi/settings/extensions-config";
 import { listenPresentationPreference } from "#src/composite/live-presentation.ts";
-import { agentIdeProcessRegistry } from "#src/plugins/pi-agent-ide-processes/src/registry.ts";
+import registerProcesses from "agent-ide-axi/processes/extension";
 import {
   AgentIdeProcessesUi,
   type ProcessActivityMode,
@@ -13,7 +13,7 @@ import {
 
 /** Register the shared Agent IDE process widget and overlay. */
 export default async function registerAgentIdeProcesses(pi: ExtensionAPI): Promise<void> {
-  const registry = agentIdeProcessRegistry(pi);
+  const registry = registerProcesses(pi);
   const config = await readPiAgentIdeExtensionsConfig(resolvePiAgentIdeExtensionsConfigPaths());
   const ui = new AgentIdeProcessesUi(
     registry,

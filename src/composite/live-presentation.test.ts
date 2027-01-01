@@ -24,16 +24,16 @@ test("presentation listeners receive effective values and stop after shutdown", 
     },
     on,
   };
-  listenPresentationPreference(pi, "ui.read", apply);
-  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "full" } });
-  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "full" } });
+  listenPresentationPreference(pi, "ui.terminal", apply);
+  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.terminal": "full" } });
+  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.terminal": "full" } });
   events.emit(IDE_PRESENTATION_CHANGED, { preferences: {} });
   events.emit(IDE_PRESENTATION_CHANGED, { preferences: {} });
   expect(apply.mock.calls).toEqual([["full"], [undefined]]);
   const shutdown: unknown = on.mock.calls[0]?.[1];
   if (!isShutdown(shutdown)) throw new Error("Missing shutdown handler");
   shutdown();
-  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "disabled" } });
+  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.terminal": "disabled" } });
   expect(apply).toHaveBeenCalledTimes(2);
 });
 test("a failed preference update can be retried", () => {
@@ -55,10 +55,10 @@ test("a failed preference update can be retried", () => {
     },
     on: vi.fn(),
   };
-  listenPresentationPreference(pi, "ui.read", apply);
+  listenPresentationPreference(pi, "ui.terminal", apply);
   expect(() =>
-    events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "full" } }),
+    events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.terminal": "full" } }),
   ).toThrow("fixture");
-  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.read": "full" } });
+  events.emit(IDE_PRESENTATION_CHANGED, { preferences: { "ui.terminal": "full" } });
   expect(apply).toHaveBeenCalledTimes(2);
 });

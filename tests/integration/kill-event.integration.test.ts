@@ -67,14 +67,12 @@ test.runIf(process.platform !== "win32")(
 
     const results = lines.flatMap((line) => (line.kind === "kill-result" ? [line.payload] : []));
     expect(results).toContainEqual(
-      expect.objectContaining({ address: "shell:watcher", outcome: "stopped" }),
+      expect.objectContaining({ address: "watcher", outcome: "stopped" }),
     );
-    expect(results).toContainEqual({ version: 1, address: "shell:never-held", outcome: "unknown" });
+    expect(results).toContainEqual({ version: 1, address: "never-held", outcome: "unknown" });
 
     const lists = lines.flatMap((line) => (line.kind === "processes" ? [line.payload] : []));
-    expect(lists.some((list) => list.processes.some((p) => p.address === "shell:watcher"))).toBe(
-      true,
-    );
+    expect(lists.some((list) => list.processes.some((p) => p.address === "watcher"))).toBe(true);
     expect(lists.at(-1)?.processes).toEqual([]);
   },
   60_000,

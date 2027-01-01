@@ -143,7 +143,7 @@ while True:
     elif method == "textDocument/didOpen":
         document = params["textDocument"]
         state.setdefault("openDocuments", {})[document["uri"]] = document["version"]
-        send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": document["uri"], "version": document["version"], "diagnostics": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 5}}, "severity": 2, "message": "Owned diagnostic snapshot"}]}})
+        send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": document["uri"], "version": document["version"], "diagnostics": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 5}}, "severity": 1, "message": "Owned diagnostic snapshot"}]}})
     elif method == "exit" and not state.get("ignoreExit", False):
         sys.exit(0)
     if "id" in message and method is not None:

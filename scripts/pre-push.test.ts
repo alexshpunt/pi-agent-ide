@@ -1,3 +1,4 @@
+import { inflateSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -119,9 +120,10 @@ test("the gate binds the remote run to the pushed revision and refuses failures 
     assert.equal(checkPush(update, "WorkLaptop", false), head);
     const args = JSON.parse(readFileSync(receipt, "utf8")) as string[];
     assert.equal(args[args.indexOf("--revision") + 1], head);
-    assert.deepEqual(JSON.parse(Buffer.from(args.at(-1) ?? "", "base64url").toString()), [
-      "new file.ts",
-    ]);
+    assert.deepEqual(
+      JSON.parse(inflateSync(Buffer.from(args.at(-1) ?? "", "base64url")).toString()),
+      ["new file.ts"],
+    );
     process.env.PRE_PUSH_FAKE_MODE = "fail";
     assert.throws(() => checkPush(update, "WorkLaptop", false));
     process.env.PRE_PUSH_FAKE_MODE = "stale";

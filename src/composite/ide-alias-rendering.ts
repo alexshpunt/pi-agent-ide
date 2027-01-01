@@ -6,7 +6,7 @@ import {
   type ToolInfo,
   type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
-import { withoutGuideAttachments } from "#src/documentation/attachment.ts";
+import { CODEMODE } from "#src/composite/codemode-only.ts";
 
 function isBuiltinCodemode(tool: ToolInfo): boolean {
   return (
@@ -14,18 +14,6 @@ function isBuiltinCodemode(tool: ToolInfo): boolean {
     tool.sourceInfo.source === "builtin" &&
     tool.sourceInfo.path === "builtin:codemode"
   );
-}
-
-function withCodemodeGuideFiltering(
-  renderers: ToolRenderers | undefined,
-): ToolRenderers | undefined {
-  const renderResult = renderers?.renderResult;
-  if (!renderResult) return renderers;
-  return {
-    ...renderers,
-    renderResult: (result, options, theme, context) =>
-      renderResult(withoutGuideAttachments(result), options, theme, context),
-  };
 }
 
 /**
@@ -58,8 +46,7 @@ export function registerIdeAliasCompatibility(
   };
   let codemodeRenderers: ToolRenderers | undefined;
   pi.registerToolRenderer((name, next) => {
-    if (name === "codemode" && pi.getAllTools().some(isBuiltinCodemode))
-      return withCodemodeGuideFiltering(next());
+    if (name === "codemode" && pi.getAllTools().some(isBuiltinCodemode)) return next();
     const native = source(name);
     if (native !== "codemode") return native === undefined ? next() : definitions.get(native);
     if (!codemodeRenderers) {
@@ -73,7 +60,7 @@ export function registerIdeAliasCompatibility(
         },
       });
     }
-    return codemodeRenderers ? withCodemodeGuideFiltering(codemodeRenderers) : next();
+    return codemodeRenderers ?? next();
   });
   pi.on("before_agent_start", () => {
     for (const alias of pi.getAllTools()) {
@@ -98,8 +85,10 @@ export function registerIdeAliasCompatibility(
       };
       const prepareLoadout: ToolDefinition["prepareLoadout"] = (loadout) => {
         const changes = definition.prepareLoadout?.(loadout);
-        if (!loadout.declared.some((tool) => tool.name === definition.name)) return changes;
-        // Keep the connector's active route and wire remapping, but declare the source only once.
+        // Scripts reach the source tool, and a direct declaration would repeat its contract. The
+        // alias stays active, so the connector keeps its route and wire remapping.
+        if (!loadout.declared.some(({ name }) => name === definition.name || name === CODEMODE))
+          return changes;
         return {
           ...changes,
           hiddenDeclarations: [...(changes?.hiddenDeclarations ?? []), alias.name],

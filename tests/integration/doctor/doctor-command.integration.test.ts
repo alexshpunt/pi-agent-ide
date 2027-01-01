@@ -65,9 +65,6 @@ test("the real Pi command detects C++ and applies plugin-owned recipes", async (
   expect(transcript).toContain("Detected: cpp");
   expect(transcript).toContain("clang-format [built-in]");
   expect(transcript).toContain("clangd [built-in]");
-  expect(transcript).toContain("ripgrep is available");
-  expect(transcript).toContain("ast-grep is available");
-  expect(transcript).toContain("Git is available");
   expect(transcript).not.toContain("irrelevant-formatter");
   expect(transcript).not.toContain("irrelevant-linter");
   expect(transcript).not.toContain("irrelevant-language-server");

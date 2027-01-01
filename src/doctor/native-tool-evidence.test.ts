@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test } from "vitest";
 import { DoctorCore } from "./core.ts";
 import { inspectDoctorSetup } from "./run.ts";
-import { lintDoctorPlugin } from "#src/plugins/pi-agent-ide-lint/src/doctor-plugin.ts";
+import { lintDoctorPlugin } from "agent-ide-axi/lint/doctor-plugin";
 
 test("a package manifest alone does not select JSONLint", async () => {
   const parent = path.resolve(".agents/tmp/doctor-native-evidence");

@@ -1,16 +1,30 @@
-import type * as PiCodingAgentModule from "@earendil-works/pi-coding-agent";
 import type { AgentContent, ContentConverter } from "pi-agent-resource";
 
-type PiCodingAgent = typeof PiCodingAgentModule;
-
-// Loading the Pi package takes seconds, while recognizing a non-image takes microseconds.
-// Load its image helpers only once bytes are known to be a supported image.
-let piCodingAgent: Promise<PiCodingAgent> | undefined;
-
-function loadPiCodingAgent(): Promise<PiCodingAgent> {
-  piCodingAgent ??= import("@earendil-works/pi-coding-agent");
-  return piCodingAgent;
+/** An image that is ready for a model, with its size before and after. */
+export interface ResizedImage {
+  data: string;
+  mimeType: string;
+  originalWidth: number;
+  originalHeight: number;
+  width: number;
+  height: number;
+  wasResized: boolean;
 }
+
+/** What decodes and shrinks images. The program that runs the IDE provides it. */
+export interface ImageTools {
+  convertToPng(
+    data: string,
+    mimeType: string,
+  ): Promise<{ readonly data: string; readonly mimeType: string } | null>;
+  /** Fits the image into the limits of a model. Null when it cannot. */
+  resizeImage(bytes: Uint8Array, mimeType: string): Promise<ResizedImage | null>;
+  /** Tells the model how its coordinates relate to the original image. */
+  formatDimensionNote(resized: ResizedImage): string | undefined;
+}
+
+/** Runs only when the bytes are an image: these tools can take seconds to load. */
+export type LoadImageTools = () => Promise<ImageTools>;
 
 export type SupportedImageMimeType =
   | "image/bmp"
@@ -26,7 +40,7 @@ type ImageInspection =
 
 const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
-export function createImageContentConverter(): ContentConverter {
+export function createImageContentConverter(loadTools: LoadImageTools): ContentConverter {
   return {
     id: "image",
     description: "Image — the image.",
@@ -57,7 +71,7 @@ export function createImageContentConverter(): ContentConverter {
       }
 
       try {
-        const content = await createImageContent(input.bytes, inspection.mimeType);
+        const content = await createImageContent(input.bytes, inspection.mimeType, loadTools);
         const finalCancellation = cancellationError(context.signal);
 
         if (finalCancellation !== undefined) {
@@ -103,8 +117,9 @@ export function detectSupportedImageMimeType(bytes: Uint8Array): SupportedImageM
 export async function createImageContent(
   bytes: Uint8Array,
   mimeType: SupportedImageMimeType,
+  loadTools: LoadImageTools,
 ): Promise<AgentContent> {
-  const { convertToPng, formatDimensionNote, resizeImage } = await loadPiCodingAgent();
+  const { convertToPng, formatDimensionNote, resizeImage } = await loadTools();
   let normalizedBytes = bytes;
   let normalizedMimeType: string = mimeType;
   let convertedFrom: SupportedImageMimeType | undefined;
@@ -124,7 +139,7 @@ export async function createImageContent(
   const resized = await resizeImage(normalizedBytes, normalizedMimeType);
 
   if (resized === null) {
-    throw new TypeError(`Unable to normalize ${mimeType} within Pi inline image limits`);
+    throw new TypeError(`Unable to normalize ${mimeType} within the limits of an inline image`);
   }
 
   const hints: string[] = [];

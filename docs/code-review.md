@@ -56,7 +56,7 @@ Rules reload for each review; editing the rule file itself does not trigger revi
 
 ## What gets checked
 
-Review observes saved text-editor changes, including final batched writes and undo.
+Review observes saved text-editor changes.
 Each request contains one complete diff hunk with three surrounding lines on each side,
 and all enabled rules. Nearby changes may share a hunk. Removed lines are included.
 

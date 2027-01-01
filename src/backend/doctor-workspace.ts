@@ -3,20 +3,24 @@ import { requiredValue } from "pi-agent-invariant";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import type { DoctorWorkspace } from "#src/api/doctor.ts";
-import { DOCTOR_TOOL_PATH_KEYS } from "#src/api/doctor.ts";
-import { createSshToolConfigAccess } from "./tool-config-access.ts";
-import { createSshConfiguredProcessAccess } from "./configured-process.ts";
-import { createSshLspTransport } from "./lsp-transport.ts";
-import { sshProjectExecutableAvailability } from "./process-environment.ts";
-import { bundlePython, remotePython, targetOs } from "./ssh-transport.ts";
-import { inspectSshRecipeEvidence } from "./recipe-evidence.ts";
-import { remoteLocation } from "./identity.ts";
-import { readOwnedSshCommand } from "./owned-read-command.ts";
-import { startSshProcess, type SshProcessChannel } from "./ssh-channel.ts";
-import { SshBackendError } from "./ssh.ts";
-import { probeSshBrowser } from "./web-browser.ts";
-import type { SshBackendRegistry } from "./registry.ts";
-import { packagedSource } from "./packaged-source.ts";
+import { createSshToolConfigAccess } from "agent-ide-axi/backend/tool-config-access";
+import { createSshConfiguredProcessAccess } from "agent-ide-axi/backend/configured-process";
+import { createSshLspTransport } from "agent-ide-axi/backend/lsp-transport";
+import { sshProjectExecutableAvailability } from "agent-ide-axi/backend/process-environment";
+import {
+  bundlePython,
+  remotePython,
+  targetOs,
+  workerSource,
+} from "agent-ide-axi/backend/ssh-transport";
+import { inspectSshRecipeEvidence } from "agent-ide-axi/backend/recipe-evidence";
+import { remoteLocation } from "agent-ide-axi/backend/identity";
+import { readOwnedSshCommand } from "agent-ide-axi/backend/owned-read-command";
+import { startSshProcess, type SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
+import { SshBackendError } from "agent-ide-axi/backend/ssh";
+import { probeSshBrowser } from "agent-ide-axi/backend/web-browser";
+import type { SshBackendRegistry } from "agent-ide-axi/backend/registry";
+import { packagedSource } from "agent-ide-axi/backend/packaged-source";
 
 const workers = {
   "doctor-inventory-worker.py": packagedSource(
@@ -26,7 +30,6 @@ const workers = {
   "doctor-probe-worker-windows.py": packagedSource(
     new URL("./doctor-probe-worker-windows.py", import.meta.url),
   ),
-  "ssh_paths.py": packagedSource(new URL("./ssh_paths.py", import.meta.url)),
 };
 
 const probeSchema = Type.Object({
@@ -62,7 +65,7 @@ export async function createSshDoctorWorkspace(
     if (os === "linux") return workers["doctor-probe-worker.py"];
     const [entry, paths] = await Promise.all([
       workers["doctor-probe-worker-windows.py"],
-      workers["ssh_paths.py"],
+      workerSource("ssh_paths.py"),
     ]);
     return bundlePython(entry, { ssh_paths: paths });
   };
@@ -74,26 +77,6 @@ export async function createSshDoctorWorkspace(
       throw new SshBackendError("UNSUPPORTED_SOURCE", resource, "not-applied");
     return location.location.path;
   };
-  const pathReceipt = await readOwnedSshCommand(
-    target,
-    remotePython(
-      "import json,os,sys; keys=json.loads(sys.argv[1]); print(json.dumps({k:os.environ[k] for k in keys if k in os.environ}))",
-    ),
-    [JSON.stringify(DOCTOR_TOOL_PATH_KEYS)],
-    root.source,
-    { signal, timeoutMs: 5_000, maxBytes: 128 * 1024 },
-  );
-  if (pathReceipt.exitCode !== 0)
-    throw new SshBackendError("DEPENDENCY_UNAVAILABLE", root.source, "not-applied");
-  const toolPaths: unknown = JSON.parse(pathReceipt.stdout.toString("utf8"));
-  const toolPathsSchema = Type.Object(
-    Object.fromEntries(
-      DOCTOR_TOOL_PATH_KEYS.map((key) => [key, Type.Optional(Type.String({ maxLength: 4096 }))]),
-    ),
-    { additionalProperties: false },
-  );
-  if (!Value.Check(toolPathsSchema, toolPaths))
-    throw new SshBackendError("INVALID_RESPONSE", root.source, "not-applied");
   const layerAccess = createSshToolConfigAccess(registry);
   const processAccess = createSshConfiguredProcessAccess(registry);
   const transport = createSshLspTransport(registry, root.source);
@@ -244,7 +227,6 @@ export async function createSshDoctorWorkspace(
   return {
     source: root.source,
     platform: os === "windows" ? "win32" : "linux",
-    toolPaths,
     async probeBrowser(requestSignal) {
       await probeSshBrowser(target, root.source, requestSignal);
       return { ok: true, detail: "Target Playwright and Chromium started without navigation" };

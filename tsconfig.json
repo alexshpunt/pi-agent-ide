@@ -18,8 +18,8 @@
     "packages/**/*.ts",
     "scripts/**/*.ts",
     "src/**/*.ts",
-    "src/backend/web-browser-worker.mjs",
-    "src/plugins/pi-agent-ide-lsp/src/lsp/*.mjs",
+    "packages/agent-ide-axi/src/backend/web-browser-worker.mjs",
+    "packages/agent-ide-axi/src/lsp/servers/*.mjs",
     "tests/**/*.ts"
   ],
   "exclude": [".worktrees/**", "**/dist/**", "**/node_modules/**"]

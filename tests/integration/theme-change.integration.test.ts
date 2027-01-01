@@ -92,7 +92,6 @@ test.each([
       expect(result.terminalOutput).toContain("\u001b[<u");
       expect(result.tuiRenderedOutput).toContain("focus restored");
       expect(result.tuiRenderedOutput).toContain("const count = 2;");
-      expect(result.tuiRenderedOutput).toContain("hello 界 👋");
       expect(result.tuiRenderedOutput).toContain("colored");
       expect(result.tuiRenderedOutput).toContain("theme-image.png");
       expect(result.tuiRenderedOutput).toContain("shell Unicode 界 👋");

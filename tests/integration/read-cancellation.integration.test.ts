@@ -1,18 +1,9 @@
 import { createServer } from "node:http";
-import path from "node:path";
-import {
-  assistantMessage,
-  getToolExecution,
-  getToolResultText,
-  PiIntegrationTest,
-  testArtifactsDir,
-  text,
-  toolCall,
-} from "pi-coding-agent-test";
 import { expect, test } from "vitest";
 import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
+import { runScripts } from "#integration/support/run-script.ts";
 
-test("a cancelled HTTP Read reports no completed result and a fresh Read still works", async () => {
+test("a cancelled read of a web page gives no text, and the next read works", async () => {
   let slowRequests = 0;
   let interrupted = false;
   const server = createServer((request, response) => {
@@ -34,52 +25,24 @@ test("a cancelled HTTP Read reports no completed result and a fresh Read still w
   const source = `http://127.0.0.1:${address.port}/slow`;
   try {
     await withTempWorkspace(async (cwd) => {
-      const run = await new PiIntegrationTest({
-        testName: "read-caller-cancellation",
-        artifactsDir: testArtifactsDir(import.meta.filename),
-        rawMode: false,
-        isolateUserResources: true,
+      const { run, outputs, failed } = await runScripts({
+        testFile: import.meta.filename,
         cwd,
-        extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-        tools: ["read", "codemode"],
-        conversation: [
-          assistantMessage(
-            [
-              toolCall({
-                id: "cancelled",
-                name: "codemode",
-                arguments: {
-                  code: `// @options: {"timeout_ms": 1000}\nconst result = await tools.read({path:${JSON.stringify(source)}});\nstore("unfinished", result);\ntext(result);`,
-                },
-              }),
-            ],
-            { stopReason: "toolUse" },
-          ),
-          assistantMessage(
-            [
-              toolCall({
-                id: "fresh",
-                name: "codemode",
-                arguments: {
-                  code: `if(load("unfinished") !== undefined) throw Error("Cancelled Read was stored as complete");\nconst result = await tools.read({path:${JSON.stringify(source.replace("/slow", "/ok"))}});\nif(typeof result?.text !== "string" || !result.text.endsWith("complete source\\n")) throw Error(JSON.stringify(result));\ntext(result.text);`,
-                },
-              }),
-            ],
-            { stopReason: "toolUse" },
-          ),
-          assistantMessage([text("Done")]),
+        scripts: [
+          `// @options: {"timeout_ms": 1000}
+const result = await read(${JSON.stringify(source)});
+store("unfinished", result);
+text(result);`,
+          `if (load("unfinished") !== undefined) throw Error("The unfinished text was stored");
+return await read(${JSON.stringify(source.replace("/slow", "/ok"))});`,
         ],
-      }).run("Cancel an unfinished Read and then read a fresh source.");
-      expect(getToolExecution(run, "cancelled").isError).toBe(true);
-      expect(getToolResultText(run, "cancelled")).toContain("read (cancelled)");
-      expect(getToolResultText(run, "cancelled")).not.toContain("unfinished source bytes");
-      expect(getToolExecution(run, "fresh").isError, getToolResultText(run, "fresh")).toBe(false);
+      });
+      expect(failed, outputs.join("\n")).toEqual([true, false]);
+      expect(outputs[0]).toContain("read (cancelled)");
+      expect(outputs[1]).toContain("complete source");
       expect(slowRequests).toBe(1);
       expect(interrupted).toBe(true);
-      const rendered = run.tuiRenderedOutput.replace(/\s+/gu, " ");
-      expect(rendered).toContain("Read cancelled");
-      expect(rendered).toContain(source);
-      expect(rendered).not.toContain("unfinished source bytes");
+      expect(run.tuiRenderedOutput + outputs.join("\n")).not.toContain("unfinished source bytes");
     });
   } finally {
     server.closeAllConnections();

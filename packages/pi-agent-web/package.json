@@ -1,0 +1,54 @@
+{
+  "name": "pi-agent-web",
+  "version": "0.1.0",
+  "type": "module",
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/extension.ts",
+      "default": "./src/extension.ts"
+    },
+    "./browser-loader": {
+      "types": "./src/browser-loader.ts",
+      "default": "./src/browser-loader.ts"
+    },
+    "./doctor-plugin": {
+      "types": "./src/doctor-plugin.ts",
+      "default": "./src/doctor-plugin.ts"
+    },
+    "./html": {
+      "types": "./src/html/extension.ts",
+      "default": "./src/html/extension.ts"
+    },
+    "./image": {
+      "types": "./src/image.ts",
+      "default": "./src/image.ts"
+    },
+    "./resolver": {
+      "types": "./src/resolver.ts",
+      "default": "./src/resolver.ts"
+    },
+    "./text": {
+      "types": "./src/text.ts",
+      "default": "./src/text.ts"
+    }
+  },
+  "dependencies": {
+    "agent-ide-host": "workspace:^",
+    "defuddle": "^0.19.1",
+    "linkedom": "^0.18.12",
+    "pi-agent-doctor": "workspace:^",
+    "pi-agent-image": "workspace:^",
+    "pi-agent-read": "workspace:^",
+    "pi-agent-resource": "workspace:^",
+    "pi-agent-text": "workspace:^",
+    "playwright-core": "^1.62.1"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "pi-coding-agent-test": "^0.1.1",
+    "vitest": "^4.1.10"
+  }
+}

@@ -1,4 +1,4 @@
-import { ResourceError } from "pi-agent-ide/api/resource";
+import { addressLines } from "pi-agent-ide/api/address-lines";
 import { AgentDataError } from "#agent-data/errors.ts";
 import type {
   NewTask,
@@ -9,9 +9,16 @@ import type {
   TaskProvider,
   TaskUpdate,
 } from "#agent-data/providers.ts";
-import { type FieldAddress, listSource, type CardField, type TaskAddress } from "./address.ts";
+import {
+  type FieldAddress,
+  issueSource,
+  listSource,
+  type CardField,
+  type TaskAddress,
+} from "./address.ts";
 import { formatComments, formatTaskList } from "./format.ts";
-import type { TaskStateCall, TaskStateStores } from "./service.ts";
+import type { TaskStateCall, StoresOf } from "./service.ts";
+import { MAX_QUERY_TASKS, NEW_TASK_FORM, taskError } from "./task-error.ts";
 
 const CREATE_KEYS = new Set(["title", "description", "status", "labels", "assignee"]);
 
@@ -50,7 +57,7 @@ export function fieldChange(field: CardField, text: string): TaskUpdate {
 
 /** Parse the JSON object written to `task://new`. */
 export function parseNewTask(content: string, source: string): NewTask {
-  const invalid = () => new ResourceError("TASK_INVALID_FIELD", source, "not-applied");
+  const invalid = () => taskError("TASK_INVALID_FIELD", source, { reason: NEW_TASK_FORM });
   let value: unknown;
   try {
     value = JSON.parse(content);
@@ -92,11 +99,11 @@ export interface SavedField {
  * version this session last read or saved, as with sections.
  */
 export class TaskCards {
-  private readonly stores: (cwd: string) => Promise<TaskStateStores>;
+  private readonly stores: StoresOf;
   private readonly author: () => string;
   private readonly observed = new Map<string, number>();
 
-  constructor(stores: (cwd: string) => Promise<TaskStateStores>, author: () => string) {
+  constructor(stores: StoresOf, author: () => string) {
     this.stores = stores;
     this.author = author;
   }
@@ -108,18 +115,18 @@ export class TaskCards {
   private async open(
     call: TaskStateCall,
     source: string,
+    task?: string,
   ): Promise<{ readonly key: string; readonly tasks: TaskProvider }> {
     call.signal?.throwIfAborted();
-    const stores = await this.stores(call.cwd);
-    if (!stores.tasks)
-      throw new ResourceError("TASK_PROVIDER_NOT_CONFIGURED", source, "not-applied");
+    const stores = await this.stores(call.cwd, task);
+    if (!stores.tasks) throw taskError("TASK_PROVIDER_NOT_CONFIGURED", source);
     return { key: stores.key, tasks: stores.tasks };
   }
 
   /** The provider's refusal of a value as a code that names the problem. */
   private static refusal(error: unknown, source: string): unknown {
     return error instanceof AgentDataError && error.code === "AGENT_DATA_INVALID_ARGUMENT"
-      ? new ResourceError("TASK_INVALID_FIELD", source, error.effect)
+      ? taskError("TASK_INVALID_FIELD", source, { effect: error.effect })
       : error;
   }
 
@@ -137,7 +144,7 @@ export class TaskCards {
     address: FieldAddress,
     options: { observe: boolean },
   ): Promise<{ text: string; version: number }> {
-    const { key, tasks } = await this.open(call, address.source);
+    const { key, tasks } = await this.open(call, address.source, address.identifier);
     const task = await tasks.get(address.identifier);
     if (options.observe) this.observed.set(this.observedKey(key, address.source), task.version);
     return { text: fieldText(task, address.field), version: task.version };
@@ -149,7 +156,7 @@ export class TaskCards {
     text: string,
     expectedVersion: number | undefined,
   ): Promise<SavedField> {
-    const { key, tasks } = await this.open(call, address.source);
+    const { key, tasks } = await this.open(call, address.source, address.identifier);
     try {
       const saved = await tasks.update(
         address.identifier,
@@ -184,10 +191,9 @@ export class TaskCards {
   /** Replace a whole field. A description needs a prior read in this session. */
   async writeWhole(call: TaskStateCall, address: FieldAddress, text: string): Promise<SavedField> {
     if (!TaskCards.guarded(address)) return this.update(call, address, text, undefined);
-    const { key } = await this.open(call, address.source);
+    const { key } = await this.open(call, address.source, address.identifier);
     const seen = this.observed.get(this.observedKey(key, address.source));
-    if (seen === undefined)
-      throw new ResourceError("TASK_MEMORY_READ_FIRST", address.source, "not-applied");
+    if (seen === undefined) throw taskError("TASK_MEMORY_READ_FIRST", address.source);
     return this.update(call, address, text, seen);
   }
 
@@ -219,6 +225,9 @@ export class TaskCards {
     call: TaskStateCall,
     address: Extract<TaskAddress, { kind: "list" }>,
   ): Promise<string> {
+    const { query, limit, cursor } = address.filter;
+    if (query !== undefined && limit === undefined && cursor === undefined)
+      return this.texts(call, address);
     const page = await this.page(call, address.source, address.filter);
     const next = page.nextCursor
       ? { source: listSource({ ...address.filter, cursor: page.nextCursor }) }
@@ -226,8 +235,24 @@ export class TaskCards {
     return formatTaskList(page.tasks, next, "No tasks match.");
   }
 
+  /** The complete titles and descriptions of the tasks that a query finds, each line with its address. */
+  private async texts(
+    call: TaskStateCall,
+    { filter, source }: Extract<TaskAddress, { kind: "list" }>,
+  ): Promise<string> {
+    const page = await this.page(call, source, { ...filter, limit: MAX_QUERY_TASKS });
+    if (page.nextCursor !== undefined) throw taskError("TASK_QUERY_TOO_BROAD", source);
+    return page.tasks
+      .flatMap((task) =>
+        (["title", "description"] as const).map((field) =>
+          addressLines(`${issueSource(task.id)}/${field}`, task[field]),
+        ),
+      )
+      .join("");
+  }
+
   async comments(call: TaskStateCall, identifier: string, source: string): Promise<string> {
-    const { tasks } = await this.open(call, source);
+    const { tasks } = await this.open(call, source, identifier);
     return formatComments(identifier, await tasks.comments(identifier));
   }
 
@@ -237,7 +262,7 @@ export class TaskCards {
     source: string,
     content: string,
   ): Promise<TaskComment> {
-    const { tasks } = await this.open(call, source);
+    const { tasks } = await this.open(call, source, identifier);
     try {
       return (await tasks.addComment(identifier, { body: content, author: this.author() })).comment;
     } catch (error) {

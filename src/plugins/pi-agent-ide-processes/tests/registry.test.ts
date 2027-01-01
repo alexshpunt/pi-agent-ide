@@ -1,13 +1,12 @@
+import { createEventBus } from "@earendil-works/pi-coding-agent";
+import type { TerminalSessionSnapshot } from "agent-ide-axi/terminal/types";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { describe, expect, test, vi } from "vitest";
-import { type Component, type TuiMouseEvent, Text } from "@earendil-works/pi-tui";
+import { type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
 
 import { registerBuiltinModules } from "#src/composite/module-registration.ts";
 import { guardExtensionApi } from "#src/composite/problem-reports.ts";
-import {
-  AgentIdeProcessRegistry,
-  agentIdeProcessRegistry,
-} from "#src/plugins/pi-agent-ide-processes/src/registry.ts";
+import { AgentIdeProcessRegistry, agentIdeProcessRegistry } from "agent-ide-axi/processes/registry";
 import {
   AgentIdeProcessesUi,
   renderProcessWidget,
@@ -255,9 +254,9 @@ describe("Agent IDE process registry", () => {
   });
   test.each([
     [1, "shell:first"],
-    [2, "shell:first"],
-    [4, "shell:second"],
-    [5, "shell:second"],
+    [4, "shell:first"],
+    [6, "shell:second"],
+    [9, "shell:second"],
   ])("opens the clicked process directly from summary row %i", async (row, source) => {
     let widget: Component | undefined;
     let overlay: Component | undefined;
@@ -266,10 +265,7 @@ describe("Agent IDE process registry", () => {
     registry.add({
       id: "terminal",
       list: () =>
-        ["shell:first", "shell:second"].map((id) => ({
-          ...processWithDetail(id, `detail ${id}`),
-          renderSummary: () => [id, `output ${id}`],
-        })),
+        ["shell:first", "shell:second"].map((id) => processWithDetail(id, `detail ${id}`)),
       onDidChange: () => () => undefined,
     });
     const custom = vi.fn(
@@ -288,7 +284,7 @@ describe("Agent IDE process registry", () => {
       screenX: 5,
       screenY: row,
       width: 80,
-      height: 7,
+      height: 11,
       shift: false,
       alt: false,
       ctrl: false,
@@ -307,7 +303,7 @@ describe("Agent IDE process registry", () => {
         },
       } as never);
       widget?.render(80);
-      for (const y of [0, 3, 6]) widget?.handleMouse?.({ ...click, y });
+      for (const y of [0, 5, 10]) widget?.handleMouse?.({ ...click, y });
       for (const type of ["press", "release", "drag", "wheel"] as const)
         widget?.handleMouse?.({ ...click, type });
       widget?.handleMouse?.({ ...click, button: "right" });
@@ -390,11 +386,13 @@ describe("recovery notice", () => {
       ],
       onDidChange: () => () => undefined,
     });
-    const notice = registry.compactionNotice("current", ["herdr:host/t123 · researcher · working"]);
+    const notice = registry.compactionNotice("current", [
+      "circus agent host/t123 · researcher · working",
+    ]);
     expect(notice).toContain("shell:watch");
     expect(notice).toContain("elapsed 123s");
     expect(notice).toContain("latest-output-427");
-    expect(notice).toContain("herdr:host/t123");
+    expect(notice).toContain("circus agent host/t123");
   });
 
   test("retains both the end of a long output and an owned agent when processes are numerous", () => {
@@ -408,9 +406,9 @@ describe("recovery notice", () => {
         })),
       onDidChange: () => () => undefined,
     });
-    const notice = registry.compactionNotice("current", ["herdr:host/t123"]);
+    const notice = registry.compactionNotice("current", ["circus agent host/t123"]);
     expect(notice).toContain("output-tail-843");
-    expect(notice).toContain("herdr:host/t123");
+    expect(notice).toContain("circus agent host/t123");
     expect(notice?.length).toBeLessThanOrEqual(6000);
   });
 
@@ -418,12 +416,12 @@ describe("recovery notice", () => {
     const registry = new AgentIdeProcessRegistry();
     const notice = registry.compactionNotice(
       "current",
-      Array.from({ length: 200 }, (_, i) => `herdr:host/t${i} ${"x".repeat(2000)}`),
+      Array.from({ length: 200 }, (_, i) => `circus agent host/t${i} ${"x".repeat(2000)}`),
     );
     expect(notice).toBeDefined();
     expect(notice?.length).toBeLessThanOrEqual(6000);
-    expect(notice).toContain("herdr:host/t0");
-    expect(notice).toContain("herdr:");
+    expect(notice).toContain("circus agent host/t0");
+    expect(notice).toContain("circus ls");
   });
 });
 
@@ -441,7 +439,7 @@ describe("recovery lifecycle", () => {
           on: () => () => undefined,
           emit(name: string, request: { provide(provider: unknown): void }) {
             if (name !== "agent-ide:recovery-providers") return;
-            request.provide({ id: "herdr", list: () => new Promise(() => {}) });
+            request.provide({ id: "circus", list: () => new Promise(() => {}) });
           },
         },
         sendMessage: sent,
@@ -455,7 +453,7 @@ describe("recovery lifecycle", () => {
       await pending;
       expect(sent).toHaveBeenCalledTimes(1);
       const message = sent.mock.calls[0]?.[0] as { content: string } | undefined;
-      expect(message?.content).toContain("herdr:");
+      expect(message?.content).toContain("circus ls");
     } finally {
       vi.useRealTimers();
     }
@@ -471,7 +469,7 @@ describe("recovery lifecycle", () => {
         on: () => () => undefined,
         emit(name: string, request: { provide(provider: unknown): void }) {
           if (name !== "agent-ide:recovery-providers") return;
-          request.provide({ id: "fixture", list: async () => ["herdr:host/t987"] });
+          request.provide({ id: "fixture", list: async () => ["circus agent host/t987"] });
         },
       },
       sendMessage: sent,
@@ -487,13 +485,13 @@ describe("recovery lifecycle", () => {
     expect(sent).toHaveBeenCalledTimes(1);
     const compact = sent.mock.calls[0]?.[0] as { content: string };
     expect(compact.content).toContain("shell:live-fixture");
-    expect(compact.content).toContain("herdr:host/t987");
+    expect(compact.content).toContain("circus agent host/t987");
     hooks.get("session_start")?.({ reason: "reload" }, context);
     const result = (await hooks.get("before_agent_start")?.({}, context)) as {
       message: { content: string };
     };
     expect(result.message.content).toContain("shell:live-fixture");
-    expect(result.message.content).toContain("herdr:host/t987");
+    expect(result.message.content).toContain("circus agent host/t987");
     expect(await hooks.get("before_agent_start")?.({}, context)).toBeUndefined();
   });
 });
@@ -725,7 +723,7 @@ describe("Agent IDE process registry across built-in modules", () => {
   test("a process added by one module reaches the display of another", async () => {
     const host: Pick<ExtensionAPI, "on" | "events"> = {
       on: () => () => undefined,
-      events: { on: () => () => undefined, emit: () => undefined },
+      events: createEventBus(),
     };
     let shown: AgentIdeProcessRegistry | undefined;
     const failed = await registerBuiltinModules(
@@ -769,15 +767,25 @@ function process(source: string, kind: string) {
     title: kind,
     description: source,
     status: "running" as const,
-    renderSummary: () => [`${kind} · ${source}`],
-    renderDetail: () => new Text(source, 0, 0),
     stop: async () => undefined,
   };
 }
 function processWithDetail(source: string, detail: string) {
   return {
     ...process(source, "terminal"),
-    renderDetail: () => new Text(detail, 0, 0),
+    terminal: {
+      id: source,
+      source,
+      command: "watch",
+      cwd: "/workspace",
+      shell: "Bash",
+      shellFamily: "posix",
+      background: true,
+      status: "running",
+      startedAt: 0,
+      elapsedMs: 0,
+      output: detail,
+    } as TerminalSessionSnapshot,
   };
 }
 function theme() {
