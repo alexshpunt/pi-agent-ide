@@ -51,7 +51,7 @@ export async function recordAgent(
 }
 
 async function localMachine(): Promise<string> {
-  const { stdout } = await exec("hc", ["server", "status", "--json"], { timeout: 5000 });
+  const { stdout } = await exec("circus", ["server", "status", "--json"], { timeout: 5000 });
   const status: unknown = JSON.parse(stdout);
   if (!status || typeof status !== "object" || !("core" in status))
     throw new Error("Core status has no machine");
@@ -84,7 +84,7 @@ export async function publishBinding(
     ];
   const notes: string[] = [];
   try {
-    await exec("hc", ["label", terminal, `herdr.task=${identifier ?? ""}`], { timeout: 5000 });
+    await exec("circus", ["label", terminal, `herdr.task=${identifier ?? ""}`], { timeout: 5000 });
   } catch {
     notes.push("Herdr label update was not confirmed; inspect the terminal label before retrying.");
   }

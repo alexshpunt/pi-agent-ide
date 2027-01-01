@@ -243,7 +243,7 @@ describe("the binding extension", () => {
     disposers.push(dispose);
     const log = path.join(folder, "calls");
     await writeFile(
-      path.join(folder, "hc"),
+      path.join(folder, "circus"),
       '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
       { mode: 0o755 },
     );
@@ -262,7 +262,7 @@ describe("the binding extension", () => {
     disposers.push(dispose);
     const log = path.join(folder, "calls");
     await writeFile(
-      path.join(folder, "hc"),
+      path.join(folder, "circus"),
       '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
       { mode: 0o755 },
     );

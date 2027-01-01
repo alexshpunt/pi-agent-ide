@@ -10,8 +10,8 @@ const launchWithoutApp = (env: Record<string, string>) =>
   );
 
 describe("a tool without Herdr App", () => {
-  it("names hc in a terminal of Herdr Core", async () => {
-    await expect(launchWithoutApp({ HC_TERMINAL_ID: "t1" })).rejects.toThrow("hc --skill");
+  it("names circus in a terminal of Herdr Core", async () => {
+    await expect(launchWithoutApp({ HC_TERMINAL_ID: "t1" })).rejects.toThrow("circus --skill");
   });
   it("asks for a Herdr terminal elsewhere", async () => {
     await expect(launchWithoutApp({})).rejects.toThrow("Run Pi in a Herdr terminal");

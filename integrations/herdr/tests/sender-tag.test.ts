@@ -44,7 +44,7 @@ const sentMessages = (calls: { name: string; args: Record<string, unknown> }[]) 
   calls.filter((call) => call.name === "agent.send").map((call) => call.args.message);
 
 describe("the sender tag", () => {
-  it("is the form hc send uses", () => {
+  it("is the form circus send uses", () => {
     expect(hcTag("t3 lead", "Review x.rs")).toBe('<hc from="t3 lead">Review x.rs</hc>');
     expect(hcTag(undefined, "plain")).toBe("plain");
     expect(senderOf("t3", "lead")).toBe("t3 lead");

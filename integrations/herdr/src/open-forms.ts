@@ -48,7 +48,7 @@ export function registerOpenForms(
   pi: ExtensionAPI,
   terminal = process.env.HC_TERMINAL_ID?.trim(),
   write: (terminal: string, value: string) => Promise<unknown> = (target, value) =>
-    exec("hc", ["label", target, `${LABEL}=${value}`], { timeout: 5000 }),
+    exec("circus", ["label", target, `${LABEL}=${value}`], { timeout: 5000 }),
 ): void {
   if (!terminal) return;
   let stopped = false;

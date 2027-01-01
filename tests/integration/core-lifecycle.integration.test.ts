@@ -45,9 +45,9 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     let started = false;
     let client: HerdrFramedClient | undefined;
     try {
-      await exec("hc", ["server", "start"], { env });
+      await exec("circus", ["server", "start"], { env });
       started = true;
-      const process = spawn("hc", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const process = spawn("circus", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
       process.stderr.resume();
       client = new HerdrFramedClient(process.stdout, process.stdin, process);
       await client.open();
@@ -151,7 +151,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       expect(stillLive).toBe(false);
     } finally {
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env });
+      if (started) await exec("circus", ["server", "stop"], { env });
       await rm(root, { recursive: true, force: true });
     }
   },

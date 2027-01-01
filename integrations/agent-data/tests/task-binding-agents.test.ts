@@ -18,9 +18,13 @@ describe("bound agents", () => {
     const { folder, dispose } = await temporaryFolder("binding-hc");
     disposers.push(dispose);
     const log = path.join(folder, "calls");
-    await writeFile(path.join(folder, "hc"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "$HC_TEST_LOG"\n`, {
-      mode: 0o755,
-    });
+    await writeFile(
+      path.join(folder, "circus"),
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> "$HC_TEST_LOG"\n`,
+      {
+        mode: 0o755,
+      },
+    );
     vi.stubEnv("PATH", folder);
     vi.stubEnv("HC_TEST_LOG", log);
     vi.stubEnv("HC_TERMINAL_ID", "t4");
@@ -49,7 +53,7 @@ describe("bound agents", () => {
     const { folder, dispose } = await temporaryFolder("binding-local-app");
     disposers.push(dispose);
     await writeFile(
-      path.join(folder, "hc"),
+      path.join(folder, "circus"),
       '#!/bin/sh\nif [ "$1" = server ]; then printf \'%s\\n\' \'{"core":{"name":"workstation"}}\'; fi\n',
       { mode: 0o755 },
     );

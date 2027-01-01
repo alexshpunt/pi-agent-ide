@@ -43,7 +43,7 @@ test("reloads idle Pi and defers busy Pi until complete, reporting unreachable a
   let idleOutput = "";
   try {
     await mkdir(bin);
-    const hc = path.join(bin, "hc");
+    const hc = path.join(bin, "circus");
     const list = JSON.stringify({
       terminals: ["idle", "busy", "failed", "old", "blocked", "unavailable"].map((id) => ({
         address: `test/${id}`,
@@ -185,8 +185,8 @@ test("registers an endpoint and reloads with a long TMPDIR", async () => {
     const list = JSON.stringify({
       terminals: [{ address: "test/long", name: "long", state: "live", agent: "pi" }],
     });
-    await writeFile(path.join(bin, "hc"), `#!/bin/sh\nprintf '%s' '${list}'\n`);
-    await chmod(path.join(bin, "hc"), 0o700);
+    await writeFile(path.join(bin, "circus"), `#!/bin/sh\nprintf '%s' '${list}'\n`);
+    await chmod(path.join(bin, "circus"), 0o700);
     const env = {
       ...process.env,
       TMPDIR: dir,

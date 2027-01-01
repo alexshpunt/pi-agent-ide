@@ -33,7 +33,7 @@ See [the agent guide](docs/herdr.md) for statuses, paging, write guards, replica
 
 ## Reload all agents
 
-Run `node integrations/herdr/bin/pi-reload-all.mjs` with Node.js 24 on the dev laptop's WSL machine to reload its live Herdr Pi agents without starting model turns. Idle agents reload immediately; busy agents reload after their current run settles. The report distinguishes completed, pending, failed and unreachable agents; a failure or unreachable agent gives a nonzero exit code. The command uses `hc ls` for the live agent list and owner-only local Unix sockets for requests. It does not reach other machines or Windows. An agent started before this integration gains the reload endpoint only after it reloads once by another route.
+Run `node integrations/herdr/bin/pi-reload-all.mjs` with Node.js 24 on the dev laptop's WSL machine to reload its live Herdr Pi agents without starting model turns. Idle agents reload immediately; busy agents reload after their current run settles. The report distinguishes completed, pending, failed and unreachable agents; a failure or unreachable agent gives a nonzero exit code. The command uses `circus ls` for the live agent list and owner-only local Unix sockets for requests. It does not reach other machines or Windows. An agent started before this integration gains the reload endpoint only after it reloads once by another route.
 
 ## Verification
 

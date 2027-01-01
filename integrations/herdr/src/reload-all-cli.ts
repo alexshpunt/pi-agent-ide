@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   const root = reloadRegistryRoot();
   let terminals: Terminal[];
   try {
-    const { stdout } = await run("hc", ["ls", "--json"], {
+    const { stdout } = await run("circus", ["ls", "--json"], {
       timeout: 10_000,
       maxBuffer: 8 * 1024 * 1024,
     });

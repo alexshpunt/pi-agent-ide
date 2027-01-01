@@ -32,7 +32,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     let client: Awaited<ReturnType<typeof HerdrTerminal.connect>>;
     let viewer: Awaited<ReturnType<typeof HerdrTerminal.connect>>;
     try {
-      await exec("hc", ["server", "start"], { env: process.env });
+      await exec("circus", ["server", "start"], { env: process.env });
       started = true;
       client = await HerdrTerminal.connect();
       expect(client).toBeDefined();
@@ -151,7 +151,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     } finally {
       viewer?.close();
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env: process.env });
+      if (started) await exec("circus", ["server", "stop"], { env: process.env });
       for (const [key, value] of previous) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
@@ -200,7 +200,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       }
     };
     try {
-      await exec("hc", ["server", "start"], { env: process.env });
+      await exec("circus", ["server", "start"], { env: process.env });
       started = true;
       client = await HerdrTerminal.connect();
       if (!client) throw new Error("Core feature negotiation failed");
@@ -272,7 +272,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       ui.dispose();
       await manager.dispose();
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env: process.env });
+      if (started) await exec("circus", ["server", "stop"], { env: process.env });
       for (const [key, value] of previous) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;

@@ -202,7 +202,7 @@ const sameWatch = (current: WatchedHelper | undefined, known: WatchedHelper) =>
   current.pid === known.pid &&
   current.revision === known.revision;
 /**
- * Mark `text` as sent by another agent, in the form `hc send` gives a message from a terminal process:
+ * Mark `text` as sent by another agent, in the form `circus send` gives a message from a terminal process:
  * `<hc from="t7 reviewer">text</hc>`. `agent.send` and the launch tasks reach Pi through its own API,
  * not through herdr-core, so herdr-core never adds the tag and the receiver would not know the sender.
  */
@@ -210,7 +210,7 @@ export function hcTag(from: string | undefined, text: string): string {
   const sender = oneLine(from ?? "").replaceAll('"', "'");
   return sender ? `<hc from="${sender}">${text}</hc>` : text;
 }
-/** The sender line of an agent as `hc` writes it: its address, then its name when it has a distinct one. */
+/** The sender line of an agent as `circus` writes it: its address, then its name when it has a distinct one. */
 export const senderOf = (terminal: string, name?: string) => {
   const label = oneLine(name ?? "");
   return label && label !== terminal ? `${terminal} ${label}` : terminal;
@@ -567,7 +567,7 @@ export class HerdrService {
         "HERDR_UNAVAILABLE",
         source,
         !bridge && this.terminalId
-          ? "No Herdr App serves this Pi, so this tool does not work here. Use the hc command instead: hc --skill explains how to start helpers, follow them and send messages. If this Pi runs in Herdr App, update the App and reload Pi."
+          ? "No Herdr App serves this Pi, so this tool does not work here. Use the circus command instead: circus --skill explains how to start helpers, follow them and send messages. If this Pi runs in Herdr App, update the App and reload Pi."
           : "Run Pi in a Herdr terminal with a current Herdr App, then reload Pi.",
       );
     let result: unknown;

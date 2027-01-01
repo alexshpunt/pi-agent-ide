@@ -163,9 +163,13 @@ test("binding labels and clears a terminal and records its session in task memor
   try {
     const bin = path.dirname(kit.file);
     const log = path.join(bin, "hc-calls");
-    await writeFile(path.join(bin, "hc"), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n', {
-      mode: 0o755,
-    });
+    await writeFile(
+      path.join(bin, "circus"),
+      '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
+      {
+        mode: 0o755,
+      },
+    );
     const ide = await currentIde();
     const result = await new PiIntegrationTest({
       testName: "task-binding-herdr",
@@ -226,7 +230,7 @@ test.each([false, true])(
       const log = path.join(bin, "hc-restore-calls");
       const session = path.join(bin, "bound-session.jsonl");
       await writeFile(
-        path.join(bin, "hc"),
+        path.join(bin, "circus"),
         '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
         {
           mode: 0o755,
