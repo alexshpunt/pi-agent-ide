@@ -23,7 +23,7 @@ export interface FullCircusTask extends CircusTask, Readonly<Record<CircusText, 
   readonly linear?: { readonly url?: string | null } | null;
 }
 
-/** Runs `hc` with these arguments. `missing`: Circus answered that it has no such task. */
+/** Runs `circus` with these arguments. `missing`: Circus answered that it has no such task. */
 export type RunHc = (args: readonly string[]) => Promise<unknown>;
 
 export class CircusFailure extends Error {
@@ -50,7 +50,7 @@ export function refusalIn(output: string): string | undefined {
 
 const TIMEOUT_MS = 15_000;
 const MAX_OUTPUT = 64 * 1024 * 1024;
-/** How `hc` ends when an object does not exist. */
+/** How `circus` ends when an object does not exist. */
 const NOT_FOUND = 3;
 /** For how long a task that is not in Circus is not looked up again. An import is rare. */
 const ABSENT_MS = 30_000;
@@ -64,7 +64,7 @@ export function hcIn(cwd: string): RunHc {
   return (args) =>
     new Promise((resolve, reject) => {
       const options = { cwd, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT };
-      execFile("hc", withJson(args), options, (error, stdout, stderr) => {
+      execFile("circus", withJson(args), options, (error, stdout, stderr) => {
         if (error) {
           const output = stderr || stdout;
           const isMissing = error.code === NOT_FOUND;
@@ -74,14 +74,14 @@ export function hcIn(cwd: string): RunHc {
         try {
           resolve(JSON.parse(stdout));
         } catch {
-          reject(new CircusFailure("hc gave no JSON", false));
+          reject(new CircusFailure("circus gave no JSON", false));
         }
       });
     });
 }
 
 /**
- * Which tasks are in Circus. Without `hc`, with an old one or without an answer, no task is, so the
+ * Which tasks are in Circus. Without `circus`, with an old one or without an answer, no task is, so the
  * project works as before. A task that was there once never goes back to the other store: a save
  * would then get lost.
  */

@@ -123,9 +123,9 @@ export class AgentIdeProcessRegistry {
     if (entries.length === 0) return undefined;
     const header = "Live processes and owned agents:";
     const footer =
-      "tmux controls terminal sessions, and hc controls agents. Read other sources for their full details.";
+      "tmux controls terminal sessions, and circus controls agents. Read other sources for their full details.";
     const max = 6000;
-    const omission = '\nMore entries omitted; tmux("list-sessions") and hc ls list them.';
+    const omission = '\nMore entries omitted; tmux("list-sessions") and circus ls list them.';
     let content = header;
     let omitted = false;
     for (const entry of entries) {
@@ -378,8 +378,8 @@ async function boundedProviderList(
 }
 
 function unavailableProvider(id: string, reason: string): string {
-  return id === "hc"
-    ? `Your helpers are not known (${reason}). hc ls lists all agents.`
+  return id === "circus"
+    ? `Your helpers are not known (${reason}). circus ls lists all agents.`
     : `Recovery provider ${oneLine(id)} unavailable (${reason}).`;
 }
 

@@ -102,7 +102,7 @@ export function createStoreResolver(
     return provider;
   };
 
-  /** One for each folder and project, because the folder can decide which core `hc` asks. */
+  /** One for each folder and project, because the folder can decide which core `circus` asks. */
   const circuses = new Map<
     string,
     { readonly tasks: CircusTasks; readonly stores: TaskStateStores }

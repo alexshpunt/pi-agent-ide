@@ -166,7 +166,7 @@ export function createCircusCards(circus: CircusTasks): TaskProvider {
     if (status === "working") await circus.ask(["tasks", "take", number]);
     else if (status === "done") await circus.ask(["tasks", "done", number]);
     else if (status === "canceled")
-      throw invalid("Take the task and run `hc tasks cancel REASON`.");
+      throw invalid("Take the task and run `circus tasks cancel REASON`.");
     else await circus.ask(["tasks", "edit", number, "--status", status]);
   };
   const find = async (args: readonly string[]) => {
