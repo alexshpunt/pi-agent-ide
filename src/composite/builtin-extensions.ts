@@ -31,14 +31,6 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinExtension[] = [
     ["read.filesystem"],
   ),
   builtin("read.filesystem.text", () => import("pi-agent-filesystem/text"), ["read.filesystem"]),
-  builtin("ide.github", () => import("agent-ide-axi/github/extension"), [
-    "read.core",
-    "editor.core",
-  ]),
-  builtin("ide.linear", () => import("agent-ide-axi/linear/extension"), [
-    "read.core",
-    "editor.core",
-  ]),
   builtin("read.web", () => import("agent-ide-axi/backend/web-registration"), ["read.core"]),
   builtin("read.web.html", () => import("pi-agent-web/html"), ["read.web"]),
   builtin("read.web.image", async () => withPiImageTools(await import("pi-agent-web/image")), [

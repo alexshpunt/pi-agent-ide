@@ -66,7 +66,7 @@ A write never replaces a text that the edit did not read. If another program cha
 
 ### Services read like files
 
-`github:` and `linear:` addresses hold issues, pull requests, comments and documents. `read` and `edit` work with them as with files, through `gh` and `linear-axi`. Other extensions can [add their own addresses](docs/extensions.md#texts-behind-addresses).
+An extension can [add its own protocol](docs/extensions.md#texts-behind-addresses), and `read` and `edit` then work with its texts as with files. The integrations for [GitHub](https://github.com/alexshpunt/pi-agent-ide/tree/main/integrations/github) and [Linear](https://github.com/alexshpunt/pi-agent-ide/tree/main/integrations/linear) in this repository add `github:` and `linear:` for issues, pull requests, comments and documents.
 
 ### The same functions over SSH
 

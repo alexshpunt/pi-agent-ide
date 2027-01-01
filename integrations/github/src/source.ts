@@ -1,7 +1,12 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { addressLines, SourceError, type SourceContext, type TextSource } from "#src/api/source.ts";
+import {
+  addressLines,
+  SourceError,
+  type SourceContext,
+  type TextSource,
+} from "pi-agent-ide/api/source";
 import { parseGitHubAddress, type GitHubText, type Repository } from "./address.ts";
 import { GhError, runGh, type RunGh } from "./gh.ts";
 

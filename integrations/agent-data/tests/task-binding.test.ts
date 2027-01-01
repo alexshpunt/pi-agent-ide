@@ -206,7 +206,7 @@ describe("the binding extension", () => {
     expect(await fake.run({ action: "bind", task: "APP-1" })).toContain("Herdr");
     expect(await fake.bound()).toEqual({ task: "APP-1" });
 
-    const { folder, dispose } = await temporaryFolder("binding-no-hc");
+    const { folder, dispose } = await temporaryFolder("binding-no-circus");
     disposers.push(dispose);
     vi.stubEnv("PATH", folder);
     vi.stubEnv("HC_TERMINAL_ID", "t9");

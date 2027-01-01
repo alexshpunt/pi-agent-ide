@@ -15,14 +15,6 @@ export const moduleLabels = {
     "Install jq, ffmpeg, PDF commands and Python when this machine does not have them.",
   ],
   "ide.languages": ["Language setup", "Discover languages and their recommended toolchains."],
-  "ide.github": [
-    "GitHub texts",
-    "Read, search and edit issues, pull requests and comments at github: addresses with gh.",
-  ],
-  "ide.linear": [
-    "Linear texts",
-    "Read, search and edit issues, comments and documents at linear: addresses with linear-axi.",
-  ],
   "ide.processes": [
     "Agent IDE processes",
     "Show active terminal sessions in one shared process surface.",

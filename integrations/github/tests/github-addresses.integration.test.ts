@@ -1,4 +1,5 @@
-import { writeFile } from "node:fs/promises";
+import { mkdtempDisposable, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   assistantMessage,
@@ -11,8 +12,7 @@ import {
 } from "pi-coding-agent-test";
 import { expect, test } from "vitest";
 
-import { installFakeGitHub, type FakeGitHubState } from "#integration/support/fake-github.ts";
-import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
+import { installFakeGitHub, type FakeGitHubState } from "./fake-github.ts";
 
 const ISSUE = "repos/acme/shop/issues/7";
 const ADDRESS = "github:acme/shop/issues/7";
@@ -23,30 +23,36 @@ async function runScript(
   script: string,
   check: (output: string, stored: (endpoint: string) => Promise<unknown>) => Promise<void>,
 ) {
-  await withTempWorkspace(async (cwd) => {
-    const github = await installFakeGitHub(cwd, state);
-    await writeFile(path.join(cwd, "notes.md"), "Seen twice.\n");
-    const run = await new PiIntegrationTest({
-      testName: "github-addresses",
-      artifactsDir: testArtifactsDir(import.meta.filename),
-      cwd,
-      rawMode: false,
-      isolateUserResources: true,
-      environment: github.environment,
-      extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-      tools: ["read", "bash", "edit", "write", "codemode"],
-      timeoutMs: 60_000,
-      conversation: [
-        assistantMessage([toolCall({ id: "run", name: "codemode", arguments: { code: script } })], {
-          stopReason: "toolUse",
-        }),
-        assistantMessage([text("Done.")]),
-      ],
-    }).run("Work with the issue");
-    const output = getToolResultText(run, "run");
-    expect(getToolExecution(run, "run").isError, output).toBe(false);
-    await check(output, github.text);
-  });
+  await using work = await mkdtempDisposable(path.join(tmpdir(), "github-work-"));
+  // pi-test copies the work folder back after the run, so the state must be in another one.
+  await using service = await mkdtempDisposable(path.join(tmpdir(), "github-service-"));
+  const cwd = work.path;
+  const github = await installFakeGitHub(service.path, state);
+  await writeFile(path.join(cwd, "notes.md"), "Seen twice.\n");
+  const run = await new PiIntegrationTest({
+    testName: "github-addresses",
+    artifactsDir: testArtifactsDir(import.meta.filename),
+    cwd,
+    rawMode: false,
+    isolateUserResources: true,
+    environment: github.environment,
+    extensions: [
+      path.resolve("src/pi-agent-ide.ts"),
+      path.resolve("integrations/github/src/index.ts"),
+      "builtin:codemode",
+    ],
+    tools: ["read", "bash", "edit", "write", "codemode"],
+    timeoutMs: 60_000,
+    conversation: [
+      assistantMessage([toolCall({ id: "run", name: "codemode", arguments: { code: script } })], {
+        stopReason: "toolUse",
+      }),
+      assistantMessage([text("Done.")]),
+    ],
+  }).run("Work with the issue");
+  const output = getToolResultText(run, "run");
+  expect(getToolExecution(run, "run").isError, output).toBe(false);
+  await check(output, github.text);
 }
 
 test("a script reads, searches, edits and creates texts of GitHub", async () => {

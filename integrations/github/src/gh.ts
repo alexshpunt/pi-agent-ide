@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-import type { SourceContext } from "#src/api/source.ts";
+import type { SourceContext } from "pi-agent-ide/api/source";
 
 export interface GhRequest {
   readonly args: readonly string[];

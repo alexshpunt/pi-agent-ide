@@ -276,6 +276,6 @@ Codex does not tell its client about its scripts. The program adds each script t
 Circus installs the program `agent-ide-axi` from a release of this repository. It is not on npm.
 
 1. Raise the version in `packages/agent-ide-axi/package.json` and merge the change.
-2. From the merge commit, run `pnpm pack:axi hc-codemode.tgz` on Linux x64. The command also runs a script with the packed program.
+2. From the merge commit, run `pnpm pack:axi circus-codemode.tgz` on Linux x64. The command also runs a script with the packed program.
 3. Create a prerelease with the tag `codemode-v<version>` and this file. A prerelease does not take the place of the newest release of Pi Agent IDE.
 4. Put the address and the SHA-256 of the file into `install.mjs` of the agent host.

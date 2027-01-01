@@ -16,7 +16,7 @@ export async function installFakeGitHub(folder: string, state: FakeGitHubState) 
   const bin = path.join(folder, "bin");
   const file = path.join(folder, "github.json");
   await mkdir(bin, { recursive: true });
-  await copyFile(path.resolve("tests/integration/fixtures/fake-gh.mjs"), path.join(bin, "gh.mjs"));
+  await copyFile(path.join(import.meta.dirname, "fixtures/fake-gh.mjs"), path.join(bin, "gh.mjs"));
   await writeFile(
     path.join(bin, "gh"),
     `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, "gh.mjs")}" "$@"\n`,

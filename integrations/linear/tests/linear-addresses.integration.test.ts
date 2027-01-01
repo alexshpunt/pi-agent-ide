@@ -1,3 +1,5 @@
+import { mkdtempDisposable } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   assistantMessage,
@@ -10,8 +12,7 @@ import {
 } from "pi-coding-agent-test";
 import { expect, test } from "vitest";
 
-import { installFakeLinear, type FakeLinearState } from "#integration/support/fake-linear.ts";
-import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
+import { installFakeLinear, type FakeLinearState } from "./fake-linear.ts";
 
 type Stored = Awaited<ReturnType<typeof installFakeLinear>>["text"];
 
@@ -21,29 +22,35 @@ async function runScript(
   script: string,
   check: (output: string, stored: Stored) => Promise<void>,
 ) {
-  await withTempWorkspace(async (cwd) => {
-    const linear = await installFakeLinear(cwd, state);
-    const run = await new PiIntegrationTest({
-      testName: "linear-addresses",
-      artifactsDir: testArtifactsDir(import.meta.filename),
-      cwd,
-      rawMode: false,
-      isolateUserResources: true,
-      environment: linear.environment,
-      extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-      tools: ["read", "bash", "edit", "write", "codemode"],
-      timeoutMs: 60_000,
-      conversation: [
-        assistantMessage([toolCall({ id: "run", name: "codemode", arguments: { code: script } })], {
-          stopReason: "toolUse",
-        }),
-        assistantMessage([text("Done.")]),
-      ],
-    }).run("Work with the issue");
-    const output = getToolResultText(run, "run");
-    expect(getToolExecution(run, "run").isError, output).toBe(false);
-    await check(output, linear.text);
-  });
+  await using work = await mkdtempDisposable(path.join(tmpdir(), "linear-work-"));
+  // pi-test copies the work folder back after the run, so the state must be in another one.
+  await using service = await mkdtempDisposable(path.join(tmpdir(), "linear-service-"));
+  const cwd = work.path;
+  const linear = await installFakeLinear(service.path, state);
+  const run = await new PiIntegrationTest({
+    testName: "linear-addresses",
+    artifactsDir: testArtifactsDir(import.meta.filename),
+    cwd,
+    rawMode: false,
+    isolateUserResources: true,
+    environment: linear.environment,
+    extensions: [
+      path.resolve("src/pi-agent-ide.ts"),
+      path.resolve("integrations/linear/src/index.ts"),
+      "builtin:codemode",
+    ],
+    tools: ["read", "bash", "edit", "write", "codemode"],
+    timeoutMs: 60_000,
+    conversation: [
+      assistantMessage([toolCall({ id: "run", name: "codemode", arguments: { code: script } })], {
+        stopReason: "toolUse",
+      }),
+      assistantMessage([text("Done.")]),
+    ],
+  }).run("Work with the issue");
+  const output = getToolResultText(run, "run");
+  expect(getToolExecution(run, "run").isError, output).toBe(false);
+  await check(output, linear.text);
 }
 
 test("a script reads, searches, edits and creates texts of Linear", async () => {

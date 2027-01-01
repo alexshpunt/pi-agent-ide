@@ -1,12 +1,12 @@
-import { writeFile } from "node:fs/promises";
+import { mkdtempDisposable, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, expect, test, vi } from "vitest";
 
-import { installFakeLinear, type FakeLinearState } from "#integration/support/fake-linear.ts";
-import { withTempWorkspace } from "#integration/support/pi-runtime/fixtures.ts";
-import { parseLinearAddress } from "agent-ide-axi/linear/address";
-import { linearSource } from "agent-ide-axi/linear/source";
+import { installFakeLinear, type FakeLinearState } from "./fake-linear.ts";
+import { parseLinearAddress } from "#linear/address.ts";
+import { linearSource } from "#linear/source.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -20,13 +20,13 @@ async function withLinear(
     text: Awaited<ReturnType<typeof installFakeLinear>>["text"],
   ) => Promise<void>,
 ) {
-  await withTempWorkspace(async (cwd) => {
-    const { environment, text } = await installFakeLinear(cwd, state);
-    for (const [name, value] of Object.entries(environment)) vi.stubEnv(name, value);
-    const { write } = linearSource;
-    if (write === undefined) throw new Error("Linear texts can be written.");
-    await work(write, { cwd }, text);
-  });
+  await using folder = await mkdtempDisposable(path.join(tmpdir(), "linear-"));
+  const cwd = folder.path;
+  const { environment, text } = await installFakeLinear(cwd, state);
+  for (const [name, value] of Object.entries(environment)) vi.stubEnv(name, value);
+  const { write } = linearSource;
+  if (write === undefined) throw new Error("Linear texts can be written.");
+  await work(write, { cwd }, text);
 }
 
 test.each([
@@ -111,21 +111,21 @@ test("a write without a known text replaces the current one", async () => {
 });
 
 test.skipIf(process.platform === "win32")("the program can be a command of circus", async () => {
-  await withTempWorkspace(async (cwd) => {
-    const answer = {
-      graphql: { ok: true, data: { issue: { title: "A", text: "from $1" } } },
-    };
-    // `$1` is the first word after `circus`.
-    const program = `#!/bin/sh\necho "${JSON.stringify(answer).replaceAll('"', '\\"')}"\n`;
-    await writeFile(path.join(cwd, "circus"), program, { mode: 0o755 });
-    vi.stubEnv("PATH", cwd);
-    expect(await linearSource.read("linear:ENG-1", { cwd })).toContain("from linear");
-  });
+  await using folder = await mkdtempDisposable(path.join(tmpdir(), "linear-"));
+  const cwd = folder.path;
+  const answer = {
+    graphql: { ok: true, data: { issue: { title: "A", text: "from $1" } } },
+  };
+  // `$1` is the first word after `circus`.
+  const program = `#!/bin/sh\necho "${JSON.stringify(answer).replaceAll('"', '\\"')}"\n`;
+  await writeFile(path.join(cwd, "circus"), program, { mode: 0o755 });
+  vi.stubEnv("PATH", cwd);
+  expect(await linearSource.read("linear:ENG-1", { cwd })).toContain("from linear");
 });
 
 test("a missing program says how to install it", async () => {
-  await withTempWorkspace(async (cwd) => {
-    vi.stubEnv("PATH", cwd);
-    await expect(linearSource.read("linear:ENG-1", { cwd })).rejects.toThrow("linear-axi");
-  });
+  await using folder = await mkdtempDisposable(path.join(tmpdir(), "linear-"));
+  const cwd = folder.path;
+  vi.stubEnv("PATH", cwd);
+  await expect(linearSource.read("linear:ENG-1", { cwd })).rejects.toThrow("linear-axi");
 });

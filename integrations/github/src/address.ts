@@ -1,4 +1,4 @@
-import { queryOf, SourceError } from "#src/api/source.ts";
+import { queryOf, SourceError } from "pi-agent-ide/api/source";
 
 export interface Repository {
   readonly owner: string;

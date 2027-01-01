@@ -1,0 +1,59 @@
+{
+  "name": "pi-agent-linear",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Linear issues, comments and documents at linear: addresses in Pi Agent IDE",
+  "keywords": [
+    "linear",
+    "pi-agent-ide",
+    "pi-extension",
+    "pi-package"
+  ],
+  "homepage": "https://github.com/alexshpunt/pi-agent-ide/tree/main/integrations/linear#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alexshpunt/pi-agent-ide.git",
+    "directory": "integrations/linear"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "imports": {
+    "#linear/*": "./src/*",
+    "#linear-tests/*": "./tests/*"
+  },
+  "exports": {
+    "./linear-axi": "./src/linear-axi.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "pi-agent-ide": "workspace:*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@types/node": "^24.0.0",
+    "pi-coding-agent-test": "0.1.8",
+    "typebox": "1.3.27",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.10"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "codemode": "./src/index.ts",
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  }
+}
