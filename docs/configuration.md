@@ -18,7 +18,7 @@ All user-configurable presentation and behavior preferences belong in Agent IDE 
 
 Built-in boolean options that need a Pi CLI flag use `createFeatureFlags().register` with an ID, human name, description and default. External extensions use the [public settings API](extensions.md#settings) for boolean, choice and text settings; no separate menu entry or storage implementation is needed.
 
-Obsolete IDs in `disabled` are ignored. They do not stop IDE startup. Malformed configuration and unknown IDs in `enabled` still report configuration errors.
+Obsolete IDs in `disabled` are ignored. They do not stop IDE startup. IDs of modules that version 2 removed are ignored in `enabled` too. Malformed configuration and other unknown IDs in `enabled` still report configuration errors.
 
 Pi Agent IDE enables every built-in extension by default. Project and global config files can disable built-ins by their stable IDs and turn on built-ins that are off by default.
 
@@ -348,7 +348,7 @@ Use **Diff presentation** in the Agent IDE settings UI to choose Full, Compact, 
 - `disabled` and `enabled` must each be an array of unique, non-empty extension IDs.
 - The project and global lists are merged; a setting wins at either level.
 - Invalid JSON stops Pi Agent IDE from loading.
-- Unknown `disabled` IDs are ignored. Unknown `enabled` IDs remain configuration errors.
+- Unknown `disabled` IDs are ignored. Unknown `enabled` IDs remain configuration errors, except the IDs of modules that version 2 removed.
 - Disabling a core also disables built-ins that depend on it.
 - The config controls bundled extensions only. It does not disable external Pi extensions.
 
