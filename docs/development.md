@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Pi 0.99.1 with `pi` on `PATH` for the pinned integration tests;
+- Pi 1.5.2 with `pi` on `PATH` for the pinned integration tests;
 - Node.js and pnpm;
 - Git.
 

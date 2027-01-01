@@ -1,13 +1,16 @@
+/** The oldest Pi that the full CI runs the IDE on. */
+const MINIMUM_PI = [1, 5, 2] as const;
+
 /** Rejects older or unknown hosts before registering IDE capabilities. Star peers describe host ownership, not compatibility. */
 export function assertSupportedHost(version: string): void {
   const match = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.exec(version);
   if (
     match === null ||
-    compareVersion(match, [0, 99, 1]) < 0 ||
-    isPrereleaseOf(match, [0, 99, 1])
+    compareVersion(match, MINIMUM_PI) < 0 ||
+    isPrereleaseOf(match, MINIMUM_PI)
   ) {
     throw new Error(
-      `Pi Agent IDE requires Pi 0.99.1 or newer; this host is ${version}. Update Pi before loading the extension.`,
+      `Pi Agent IDE requires Pi ${MINIMUM_PI.join(".")} or newer; this host is ${version}. Update Pi before loading the extension.`,
     );
   }
 }
