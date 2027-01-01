@@ -1,1 +1,1 @@
-export * from "pi-agent-doctor/api/connect-plugin";
+export * from "agent-ide-axi/api/connect-doctor-plugin";

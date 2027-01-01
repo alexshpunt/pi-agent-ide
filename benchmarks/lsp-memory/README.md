@@ -1,7 +1,7 @@
 # Language server memory benchmark
 
 Measures what rust-analyzer costs when several worktrees of one large Rust workspace are open in Pi:
-peak and steady RSS per server and in total, time to the first `lsp_search` result, and the answers
+peak and steady RSS per server and in total, time to the first symbol search result, and the answers
 (workspace symbols and diagnostics) so two settings or two versions of the LSP plugin can be
 compared for identical results.
 

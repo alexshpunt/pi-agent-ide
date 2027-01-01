@@ -2,6 +2,8 @@ import { beforeAll, expect, test } from "vitest";
 
 import { createImageContentConverter, detectSupportedImageMimeType } from "pi-agent-image";
 
+const loadTools = () => import("@earendil-works/pi-coding-agent");
+
 const pngBase64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const png = Buffer.from(pngBase64, "base64");
@@ -9,7 +11,10 @@ const png = Buffer.from(pngBase64, "base64");
 // The first image conversion loads the Pi package, which takes seconds on a busy machine.
 // Load it once here so each test's timeout covers only its own conversions.
 beforeAll(async () => {
-  await createImageContentConverter().tryConvert({ source: "warm-up.png", bytes: png }, {});
+  await createImageContentConverter(loadTools).tryConvert(
+    { source: "warm-up.png", bytes: png },
+    {},
+  );
 }, 60_000);
 
 test("classifies supported images from bytes instead of source or media type", () => {
@@ -27,7 +32,7 @@ test("classifies supported images from bytes instead of source or media type", (
 });
 
 test("returns native image content for valid bytes under misleading metadata", async () => {
-  const converter = createImageContentConverter();
+  const converter = createImageContentConverter(loadTools);
   const outcome = await converter.tryConvert(
     {
       source: "misleading.txt",
@@ -58,7 +63,7 @@ test("returns native image content for valid bytes under misleading metadata", a
 });
 
 test("converts BMP to PNG and reports the conversion", async () => {
-  const converter = createImageContentConverter();
+  const converter = createImageContentConverter(loadTools);
   const outcome = await converter.tryConvert({ source: "pixel.bmp", bytes: createBmp(1, 1) }, {});
 
   expect(outcome.kind).toBe("converted");
@@ -75,7 +80,7 @@ test("converts BMP to PNG and reports the conversion", async () => {
 });
 
 test("rejects animated PNG and malformed recognized images", async () => {
-  const converter = createImageContentConverter();
+  const converter = createImageContentConverter(loadTools);
   const animated = Buffer.from(png);
   const idatOffset = animated.indexOf(Buffer.from("IDAT", "ascii"));
 
@@ -101,7 +106,7 @@ test("rejects animated PNG and malformed recognized images", async () => {
 });
 
 test("leaves undeclared text that starts like an image signature to the text converter", async () => {
-  const converter = createImageContentConverter();
+  const converter = createImageContentConverter(loadTools);
 
   for (const [source, text] of [
     ["notes.txt", "BMW service notes\n"],
@@ -120,7 +125,7 @@ test("leaves undeclared text that starts like an image signature to the text con
 });
 
 test("reports resize hints for images outside Pi dimensions", async () => {
-  const converter = createImageContentConverter();
+  const converter = createImageContentConverter(loadTools);
   const outcome = await converter.tryConvert({ source: "wide.bmp", bytes: createBmp(2001, 1) }, {});
 
   expect(outcome.kind).toBe("converted");

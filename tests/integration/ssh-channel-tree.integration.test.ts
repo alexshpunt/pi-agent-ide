@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { startSshProcess } from "#src/backend/ssh-channel.ts";
+import { startSshProcess } from "agent-ide-axi/backend/ssh-channel";
 import { startSshFixture } from "./support/ssh-fixture.ts";
 import { probeOwnedSshTree } from "./support/ssh-tree-probe.ts";
 

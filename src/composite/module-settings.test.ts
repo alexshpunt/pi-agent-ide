@@ -33,7 +33,7 @@ test.each([
         : path.join(agentDirectory, "pi-agent-ide/extensions.json");
     const original = {
       disabled: ["ide.vision"],
-      preferences: { future: "keep", "ui.read": "disabled" },
+      preferences: { future: "keep", "ui.terminal": "disabled" },
     };
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, JSON.stringify(original));

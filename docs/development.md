@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Pi 0.99.1 with `pi` on `PATH` for the pinned integration tests;
+- Pi 1.5.2 with `pi` on `PATH` for the pinned integration tests;
 - Node.js and pnpm;
 - Git.
 
@@ -61,19 +61,13 @@ CI uses the same four shards without changing test or job timeouts. The required
 
 ### Delayed terminal output
 
-Terminal sessions keep the launching tool call, its visible outer call, and the Pi session ID. Read, Write and Insert inspect or control that same process; they do not take ownership of its later output. Reload keeps this metadata with the live process. A process without a known owner, or one carried into another Pi session, stays unlinked rather than borrowing another call's identity.
+Terminal sessions keep the launching tool call, its visible outer call, and the Pi session ID. `tmux` controls that same process and does not take ownership of its later output. Reload keeps this metadata with the live process. A process without a known owner, or one carried into another Pi session, stays unlinked rather than borrowing another call's identity.
 
 Completion and stale notices send the existing agent payload through hidden custom messages. Separate display-only entries carry `parentToolCallId`; mixed completion batches split into one entry per visible owner. This lets fullscreen consumers place each card beside its launch without changing chronological session history or copying the full card into Conversation. Historical visible terminal messages still render.
 
-The focused `linked-terminal.integration.test.ts` case checks direct and nested launches, later inspection/input, reverse completion order, and persisted ownership. Set `PI_TERMINAL_STEREO` to an unchanged Stereo extension entrypoint to run the same case in Rows and Columns, including panel and search checks. This optional consumer check does not modify Stereo.
+### Tasks for real models
 
-### Paid model capability checks
-
-Tool changes also require reviewing the matrix and supported tool chains in `benchmarks/tool-capabilities/README.md` in the checkout. Run `pnpm check:capabilities` for its free schema/coverage gate; it is included in `pnpm check`. The real-model suite uses `pnpm validate:tools:models --run --model PROFILE_ID` only with explicit paid permission. It runs isolated cases and checks both outcomes and actual routes. It is not part of ordinary tests or CI.
-
-### Byte-exact edit benchmark
-
-`benchmarks/byte-exact-edit/README.md` describes a small real-model benchmark that edits a file full of invisible characters (BOM, no-break and zero-width spaces, mixed CRLF and LF, no final line break) with Pi's stock `read` and `edit` and with the IDE's `read`, `replace`, `insert` and `delete`, and compares each result byte for byte with the expected file. `pnpm bench:byte-exact-edit --run --auth-dir DIR` runs it and prints the pass table; it makes model calls only with `--run` and needs paid permission like the matrix. `pnpm check:byte-exact-edit` checks its fixture, grader and runner without model calls and is included in `pnpm check`.
+`benchmarks/tool-capabilities/README.md` in the checkout describes a small runner that gives ordinary tasks to real models and checks the files at the end. The runs cost money.
 
 ### Watch integration tests live
 
@@ -192,9 +186,9 @@ The Product Owner decides scope, priority, labels, status, and cycle plans. An a
 ## Repository layout
 
 ```text
-packages/            shared Resource, text, image, PDF, and interception libraries
-src/extensions/      read, search, and text-editor cores and plugins
-src/plugins/         AST, LSP, formatter, lint, and Git-aware IDE plugins
+packages/            the library agent-ide-axi, and the packages below it, which run without Pi
+src/extensions/      how Pi registers and shows the tools read and edit
+src/plugins/         how Pi registers and shows bash, tmux, lsp and the processes
 src/composite/       unified built-in registry and configuration loader
 tests/integration/   umbrella real-Pi behavior tests
 ```
@@ -219,3 +213,69 @@ A new built-in normally needs:
 6. behavior coverage at the narrowest useful level.
 
 If a feature can live as an external extension, it does not need to become a bundled built-in.
+
+## MCP servers in scripts of the codemode program
+
+The codemode program can call the tools of other MCP servers. The program around the agent, such as Circus, writes the list of the servers into a file and gives its path in the variable `CODEMODE_MCP_SERVERS`. Without the variable there are no servers.
+
+```json
+{
+  "version": 1,
+  "servers": [
+    {
+      "id": "s1",
+      "name": "docs",
+      "note": "Pages of the team",
+      "on": true,
+      "url": "https://docs.example.com/mcp",
+      "headers": {},
+      "tools_off": ["delete-page"]
+    },
+    {
+      "id": "s2",
+      "name": "files",
+      "on": false,
+      "command": "files-server",
+      "args": ["--read-only"],
+      "env": {}
+    }
+  ]
+}
+```
+
+- `id` names the file of the login and never changes. `name` is the name in scripts, where each character that is not a letter, a digit or `_` becomes `_`. It must not be the name of a function that is already in `tools`, such as `read` or `bash`.
+- `note` tells the model what the server is for. The description of the tool has one line for each server that is on.
+- `tools_off` has the names of the server for tools that scripts must not call.
+- The other fields are those of an MCP server in Pi: `url` and `headers`, or `command`, `args`, `env` and `cwd`, and also `oauth`. `timeout` is the limit of one call in milliseconds. In Pi it is in seconds.
+
+The program around the agent can also give scripts the own tools of the agent. It offers them as an MCP server and puts one entry of the same form into the variable `CODEMODE_AGENT_SERVER`. Each call of such a tool has the session of the agent in `_meta`, under the key `ai.opencode/sessionID`, if the agent tells it. The entry can also have `only_tools`, a list of names: then scripts have no other tools of this server. `check-agent-server` ends with code 0 if the server works and has these tools. Run it before you take the tools away from the model.
+
+A script calls `tools.docs.find_page(input)`, and `api("docs")` returns the tools with their inputs. A tool with an output schema gives its structured value. Each other tool gives its text, or an array of blocks if the result has pictures. The program reads the list before each script. It connects to a server at the first use and keeps the connection until the process of the chat ends.
+
+The logins are in the folder `logins` next to the list. Only the codemode program writes them. `logout` also deletes the login of a server that is not in the list any more, so call it after you remove a server. These commands are for the settings of the program around the agent. Each line of their output is a JSON object:
+
+| Command                   | Output                                                                                                                |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `mcp-servers check <id>`  | `{"state":"ready","tools":[…],"login":true,"account":null}`, `{"state":"login"}` or `{"state":"failed","reason":"…"}` |
+| `mcp-servers login <id>`  | `{"url":"…"}` for the browser, and then the line of `check`                                                           |
+| `mcp-servers logout <id>` | nothing                                                                                                               |
+
+An error of a server that a model or the settings get has no value from `headers`, `env`, the address or the login. The successful result of a tool is not changed.
+
+## Codex on the engine of the codemode program
+
+Codex has a script tool of its own, `exec`. It can give the scripts to another program with its option `--code-mode-host`. The command `codex` of the codemode program uses this on Linux, so the model has one script tool, with our functions and the tools of Codex:
+
+- `codex <args>` stands in place of the program `codex`. For `app-server` it starts the real Codex with our engine, our description of `exec`, and without the own tools for commands and files. It passes all other commands on without a change. The variable `CODEMODE_CODEX` can have the command of the real Codex as a JSON array.
+- `check-codex` runs one turn with a stand-in for the model and ends with code 0 if it works. Codex can change this option in each version, so run the check before you use `codex`. A success counts until the version of Codex or of this program changes.
+
+Codex does not tell its client about its scripts. The program adds each script to the messages of the app-server as a call of the tool `codemode`, and takes out the calls that a script makes: `CODEMODE_CALLS_SOCKET` gets them. The code is in `packages/agent-ide-axi/src/codex`.
+
+## Release file of the library
+
+Circus installs the program `agent-ide-axi` from a release of this repository. It is not on npm.
+
+1. Raise the version in `packages/agent-ide-axi/package.json` and merge the change.
+2. From the merge commit, run `pnpm pack:axi circus-codemode.tgz` on Linux x64. The command also runs a script with the packed program.
+3. Create a prerelease with the tag `codemode-v<version>` and this file. A prerelease does not take the place of the newest release of Pi Agent IDE.
+4. Put the address and the SHA-256 of the file into `install.mjs` of the agent host.

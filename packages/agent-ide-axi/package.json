@@ -1,0 +1,535 @@
+{
+  "name": "agent-ide-axi",
+  "version": "0.11.1",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#src/*": "./src/*",
+    "#tests/*": "./tests/*"
+  },
+  "exports": {
+    "./api/address-lines": {
+      "types": "./src/api/address-lines.ts",
+      "default": "./src/api/address-lines.ts"
+    },
+    "./api/connect-doctor-plugin": {
+      "types": "./src/api/connect-doctor-plugin.ts",
+      "default": "./src/api/connect-doctor-plugin.ts"
+    },
+    "./api/connect-plugin": {
+      "types": "./src/api/connect-plugin.ts",
+      "default": "./src/api/connect-plugin.ts"
+    },
+    "./api/connect-tip-provider": {
+      "types": "./src/api/connect-tip-provider.ts",
+      "default": "./src/api/connect-tip-provider.ts"
+    },
+    "./api/diagnostic-log": {
+      "types": "./src/api/diagnostic-log.ts",
+      "default": "./src/api/diagnostic-log.ts"
+    },
+    "./api/doctor": {
+      "types": "./src/api/doctor.ts",
+      "default": "./src/api/doctor.ts"
+    },
+    "./api/documentation": {
+      "types": "./src/api/documentation.ts",
+      "default": "./src/api/documentation.ts"
+    },
+    "./api/hooks": {
+      "types": "./src/api/hooks.ts",
+      "default": "./src/api/hooks.ts"
+    },
+    "./api/linear-project": {
+      "types": "./src/api/linear-project.ts",
+      "default": "./src/api/linear-project.ts"
+    },
+    "./api/path-identity": {
+      "types": "./src/api/path-identity.ts",
+      "default": "./src/api/path-identity.ts"
+    },
+    "./api/pending-work": {
+      "types": "./src/api/pending-work.ts",
+      "default": "./src/api/pending-work.ts"
+    },
+    "./api/plugin-protocol": {
+      "types": "./src/api/plugin-protocol.ts",
+      "default": "./src/api/plugin-protocol.ts"
+    },
+    "./api/read": {
+      "types": "./src/api/read.ts",
+      "default": "./src/api/read.ts"
+    },
+    "./api/resource": {
+      "types": "./src/api/resource.ts",
+      "default": "./src/api/resource.ts"
+    },
+    "./api/settings": {
+      "types": "./src/api/settings.ts",
+      "default": "./src/api/settings.ts"
+    },
+    "./api/source": {
+      "types": "./src/api/source.ts",
+      "default": "./src/api/source.ts"
+    },
+    "./api/text": {
+      "types": "./src/api/text.ts",
+      "default": "./src/api/text.ts"
+    },
+    "./api/text-editor": {
+      "types": "./src/api/text-editor.ts",
+      "default": "./src/api/text-editor.ts"
+    },
+    "./api/tips": {
+      "types": "./src/api/tips.ts",
+      "default": "./src/api/tips.ts"
+    },
+    "./api/tool-catalog": {
+      "types": "./src/api/tool-catalog.ts",
+      "default": "./src/api/tool-catalog.ts"
+    },
+    "./api/tool-config": {
+      "types": "./src/api/tool-config.ts",
+      "default": "./src/api/tool-config.ts"
+    },
+    "./api/toolchain": {
+      "types": "./src/api/toolchain.ts",
+      "default": "./src/api/toolchain.ts"
+    },
+    "./backend/config": {
+      "types": "./src/backend/config.ts",
+      "default": "./src/backend/config.ts"
+    },
+    "./backend/configured-process": {
+      "types": "./src/backend/configured-process.ts",
+      "default": "./src/backend/configured-process.ts"
+    },
+    "./backend/formatter-registration": {
+      "types": "./src/backend/formatter-registration.ts",
+      "default": "./src/backend/formatter-registration.ts"
+    },
+    "./backend/identity": {
+      "types": "./src/backend/identity.ts",
+      "default": "./src/backend/identity.ts"
+    },
+    "./backend/lint-registration": {
+      "types": "./src/backend/lint-registration.ts",
+      "default": "./src/backend/lint-registration.ts"
+    },
+    "./backend/lsp-file-watchers": {
+      "types": "./src/backend/lsp-file-watchers.ts",
+      "default": "./src/backend/lsp-file-watchers.ts"
+    },
+    "./backend/lsp-registration": {
+      "types": "./src/backend/lsp-registration.ts",
+      "default": "./src/backend/lsp-registration.ts"
+    },
+    "./backend/lsp-transport": {
+      "types": "./src/backend/lsp-transport.ts",
+      "default": "./src/backend/lsp-transport.ts"
+    },
+    "./backend/lsp-workspace-owner": {
+      "types": "./src/backend/lsp-workspace-owner.ts",
+      "default": "./src/backend/lsp-workspace-owner.ts"
+    },
+    "./backend/native-path": {
+      "types": "./src/backend/native-path.ts",
+      "default": "./src/backend/native-path.ts"
+    },
+    "./backend/owned-process-stop": {
+      "types": "./src/backend/owned-process-stop.ts",
+      "default": "./src/backend/owned-process-stop.ts"
+    },
+    "./backend/owned-read-command": {
+      "types": "./src/backend/owned-read-command.ts",
+      "default": "./src/backend/owned-read-command.ts"
+    },
+    "./backend/packaged-source": {
+      "types": "./src/backend/packaged-source.ts",
+      "default": "./src/backend/packaged-source.ts"
+    },
+    "./backend/process-environment": {
+      "types": "./src/backend/process-environment.ts",
+      "default": "./src/backend/process-environment.ts"
+    },
+    "./backend/process-metadata": {
+      "types": "./src/backend/process-metadata.ts",
+      "default": "./src/backend/process-metadata.ts"
+    },
+    "./backend/recipe-evidence": {
+      "types": "./src/backend/recipe-evidence.ts",
+      "default": "./src/backend/recipe-evidence.ts"
+    },
+    "./backend/registry": {
+      "types": "./src/backend/registry.ts",
+      "default": "./src/backend/registry.ts"
+    },
+    "./backend/resource-resolver": {
+      "types": "./src/backend/resource-resolver.ts",
+      "default": "./src/backend/resource-resolver.ts"
+    },
+    "./backend/ssh": {
+      "types": "./src/backend/ssh.ts",
+      "default": "./src/backend/ssh.ts"
+    },
+    "./backend/ssh-channel": {
+      "types": "./src/backend/ssh-channel.ts",
+      "default": "./src/backend/ssh-channel.ts"
+    },
+    "./backend/ssh-connection-loss": {
+      "types": "./src/backend/ssh-connection-loss.ts",
+      "default": "./src/backend/ssh-connection-loss.ts"
+    },
+    "./backend/ssh-file-stream": {
+      "types": "./src/backend/ssh-file-stream.ts",
+      "default": "./src/backend/ssh-file-stream.ts"
+    },
+    "./backend/ssh-master": {
+      "types": "./src/backend/ssh-master.ts",
+      "default": "./src/backend/ssh-master.ts"
+    },
+    "./backend/ssh-registration": {
+      "types": "./src/backend/ssh-registration.ts",
+      "default": "./src/backend/ssh-registration.ts"
+    },
+    "./backend/ssh-temp-files": {
+      "types": "./src/backend/ssh-temp-files.ts",
+      "default": "./src/backend/ssh-temp-files.ts"
+    },
+    "./backend/ssh-transport": {
+      "types": "./src/backend/ssh-transport.ts",
+      "default": "./src/backend/ssh-transport.ts"
+    },
+    "./backend/tool-config-access": {
+      "types": "./src/backend/tool-config-access.ts",
+      "default": "./src/backend/tool-config-access.ts"
+    },
+    "./backend/tool-project": {
+      "types": "./src/backend/tool-project.ts",
+      "default": "./src/backend/tool-project.ts"
+    },
+    "./backend/web-browser": {
+      "types": "./src/backend/web-browser.ts",
+      "default": "./src/backend/web-browser.ts"
+    },
+    "./backend/web-http": {
+      "types": "./src/backend/web-http.ts",
+      "default": "./src/backend/web-http.ts"
+    },
+    "./backend/web-owner": {
+      "types": "./src/backend/web-owner.ts",
+      "default": "./src/backend/web-owner.ts"
+    },
+    "./backend/web-registration": {
+      "types": "./src/backend/web-registration.ts",
+      "default": "./src/backend/web-registration.ts"
+    },
+    "./codemode/chat": {
+      "types": "./src/codemode/chat.ts",
+      "default": "./src/codemode/chat.ts"
+    },
+    "./core/diagnostic-delivery": {
+      "types": "./src/core/diagnostic-delivery.ts",
+      "default": "./src/core/diagnostic-delivery.ts"
+    },
+    "./core/diagnostic-notice": {
+      "types": "./src/core/diagnostic-notice.ts",
+      "default": "./src/core/diagnostic-notice.ts"
+    },
+    "./core/diagnostic-store": {
+      "types": "./src/core/diagnostic-store.ts",
+      "default": "./src/core/diagnostic-store.ts"
+    },
+    "./core/extension": {
+      "types": "./src/core/extension.ts",
+      "default": "./src/core/extension.ts"
+    },
+    "./core/ide-core": {
+      "types": "./src/core/ide-core.ts",
+      "default": "./src/core/ide-core.ts"
+    },
+    "./core/live-feature-flag": {
+      "types": "./src/core/live-feature-flag.ts",
+      "default": "./src/core/live-feature-flag.ts"
+    },
+    "./core/reload-resource-store": {
+      "types": "./src/core/reload-resource-store.ts",
+      "default": "./src/core/reload-resource-store.ts"
+    },
+    "./documentation/extension": {
+      "types": "./src/documentation/extension.ts",
+      "default": "./src/documentation/extension.ts"
+    },
+    "./documentation/registry": {
+      "types": "./src/documentation/registry.ts",
+      "default": "./src/documentation/registry.ts"
+    },
+    "./formatter": {
+      "types": "./src/formatter/index.ts",
+      "default": "./src/formatter/index.ts"
+    },
+    "./formatter/catalog": {
+      "types": "./src/formatter/catalog.ts",
+      "default": "./src/formatter/catalog.ts"
+    },
+    "./formatter/doctor-plugin": {
+      "types": "./src/formatter/doctor-plugin.ts",
+      "default": "./src/formatter/doctor-plugin.ts"
+    },
+    "./formatter/formatter": {
+      "types": "./src/formatter/formatter.ts",
+      "default": "./src/formatter/formatter.ts"
+    },
+    "./formatter/rustfmt": {
+      "types": "./src/formatter/rustfmt.ts",
+      "default": "./src/formatter/rustfmt.ts"
+    },
+    "./languages": {
+      "types": "./src/languages/index.ts",
+      "default": "./src/languages/index.ts"
+    },
+    "./languages/languages": {
+      "types": "./src/languages/languages.ts",
+      "default": "./src/languages/languages.ts"
+    },
+    "./lint": {
+      "types": "./src/lint/index.ts",
+      "default": "./src/lint/index.ts"
+    },
+    "./lint/catalog": {
+      "types": "./src/lint/catalog.ts",
+      "default": "./src/lint/catalog.ts"
+    },
+    "./lint/doctor-plugin": {
+      "types": "./src/lint/doctor-plugin.ts",
+      "default": "./src/lint/doctor-plugin.ts"
+    },
+    "./lsp": {
+      "types": "./src/lsp/index.ts",
+      "default": "./src/lsp/index.ts"
+    },
+    "./lsp/catalog": {
+      "types": "./src/lsp/catalog.ts",
+      "default": "./src/lsp/catalog.ts"
+    },
+    "./lsp/diagnostic-source": {
+      "types": "./src/lsp/diagnostic-source.ts",
+      "default": "./src/lsp/diagnostic-source.ts"
+    },
+    "./lsp/doctor-plugin": {
+      "types": "./src/lsp/doctor-plugin.ts",
+      "default": "./src/lsp/doctor-plugin.ts"
+    },
+    "./lsp/lsp-request": {
+      "types": "./src/lsp/lsp-request.ts",
+      "default": "./src/lsp/lsp-request.ts"
+    },
+    "./lsp/servers/clang-coverage": {
+      "types": "./src/lsp/servers/clang-coverage.ts",
+      "default": "./src/lsp/servers/clang-coverage.ts"
+    },
+    "./lsp/servers/client": {
+      "types": "./src/lsp/servers/client.ts",
+      "default": "./src/lsp/servers/client.ts"
+    },
+    "./lsp/servers/diagnostics": {
+      "types": "./src/lsp/servers/diagnostics.ts",
+      "default": "./src/lsp/servers/diagnostics.ts"
+    },
+    "./lsp/servers/document-leases": {
+      "types": "./src/lsp/servers/document-leases.ts",
+      "default": "./src/lsp/servers/document-leases.ts"
+    },
+    "./lsp/servers/lsp-compiler": {
+      "types": "./src/lsp/servers/lsp-compiler.ts",
+      "default": "./src/lsp/servers/lsp-compiler.ts"
+    },
+    "./lsp/servers/manager": {
+      "types": "./src/lsp/servers/manager.ts",
+      "default": "./src/lsp/servers/manager.ts"
+    },
+    "./lsp/servers/owner-transport": {
+      "types": "./src/lsp/servers/owner-transport.ts",
+      "default": "./src/lsp/servers/owner-transport.ts"
+    },
+    "./lsp/servers/registry": {
+      "types": "./src/lsp/servers/registry.ts",
+      "default": "./src/lsp/servers/registry.ts"
+    },
+    "./lsp/servers/server-limits": {
+      "types": "./src/lsp/servers/server-limits.ts",
+      "default": "./src/lsp/servers/server-limits.ts"
+    },
+    "./lsp/servers/shared-servers": {
+      "types": "./src/lsp/servers/shared-servers.ts",
+      "default": "./src/lsp/servers/shared-servers.ts"
+    },
+    "./module-context": {
+      "types": "./src/module-context.ts",
+      "default": "./src/module-context.ts"
+    },
+    "./post-edit/gate": {
+      "types": "./src/post-edit/gate.ts",
+      "default": "./src/post-edit/gate.ts"
+    },
+    "./processes/extension": {
+      "types": "./src/processes/extension.ts",
+      "default": "./src/processes/extension.ts"
+    },
+    "./processes/helpers": {
+      "types": "./src/processes/helpers.ts",
+      "default": "./src/processes/helpers.ts"
+    },
+    "./processes/registry": {
+      "types": "./src/processes/registry.ts",
+      "default": "./src/processes/registry.ts"
+    },
+    "./programs": {
+      "types": "./src/programs/index.ts",
+      "default": "./src/programs/index.ts"
+    },
+    "./programs/catalog": {
+      "types": "./src/programs/catalog.ts",
+      "default": "./src/programs/catalog.ts"
+    },
+    "./programs/data-folder": {
+      "types": "./src/programs/data-folder.ts",
+      "default": "./src/programs/data-folder.ts"
+    },
+    "./programs/extension": {
+      "types": "./src/programs/extension.ts",
+      "default": "./src/programs/extension.ts"
+    },
+    "./script-tool": {
+      "types": "./src/codemode/script-tool.ts",
+      "default": "./src/codemode/script-tool.ts"
+    },
+    "./read-function": {
+      "types": "./src/read-function.ts",
+      "default": "./src/read-function.ts"
+    },
+    "./settings/extensions-config": {
+      "types": "./src/settings/extensions-config.ts",
+      "default": "./src/settings/extensions-config.ts"
+    },
+    "./settings/module-selection": {
+      "types": "./src/settings/module-selection.ts",
+      "default": "./src/settings/module-selection.ts"
+    },
+    "./settings/presets": {
+      "types": "./src/settings/presets.ts",
+      "default": "./src/settings/presets.ts"
+    },
+    "./terminal/bridge/protocol": {
+      "types": "./src/terminal/bridge/protocol.ts",
+      "default": "./src/terminal/bridge/protocol.ts"
+    },
+    "./terminal/bridge/terminal-bridge": {
+      "types": "./src/terminal/bridge/terminal-bridge.ts",
+      "default": "./src/terminal/bridge/terminal-bridge.ts"
+    },
+    "./terminal/core-terminal": {
+      "types": "./src/terminal/core-terminal.ts",
+      "default": "./src/terminal/core-terminal.ts"
+    },
+    "./terminal/extension": {
+      "types": "./src/terminal/extension.ts",
+      "default": "./src/terminal/extension.ts"
+    },
+    "./terminal/herdr-framed-client": {
+      "types": "./src/terminal/herdr-framed-client.ts",
+      "default": "./src/terminal/herdr-framed-client.ts"
+    },
+    "./terminal/notices": {
+      "types": "./src/terminal/notices.ts",
+      "default": "./src/terminal/notices.ts"
+    },
+    "./terminal/origin": {
+      "types": "./src/terminal/origin.ts",
+      "default": "./src/terminal/origin.ts"
+    },
+    "./terminal/output-limits": {
+      "types": "./src/terminal/output-limits.ts",
+      "default": "./src/terminal/output-limits.ts"
+    },
+    "./terminal/pending": {
+      "types": "./src/terminal/pending.ts",
+      "default": "./src/terminal/pending.ts"
+    },
+    "./terminal/process-provider": {
+      "types": "./src/terminal/process-provider.ts",
+      "default": "./src/terminal/process-provider.ts"
+    },
+    "./terminal/search-programs": {
+      "types": "./src/terminal/search-programs.ts",
+      "default": "./src/terminal/search-programs.ts"
+    },
+    "./terminal/session-manager": {
+      "types": "./src/terminal/session-manager.ts",
+      "default": "./src/terminal/session-manager.ts"
+    },
+    "./terminal/shell-input.build-time": {
+      "types": "./src/terminal/shell-input.build-time.ts",
+      "default": "./src/terminal/shell-input.build-time.ts"
+    },
+    "./terminal/shell-profile": {
+      "types": "./src/terminal/shell-profile.ts",
+      "default": "./src/terminal/shell-profile.ts"
+    },
+    "./terminal/tmux/tool": {
+      "types": "./src/terminal/tmux/tool.ts",
+      "default": "./src/terminal/tmux/tool.ts"
+    },
+    "./terminal/tools": {
+      "types": "./src/terminal/tools.ts",
+      "default": "./src/terminal/tools.ts"
+    },
+    "./terminal/types": {
+      "types": "./src/terminal/types.ts",
+      "default": "./src/terminal/types.ts"
+    },
+    "./toolchain/registry": {
+      "types": "./src/toolchain/registry.ts",
+      "default": "./src/toolchain/registry.ts"
+    },
+    "./toolchain/types": {
+      "types": "./src/toolchain/types.ts",
+      "default": "./src/toolchain/types.ts"
+    }
+  },
+  "dependencies": {
+    "@ast-grep/cli": "^0.51.4",
+    "@earendil-works/pi-codemode": "1.12.0",
+    "@earendil-works/pi-mcp": "1.12.0",
+    "@grpc/grpc-js": "^1.14.4",
+    "@grpc/proto-loader": "^0.8.0",
+    "@silvia-odwyer/photon-node": "0.3.4",
+    "@vscode/ripgrep": "^1.18.0",
+    "@xterm/headless": "^6.0.0",
+    "agent-ide-host": "workspace:^",
+    "cross-spawn": "^7.0.6",
+    "jiti": "^2.7.0",
+    "node-pty": "1.2.0-beta.18",
+    "pi-agent-doctor": "workspace:^",
+    "pi-agent-documentation": "workspace:^",
+    "pi-agent-filesystem": "workspace:^",
+    "pi-agent-image": "workspace:^",
+    "pi-agent-invariant": "workspace:^",
+    "pi-agent-read": "workspace:^",
+    "pi-agent-resource": "workspace:^",
+    "pi-agent-text": "workspace:^",
+    "pi-agent-text-editor": "workspace:^",
+    "pi-agent-web": "workspace:^",
+    "proper-lockfile": "4.1.2",
+    "smol-toml": "1.9.1",
+    "typebox": "^1.3.27",
+    "vscode-jsonrpc": "^9.0.0",
+    "vscode-uri": "^3.1.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/proper-lockfile": "^4.1.4",
+    "vitest": "^4.1.10"
+  }
+}

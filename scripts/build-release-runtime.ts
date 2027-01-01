@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
 
@@ -103,6 +104,21 @@ export async function buildReleaseRuntime(
     }
   }
 
+  // The release tree has no `packages` folder: such a package ships only in node_modules.
+  const shippedPath = (source: string): string => {
+    const inTree = path.join(targetRoot, path.relative(repositoryRoot, source));
+    if (existsSync(inTree)) return inTree;
+    for (const owner of packages) {
+      if (!source.startsWith(owner.source + path.sep)) continue;
+      const relative = path.relative(owner.source, source);
+      const shipped = owner.targets
+        .map((target) => path.join(target, relative))
+        .find((candidate) => existsSync(candidate));
+      if (shipped !== undefined) return shipped;
+    }
+    throw new Error(`The release does not contain ${path.relative(repositoryRoot, source)}`);
+  };
+
   const outputDirectory = path.join(targetRoot, "dist");
   const result = await build({
     absWorkingDir: repositoryRoot,
@@ -130,12 +146,23 @@ export async function buildReleaseRuntime(
               : specifier.split("/")[0];
             return internalNames.has(name ?? "") ? undefined : { path: specifier, external: true };
           });
+          // These modules export the source text of functions that run elsewhere, such as in the
+          // Codemode sandbox. A compiled function calls esbuild helpers that do not exist there.
+          builder.onLoad({ filter: /\.build-time\.ts$/ }, async ({ path: source }) => {
+            const values = (await import(pathToFileURL(source).href)) as Record<string, unknown>;
+            return {
+              contents: Object.entries(values)
+                .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)
+                .join("\n"),
+              loader: "ts",
+            };
+          });
           builder.onLoad({ filter: /\.ts$/ }, ({ path: source }) => {
             const contents = readFileSync(source, "utf8");
             if (!contents.includes("import.meta.url")) return undefined;
             // Every output lives directly in dist. Keep module-relative config and
             // createRequire anchored to the shipped source, not an arbitrary chunk.
-            const shippedSource = path.join(targetRoot, path.relative(repositoryRoot, source));
+            const shippedSource = shippedPath(source);
             const relative = path
               .relative(outputDirectory, shippedSource)
               .split(path.sep)

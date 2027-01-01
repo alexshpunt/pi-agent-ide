@@ -4,10 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import { HerdrTerminal } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
-import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
-import { BridgeHarness } from "#src/plugins/pi-agent-ide-terminal/tests/support/bridge-harness.ts";
+import { HerdrTerminal } from "agent-ide-axi/terminal/core-terminal";
+import { TerminalSessionManager } from "agent-ide-axi/terminal/session-manager";
+import { resolveShellProfile } from "agent-ide-axi/terminal/shell-profile";
+import { BridgeHarness } from "#library-tests/terminal/support/bridge-harness.ts";
 
 const exec = promisify(execFile);
 
@@ -30,7 +30,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     const manager = new TerminalSessionManager();
     let bridge: BridgeHarness | undefined;
     try {
-      await exec("hc", ["server", "start"], { env: process.env });
+      await exec("circus", ["server", "start"], { env: process.env });
       started = true;
       client = await HerdrTerminal.connect();
       if (!client) throw new Error("Core feature negotiation failed");
@@ -77,7 +77,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       await bridge?.close();
       await manager.dispose();
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env: process.env });
+      if (started) await exec("circus", ["server", "stop"], { env: process.env });
       for (const [key, value] of previous) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;

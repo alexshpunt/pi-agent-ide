@@ -48,7 +48,6 @@ test("three Pi sessions never run more than two rust-analyzer servers at once", 
 
     for (const outcome of outcomes) {
       // Each request found `label`, including those of a server that another session evicted.
-      // The message is the script's result with every failed call.
       expect(outcome.served, outcome.report).toBe(ROUNDS);
       for (const live of outcome.counts) expect(live).toBeLessThanOrEqual(MAX_INSTANCES);
     }
@@ -92,7 +91,7 @@ async function withSession(
       isolateUserResources: true,
       environment: { TMPDIR: tmp, PI_AGENT_IDE_LSP_LINGER_MS: "0" },
       extensions: [path.resolve("src/pi-agent-ide.ts"), "builtin:codemode"],
-      tools: ["lsp_search", "bash", "codemode"],
+      tools: ["lsp", "bash", "codemode"],
       timeoutMs: 150_000,
       conversation: [
         assistantMessage(
@@ -105,8 +104,8 @@ async function withSession(
 const counts = [];
 let served = 0;
 for (let round = 0; round < ${ROUNDS}; round++) {
-  const found = await tools.lsp_search({ query: "label", path: "note.ts" });
-  if (found !== null && found.matches.length > 0) served++;
+  const found = await lsp("textDocument/documentSymbol", { textDocument: { uri: "note.ts" } });
+  if (found.some(({ name }) => name === "label")) served++;
   const live = await tools.bash({ command: "pgrep -fc '${id}-serve[r]' || true" });
   counts.push(Number(live.output.trim()));
   await tools.bash({ command: "sleep 1" });
@@ -125,16 +124,10 @@ text("served=" + served + ";counts=" + counts.join(","));`,
     expect(execution.isError, result).toBe(false);
     const match = /served=(\d+);counts=([\d,]+)/u.exec(result);
     expect(match, result).not.toBeNull();
-    // A failed `lsp_search` resolves to null in the script; its error is only in the call record.
-    const { details } = execution.result as {
-      details: { calls: { name: string; status: string; error?: string }[] };
-    };
-    const { calls } = details;
-    const failed = calls.filter((call) => call.status !== "ok");
     return {
       served: Number(match?.[1]),
       counts: (match?.[2] ?? "").split(",").map(Number),
-      report: `session ${index}: ${result}\nfailed calls: ${JSON.stringify(failed)}`,
+      report: `session ${index}: ${result}`,
     };
   });
 }

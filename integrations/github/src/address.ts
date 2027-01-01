@@ -1,136 +1,66 @@
-/** One repository-qualified resource. Query parameters never override its owner or repository. */
-export interface GithubAddress {
+import { queryOf, SourceError } from "pi-agent-ide/api/source";
+
+export interface Repository {
   readonly owner: string;
   readonly repo: string;
-  readonly parts: readonly string[];
-  readonly facet?: string;
-  readonly parameters: URLSearchParams;
-  readonly source: string;
 }
 
-const roots = new Set([
-  "issues",
-  "pulls",
-  "discussions",
-  "discussion-comments",
-  "releases",
-  "labels",
-  "milestones",
-  "file",
-  "search",
-]);
-const queryKeys = new Set([
-  "page",
-  "per_page",
-  "cursor",
-  "q",
-  "kind",
-  "ref",
-  "path",
-  "state",
-  "sort",
-  "direction",
-]);
-
-/** Claim supported native GitHub links and github: resources, without swallowing unrelated web pages. */
-export function parseGithubAddress(source: string): GithubAddress | undefined {
-  let url: URL;
-  try {
-    url = new URL(source);
-  } catch {
-    return undefined;
-  }
-  const native = url.protocol === "https:" && url.hostname === "github.com";
-  if (url.protocol !== "github:" && !native) return undefined;
-  const segments = url.pathname.split("/").filter(Boolean);
-  if (
-    native &&
-    (segments.length < 2 ||
-      ["settings", "orgs", "login", "apps", "marketplace", "topics", "search"].includes(
-        segments[0],
-      ))
-  )
-    return undefined;
-  if (url.username || url.password || url.port) throw new Error("GH_INVALID_URI");
-  const owner = native ? segments.shift() : url.hostname;
-  const repo = segments.shift();
-  if (
-    !owner ||
-    !repo ||
-    !/^[A-Za-z0-9-]+$/.test(owner) ||
-    !/^[A-Za-z0-9_.-]+$/.test(repo) ||
-    /^\.{1,2}$/.test(repo)
-  )
-    throw new Error("GH_INVALID_URI");
-  let parts = segments.map((part) => {
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(part);
-    } catch {
-      throw new Error("GH_INVALID_URI");
-    }
-    if (/[/\\?#%\u0000-\u001F\u007F]/u.test(decoded) || !decoded || /^\.{1,2}$/.test(decoded))
-      throw new Error("GH_INVALID_URI");
-    return decoded;
-  });
-  if (native && ["blob", "tree"].includes(parts[0]))
-    throw new Error("GH_EXPLICIT_FILE_REF_REQUIRED");
-  if (native && parts[0] === "pull") parts[0] = "pulls";
-  if (native && parts[0] === "milestone") parts[0] = "milestones";
-  if (parts.length && !roots.has(parts[0])) {
-    if (native) return undefined;
-    throw new Error("GH_INVALID_URI");
-  }
-  let facet = url.hash ? decodeURIComponent(url.hash.slice(1)) : undefined;
-  if (native && facet) {
-    const ordinary = /^issuecomment-(\d+)$/.exec(facet);
-    const inline = /^discussion_r(\d+)$/.exec(facet);
-    const review = /^pullrequestreview-(\d+)$/.exec(facet);
-    if (ordinary && ["issues", "pulls"].includes(parts[0])) {
-      parts = ["issues", "comments", ordinary[1]];
-      facet = undefined;
-    } else if (inline && parts[0] === "pulls") {
-      parts = ["pulls", "comments", inline[1]];
-      facet = undefined;
-    } else if (review && parts[0] === "pulls" && parts[1]) {
-      parts = ["pulls", parts[1], "reviews", review[1]];
-      facet = undefined;
-    }
-  }
-  if (facet && !/^[A-Za-z][A-Za-z0-9_-]*$/.test(facet)) throw new Error("GH_INVALID_URI");
-  for (const [key] of url.searchParams) {
-    if (!queryKeys.has(key) || url.searchParams.getAll(key).length !== 1)
-      throw new Error("GH_INVALID_URI");
-  }
-  if (
-    native &&
-    parts.length === 1 &&
-    ["issues", "pulls", "discussions"].includes(parts[0]) &&
-    url.searchParams.has("q")
-  ) {
-    url.searchParams.set("kind", parts[0]);
-    parts = ["search"];
-  }
-  const canonical = new URL(
-    `github://${owner.toLowerCase()}/${repo}${parts.length ? "/" + parts.map(encodeURIComponent).join("/") : ""}`,
-  );
-  canonical.search = url.search;
-  if (facet) canonical.hash = facet;
-  return {
-    owner: owner.toLowerCase(),
-    repo,
-    parts,
-    ...(facet ? { facet } : {}),
-    parameters: new URLSearchParams(url.searchParams),
-    source: canonical.href,
-  };
+/** One text that GitHub stores, with the request that reads and changes it. */
+export interface GitHubText {
+  readonly endpoint: string;
+  readonly method: "PATCH" | "PUT";
+  readonly part: "body" | "title";
 }
 
-/** Build one canonical sibling/child resource without changing repository identity. */
-export function githubSource(
-  address: Pick<GithubAddress, "owner" | "repo">,
-  path = "",
-  facet?: string,
-): string {
-  return `github://${address.owner}/${address.repo}${path ? "/" + path : ""}${facet ? "#" + facet : ""}`;
+export type GitHubAddress =
+  | { readonly kind: "search"; readonly query: string }
+  | ({ readonly kind: "comments" | "new-comment"; readonly number: number } & Repository)
+  | ({ readonly kind: "text" } & GitHubText);
+
+const FORMS =
+  "Use github:owner/repo/issues/12, github:owner/repo/pull/12, one of them with /title, /comments or /comments/new, or github:owner/repo?query=words.";
+
+const repositoryForm = /^github:([\w.-]+)\/([\w.-]+)(.*)$/su;
+const issueForm = /^(?:#|\/(?:issues|pull|pulls)\/)(\d+)(?:\/(title|comments|comments\/new))?$/u;
+const commentForm = /^\/(issues|pulls)\/comments\/(\d+)$/u;
+const reviewForm = /^\/(?:pull|pulls)\/(\d+)\/reviews\/(\d+)$/u;
+
+/** What an address means. The paths are the ones of github.com and of the REST API. */
+export function parseGitHubAddress(address: string): GitHubAddress {
+  const everywhere = queryOf(address.slice("github:".length));
+  if (everywhere === "") throw emptyQuery();
+  if (everywhere !== undefined) return { kind: "search", query: everywhere };
+
+  const [, owner = "", repo = "", rest = ""] = repositoryForm.exec(address) ?? [];
+  if (owner === "")
+    throw new SourceError(`${address} is not an address of GitHub. ${FORMS}`, "refused");
+  const query = queryOf(rest);
+  if (query === "") throw emptyQuery();
+  if (query !== undefined) return { kind: "search", query: `${query} repo:${owner}/${repo}` };
+
+  const root = `repos/${owner}/${repo}`;
+  const issue = issueForm.exec(rest);
+  if (issue !== null) {
+    const number = Number(issue[1]);
+    if (issue[2] === "comments") return { kind: "comments", owner, repo, number };
+    if (issue[2] === "comments/new") return { kind: "new-comment", owner, repo, number };
+    const part = issue[2] === "title" ? "title" : "body";
+    // A pull request is an issue too, and its title and body are the ones of the issue.
+    return { kind: "text", endpoint: `${root}/issues/${number}`, method: "PATCH", part };
+  }
+  const comment = commentForm.exec(rest);
+  if (comment !== null) {
+    const endpoint = `${root}/${comment[1]}/comments/${comment[2]}`;
+    return { kind: "text", endpoint, method: "PATCH", part: "body" };
+  }
+  const review = reviewForm.exec(rest);
+  if (review !== null) {
+    const endpoint = `${root}/pulls/${review[1]}/reviews/${review[2]}`;
+    return { kind: "text", endpoint, method: "PUT", part: "body" };
+  }
+  throw new SourceError(`${address} is not an address of GitHub. ${FORMS}`, "refused");
+}
+
+function emptyQuery(): SourceError {
+  return new SourceError(`The query is empty. ${FORMS}`, "refused");
 }

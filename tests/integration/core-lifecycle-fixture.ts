@@ -1,9 +1,9 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { HerdrTerminal } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
+import { HerdrTerminal } from "agent-ide-axi/terminal/core-terminal";
 
-/** Drive reload between scripted agent turns and retain the actual issued shell reference. */
+/** Drive reload between scripted agent turns. */
 export default function coreLifecycleFixture(pi: ExtensionAPI): void {
   pi.registerCommand("core-lifecycle", {
     description: "Exercise a terminal across reload.",
@@ -31,19 +31,5 @@ export default function coreLifecycleFixture(pi: ExtensionAPI): void {
     if (event.reason !== "reload") return;
     await writeFile(path.join(event.cwd, "core-lifecycle-reloaded"), "reload");
     pi.sendUserMessage("Use the retained terminal.", { deliverAs: "followUp" });
-  });
-  pi.on("tool_result", async (event, ctx) => {
-    if (event.toolCallId !== "live") return;
-    const output = event.content
-      .filter((part) => part.type === "text")
-      .map((part) => part.text)
-      .join("\n");
-    const reference = /\bshell:[a-f0-9]+\b/u.exec(output)?.[0];
-    if (!reference) throw new Error("Terminal result has no session reference");
-    await writeFile(path.join(ctx.cwd, "core-lifecycle-reference"), reference);
-  });
-  pi.on("tool_call", async (event, ctx) => {
-    if (!("path" in event.input) || event.input.path !== "lifecycle:live") return;
-    event.input.path = await readFile(path.join(ctx.cwd, "core-lifecycle-reference"), "utf8");
   });
 }

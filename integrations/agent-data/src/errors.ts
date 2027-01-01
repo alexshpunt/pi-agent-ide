@@ -48,17 +48,25 @@ export type AgentDataEffect = "not-applied" | "applied" | "unknown";
 
 /**
  * A failed provider call. `code` is stable and safe to show; `message` is for logs and tests and
- * may name paths, so it must not reach the agent.
+ * may name paths, so it must not reach the agent. `advice` is a text that the service wrote for the
+ * agent, and it takes the place of the usual reason.
  */
 export class AgentDataError extends Error {
   readonly code: AgentDataErrorCode;
   readonly effect: AgentDataEffect;
+  readonly advice: string | undefined;
 
-  constructor(code: AgentDataErrorCode, message: string, effect: AgentDataEffect = "not-applied") {
+  constructor(
+    code: AgentDataErrorCode,
+    message: string,
+    effect: AgentDataEffect = "not-applied",
+    advice?: string,
+  ) {
     super(message);
     this.name = "AgentDataError";
     this.code = code;
     this.effect = effect;
+    this.advice = advice;
   }
 }
 

@@ -4,6 +4,9 @@ import { defineConfig } from "vitest/config";
 
 const repoRootPath = fileURLToPath(new URL("./", import.meta.url));
 
+// A test must not download the programs for the agent.
+process.env.PI_OFFLINE = "1";
+
 export default defineConfig({
   root: repoRootPath,
   test: {
@@ -21,7 +24,6 @@ export default defineConfig({
       "**/node_modules/**",
       "**/integration/**",
       "integrations/**/*.integration.test.ts",
-      "integrations/linear/packages/linear-axi/test/**",
       // These Unity tests use node:test and run via pi-agent-unity's test:node script.
       "integrations/unity/tests/{target,search,catalog,remote,remote-interop,wsl-interop,remote-backend,discovery,cli-detection,install}.test.ts",
     ],

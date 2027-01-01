@@ -1,12 +1,12 @@
 import { readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SEARCH_API_VERSION as sdkSearchApiVersion } from "pi-agent-ide/api/search";
+import { READ_API_VERSION as sdkReadApiVersion } from "pi-agent-ide/api/read";
 
 /** Use the installed SDK dependency for integration tests, without imposing Git checkout policy. */
 export async function currentIde() {
-  const sdkSearchEntry = await realpath(fileURLToPath(import.meta.resolve("pi-agent-ide/api/search")));
-  let source = path.dirname(sdkSearchEntry);
+  const sdkReadEntry = await realpath(fileURLToPath(import.meta.resolve("pi-agent-ide/api/read")));
+  let source = path.dirname(sdkReadEntry);
   let metadata;
   for (;;) {
     try {
@@ -30,8 +30,8 @@ export async function currentIde() {
         version: metadata.version,
         source,
         extension,
-        sdkSearchApiVersion,
-        sdkSearchEntry,
+        sdkReadApiVersion,
+        sdkReadEntry,
       }, null, 2));
     },
   };

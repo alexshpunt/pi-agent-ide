@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createEventBus } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FAKE_HC } from "#agent-data-tests/fake-hc.ts";
 import { temporaryFolder } from "#agent-data-tests/support.ts";
 import { createLocalProviders } from "#agent-data/local/index.ts";
 import { TaskState } from "#agent-data/task-state/service.ts";
@@ -14,63 +14,26 @@ afterEach(async () => {
 
 afterEach(() => vi.unstubAllEnvs());
 describe("bound agents", () => {
-  it("labels and clears the local terminal and records its Herdr address", async () => {
+  it("labels and clears the local terminal and records its address", async () => {
     const { folder, dispose } = await temporaryFolder("binding-hc");
     disposers.push(dispose);
     const log = path.join(folder, "calls");
-    await writeFile(path.join(folder, "hc"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "$HC_TEST_LOG"\n`, {
-      mode: 0o755,
-    });
+    await writeFile(path.join(folder, "circus"), FAKE_HC, { mode: 0o755 });
     vi.stubEnv("PATH", folder);
     vi.stubEnv("HC_TEST_LOG", log);
     vi.stubEnv("HC_TERMINAL_ID", "t4");
-    const events = createEventBus();
-    events.on("herdr:bridge", (event: unknown) => {
-      (event as { provide: (bridge: unknown) => void }).provide({
-        origin: () => Promise.resolve({ terminal: "host/t4", machine: "host" }),
-      });
-    });
     const local = createLocalProviders({ folder: path.join(folder, "data"), taskPrefix: "APP" });
     const state = new TaskState(
       () => Promise.resolve({ key: "local", ...local }),
       () => "test",
     );
-    expect(await publishBinding({ events }, state, { cwd: folder }, "session-1", "APP-1")).toEqual(
-      [],
-    );
-    expect(await publishBinding({ events }, state, { cwd: folder }, "session-1")).toEqual([]);
+    expect(await publishBinding(state, { cwd: folder }, "session-1", "APP-1")).toEqual([]);
+    expect(await publishBinding(state, { cwd: folder }, "session-1")).toEqual([]);
     expect(await readFile(log, "utf8")).toEqual(
       "label t4 herdr.task=APP-1\nlabel t4 herdr.task=\n",
     );
-    expect((await local.state.readSection("APP-1", "agents"))?.body).toContain("herdr:host/t4");
-  });
-
-  it("records a local App origin whose machine field is null", async () => {
-    const { folder, dispose } = await temporaryFolder("binding-local-app");
-    disposers.push(dispose);
-    await writeFile(
-      path.join(folder, "hc"),
-      '#!/bin/sh\nif [ "$1" = server ]; then printf \'%s\\n\' \'{"core":{"name":"workstation"}}\'; fi\n',
-      { mode: 0o755 },
-    );
-    vi.stubEnv("PATH", folder);
-    vi.stubEnv("HC_TERMINAL_ID", "t4");
-    const events = createEventBus();
-    events.on("herdr:bridge", (event: unknown) => {
-      (event as { provide: (bridge: unknown) => void }).provide({
-        origin: () => Promise.resolve({ terminal: "t4", machine: null }),
-      });
-    });
-    const local = createLocalProviders({ folder: path.join(folder, "data"), taskPrefix: "APP" });
-    const state = new TaskState(
-      () => Promise.resolve({ key: "local", ...local }),
-      () => "test",
-    );
-    expect(await publishBinding({ events }, state, { cwd: folder }, "session-1", "APP-1")).toEqual(
-      [],
-    );
     expect((await local.state.readSection("APP-1", "agents"))?.body).toContain(
-      "session session-1 | terminal: herdr:t4 | machine: workstation",
+      "session session-1 | terminal: t4 | machine: workstation",
     );
   });
 

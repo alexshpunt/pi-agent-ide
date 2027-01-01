@@ -3,8 +3,8 @@ import { once } from "node:events";
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
-import { SshBackend } from "#src/backend/ssh.ts";
-import { stopSshMasters } from "#src/backend/ssh-master.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
+import { stopSshMasters } from "agent-ide-axi/backend/ssh-master";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
 
 test("reuses the file transport when SSH configuration is slow", async () => {

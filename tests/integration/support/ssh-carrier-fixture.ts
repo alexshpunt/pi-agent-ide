@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import net from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { startSshFixture } from "#integration/support/ssh-fixture.ts";
-import { SshBackend, type SshTarget } from "#src/backend/ssh.ts";
+import { SshBackend, type SshTarget } from "agent-ide-axi/backend/ssh";
 
 /** Route only one private fixture's encrypted SSH traffic; cut owned sockets, never host networking. */
 export async function startSshCarrierFixture(

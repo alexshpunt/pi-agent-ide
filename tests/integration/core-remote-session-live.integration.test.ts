@@ -4,13 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import {
-  HerdrTerminal,
-  type CoreBackend,
-} from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
-import { HerdrFramedClient } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
-import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
+import { HerdrTerminal, type CoreBackend } from "agent-ide-axi/terminal/core-terminal";
+import { HerdrFramedClient } from "agent-ide-axi/terminal/herdr-framed-client";
+import { TerminalSessionManager } from "agent-ide-axi/terminal/session-manager";
+import { resolveShellProfile } from "agent-ide-axi/terminal/shell-profile";
 
 const exec = promisify(execFile);
 const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
@@ -42,16 +39,16 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     let observer: HerdrFramedClient | undefined;
     let manager: TerminalSessionManager | undefined;
     const connect = async (): Promise<HerdrFramedClient> => {
-      const child = spawn("hc", ["connect"], { env: local, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn("circus", ["connect"], { env: local, stdio: ["pipe", "pipe", "pipe"] });
       child.stderr.resume();
       const client = new HerdrFramedClient(child.stdout, child.stdin, child);
       await client.open();
       return client;
     };
     try {
-      await exec("hc", ["server", "start"], { env: remote });
+      await exec("circus", ["server", "start"], { env: remote });
       remoteStarted = true;
-      await exec("hc", ["server", "start"], { env: local });
+      await exec("circus", ["server", "start"], { env: local });
       localStarted = true;
       // The transport reaches only the second temporary Core, never the user's machines.
       const via = [
@@ -63,7 +60,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
         }),
         "sh -c",
       ].join(" ");
-      await exec("hc", ["machine", "add", "--via", via, "--name", "fixture"], { env: local });
+      await exec("circus", ["machine", "add", "--via", via, "--name", "fixture"], { env: local });
       observer = await connect();
       const parent = (await observer.call("terminal.run", {
         argv: ["/bin/sh", "-c", "sleep 120"],
@@ -110,8 +107,8 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       observer?.close();
       if (oldParent === undefined) delete process.env.HC_TERMINAL_ID;
       else process.env.HC_TERMINAL_ID = oldParent;
-      if (localStarted) await exec("hc", ["server", "stop"], { env: local });
-      if (remoteStarted) await exec("hc", ["server", "stop"], { env: remote });
+      if (localStarted) await exec("circus", ["server", "stop"], { env: local });
+      if (remoteStarted) await exec("circus", ["server", "stop"], { env: remote });
       await rm(root, { recursive: true, force: true });
     }
   },

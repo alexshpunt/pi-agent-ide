@@ -1,4 +1,5 @@
-import { failureCode, MAX_SECTION_LENGTH, type TaskState } from "#agent-data/task-state/service.ts";
+import { failureCode, type TaskState } from "#agent-data/task-state/service.ts";
+import { MAX_SECTION_LENGTH } from "#agent-data/task-state/task-error.ts";
 import { issueSource } from "#agent-data/task-state/address.ts";
 import { parseTaskState } from "./summary-parser.ts";
 

@@ -3,10 +3,10 @@ import path from "node:path";
 
 import { format } from "oxfmt";
 
-import { FORMATTER_RECIPES } from "#src/plugins/pi-agent-ide-formatter/src/catalog.ts";
-import { LANGUAGES } from "#src/plugins/pi-agent-ide-languages/src/languages.ts";
-import { LINTER_RECIPES } from "#src/plugins/pi-agent-ide-lint/src/catalog.ts";
-import { LSP_RECIPES } from "#src/plugins/pi-agent-ide-lsp/src/catalog.ts";
+import { FORMATTER_RECIPES } from "agent-ide-axi/formatter/catalog";
+import { LANGUAGES } from "agent-ide-axi/languages/languages";
+import { LINTER_RECIPES } from "agent-ide-axi/lint/catalog";
+import { LSP_RECIPES } from "agent-ide-axi/lsp/catalog";
 
 const outputDirectory = path.resolve("docs", "generated", "tool-catalog");
 const isCheck = process.argv.includes("--check");

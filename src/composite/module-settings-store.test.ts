@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { test, expect, onTestFinished } from "vitest";
 import { saveModuleChoices } from "./module-settings-store.ts";
-import { readPiAgentIdeExtensionsConfig } from "./extensions-config.ts";
+import { readPiAgentIdeExtensionsConfig } from "agent-ide-axi/settings/extensions-config";
 
 test("Codemode project preference overrides global and Default restores inheritance", async () => {
   const cwd = await mkdtemp(path.join(os.tmpdir(), "ide-codemode-scopes-"));
@@ -27,13 +27,13 @@ test("Codemode project preference overrides global and Default restores inherita
     new Map(),
     new Map([
       ["ui.codemode", "off"],
-      ["ui.read", "disabled"],
+      ["ui.terminal", "disabled"],
     ]),
   );
   expect((await readPiAgentIdeExtensionsConfig(paths)).preferences).toEqual({
     "ui.codemode": "off",
     future: "global keep",
-    "ui.read": "disabled",
+    "ui.terminal": "disabled",
   });
   await saveModuleChoices(
     paths.projectPath,
@@ -44,10 +44,10 @@ test("Codemode project preference overrides global and Default restores inherita
   expect((await readPiAgentIdeExtensionsConfig(paths)).preferences).toEqual({
     "ui.codemode": "on",
     future: "global keep",
-    "ui.read": "disabled",
+    "ui.terminal": "disabled",
   });
   expect(JSON.parse(await readFile(paths.projectPath, "utf8"))).toMatchObject({
-    preferences: { "ui.read": "disabled" },
+    preferences: { "ui.terminal": "disabled" },
   });
   expect(JSON.parse(await readFile(paths.globalPath, "utf8"))).toMatchObject({
     preferences: { "ui.codemode": "on", future: "global keep" },

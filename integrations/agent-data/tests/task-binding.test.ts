@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createEventBus, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FAKE_HC } from "#agent-data-tests/fake-hc.ts";
 
 beforeEach(() => vi.stubEnv("HC_TERMINAL_ID", ""));
 afterEach(() => vi.unstubAllEnvs());
@@ -205,15 +206,10 @@ describe("the binding extension", () => {
     expect(await fake.run({ action: "bind", task: "APP-1" })).toContain("Herdr");
     expect(await fake.bound()).toEqual({ task: "APP-1" });
 
-    const { folder, dispose } = await temporaryFolder("binding-no-hc");
+    const { folder, dispose } = await temporaryFolder("binding-no-circus");
     disposers.push(dispose);
     vi.stubEnv("PATH", folder);
     vi.stubEnv("HC_TERMINAL_ID", "t9");
-    fake.pi.events.on("herdr:bridge", (event: unknown) => {
-      (event as { provide: (bridge: unknown) => void }).provide({
-        origin: () => Promise.reject(new Error("unavailable")),
-      });
-    });
     const result = await fake.run({ action: "bind", task: "APP-2" });
     expect(result).toContain("label");
     expect(result).toContain("address");
@@ -242,11 +238,7 @@ describe("the binding extension", () => {
     const { folder, dispose } = await temporaryFolder("binding-unbound");
     disposers.push(dispose);
     const log = path.join(folder, "calls");
-    await writeFile(
-      path.join(folder, "hc"),
-      '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
-      { mode: 0o755 },
-    );
+    await writeFile(path.join(folder, "circus"), FAKE_HC, { mode: 0o755 });
     vi.stubEnv("PATH", folder);
     vi.stubEnv("HC_TEST_LOG", log);
     vi.stubEnv("HC_TERMINAL_ID", "t9");
@@ -261,11 +253,7 @@ describe("the binding extension", () => {
     const { folder, dispose } = await temporaryFolder("binding-restore");
     disposers.push(dispose);
     const log = path.join(folder, "calls");
-    await writeFile(
-      path.join(folder, "hc"),
-      '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HC_TEST_LOG"\n',
-      { mode: 0o755 },
-    );
+    await writeFile(path.join(folder, "circus"), FAKE_HC, { mode: 0o755 });
     vi.stubEnv("PATH", folder);
     vi.stubEnv("HC_TEST_LOG", log);
     vi.stubEnv("HC_TERMINAL_ID", "t9");
@@ -274,21 +262,16 @@ describe("the binding extension", () => {
     await local.state.writeSection(
       task.id,
       "agents",
-      "- session test-session | terminal: herdr:old/t1 | machine: old | last bind: earlier\n",
+      "- session test-session | terminal: t1 | machine: old | last bind: earlier\n",
       { expectedVersion: 0, author: "test" },
     );
     const fake = fakePi();
-    fake.pi.events.on("herdr:bridge", (event: unknown) => {
-      (event as { provide: (bridge: unknown) => void }).provide({
-        origin: () => Promise.resolve({ terminal: "machine/t9", machine: "machine" }),
-      });
-    });
     registerTaskBinding(fake.pi, state);
     await fake.emit("session_start", {}, sessionContext([entry(task.id)]));
     expect(await readFile(log, "utf8")).toContain(`label t9 herdr.task=${task.id}`);
     const agents = (await local.state.readSection(task.id, "agents"))?.body ?? "";
-    expect(agents).toContain("session test-session | terminal: herdr:machine/t9");
-    expect(agents).not.toContain("herdr:old/t1");
+    expect(agents).toContain("session test-session | terminal: t9 | machine: workstation");
+    expect(agents).not.toContain("machine: old");
     expect(agents.match(/session test-session/g)).toHaveLength(1);
   });
 

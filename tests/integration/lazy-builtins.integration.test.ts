@@ -1,15 +1,7 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import {
-  assistantMessage,
-  getToolExecution,
-  getToolResultText,
-  PiIntegrationTest,
-  testArtifactsDir,
-  text,
-  toolCall,
-} from "pi-coding-agent-test";
+import { assistantMessage, PiIntegrationTest, testArtifactsDir, text } from "pi-coding-agent-test";
 import { expect, test } from "vitest";
 // Pi may resolve the module graph eagerly, but disabled built-ins must never register.
 test("registers only selected built-ins", async () => {
@@ -62,65 +54,6 @@ test("registers only selected built-ins", async () => {
     const lifecycle = await readFile(path.join(cwd, "loaded.txt"), "utf8");
     expect(lifecycle).toContain("loaded\nregistered\n");
     expect(lifecycle).not.toContain("disabled-registered");
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
-  }
-}, 60_000);
-
-test("the reduced text configuration keeps AST, anchors and edits working", async () => {
-  const parent = path.resolve(".agents/tmp/lazy-builtins");
-  await mkdir(parent, { recursive: true });
-  const cwd = await mkdtemp(path.join(parent, "text-"));
-  try {
-    await mkdir(path.join(cwd, ".pi/pi-agent-ide"), { recursive: true });
-    await writeFile(
-      path.join(cwd, ".pi/pi-agent-ide/extensions.json"),
-      JSON.stringify({
-        disabled: [
-          "ide.tips",
-          "ide.doctor",
-          "ide.languages",
-          "read.filesystem.image",
-          "read.filesystem.pdf",
-          "read.web",
-          "ide.formatter",
-          "ide.lint",
-          "ide.changes",
-          "ide.lsp",
-          "ide.diagnostics",
-        ],
-        noAnimations: true,
-        noPostProcessing: true,
-      }),
-    );
-    const source = "export function total(value: number) {\n  return value + 1;\n}\n";
-    await writeFile(path.join(cwd, "example.ts"), source);
-    const call = (id: string, name: string, args: Record<string, unknown>) =>
-      assistantMessage([toolCall({ id, name, arguments: args })], { stopReason: "toolUse" });
-    const result = await new PiIntegrationTest({
-      testName: "lazy-builtins-text-ast",
-      artifactsDir: testArtifactsDir(import.meta.filename),
-      cwd,
-      extensions: [path.resolve("src/pi-agent-ide.ts")],
-      tools: ["read", "outline", "insert"],
-      conversation: [
-        call("ast", "outline", { path: "example.ts" }),
-        call("anchors", "read", { path: "example.ts", views: ["anchors"] }),
-        call("insert", "insert", {
-          path: "example.ts",
-          before: "  return value + 1;",
-          text: "  // Keep the increment.\n",
-        }),
-        assistantMessage([text("Done")]),
-      ],
-    }).run("Inspect the function and insert the supplied comment.");
-    for (const id of ["ast", "anchors", "insert"])
-      expect(getToolExecution(result, id).isError).toBe(false);
-    expect(getToolResultText(result, "ast")).toContain("total");
-    expect(getToolResultText(result, "anchors")).toMatch(/[0-9A-HJKMNP-TV-Z]{7}\|/u);
-    expect(await readFile(path.join(cwd, "example.ts"), "utf8")).toBe(
-      source.replace("  return", "  // Keep the increment.\n  return"),
-    );
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

@@ -11,10 +11,10 @@
     }
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.5.2",
     "pi-agent-resource": "workspace:^"
   },
   "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
     "vitest": "^4.1.10"
   }
 }

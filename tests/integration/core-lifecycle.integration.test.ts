@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, expect, it } from "vitest";
-import { HerdrFramedClient } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
+import { HerdrFramedClient } from "agent-ide-axi/terminal/herdr-framed-client";
 import {
   assistantMessage,
   getToolExecution,
@@ -45,9 +45,9 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     let started = false;
     let client: HerdrFramedClient | undefined;
     try {
-      await exec("hc", ["server", "start"], { env });
+      await exec("circus", ["server", "start"], { env });
       started = true;
-      const process = spawn("hc", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const process = spawn("circus", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
       process.stderr.resume();
       client = new HerdrFramedClient(process.stdout, process.stdin, process);
       await client.open();
@@ -69,7 +69,6 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
             "ide.lint",
             "ide.changes",
             "ide.diagnostics",
-            "ide.debugger",
           ],
         }),
       );
@@ -95,26 +94,27 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
           path.resolve("src/pi-agent-ide.ts"),
           path.resolve("tests/integration/core-lifecycle-fixture.ts"),
         ],
-        tools: ["bash", "read", "write"],
+        tools: ["bash", "tmux"],
         timeoutMs: 60_000,
         conversation: [
           call("live", "bash", {
             command:
               "printf 'CORE-BEFORE-RELOAD\\n'; touch core-started; read -r value; printf 'CORE-INPUT:%s\\n' \"$value\"; touch core-input-seen; while :; do sleep 1; done",
             background: true,
+            name: "live",
           }),
           call("wait-start", "bash", {
             command:
               "for i in $(seq 1 200); do [ -f core-started ] && exit 0; sleep 0.02; done; exit 1",
           }),
           assistantMessage([text("The shell is ready for reload.")]),
-          call("read-after", "read", { path: "lifecycle:live" }),
-          call("send", "write", { path: "lifecycle:live", content: "retained-input\n" }),
+          call("read-after", "tmux", { command: "capture-pane -p -t live" }),
+          call("send", "tmux", { command: "send-keys -t live retained-input Enter" }),
           call("wait-input", "bash", {
             command:
               "for i in $(seq 1 200); do [ -f core-input-seen ] && exit 0; sleep 0.02; done; exit 1",
           }),
-          call("read-input", "read", { path: "lifecycle:live" }),
+          call("read-input", "tmux", { command: "capture-pane -p -t live" }),
           assistantMessage([text("The retained shell accepted input.")]),
         ],
       }).run("/core-lifecycle");
@@ -123,16 +123,13 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       expect(getToolResultText(run, "read-after")).toContain("CORE-BEFORE-RELOAD");
       expect(getToolResultText(run, "read-input")).toContain("CORE-INPUT:retained-input");
       expect(await readFile(path.join(root, "core-lifecycle-reloaded"), "utf8")).toBe("reload");
-      const reference = await readFile(path.join(root, "core-lifecycle-reference"), "utf8");
       const before = JSON.parse(
         await readFile(path.join(root, "core-lifecycle-before.json"), "utf8"),
       ) as TerminalList;
       const owned = before.terminals.filter((terminal) => {
         const label = terminal.labels?.["pi.shell"];
         if (!label) return false;
-        return (
-          (JSON.parse(label) as { session?: string }).session === reference.slice("shell:".length)
-        );
+        return (JSON.parse(label) as { name?: string }).name === "live";
       });
       expect(owned).toHaveLength(1);
       expect(owned[0]?.state).toBe("live");
@@ -151,7 +148,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       expect(stillLive).toBe(false);
     } finally {
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env });
+      if (started) await exec("circus", ["server", "stop"], { env });
       await rm(root, { recursive: true, force: true });
     }
   },

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, test } from "vitest";
 
-import { SshBackend } from "#src/backend/ssh.ts";
+import { SshBackend } from "agent-ide-axi/backend/ssh";
 
 // Explicit opt-in: this check uses a real configured host and installs nothing.
 const host = process.env.PI_IDE_SSH_SMOKE_HOST;
@@ -21,13 +21,10 @@ test.skipIf(!host)(
     if (!/^\/tmp\/\.tmp-pi-ide-ssh-[a-zA-Z0-9_-]+$/.test(directory))
       throw new Error("Unexpected temporary workspace");
     const filename = path.posix.join(directory, "bytes #?% ' ;.bin");
-    let exists = false;
     const copied = path.posix.join(directory, "copied #?%.bin");
-    let copyExists = false;
     try {
       const bytes = Buffer.from([0, 255, 128, 10, 13, 1]);
       const version = await backend.write(filename, bytes, null);
-      exists = true;
       const snapshot = await backend.read(filename);
       expect(snapshot.bytes).toEqual(bytes);
       expect(snapshot.version).toBe(version);
@@ -35,7 +32,6 @@ test.skipIf(!host)(
       const entry = await backend.lstat(filename);
       expect(entry.kind).toBe("file");
       await backend.copy(filename, copied, entry.revision, null);
-      copyExists = true;
       expect((await backend.read(copied)).bytes).toEqual(bytes);
       expect((await backend.lstat(copied)).identity).not.toEqual(entry.identity);
       await expect(backend.copy(filename, copied, entry.revision, null)).rejects.toMatchObject({
@@ -95,9 +91,7 @@ test.skipIf(!host)(
         await terminal.stop().catch(() => {});
       }
     } finally {
-      if (copyExists) await backend.remove(copied, (await backend.read(copied)).version);
-      if (exists) await backend.remove(filename, (await backend.read(filename)).version);
-      const removed = await backend.execute("rmdir", ["--", directory], "/tmp");
+      const removed = await backend.execute("rm", ["-r", "--", directory], "/tmp");
       expect(removed.exitCode).toBe(0);
     }
   },

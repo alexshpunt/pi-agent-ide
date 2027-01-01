@@ -1,7 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { probeExecutable } from "../executable.ts";
-import { probeProjectExecutable } from "../project-probes.ts";
 
 async function ownedPid(marker: string): Promise<number> {
   const pid = Number(await readFile(marker, "utf8"));
@@ -29,13 +28,7 @@ export async function probeOwnedLocalVersion(mode: "timeout" | "cancel") {
   const controller = new AbortController();
   const reason = new Error("Cancel local owned version probe");
   const args = [path.resolve("packages/pi-agent-doctor/src/fixtures/probe-executable-wait.mjs"), marker, release];
-  const pending = (mode === "timeout"
-    ? probeExecutable(process.execPath, args, root, process.env)
-    : probeProjectExecutable({
-        cwd: root, files: [], detectedLanguageIds: new Set(),
-        detectedLanguages: new Map(), env: process.env, signal: controller.signal,
-      }, process.execPath, args)
-  ).catch((error: unknown) => error);
+  const pending = probeExecutable(process.execPath, args, root, process.env, controller.signal).catch((error: unknown) => error);
   try {
     const readyDeadline = Date.now() + 2000;
     let pid: number;

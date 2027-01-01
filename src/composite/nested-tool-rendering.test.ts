@@ -1,4 +1,8 @@
-import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import {
+  createEventBus,
+  type ExtensionAPI,
+  type ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { expect, test } from "vitest";
 import { createNestedIdeRendering, formatToolDuration } from "./nested-tool-rendering.ts";
@@ -37,6 +41,7 @@ function display(toolName = "write") {
         handlers.delete(name);
       };
     },
+    events: createEventBus(),
     registerTool: () => {},
     registerToolRenderer: () => {},
     getAllTools: () => [],
@@ -164,46 +169,7 @@ test("unsupported results keep an honest bounded fallback", () => {
   expect(Buffer.byteLength(JSON.stringify(saved))).toBeLessThanOrEqual(512 * 1024);
 });
 
-test.each([
-  { name: "one long line", text: "x".repeat(600 * 1024), shown: 0 },
-  {
-    name: "many lines",
-    text: Array.from({ length: 40_000 }, (_, index) => `row ${index}`).join("\n"),
-    shown: 2000,
-  },
-  {
-    name: "composition reference",
-    text:
-      ["<system-", 'result note="Internal reference"><uuid>', "0".repeat(8), "-0000-0000-0000-"]
-        .concat("0".repeat(12), "</uuid></system-", "result>\n")
-        .join("") + Array.from({ length: 40_000 }, (_, index) => `row ${index}`).join("\n"),
-    shown: 2000,
-  },
-])(
-  "an oversized Read result shows its head instead of being omitted ($name)",
-  ({ text, shown }) => {
-    const run = display("read");
-    run.start("result");
-    run.end("result", text, false, {
-      fullOutputPath: "/tmp/full-output",
-      storedLines: Array.from({ length: 40_000 }, (_, index) => [index + 1, [0, 1], "\n"]),
-    });
-    const saved = run.finish();
-    expect(saved.retention).toEqual(retained);
-    const result = saved.calls[0]?.result as
-      | { content: { text: string }[]; details: Record<string, unknown> }
-      | undefined;
-    const block = result?.content[0]?.text ?? "";
-    expect(block.endsWith("the calling tool received the whole result.]")).toBe(true);
-    expect(block).toContain(`[Showing ${shown} of ${shown > 0 ? "40000" : "1"} lines`);
-    const reference = text.startsWith("<system-result") ? `${text.split("\n")[0]}\n` : "";
-    if (shown > 0) expect(block.startsWith(`${reference}row 0\nrow 1\n`)).toBe(true);
-    expect(result?.details).toEqual({ fullOutputPath: "/tmp/full-output" });
-    expect(Buffer.byteLength(JSON.stringify(saved))).toBeLessThanOrEqual(512 * 1024);
-  },
-);
-
-test("other oversized results stay omitted because their renderers need full details", () => {
+test("an oversized result stays omitted because its renderer needs full details", () => {
   const run = display();
   run.start("result");
   run.end("result", "x".repeat(600 * 1024), true, { fullOutputPath: "/tmp/full-output" });

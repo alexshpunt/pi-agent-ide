@@ -13,7 +13,6 @@ import {
   toolCall,
 } from "pi-coding-agent-test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { createPdfFixture } from "#test-fixtures/pdf";
 
 const installation = process.env.PI_AGENT_IDE_TEST_INSTALLATION;
 const sourceEntry = path.resolve("src/pi-agent-ide.ts");
@@ -55,7 +54,6 @@ describe.skipIf(installation === undefined)("installed release runtime", () => {
       "export function startupMarker() { return 7; }\n",
     );
     await writeFile(path.join(directory, "edit.txt"), "before marker\n");
-    await writeFile(path.join(directory, "example.pdf"), createPdfFixture(["PDF release marker"]));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (address === null || typeof address === "string") throw new Error("Missing fixture port");
@@ -70,63 +68,50 @@ describe.skipIf(installation === undefined)("installed release runtime", () => {
     if (directory.length > 0) await rm(directory, { recursive: true, force: true });
   });
 
-  test("installed runtime keeps core tools, resources, and first-use optional capabilities", async () => {
-    const calls = [
-      { id: "read", name: "read", arguments: { path: "example.ts" } },
-      { id: "docs-list", name: "read", arguments: { path: "docs:" } },
-      { id: "docs-guide", name: "read", arguments: { path: "docs:terminal" } },
-      { id: "ast", name: "outline", arguments: { path: "example.ts" } },
-      { id: "search", name: "search", arguments: { query: "startupMarker", path: "example.ts" } },
-      {
-        id: "edit",
-        name: "replace",
-        arguments: { path: "edit.txt", at: "before", text: "after" },
-      },
-      { id: "pdf-first", name: "read", arguments: { path: "example.pdf" } },
-      { id: "pdf-next", name: "read", arguments: { path: "example.pdf" } },
-      { id: "html", name: "read", arguments: { path: url } },
-      { id: "browser", name: "read", arguments: { path: `${url}/browser` } },
-
-      { id: "html-next", name: "read", arguments: { path: url } },
-      { id: "browser-next", name: "read", arguments: { path: `${url}/browser` } },
-      { id: "config", name: "package_config_probe", arguments: {} },
-    ];
+  test("the installed package reads, edits, runs commands and loads its optional parts", async () => {
+    const script = `text(await read("example.ts"));
+text("guides " + (await read("docs:")).length);
+text("guide " + (await read("docs:terminal")).length);
+await edit("edit.txt", old => old.replace("before", "after"));
+text((await bash("cat edit.txt")).output);
+for (const page of ${JSON.stringify([url, `${url}/browser`])}) text(await read(page));`;
     const result = await new PiIntegrationTest({
       testName: "installed-runtime-contract",
-
       rawMode: false,
-
       piCommand: process.env.PI_COMMAND,
       artifactsDir: testArtifactsDir(import.meta.filename),
       cwd: directory,
-      extensions: [entry, probe],
+      extensions: [entry, "builtin:codemode", probe],
       isolateUserResources: true,
-      tools: ["read", "outline", "search", "replace", "package_config_probe"],
+      tools: ["read", "edit", "bash", "codemode", "package_config_probe"],
       conversation: [
-        ...calls.map((call) => assistantMessage([toolCall(call)], { stopReason: "toolUse" })),
+        // The second run uses the parts that the first run has loaded.
+        ...["first", "next"].map((id) =>
+          assistantMessage([toolCall({ id, name: "codemode", arguments: { code: script } })], {
+            stopReason: "toolUse",
+          }),
+        ),
+        assistantMessage(
+          [toolCall({ id: "config", name: "package_config_probe", arguments: {} })],
+          { stopReason: "toolUse" },
+        ),
         assistantMessage([text("Done")]),
       ],
     }).run("Exercise the installed package");
-    for (const call of calls)
-      expect(getToolExecution(result, call.id).isError, getToolResultText(result, call.id)).toBe(
-        false,
-      );
-    expect(getToolResultText(result, "ast")).toContain("startupMarker");
-    expect(getToolResultText(result, "search")).toContain("startupMarker");
-    expect(getToolResultMessage(result, "docs-list").details).toMatchObject({
-      documentation: { kind: "list" },
-    });
-    expect(getToolResultMessage(result, "docs-guide").details).toMatchObject({
-      documentation: { kind: "document", id: "terminal" },
-    });
+    for (const id of ["first", "next"]) {
+      const output = getToolResultText(result, id);
+      expect(getToolExecution(result, id).isError, output).toBe(false);
+      for (const seen of [
+        "startupMarker",
+        "after marker",
+        "Release page marker",
+        "Browser release marker",
+      ])
+        expect(output).toContain(seen);
+      expect(output).toMatch(/guides [1-9]/u);
+      expect(output).toMatch(/guide [1-9]/u);
+    }
     expect(await readFile(path.join(directory, "edit.txt"), "utf8")).toBe("after marker\n");
-    for (const id of ["pdf-first", "pdf-next"])
-      expect(getToolResultText(result, id)).toContain("PDF release marker");
-    expect(getToolResultText(result, "html")).toContain("Release page marker");
-    expect(getToolResultText(result, "browser")).toContain("Browser release marker");
-
-    expect(getToolResultText(result, "html-next")).toContain("Release page marker");
-    expect(getToolResultText(result, "browser-next")).toContain("Browser release marker");
     const config = JSON.parse(getToolResultText(result, "config")) as {
       version: string;
       paths: string[];
@@ -152,16 +137,16 @@ describe.skipIf(installation === undefined)("installed release runtime", () => {
         piCommand: process.env.PI_COMMAND,
         artifactsDir: testArtifactsDir(import.meta.filename),
         cwd: directory,
-        extensions: pluginFirst ? [probe, entry] : [entry, probe],
+        extensions: ["builtin:codemode", ...(pluginFirst ? [probe, entry] : [entry, probe])],
         isolateUserResources: true,
-        tools: ["search"],
+        tools: ["read", "codemode"],
         conversation: [
           assistantMessage(
             [
               toolCall({
                 id: "external",
-                name: "search",
-                arguments: { query: "external:package" },
+                name: "codemode",
+                arguments: { code: 'text(await read("probe:text"));' },
               }),
             ],
             { stopReason: "toolUse" },
@@ -285,23 +270,9 @@ export default function (pi) {
         piCommand: process.env.PI_COMMAND,
         artifactsDir: testArtifactsDir(import.meta.filename),
         cwd: directory,
-        extensions: [extension, probe],
+        extensions: [extension, "builtin:codemode", probe],
         isolateUserResources: true,
-        tools: [
-          "read",
-          "search",
-          "replace",
-          "insert",
-          "delete",
-          "copy",
-          "move",
-          "undo",
-          "stage",
-          "unstage",
-          "write",
-
-          "tool_catalog_probe",
-        ],
+        tools: ["read", "edit", "bash", "tmux", "lsp", "codemode", "tool_catalog_probe"],
         conversation: [
           assistantMessage(
             [toolCall({ id: "catalog", name: "tool_catalog_probe", arguments: {} })],

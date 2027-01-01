@@ -5,8 +5,8 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import { HerdrTerminal } from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
-import { HerdrFramedClient } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
+import { HerdrTerminal } from "agent-ide-axi/terminal/core-terminal";
+import { HerdrFramedClient } from "agent-ide-axi/terminal/herdr-framed-client";
 
 const exec = promisify(execFile);
 const DATA = 0;
@@ -31,9 +31,9 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     let client: HerdrFramedClient | undefined;
     let started = false;
     try {
-      await exec("hc", ["server", "start"], { env });
+      await exec("circus", ["server", "start"], { env });
       started = true;
-      const child = spawn("hc", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn("circus", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
       child.stderr.resume();
       client = new HerdrFramedClient(child.stdout, child.stdin, child);
       const hello = (await client.open()) as { features: string[] };
@@ -74,7 +74,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       }
     } finally {
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env });
+      if (started) await exec("circus", ["server", "stop"], { env });
       await rm(root, { recursive: true, force: true });
     }
   },
@@ -99,9 +99,9 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     let release: (() => void) | undefined;
     let started = false;
     try {
-      await exec("hc", ["server", "start"], { env });
+      await exec("circus", ["server", "start"], { env });
       started = true;
-      const child = spawn("hc", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn("circus", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
       child.stderr.resume();
       client = new HerdrFramedClient(child.stdout, child.stdin, child);
       const hello = (await client.open()) as { features: string[] };
@@ -184,7 +184,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     } finally {
       release?.();
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env });
+      if (started) await exec("circus", ["server", "stop"], { env });
       await rm(root, { recursive: true, force: true });
     }
   },
@@ -207,9 +207,9 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     let client: HerdrFramedClient | undefined;
     let started = false;
     try {
-      await exec("hc", ["server", "start"], { env });
+      await exec("circus", ["server", "start"], { env });
       started = true;
-      const child = spawn("hc", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn("circus", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
       child.stderr.resume();
       client = new HerdrFramedClient(child.stdout, child.stdin, child);
       await client.open();
@@ -243,7 +243,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       expect(Buffer.concat(chunks).toString("utf8")).toContain("received:example-value");
     } finally {
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env });
+      if (started) await exec("circus", ["server", "stop"], { env });
       await rm(root, { recursive: true, force: true });
     }
   },
@@ -267,9 +267,9 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     let started = false;
     let releaseConsumer: (() => void) | undefined;
     try {
-      await exec("hc", ["server", "start"], { env });
+      await exec("circus", ["server", "start"], { env });
       started = true;
-      const child = spawn("hc", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn("circus", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
       child.stderr.resume();
       const outgoing = new PassThrough();
       outgoing.pipe(child.stdin);
@@ -334,7 +334,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     } finally {
       releaseConsumer?.();
       client?.close();
-      if (started) await exec("hc", ["server", "stop"], { env });
+      if (started) await exec("circus", ["server", "stop"], { env });
       await rm(root, { recursive: true, force: true });
     }
   },

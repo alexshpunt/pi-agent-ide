@@ -9,7 +9,6 @@ import {
   toolCall,
   text,
   getToolExecution,
-  getToolExecutionResult,
   getToolResultText,
   testArtifactsDir,
 } from "pi-coding-agent-test";
@@ -56,7 +55,7 @@ test("real Pi does not install a CLI when an explicit executable is invalid", as
 }, 100_000);
 
 test.each([false, true])(
-  "real Pi exposes Unity resources as typed Codemode Read values (providerFirst=%s)",
+  "the model and a script read the Unity editors beside the IDE (providerFirst=%s)",
   async (providerFirst) => {
     workspace = await mkdtemp(path.join(tmpdir(), "pi-unity-codemode-"));
     const cli = path.join(workspace, "unity");
@@ -75,12 +74,12 @@ console.log(JSON.stringify({ success: true, data: { instances: [{ projectPath: '
       cwd: workspace,
       timeoutMs: 90_000,
       extensions: [...(providerFirst ? [unity, ide] : [ide, unity]), "builtin:codemode"],
-      tools: ["read", "search", "codemode"],
+      tools: ["unity_read", "codemode"],
       isolateUserResources: true,
       environment: { PI_UNITY_CLI: cli },
       conversation: [
         assistantMessage(
-          [toolCall({ id: "direct", name: "read", arguments: { path: "unity://editors" } })],
+          [toolCall({ id: "direct", name: "unity_read", arguments: { path: "unity://editors" } })],
           { stopReason: "toolUse" },
         ),
         assistantMessage(
@@ -90,13 +89,9 @@ console.log(JSON.stringify({ success: true, data: { instances: [{ projectPath: '
               name: "codemode",
               arguments: {
                 code: `
-const editors = await tools.read({ path: 'unity://editors' });
-if (!editors || !editors.id.startsWith('RESULT#')) throw Error('missing read id');
-const data = JSON.parse(editors.text);
-if (!data.some(item => item.target === 'local' && item.data.some(editor => editor.projectPath === '/projects/Fixture'))) throw Error('unexpected editors: ' + editors.text);
-const missing = await tools.read({ path: 'unity://not-a-resource' });
-if (missing !== null) throw Error('missing resource must return null');
-text('typed Unity editors OK');`,
+const editors = JSON.parse(await tools.unity_read({ path: 'unity://editors' }));
+const missing = await tools.unity_read({ path: 'unity://not-a-resource' }).then(() => 'found', () => 'refused');
+return editors[0].data[0].projectPath + ' ' + missing;`,
               },
             }),
           ],
@@ -109,8 +104,7 @@ text('typed Unity editors OK');`,
     expect(getToolResultText(run, "direct")).toContain("/projects/Fixture");
     const output = getToolResultText(run, "script");
     expect(getToolExecution(run, "script").isError, output).toBe(false);
-    expect(output).toContain("typed Unity editors OK");
-    expect(output).toContain("unity://not-a-resource");
+    expect(output).toContain("/projects/Fixture refused");
   },
   100_000,
 );
@@ -168,7 +162,7 @@ test.skipIf(!sshLive)(
               id: "catalog",
               name: "unity_search",
               arguments: {
-                path: `unity://project/${encodeURIComponent(project)}/tools`,
+                project,
                 query: "scene hierarchy",
               },
             }),
@@ -291,7 +285,7 @@ test.skipIf(!live)(
               id: "tools",
               name: "unity_search",
               arguments: {
-                path: `unity://project/${encodeURIComponent(project)}/tools`,
+                project,
                 query: "scene hierarchy",
               },
             }),
@@ -316,7 +310,7 @@ test.skipIf(!live)(
               id: "missing",
               name: "unity_search",
               arguments: {
-                path: `unity://project/${encodeURIComponent("C:\\definitely-missing-project")}/tools`,
+                project: "C:\\definitely-missing-project",
                 query: "scene",
               },
             }),
@@ -339,8 +333,7 @@ test.skipIf(!live)(
     expect(getToolExecution(run, "tools").isError).toBe(false);
     expect(getToolResultText(run, "tools")).toContain("scene_get_hierarchy");
     expect(getToolExecution(run, "schema").isError).toBe(false);
-    const schemaResult = getToolExecutionResult(run, "schema") as { script: { content: string } };
-    const schema = JSON.parse(schemaResult.script.content) as {
+    const schema = JSON.parse(getToolResultText(run, "schema")) as {
       name: string;
       inputSchema: { type: string };
     };
@@ -349,78 +342,6 @@ test.skipIf(!live)(
     expect(getToolExecution(run, "missing").isError).toBe(true);
     expect(getToolExecution(run, "scene").isError).toBe(false);
     expect(getToolResultText(run, "scene")).toContain("sceneName");
-  },
-  200_000,
-);
-
-test.skipIf(!live)(
-  "real Pi IDE shared read and search handle Unity resources",
-  async () => {
-    workspace = await mkdtemp(path.join(tmpdir(), "pi-unity-ide-"));
-    const name = requiredEnv("PI_UNITY_TEST_PROJECT_B").split(/[\\/]/).findLast(Boolean);
-    if (!name) throw new Error("Project path has no name");
-    const ide = path.resolve(process.cwd(), "src/pi-agent-ide.ts");
-    const unity = fileURLToPath(import.meta.resolve("#unity/index.ts"));
-    const run = await new PiIntegrationTest({
-      testName: `unity-ide-resources-${process.env.PI_UNITY_REVERSE_LOAD ? "reverse" : "normal"}`,
-      artifactsDir: testArtifactsDir(import.meta.filename),
-      cwd: workspace,
-      timeoutMs: 180_000,
-      extensions: process.env.PI_UNITY_REVERSE_LOAD ? [unity, ide] : [ide, unity],
-      tools: ["read", "search", "bash"],
-      conversation: [
-        assistantMessage(
-          [toolCall({ id: "read", name: "read", arguments: { path: "unity://editors" } })],
-          { stopReason: "toolUse" },
-        ),
-        assistantMessage(
-          [
-            toolCall({
-              id: "search",
-              name: "search",
-              arguments: { path: "unity://editors", query: name },
-            }),
-          ],
-          { stopReason: "toolUse" },
-        ),
-        assistantMessage(
-          [
-            toolCall({
-              id: "catalog",
-              name: "search",
-              arguments: {
-                path: `unity://project/${encodeURIComponent(requiredEnv("PI_UNITY_TEST_PROJECT_B"))}/tools`,
-                query: "scene hierarchy",
-              },
-            }),
-          ],
-          { stopReason: "toolUse" },
-        ),
-        assistantMessage(
-          [
-            toolCall({
-              id: "schema",
-              name: "read",
-              arguments: {
-                path: `unity://project/${encodeURIComponent(requiredEnv("PI_UNITY_TEST_PROJECT_B"))}/tools/scene_get_hierarchy`,
-              },
-            }),
-          ],
-          { stopReason: "toolUse" },
-        ),
-        assistantMessage([text("Done")]),
-      ],
-    }).run("Read and search Unity editor discovery.");
-    expect(getToolExecution(run, "read").isError).toBe(false);
-    expect(getToolResultText(run, "read")).toContain(name);
-    expect(getToolExecution(run, "search").isError).toBe(false);
-    expect(getToolResultText(run, "search")).toContain(name);
-    expect(getToolExecution(run, "catalog").isError).toBe(false);
-    expect(getToolResultText(run, "catalog")).toContain("scene_get_hierarchy");
-    expect(getToolExecution(run, "schema").isError).toBe(false);
-    const schemaResult = getToolExecutionResult(run, "schema") as { script: { content: string } };
-    const schema = JSON.parse(schemaResult.script.content) as { name: string };
-    expect(schema.name).toBe("scene_get_hierarchy");
   },
   200_000,
 );

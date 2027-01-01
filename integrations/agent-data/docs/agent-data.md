@@ -66,9 +66,10 @@ The config is a JSON file outside every project: `${PI_CODING_AGENT_DIR:-~/.pi/a
 ```
 
 - `linearProjectTasks` opts in to Linear task cards in any folder with a `.linear-project` in it or an ancestor. Its JSON must contain `workspace` and `project`. The project's lead team is used, or its only team if it has no lead. For an ambiguous team, configure an explicit project entry. An explicit entry overrides this setting, including when its task provider is `default`. Omit the setting or set it to `false` to keep the default behavior.
+- `circusTasks` lets `task://` read and save the tasks that are in Circus there (see [Circus tasks](#circus-tasks)). It comes before every entry in `projects`. Omit it or set it to `false`, and no call goes to Circus.
 - The key of `projects` is the project's canonical directory (symbolic links resolved). An entry applies to a session whose working directory is that directory or a folder below it, and to a linked Git worktree of a repository whose main work tree is that directory.
-- `providers` names the provider of each domain. Allowed values: `tasks`: `default`, `local`, `linear`; `state` and `milestones`: `default`, `local`, `supabase`; `memory`: `default`, `local`. A domain without a value is `default`.
-- `default` is today's behavior: Linear tasks through `linear://`, Supabase state and milestones through this integration's Supabase provider (the same data and settings pi-agent-state used), and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project and the global opt-in, every domain is `default`.
+- `providers` names the provider of each domain. Allowed values: `tasks`: `default`, `local`, `linear`; `state` and `milestones`: `default`, `local`, `supabase`; `memory`: `default`, `local`, `circus`. A domain without a value is `default`.
+- `default` is today's behavior: Linear tasks through `linear:`, Supabase state and milestones through this integration's Supabase provider (the same data and settings pi-agent-state used), and memory from the store that `pi-agent-memory.json` lists for the project, if any (see [Memory](#memory)). Without the file, or without an entry for the project and the global opt-in, every domain is `default`.
 - `local.folder` is an absolute folder outside the project and its Git repository. Agent data never lives in a project's repository. It is required when any domain is `local`.
 - `local.memoryFolder` is where memory records live below `local.folder`: a relative folder such as `memory` (the default) or `notes/memory`. It cannot be `tasks`.
 - `local.taskPrefix` is the prefix of new task IDs, such as `APP` for `APP-12`: 1 to 10 upper case letters and digits, starting with a letter. It defaults to `TASK`.
@@ -108,14 +109,14 @@ A session bound to an open task answers `agent:pending-work` requests (version 1
 
 ## Linear provider
 
-`src/linear/provider.ts` implements `TaskProvider` over a narrow port, `LinearOperations`, and `src/linear/operations.ts` backs the port with pi-agent-linear's operation backend, which owns the connection, the credentials and the transport. This integration has no Linear API code of its own, and it loads pi-agent-linear only when a project's config chooses the Linear provider. The backend uses the connection of the Pi agent directory; `LINEAR_AXI_CONNECTION_FILE` selects another.
+`src/linear/provider.ts` implements `TaskProvider` over a narrow port, `LinearOperations`, and `src/linear/operations.ts` backs the port with the program `linear-axi`, which owns the connection, the credentials and the transport. Install it when a project's config chooses the Linear provider. `LINEAR_AXI_CONNECTION_FILE` selects another connection than the one of the Pi agent directory.
 
 How a Linear task maps to the interface:
 
 - The task ID is the issue identifier. The `version` is the issue's `updatedAt` as a number; an update that carries an expected version fails with `AGENT_DATA_CONFLICT` when the issue changed. Linear has no compare-and-swap, so a change between that check and the save is not detected.
 - `status` is the workflow state name, `labels` replace the issue's labels, `assignee` is a user; the app connection may set a delegate instead of an assignee, so an assignee can read back empty.
 - A comment is posted as the connection's user; the `author` of the interface is ignored. Comments are read oldest first.
-- `query` of list and search is Linear's relevance search, not a filter: it returns the best matches even when nothing matches well. A description in a list or search result may be truncated by Linear; `get` returns it in full.
+- `query` of a list finds the issues that have each of the words in the title or in the description. The descriptions are complete.
 - Linear refusals map to `AGENT_DATA_UNAUTHORIZED`, a missing connection to `AGENT_DATA_NOT_CONFIGURED`, a timeout or an unknown effect to `AGENT_DATA_UNAVAILABLE`, and any other refusal to `AGENT_DATA_REQUEST_FAILED`.
 
 `tests/linear-provider.contract.test.ts` runs the task contract suite against a fake `LinearOperations`. `tests/task-cards.integration.test.ts` runs the same tool calls in a real Pi session against a local folder and, on a machine with a Linear connection, against the real workspace with temporary issues that the test deletes.
@@ -125,6 +126,18 @@ How a Linear task maps to the interface:
 The Supabase provider keeps task state in the `task_memory` schema of a Supabase project and keeps a Linear mirror up to date: a scheduled Edge Function copies changed sections and new milestones to the Linear issue's comments. The provider reads its connection settings on every request from `${PI_CODING_AGENT_DIR:-~/.pi/agent}/config/pi-agent-state.json` (`supabaseUrl`, `secretKey`), and the environment variables `PI_AGENT_STATE_SUPABASE_URL` and `PI_AGENT_STATE_SUPABASE_SECRET_KEY` override the file. A task is a Linear issue: its first write registers it through the Edge Function, so an unknown identifier fails with `TASK_ISSUE_NOT_FOUND`. Milestone numbers are global to the database, so they grow but are not consecutive per task.
 
 The task state resources add the mirror (`sync`, mirror status) as the optional `StateProvider.mirror` capability; a provider without it, such as the local one, answers a `sync` write with a note that there is nothing to mirror.
+
+## Circus tasks
+
+With `circusTasks`, each call first looks where its task is. If `circus tasks show` finds the task, its card, sections and milestones come from Circus and are saved there. Otherwise the providers of the project serve it, also when `circus` is absent, old or does not answer. The answer "not there" stays for 30 seconds. A task that this process once found in Circus never goes back to the other providers: a call fails then, because a save in the other store would get lost. New tasks and lists use Circus if `circus tasks ls` reports `kept_here` for the working directory.
+
+- Circus has the sections `state`, `findings`, `deviations` and `verification`. It keeps no old versions and has one version for all texts of a task, so the version of a section here is a hash of its text. A save of one section thus does not make another one look changed.
+- The section `agents` is ignored: Circus knows which chats work on a task.
+- Milestones and comments are lines in the log of the task.
+- The statuses are Backlog, Next, In Progress, Done and Canceled. In Progress takes the task for the chat, and Done finishes it.
+- There is no assignee and nothing to mirror.
+
+The code is in `src/circus`: `client.ts` runs `circus`, and `provider.ts` maps the answers.
 
 ## Local folder layout
 
@@ -181,7 +194,7 @@ The shared commit code is `applyChanges` in `src/storage/change-set.ts`.
 Memory is the domain that serves `memory://`: records with front matter, grouped in catalogs, read and edited with the ordinary tools. The agent guide is `docs:memory` ([memory.md](memory.md)). Code is in `src/memory`:
 
 - `domain.ts` is the memory domain over a `MemoryProvider`: address parsing (`address.ts`), the record rules (`record.ts`: front matter, kinds, summaries, dates), whole-write-needs-a-read, search, and the mapping of provider codes (`AGENT_DATA_*`) to the `MEMORY_*` codes the agent sees. The provider stores text and checks placement only.
-- `resources.ts` registers the `memory://` read, search and text-editor resources, the guide, and a guard that refuses file tools on the store's files.
+- `source.ts` registers the `memory://` texts for `read`, `edit` and `write`, `command.ts` is the program `memory-axi`, and `guard.ts` refuses edits of the files of the store.
 - `recall.ts`, `turns.ts` and `extension.ts` look up relevant records when the user sends a message and put `<memory-pointers>` after the message. A record's summary is all a classifier sees. See the recall notes at the top of `recall.ts`.
 - `notion-sync.ts` and `bin/notion-sync.ts` mirror the records committed in the store's Git repository to a Notion data source.
 
@@ -189,6 +202,9 @@ Memory is the domain that serves `memory://`: records with front matter, grouped
 
 1. `pi-agent-data.json` with `providers.memory: "local"` stores memory in `<local.folder>/<local.memoryFolder>`.
 2. While `providers.memory` is `default` and the project has no entry, the store of `pi-agent-memory.json` (the config of the standalone pi-agent-memory) keeps working in place: `{ "projects": { "/path/to/project": ["/path/to/store"] } }` in the Pi agent directory, with the exact project directory and one store. The folder holds catalogs and records directly, and the integration adds a `.agent-data` folder that Git ignores for its lock. Remove the standalone extension from Pi's settings so `memory://` is registered once.
+3. `"memory": "circus"` opens the memory of the project in Circus, through `circus memory` (`src/circus/memory.ts`). It needs a chat of Circus in a project. It needs no `local` entry, and the integration then looks up no records at a message, because Circus does it.
+
+To close a local store, for example after a move to another provider, put a file `CLOSED` into the folder of the memory. Its text is the reason that an agent gets for each refused change. Reading still works.
 
 Neither config makes memory available when it names no store; the widget shows nothing and `memory://` reads fail with `MEMORY_DISABLED`. A store inside a Git work tree gets one commit per change; elsewhere the files are saved without a commit.
 

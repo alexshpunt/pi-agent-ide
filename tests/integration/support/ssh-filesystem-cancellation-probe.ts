@@ -1,13 +1,12 @@
 import path from "node:path";
 import { startSshFixture } from "./ssh-fixture.ts";
-import { SshBackendRegistry } from "#src/backend/registry.ts";
+import { SshBackendRegistry } from "agent-ide-axi/backend/registry";
 import { readSshProcessMetadata } from "#integration/support/ssh-process-metadata.ts";
-import type { SshProcessChannel } from "#src/backend/ssh-channel.ts";
+import type { SshProcessChannel } from "agent-ide-axi/backend/ssh-channel";
 
 /** Check native cleanup before unlocking a real filesystem operation or tearing down its fixture. */
 export async function probeOwnedFilesystemCancellation(
   mode: "cancel" | "deadline",
-  operation: "write" | "journal",
   directFileWorker = false,
 ) {
   const fixture = await startSshFixture({
@@ -25,7 +24,6 @@ export async function probeOwnedFilesystemCancellation(
   let holder: SshProcessChannel | undefined;
   let pending: Promise<unknown> | undefined;
   let pid: number | undefined;
-  let journal: string | undefined;
   const result = await (async () => {
     const file = `${fixture.workspace}/filesystem-owned.txt`;
     const source = "Owned café before write\n";
@@ -51,11 +49,9 @@ export async function probeOwnedFilesystemCancellation(
     if (ready.stdout.toString("utf8") !== "ready\n") throw new Error("Owned lock was not acquired");
     // Allow time to observe the worker before cancellation; deadline tests use a shorter budget.
     const context = { signal: controller.signal, timeoutMs: mode === "cancel" ? 15_000 : 2_000 };
-    pending = (
-      operation === "write"
-        ? backend.write(file, Buffer.from("Changed café after write\n"), revision, context)
-        : backend.captureJournal(file, context)
-    ).catch((error: unknown) => error);
+    pending = backend
+      .write(file, Buffer.from("Changed café after write\n"), revision, context)
+      .catch((error: unknown) => error);
     const observed = await backend.execute(
       "/usr/bin/python3",
       [
@@ -70,25 +66,10 @@ export async function probeOwnedFilesystemCancellation(
     const before = (await readSshProcessMetadata(registry, project, pid))[0];
     if (!before?.identity || !/^[a-f0-9-]+:[0-9]+$/u.test(before.identity))
       throw new Error("No exact native filesystem worker identity");
-    if (operation === "journal") {
-      // The pooled file worker is blocked on the lock; inspect the marker on another channel.
-      const receipt = await backend.execute(
-        "/usr/bin/python3",
-        [
-          "-c",
-          "import pathlib; print(pathlib.Path('filesystem-owned-journal').read_text(), end='')",
-        ],
-        fixture.workspace,
-      );
-      const journalPath: string = receipt.stdout.toString("utf8");
-      if (!/^\/tmp\/\.pi-ide-journal-[a-zA-Z0-9_-]+$/u.test(journalPath))
-        throw new Error("No exact owned journal directory");
-      journal = journalPath;
-    }
     if (mode === "cancel") controller.abort(new Error("Cancel my owned filesystem operation"));
     const error: unknown = await pending;
     const code = mode === "cancel" ? "CANCELLED" : "TIMEOUT";
-    const effect = operation === "write" ? "unknown" : "not-applied";
+    const effect = "unknown";
     if (
       !(error instanceof Error) ||
       !("code" in error) ||
@@ -116,14 +97,6 @@ export async function probeOwnedFilesystemCancellation(
       throw new Error("Filesystem interruption changed its owned lock holder");
     if ((await backend.read(file)).bytes.toString("utf8") !== source)
       throw new Error("Filesystem interruption changed the guarded source");
-    if (journal !== undefined) {
-      const absent = await backend.stat(journal).then(
-        () => false,
-        (failure: unknown) =>
-          failure instanceof Error && "code" in failure && failure.code === "ENOENT",
-      );
-      if (!absent) throw new Error("Cancelled journal left its private allocation behind");
-    }
     await holder.stop();
     if ((await backend.read(file)).bytes.toString("utf8") !== source)
       throw new Error("Cancelled filesystem worker wrote after the owned lock was released");
@@ -131,14 +104,12 @@ export async function probeOwnedFilesystemCancellation(
       root: fixture.root,
       project,
       mode,
-      operation,
       pid,
       identity: before.identity,
       siblingPid: holder.pid,
       nativeGoneBeforeTeardown: true,
       siblingAliveBeforeTeardown: true,
       sourcePreserved: true,
-      journalGoneBeforeTeardown: operation === "journal" ? true : undefined,
       code,
       effect,
     };
@@ -167,7 +138,6 @@ export async function probeOwnedFilesystemCancellation(
       if (gone.stdout.toString("utf8") !== "gone\n")
         throw new Error("Owned filesystem worker survived cleanup");
     }
-    if (journal !== undefined) await backend.releaseJournal(journal);
   } catch (error) {
     failures.push(error);
   }

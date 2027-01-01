@@ -90,6 +90,17 @@ describe("built-in extension selection", () => {
       "Unknown Pi Agent IDE extension ID in enabled: missing",
     );
   });
+
+  test("starts with settings of version 1 that enable a removed module", () => {
+    const baseline = selectBuiltinExtensions(extensions, [], ["experimental"]);
+    const selection = selectBuiltinExtensions(
+      extensions,
+      [],
+      ["ide.debugger", "search.core", "experimental"],
+    );
+    expect(selection.enabled).toEqual(baseline.enabled);
+    expect(selection.disabled).toEqual(baseline.disabled);
+  });
 });
 
 function extension(id: string, dependencies: readonly string[] = []): BuiltinExtension {

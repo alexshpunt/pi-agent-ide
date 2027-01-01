@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { sectionSource, type SectionAddress } from "#agent-data/task-state/address.ts";
 import type { TaskState, TaskStateCall } from "#agent-data/task-state/service.ts";
 
@@ -28,7 +27,7 @@ export async function recordAgent(
     source: sectionSource(identifier, "agents"),
   };
   const marker = `- session ${agent.session} | `;
-  const line = `${marker}terminal: herdr:${agent.terminal} | machine: ${agent.machine} | last bind: ${agent.time}`;
+  const line = `${marker}terminal: ${agent.terminal} | machine: ${agent.machine} | last bind: ${agent.time}`;
   for (let attempt = 0; attempt < RETRIES; attempt++) {
     const current = await state.readSection(call, address, { observe: false });
     const lines = current.body.split("\n");
@@ -51,7 +50,7 @@ export async function recordAgent(
 }
 
 async function localMachine(): Promise<string> {
-  const { stdout } = await exec("hc", ["server", "status", "--json"], { timeout: 5000 });
+  const { stdout } = await exec("circus", ["server", "status", "--json"], { timeout: 5000 });
   const status: unknown = JSON.parse(stdout);
   if (!status || typeof status !== "object" || !("core" in status))
     throw new Error("Core status has no machine");
@@ -67,9 +66,8 @@ async function localMachine(): Promise<string> {
   return core.name;
 }
 
-/** Apply the Core label and, when the App identifies this session, record its address on the task. */
+/** Label the terminal of this session with the task, and record its address on the task. */
 export async function publishBinding(
-  pi: Pick<ExtensionAPI, "events">,
   state: TaskState,
   call: TaskStateCall,
   session: string,
@@ -84,33 +82,18 @@ export async function publishBinding(
     ];
   const notes: string[] = [];
   try {
-    await exec("hc", ["label", terminal, `herdr.task=${identifier ?? ""}`], { timeout: 5000 });
+    await exec("circus", ["label", terminal, `herdr.task=${identifier ?? ""}`], { timeout: 5000 });
   } catch {
     notes.push("Herdr label update was not confirmed; inspect the terminal label before retrying.");
   }
   if (!identifier) return notes;
   try {
-    let bridge:
-      | { origin?: () => Promise<{ terminal?: string; machine?: string | null }> }
-      | undefined;
-    pi.events.emit("herdr:bridge", {
-      provide: (value: typeof bridge) => {
-        bridge = value;
-      },
+    await recordAgent(state, call, identifier, {
+      session,
+      terminal,
+      machine: await localMachine(),
+      time: new Date().toISOString(),
     });
-    const origin = await bridge?.origin?.();
-    if (!origin?.terminal) {
-      notes.push("Agent address was not recorded: Herdr origin is unavailable.");
-    } else {
-      // App uses a bare terminal and a null machine for its local Core.
-      const machine = origin.machine || (await localMachine());
-      await recordAgent(state, call, identifier, {
-        session,
-        terminal: origin.terminal,
-        machine,
-        time: new Date().toISOString(),
-      });
-    }
   } catch {
     notes.push("Agent address update was not confirmed; inspect task memory before retrying.");
   }

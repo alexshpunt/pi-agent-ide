@@ -8,11 +8,11 @@ import {
   HerdrTerminal,
   type CoreBackend,
   type CoreConnection,
-} from "#src/plugins/pi-agent-ide-terminal/src/core-terminal.ts";
-import { HerdrFramedClient } from "#src/plugins/pi-agent-ide-terminal/src/herdr-framed-client.ts";
-import { TerminalSessionManager } from "#src/plugins/pi-agent-ide-terminal/src/session-manager.ts";
-import { resolveShellProfile } from "#src/plugins/pi-agent-ide-terminal/src/shell-profile.ts";
-import type { TerminalSession } from "#src/plugins/pi-agent-ide-terminal/src/types.ts";
+} from "agent-ide-axi/terminal/core-terminal";
+import { HerdrFramedClient } from "agent-ide-axi/terminal/herdr-framed-client";
+import { TerminalSessionManager } from "agent-ide-axi/terminal/session-manager";
+import { resolveShellProfile } from "agent-ide-axi/terminal/shell-profile";
+import type { TerminalSession } from "agent-ide-axi/terminal/types";
 
 const exec = promisify(execFile);
 const DATA = 0;
@@ -40,9 +40,9 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
     let release: (() => void) | undefined;
     let started = false;
     try {
-      await exec("hc", ["server", "start"], { env });
+      await exec("circus", ["server", "start"], { env });
       started = true;
-      const child = spawn("hc", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn("circus", ["connect"], { env, stdio: ["pipe", "pipe", "pipe"] });
       child.stderr.resume();
       client = new HerdrFramedClient(child.stdout, child.stdin, child);
       await client.open();
@@ -145,7 +145,7 @@ it.skipIf(process.env.PI_HERDR_CORE_LIVE !== "1")(
       client?.close();
       if (oldParent === undefined) delete process.env.HC_TERMINAL_ID;
       else process.env.HC_TERMINAL_ID = oldParent;
-      if (started) await exec("hc", ["server", "stop"], { env });
+      if (started) await exec("circus", ["server", "stop"], { env });
       await rm(root, { recursive: true, force: true });
     }
   },

@@ -1,9 +1,10 @@
-import type {
-  ExtensionAPI,
-  ToolDefinition,
-  ToolInfo,
-  ToolLoadout,
-  ToolRendererResolver,
+import {
+  createEventBus,
+  type ExtensionAPI,
+  type ToolDefinition,
+  type ToolInfo,
+  type ToolLoadout,
+  type ToolRendererResolver,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -21,6 +22,7 @@ function fixture() {
       return () => {};
     },
     registerEntryRenderer: () => {},
+    events: createEventBus(),
     registerToolRenderer: (value: ToolRendererResolver) => {
       resolver = value;
     },

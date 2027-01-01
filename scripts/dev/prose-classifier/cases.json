@@ -279,24 +279,6 @@
     "origin": "repository"
   },
   {
-    "id": "real-src/extensions/pi-agent-text-editor/test/core/tool-call-interceptor/partial-tool-recovery.test.ts:49",
-    "file": "src/extensions/pi-agent-text-editor/test/core/tool-call-interceptor/partial-tool-recovery.test.ts",
-    "line": 49,
-    "split": "holdout",
-    "expected": "unknown",
-    "rationale": "Structured skip reason is meaningful; supplied evidence does not establish whether exact reason wording is required.",
-    "origin": "repository"
-  },
-  {
-    "id": "real-src/extensions/pi-agent-text-editor/test/core/tool-call-interceptor/partial-tool-recovery.test.ts:104",
-    "file": "src/extensions/pi-agent-text-editor/test/core/tool-call-interceptor/partial-tool-recovery.test.ts",
-    "line": 104,
-    "split": "holdout",
-    "expected": "unknown",
-    "rationale": "Structured completion reason is meaningful; exact text contract is not established.",
-    "origin": "repository"
-  },
-  {
     "id": "real-src/extensions/pi-agent-search/plugins/pi-agent-search-text/src/ripgrep-capability.test.ts:91",
     "file": "src/extensions/pi-agent-search/plugins/pi-agent-search-text/src/ripgrep-capability.test.ts",
     "line": 91,

@@ -45,5 +45,5 @@ export function fileAccessDenial(root: string, source: unknown, cwd?: string): s
   // Records and catalog directories have addresses; other files point to the store index.
   const address =
     relative.endsWith(".md") || !relative.includes(".") ? addressOf(relative) : "memory://";
-  return `Memory records are memory:// resources, not files: use ${address} with the same tool. Read docs:memory.`;
+  return `Memory records are memory:// resources, not files: use ${address} with the same tool.`;
 }

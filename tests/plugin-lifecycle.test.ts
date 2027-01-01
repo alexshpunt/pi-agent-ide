@@ -3,12 +3,12 @@ import { expect, test } from "vitest";
 
 import { connectIdePlugin } from "#src/api/connect-plugin.ts";
 import { IDE_API_VERSION, IDE_PROTOCOL, type IdePlugin } from "#src/api/plugin-protocol.ts";
-import { createIdeCore } from "#src/core/ide-core.ts";
-import { listRegistered, resetRegistry } from "#src/toolchain/registry.ts";
+import { createIdeCore } from "agent-ide-axi/core/ide-core";
+import { listRegistered, resetRegistry } from "agent-ide-axi/toolchain/registry";
 import registerPiAgentIde from "#src/core/extension.ts";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { IdeTool } from "#src/toolchain/types.ts";
+import type { IdeTool } from "agent-ide-axi/toolchain/types";
 
 for (const order of ["core-first", "plugin-first"] as const) {
   test(`connects an IDE plugin when loaded ${order}`, async () => {
