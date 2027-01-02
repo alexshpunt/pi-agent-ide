@@ -78,9 +78,11 @@ for (const file of [
   "package.json",
 ])
   version.update(readFileSync(path.join(target, file)));
-await bundle("main", "src/program/main.ts", {
+const programBuild = {
   AGENT_IDE_AXI_BUILD: JSON.stringify(version.digest("hex").slice(0, 16)),
-});
+};
+await bundle("main", "src/program/main.ts", programBuild);
+await bundle("opencode", "src/opencode/plugin.ts", programBuild);
 chmodSync(path.join(dist, "main.js"), 0o755);
 process.stdout.write(`${target}\n`);
 
@@ -131,8 +133,12 @@ function sourceFiles(): Plugin {
         };
       });
       builder.onLoad({ filter: /\.ts$/ }, ({ path: file }) => {
-        // The program itself looks for the background process, which is next to it.
-        if (!file.startsWith(packages) || file.startsWith(path.join(library, "src/program")))
+        // These modules look for the other programs of the package, which are next to them.
+        if (
+          !file.startsWith(packages) ||
+          file.startsWith(path.join(library, "src/program")) ||
+          file.startsWith(path.join(library, "src/opencode"))
+        )
           return undefined;
         const contents = readFileSync(file, "utf8");
         if (!contents.includes("import.meta.url")) return undefined;
@@ -183,6 +189,11 @@ function programManifest(): Record<string, unknown> {
     author: "Aleksandr Shpuntenko",
     license: "MIT",
     type: "module",
+    exports: {
+      ".": "./dist/opencode.js",
+      "./server": "./dist/opencode.js",
+      "./package.json": "./package.json",
+    },
     bin: { "agent-ide": "dist/main.js" },
     engines: { node: ">=22" },
     dependencies: Object.fromEntries(

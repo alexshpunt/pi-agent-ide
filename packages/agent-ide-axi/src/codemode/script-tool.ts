@@ -17,6 +17,16 @@ const LATER_NEWS = {
     "What happens later, such as the end of a background command, comes as a message, also after your turn, or in the result of a script.",
 } as const;
 
+/** The input of the tool. */
+export const CODE_SCHEMA = {
+  type: "object" as const,
+  properties: {
+    code: { type: "string", description: "The script: the body of an async function." },
+  },
+  required: ["code"],
+  additionalProperties: false,
+};
+
 export type LaterNews = keyof typeof LATER_NEWS;
 
 /** How a script changes its limits. */

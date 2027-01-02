@@ -44,6 +44,7 @@ export interface ChatClientOptions {
     readonly args: readonly string[];
     /** Processes of different versions do not talk to each other. */
     readonly version: string;
+    readonly env?: NodeJS.ProcessEnv;
   };
   readonly directory?: string;
   readonly idleMs?: number;
@@ -166,11 +167,12 @@ export class ChatClient {
   }
 
   #spawn(): ChildProcess {
-    const { command, args } = this.options.program;
+    const { command, args, env } = this.options.program;
     const log = openSync(this.#log, "w", 0o600);
     try {
       const child = spawn(command, [...args, JSON.stringify(this.#process)], {
         cwd: this.options.cwd,
+        env,
         detached: true,
         stdio: ["ignore", log, log],
         windowsHide: true,
