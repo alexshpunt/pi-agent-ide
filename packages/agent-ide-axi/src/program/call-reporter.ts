@@ -3,13 +3,9 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { logDiagnostic } from "#src/api/diagnostic-log.ts";
-import {
-  AgentProgram,
-  type ProgramAnswer,
-  type ScriptOrigin,
-  UNKNOWN_SCRIPT,
-} from "#src/codemode/agent-program.ts";
+import { AgentProgram, type ScriptOrigin, UNKNOWN_SCRIPT } from "#src/codemode/agent-program.ts";
 import type { CallState } from "#src/codemode/call-state.ts";
+import type { SocketAnswer } from "#src/core/socket-request.ts";
 
 const FIRST_WAIT_MS = 100;
 const LONGEST_WAIT_MS = 5_000;
@@ -111,7 +107,7 @@ class ProgramReporter implements CallReporter {
     }
   }
 
-  #post(call: CallState): Promise<ProgramAnswer> {
+  #post(call: CallState): Promise<SocketAnswer> {
     return this.program.post("/calls", { folder: process.cwd(), script: this.#script, call });
   }
 }

@@ -7,7 +7,7 @@ import type { ScriptResult } from "#src/codemode/run-script.ts";
 import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 
 /**
- * A client opens one connection for each script. It sends one request line and gets reply lines. It
+ * A client opens one connection for each script or question. It sends one request line and gets reply lines. It
  * runs the tools of its own that the script calls, and sends their results. When it closes the
  * connection before the result, the process cancels the script.
  */
@@ -24,6 +24,11 @@ export interface ScriptRequest {
   readonly callerTools?: readonly CallerTool[] | undefined;
   /** For a script that does not say it itself. */
   readonly maxOutputTokens?: number | undefined;
+}
+
+/** Asks in place of a script whether something still runs in the chat. */
+export interface BusyRequest {
+  readonly ask: "busy";
 }
 
 /** What a client sends after its request. */
@@ -45,7 +50,8 @@ export type ScriptReply =
     }
   /** Nobody waits for the result any more. */
   | { readonly type: "callerToolCancelled"; readonly id: number }
-  | ({ readonly type: "result" } & ScriptResult);
+  | ({ readonly type: "result" } & ScriptResult)
+  | { readonly type: "busy"; readonly busy: boolean };
 
 /** What the client tells a process that it starts, as JSON in the last argument. */
 export interface ChatProcessOptions {
@@ -62,7 +68,7 @@ export interface ChatProcessOptions {
 
 export function sendLine(
   socket: net.Socket,
-  value: ScriptRequest | CallerToolResult | ScriptReply,
+  value: ScriptRequest | BusyRequest | CallerToolResult | ScriptReply,
 ): void {
   socket.write(`${JSON.stringify(value)}\n`);
 }

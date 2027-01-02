@@ -197,6 +197,7 @@
     "check:catalog": "oxnode scripts/generate-tool-catalog.ts --check",
     "build:axi": "oxnode scripts/build-agent-ide-axi.ts",
     "pack:axi": "oxnode scripts/pack-agent-ide-axi.ts",
+    "pack:mcp": "oxnode scripts/pack-mcp-package.ts",
     "check:package": "oxnode scripts/build-public-package.ts",
     "check:paths": "oxnode scripts/check-no-machine-paths.ts && node --experimental-strip-types scripts/check-no-task-evidence.ts",
     "check:test-runners": "oxnode scripts/check-test-runners.ts",

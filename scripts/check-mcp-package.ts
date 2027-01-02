@@ -7,23 +7,11 @@
  */
 import { strictEqual } from "node:assert";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createInterface } from "node:readline";
-import { setTimeout as delay } from "node:timers/promises";
 
-interface Message {
-  readonly id?: number;
-  readonly method: string;
-  readonly params?: Record<string, unknown>;
-}
-
-interface Answer {
-  readonly id?: number;
-  readonly result?: unknown;
-  readonly error?: { readonly message: string };
-}
+import { connectServer, limitTime, removeFolder } from "#scripts/mcp-check-client.ts";
 
 const [command, ...args] = process.argv.slice(2);
 if (command === undefined) throw new Error("Usage: check-mcp-package.ts <command> [argument...]");
@@ -49,59 +37,14 @@ const server = spawn(command, [...args, "mcp"], {
   shell: process.platform === "win32",
   stdio: ["pipe", "pipe", "inherit"],
 });
-const ended = new Promise((resolve) => server.once("close", resolve));
-const waiting = new Map<number | undefined, (answer: Answer) => void>();
-createInterface({ input: server.stdout }).on("line", (line) => {
-  const message = JSON.parse(line) as Answer;
-  waiting.get(message.id)?.(message);
-});
-let lastId = 0;
-const send = (message: Message) =>
-  server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-const request = async (method: string, params: Message["params"]): Promise<unknown> => {
-  const id = ++lastId;
-  const answer = new Promise<Answer>((resolve) => waiting.set(id, resolve));
-  send({ id, method, params });
-  const { result, error } = await answer;
-  if (error !== undefined) throw new Error(`${method}: ${error.message}`);
-  return result;
-};
 
-const limit = setTimeout(() => {
-  console.error("The server did not answer in two minutes.");
-  process.exit(1);
-}, 120_000);
-await request("initialize", {
-  protocolVersion: "2025-06-18",
-  capabilities: {},
-  clientInfo: { name: "check", version: "1" },
-});
-send({ method: "notifications/initialized" });
-const { tools } = (await request("tools/list", {})) as {
-  readonly tools: readonly { name: string }[];
-};
-strictEqual(tools.map(({ name }) => name).join(), "codemode");
-const { content, isError } = (await request("tools/call", {
-  name: "codemode",
-  arguments: { code: SCRIPT },
-})) as { readonly content: readonly { text: string }[]; readonly isError?: boolean };
-const text = content.map((item) => item.text).join("\n");
-strictEqual(isError ?? false, false, text);
+limitTime();
+const client = await connectServer(server);
+strictEqual((await client.tools()).join(), "codemode");
+const text = await client.run(SCRIPT);
 strictEqual(text.includes("42 42"), true, text);
 strictEqual(readFileSync(path.join(folder, "sum.js"), "utf8").includes("a + b"), true);
-clearTimeout(limit);
 
-server.stdin.end();
-await ended;
-// The background process ends a few seconds after the server. Windows keeps the folder until then, and
-// this also shows that the process does end.
-for (let tries = 30; ; tries--) {
-  try {
-    rmSync(folder, { recursive: true, force: true });
-    break;
-  } catch (error) {
-    if (tries === 0) throw error;
-    await delay(1000);
-  }
-}
+await client.close();
+await removeFolder(folder);
 console.log("The MCP server works.");

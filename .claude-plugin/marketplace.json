@@ -1,0 +1,20 @@
+{
+  "name": "agent-ide",
+  "owner": {
+    "name": "Aleksandr Shpuntenko",
+    "url": "https://github.com/alexshpunt"
+  },
+  "description": "Agent IDE for Claude Code",
+  "plugins": [
+    {
+      "name": "agent-ide",
+      "source": {
+        "source": "npm",
+        "package": "@alexshpunt/agent-ide"
+      },
+      "description": "Files, commands and language servers in one tool, with diffs and background commands that wake Claude.",
+      "homepage": "https://github.com/alexshpunt/agent-ide/tree/main/packages/agent-ide-axi#readme",
+      "category": "development"
+    }
+  ]
+}

@@ -42,9 +42,7 @@ jobs:
         id: pack
         run: |
           mkdir -p .tmp/release
-          pnpm build:axi "$PWD/.tmp/package"
-          npm pack .tmp/package --pack-destination .tmp/release
-          mv .tmp/release/*.tgz .tmp/release/agent-ide.tgz
+          pnpm pack:mcp .tmp/release/agent-ide.tgz
           pnpm pack:axi .tmp/release/circus-codemode.tgz
           echo "version=$(node -p 'require("./packages/agent-ide-axi/package.json").version')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
@@ -80,6 +78,8 @@ jobs:
         run: agent-ide check
       - name: Use the MCP server
         run: node scripts/check-mcp-package.ts agent-ide
+      - name: Use the plugin for Claude Code
+        run: node scripts/check-claude-plugin.ts "$(npm root --global)/@alexshpunt/agent-ide"
 
   publish:
     name: Publish to npm
@@ -114,4 +114,4 @@ jobs:
           gh release view "codemode-v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "codemode-v${VERSION}" agent-ide.tgz circus-codemode.tgz --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --prerelease --title "Agent IDE for every agent ${VERSION}" \
-              --notes "The MCP server. Install: \`npm install -g @alexshpunt/agent-ide\`. \`circus-codemode.tgz\` is the program for Circus."
+              --notes "The MCP server and the plugin for Claude Code. Install: \`npm install -g @alexshpunt/agent-ide\`. \`circus-codemode.tgz\` is the program for Circus."

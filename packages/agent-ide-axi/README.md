@@ -20,7 +20,7 @@ For the [Pi coding agent](https://github.com/earendil-works/pi), install the pac
 
 ## Install
 
-You need Node.js 22 or later on Linux with glibc, macOS or Windows.
+You need Node.js 22 or later on Linux with glibc, macOS or Windows. For Claude Code, go directly to [its plugin](#claude-code).
 
 ```bash
 npm install -g @alexshpunt/agent-ide
@@ -34,16 +34,19 @@ agent-ide check
 
 ### Claude Code
 
+Install the plugin. It brings its own copy of the program, so you can leave out `npm install`:
+
 ```bash
-claude mcp add --scope user agent-ide -- agent-ide mcp
+claude plugin marketplace add alexshpunt/agent-ide
+claude plugin install agent-ide@agent-ide
 ```
 
-Then switch off its own tools for the same work and allow the new one, in `~/.claude/settings.json`:
+Then allow the new tool and switch off the own tools of Claude Code for the same work, in `~/.claude/settings.json`:
 
 ```json
 {
   "permissions": {
-    "allow": ["mcp__agent-ide__codemode"],
+    "allow": ["mcp__plugin_agent-ide_scripts__codemode"],
     "deny": [
       "Bash",
       "PowerShell",
@@ -58,6 +61,20 @@ Then switch off its own tools for the same work and allow the new one, in `~/.cl
   }
 }
 ```
+
+With the plugin you see what each script changed, in color under its call:
+
+```text
+src/sum.js  +1 -1
+2     let total = 0;
+3 -   for (const item of items) total -= item;
+3 +   for (const item of items) total += item;
+4     return total;
+```
+
+The plugin also wakes Claude when a background command ends, when the output has a line that Claude waits for, and when new errors appear. `claude -p` stays open until its background commands end.
+
+If you added the MCP server by hand before, remove it with `claude mcp remove --scope user agent-ide`. Two copies give Claude the same tool twice.
 
 ### Codex
 
@@ -123,8 +140,7 @@ Without an installation, `npx -y @alexshpunt/agent-ide mcp` also works. The firs
 
 ## Limits
 
-- An MCP server cannot wake the agent. The agent hears about the end of a background command with the result of its next script, or it waits for it in a script.
-- You do not see the diffs of an edit in the chat, only the script and its result.
+- Only the plugin for Claude Code wakes the agent and shows diffs. In other agents, the agent hears about the end of a background command with the result of its next script, or it waits for it in a script.
 - Language servers, linters and formatters come from your project and your machine. A feature without its program is off.
 
 ## Settings
@@ -136,6 +152,14 @@ The settings are the same files as in Pi Agent IDE, in `.pi/pi-agent-ide/` of th
 ```bash
 npm install -g @alexshpunt/agent-ide@latest
 npm uninstall -g @alexshpunt/agent-ide
+```
+
+For the plugin:
+
+```bash
+claude plugin marketplace update agent-ide
+claude plugin update agent-ide@agent-ide
+claude plugin uninstall agent-ide@agent-ide
 ```
 
 If something breaks, please [open an issue](https://github.com/alexshpunt/agent-ide/issues).

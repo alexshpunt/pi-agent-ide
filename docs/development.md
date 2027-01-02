@@ -279,6 +279,8 @@ Codex does not tell its client about its scripts. The program adds each script t
 2. Run **Release the MCP server** (`agent-ide-mcp-release.yml`) on `main`. It packs both files and uses the installed package on Linux, macOS and Windows. Then it waits for the approval of the `npm` environment, publishes, and creates the prerelease `codemode-v<version>`. With `publish: false` it only packs and checks, also on another branch.
 3. Circus installs a fixed version. To give it the new one, put the address and the SHA-256 of `circus-codemode.tgz` into `install.mjs` of the agent host.
 
-To check a local build, run `pnpm build:axi <folder>`, install the folder with `npm install -g`, and run `node scripts/check-mcp-package.ts agent-ide`.
+To check a local build, run `pnpm pack:mcp <file.tgz>`, install the file with `npm install -g`, and run `node scripts/check-mcp-package.ts agent-ide`.
+
+The package is also the plugin `agent-ide` for Claude Code. `.claude-plugin/marketplace.json` in the root of this repository points to it on npm, so a new version of the package is a new version of the plugin. `claude-plugin.json` of the package has the server and the hooks. To try a local build in a real session, install the file into a folder and run `claude --plugin-dir <folder>/node_modules/@alexshpunt/agent-ide`. `node scripts/check-claude-plugin.ts` with the same folder runs the server and the hooks without Claude Code.
 
 The Trusted Publisher of the package names this repository, the workflow `agent-ide-mcp-release.yml` and the environment `npm`. To set it again, run `npm trust github @alexshpunt/agent-ide --repo alexshpunt/agent-ide --file agent-ide-mcp-release.yml --env npm --allow-publish`.

@@ -27,7 +27,11 @@ export async function runProgram(
 ): Promise<void> {
   if (command === "mcp") {
     const { serveMcp } = await import("./mcp-server.ts");
-    await serveMcp();
+    await serveMcp({ claudePlugin: args.includes("--claude-plugin") });
+  } else if (command === "claude-hook") {
+    // Only the plugin calls it, so the help does not name it.
+    const { runClaudeHookCommand } = await import("./claude-hook-command.ts");
+    process.exitCode = await runClaudeHookCommand();
   } else if (command === SCRIPT_TOOL) {
     const { runScriptCommand } = await import("./script-command.ts");
     process.exitCode = await runScriptCommand(args);
