@@ -314,6 +314,9 @@ importers:
       cross-spawn:
         specifier: ^7.0.6
         version: 7.0.6
+      diff:
+        specifier: ^9.0.0
+        version: 9.0.0
       jiti:
         specifier: ^2.7.0
         version: 2.7.0

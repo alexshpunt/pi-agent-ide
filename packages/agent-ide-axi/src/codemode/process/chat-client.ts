@@ -109,6 +109,22 @@ export class ChatClient {
     throw this.#failure("The background process of the chat does not start.");
   }
 
+  /** Whether a script or a background command runs, or a message is on its way to the agent. */
+  async isBusy(): Promise<boolean> {
+    const socket = await connectSocket(this.#process.socket);
+    if (socket === undefined) return false;
+    try {
+      sendLine(socket, { ask: "busy" });
+      for await (const line of receiveLines(socket)) {
+        const reply = line as ScriptReply;
+        if (reply.type === "busy") return reply.busy;
+      }
+      return false;
+    } finally {
+      socket.destroy();
+    }
+  }
+
   async #connect(signal: AbortSignal | undefined): Promise<net.Socket> {
     const socket = await connectSocket(this.#process.socket, signal);
     if (socket !== undefined) return socket;
@@ -202,7 +218,7 @@ async function exchange(
       else if (reply.type === "call") onCall?.(reply.state);
       else if (reply.type === "callerTool") void runTool(reply.id, reply.name, reply.input);
       else if (reply.type === "callerToolCancelled") running.get(reply.id)?.abort();
-      else return { content: reply.content, isError: reply.isError };
+      else if (reply.type === "result") return { content: reply.content, isError: reply.isError };
     }
     signal?.throwIfAborted();
     return started ? "stopped" : "refused";

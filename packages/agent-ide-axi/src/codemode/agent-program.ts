@@ -1,10 +1,10 @@
-import http from "node:http";
-import { text } from "node:stream/consumers";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
+import { postToSocket, type SocketAnswer } from "#src/core/socket-request.ts";
+
 /** The socket of the program around the agent, such as the agent host of Circus. */
-const SOCKET_VARIABLE = "CODEMODE_CALLS_SOCKET";
+export const SOCKET_VARIABLE = "CODEMODE_CALLS_SOCKET";
 const ANSWER_LIMIT_MS = 30_000;
 /** The program has no open chat with the call of the script. */
 export const UNKNOWN_SCRIPT = 409;
@@ -30,12 +30,6 @@ export function scriptOrigin(metadata: unknown, code: string): ScriptOrigin | un
   return session === undefined ? undefined : { session, code };
 }
 
-export interface ProgramAnswer {
-  /** 0 when no program answers. */
-  readonly status: number;
-  readonly body: string;
-}
-
 /** The program that runs the agent and shows its chat. It shows the calls of a script and can wake the agent. */
 export class AgentProgram {
   private constructor(private readonly socketPath: string) {}
@@ -46,31 +40,7 @@ export class AgentProgram {
     return socket === undefined || socket === "" ? undefined : new AgentProgram(socket);
   }
 
-  async post(path: "/calls" | "/notices", message: unknown): Promise<ProgramAnswer> {
-    const body = JSON.stringify(message);
-    try {
-      return await new Promise((resolve, reject) => {
-        const request = http.request({
-          socketPath: this.socketPath,
-          method: "POST",
-          path,
-          headers: {
-            "content-type": "application/json",
-            "content-length": Buffer.byteLength(body),
-          },
-          signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
-        });
-        request.once("error", reject);
-        request.once("response", (response) => {
-          text(response).then(
-            (answer) => resolve({ status: response.statusCode ?? 0, body: answer }),
-            reject,
-          );
-        });
-        request.end(body);
-      });
-    } catch (error) {
-      return { status: 0, body: (error as Error).message };
-    }
+  post(path: "/calls" | "/notices", message: unknown): Promise<SocketAnswer> {
+    return postToSocket(this.socketPath, path, message, AbortSignal.timeout(ANSWER_LIMIT_MS));
   }
 }

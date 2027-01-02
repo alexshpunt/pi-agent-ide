@@ -1,0 +1,51 @@
+{
+  "name": "agent-ide",
+  "displayName": "Agent IDE",
+  "description": "Files, commands and language servers in one tool for scripts. Shows the diffs of its edits and wakes Claude when a background command ends.",
+  "mcpServers": {
+    "scripts": {
+      "command": "node",
+      "alwaysLoad": true,
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/main.js", "mcp", "--claude-plugin"]
+    }
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "mcp__plugin_agent-ide_scripts__codemode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/dist/main.js", "claude-hook"]
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "mcp__plugin_agent-ide_scripts__codemode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/dist/main.js", "claude-hook"]
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/dist/main.js", "claude-hook"],
+            "asyncRewake": true,
+            "timeout": 604800
+          }
+        ]
+      }
+    ]
+  }
+}

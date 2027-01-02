@@ -1,6 +1,6 @@
 {
   "name": "agent-ide-axi",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "imports": {
@@ -509,6 +509,7 @@
     "@xterm/headless": "^6.0.0",
     "agent-ide-host": "workspace:^",
     "cross-spawn": "^7.0.6",
+    "diff": "^9.0.0",
     "jiti": "^2.7.0",
     "node-pty": "1.2.0-beta.18",
     "pi-agent-doctor": "workspace:^",

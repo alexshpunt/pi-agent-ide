@@ -5,6 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { json, text } from "node:stream/consumers";
+import { stripVTControlCharacters } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -56,13 +57,13 @@ async function command(args: readonly string[], input = "") {
   return { code: await ended, output, errors };
 }
 
-async function connect(): Promise<Client> {
+async function connect(args: readonly string[] = []): Promise<Client> {
   const client = new Client({ name: "test", version: "1" });
   servers.push(client);
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [...PROGRAM, "mcp"],
+      args: [...PROGRAM, "mcp", ...args],
       env: environment,
       cwd: directory,
     }),
@@ -258,5 +259,53 @@ describe.skipIf(process.platform === "win32")("the program", () => {
     expect((await command(["codemode", "--unknown"], "return 1")).code).toBe(2);
     expect((await command(["unknown"])).code).toBe(2);
     expect(await chatSockets(directory)).toEqual([]);
+  });
+
+  describe("with the plugin for Claude Code", () => {
+    /** Runs a hook as Claude Code does. This process is the parent of the server, as Claude Code is. */
+    const hook = (input: Record<string, unknown>) => {
+      environment.CLAUDE_PID = String(process.pid);
+      return command(["claude-hook"], JSON.stringify(input));
+    };
+
+    test("the hooks show the changed files and wake the agent after a background command", async () => {
+      environment.CLAUDE_CODE_SESSION_ATTENDED = "0";
+      const client = await connect(["--claude-plugin"]);
+      // The command ends only after the script, also when a shell starts slowly.
+      await writeFile(
+        path.join(directory, "wait.cjs"),
+        `const timer = setInterval(() => {
+          if (!require("node:fs").existsSync("go")) return;
+          clearInterval(timer);
+          console.log(6 * 7);
+        }, 100);`,
+      );
+      const code = `
+        await write("a.txt", "first\\n");
+        await edit("a.txt", (text) => text + "second\\n");
+        await ${process.platform === "win32" ? "powershell" : "bash"}("node wait.cjs", { background: true });
+        throw new Error("too late");
+      `;
+      await call(client, code, { meta: { "claudecode/toolUseId": "c1" } });
+      const shown = await hook({ hook_event_name: "PostToolUseFailure", tool_use_id: "c1" });
+      const { systemMessage } = JSON.parse(shown.output) as { systemMessage: string };
+      expect(stripVTControlCharacters(systemMessage)).toBe(
+        "\na.txt  new, +2\n1 + first\n2 + second",
+      );
+
+      await writeFile(path.join(directory, "go"), "");
+      const woken = await hook({ hook_event_name: "Stop" });
+      expect(woken).toMatchObject({ code: 2, output: "" });
+      expect(woken.errors).toContain("42");
+      // Nothing runs any more, so a session that ends after its turn does not wait.
+      expect(await hook({ hook_event_name: "Stop" })).toMatchObject({ code: 0, errors: "" });
+    });
+
+    test("a hook does nothing without the server and before the first script", async () => {
+      expect(await hook({ hook_event_name: "Stop" })).toMatchObject({ code: 0, errors: "" });
+      environment.CLAUDE_CODE_SESSION_ATTENDED = "1";
+      await connect(["--claude-plugin"]);
+      expect(await hook({ hook_event_name: "Stop" })).toMatchObject({ code: 0, errors: "" });
+    });
   });
 });
