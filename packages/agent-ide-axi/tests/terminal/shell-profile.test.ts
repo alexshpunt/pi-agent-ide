@@ -27,6 +27,17 @@ describe("terminal shell profile", () => {
     expect(resolveShellProfile("linux", { SHELL: "/bin/zsh" }).executable).toBe("/bin/zsh");
   });
 
+  // Git Bash sets SHELL for its programs, and Claude Code on Windows does too.
+  test.each(["/usr/bin/bash", "C:\\Program Files\\Git\\bin\\bash.exe"])(
+    "does not give PowerShell commands to %s on Windows",
+    (SHELL) => {
+      expect(resolveShellProfile("win32", { SHELL })).toMatchObject({
+        executable: "powershell.exe",
+        family: "powershell",
+      });
+    },
+  );
+
   test("uses PowerShell on Windows unless the user configured another shell", () => {
     const profile = resolveShellProfile("win32", {});
 
