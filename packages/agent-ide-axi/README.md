@@ -20,7 +20,7 @@ For the [Pi coding agent](https://github.com/earendil-works/pi), install the pac
 
 ## Install
 
-You need Node.js 22 or later on Linux with glibc, macOS or Windows. For Claude Code, go directly to [its plugin](#claude-code).
+You need Node.js 22 or later on Linux with glibc, macOS or Windows. For Claude Code and OpenCode, go directly to the plugin for [Claude Code](#claude-code) or [OpenCode](#opencode).
 
 ```bash
 npm install -g @alexshpunt/agent-ide
@@ -86,39 +86,38 @@ shell_tool = false
 
 [mcp_servers.agent_ide]
 command = "agent-ide"
-args = ["mcp"]
+args = ["mcp", "--codex-hooks"]
 default_tools_approval_mode = "approve"
 tool_timeout_sec = 3600
+
+[[hooks.PostToolUse]]
+matcher = "mcp__agent_ide__codemode"
+hooks = [{ type = "command", command = "agent-ide codex-hook" }]
+
+[[hooks.Stop]]
+hooks = [{ type = "command", command = "agent-ide codex-hook" }]
+
+[[hooks.Interrupt]]
+hooks = [{ type = "command", command = "agent-ide codex-hook" }]
 ```
+
+At its next start, Codex asks you to review the three hooks. Trust them: they show what each script changed, and wake Codex when a background command ends. Codex shows this news as a message from you, so it begins with "Agent IDE, not the user, sends this message". After you stop a turn, the news waits for your next message.
 
 Codex keeps its own `apply_patch`. To have all edits go through Agent IDE, add to `~/.codex/AGENTS.md`: "Edit files only with the tool codemode."
 
 ### OpenCode
 
-In `~/.config/opencode/opencode.json`:
+Install the plugin. It brings its own copy of the program, so you can leave out `npm install`, but it needs `node` in your `PATH`:
 
-```json
-{
-  "mcp": {
-    "agent-ide": { "type": "local", "command": ["agent-ide", "mcp"] }
-  },
-  "tools": {
-    "bash": false,
-    "read": false,
-    "write": false,
-    "edit": false,
-    "apply_patch": false,
-    "grep": false,
-    "glob": false,
-    "list": false,
-    "execute": false,
-    "opencode_*": false,
-    "automation_*": false
-  }
-}
+```bash
+opencode plugin add @alexshpunt/agent-ide
 ```
 
-Without `execute`, OpenCode shows its tools for sessions and automations one by one. The last two lines hide them. Leave them out if you use these tools.
+The plugin takes the place of the tools of OpenCode for files and commands. It wakes the agent when a background command ends, when the output has a line that the agent waits for, and when new errors appear. To see what changed, type `/diff`: OpenCode shows a diff in the chat only for its own tools.
+
+The plugin also switches off `execute`, the script tool of OpenCode, because models mix up the two. Your MCP servers stay, and the model calls their tools directly. The tools of OpenCode for sessions and automations work only in `execute`, so they are off.
+
+If you added the MCP server by hand before, remove `agent-ide` from `mcp` and the list `tools` from `~/.config/opencode/opencode.json`.
 
 ### Other agents
 
@@ -140,7 +139,9 @@ Without an installation, `npx -y @alexshpunt/agent-ide mcp` also works. The firs
 
 ## Limits
 
-- Only the plugin for Claude Code wakes the agent and shows diffs. In other agents, the agent hears about the end of a background command with the result of its next script, or it waits for it in a script.
+- Only Claude Code, Codex and OpenCode have a way to wake the agent. In other agents, the agent hears about the end of a background command with the result of its next script, or it waits for it in a script.
+- Claude Code and Codex show a diff under each script. In OpenCode, `/diff` shows all changes. Other agents show only the result of the script.
+- `codex exec` and `opencode run` end with the turn, and their background commands end with them. `claude -p` waits for them.
 - Language servers, linters and formatters come from your project and your machine. A feature without its program is off.
 
 ## Settings
@@ -154,12 +155,19 @@ npm install -g @alexshpunt/agent-ide@latest
 npm uninstall -g @alexshpunt/agent-ide
 ```
 
-For the plugin:
+For the plugin in Claude Code:
 
 ```bash
 claude plugin marketplace update agent-ide
 claude plugin update agent-ide@agent-ide
 claude plugin uninstall agent-ide@agent-ide
+```
+
+For the plugin in OpenCode:
+
+```bash
+opencode plugin update
+opencode plugin remove @alexshpunt/agent-ide
 ```
 
 If something breaks, please [open an issue](https://github.com/alexshpunt/agent-ide/issues).

@@ -38,18 +38,29 @@ export const USUAL_TOOLS = Object.entries({
   lsp: lspDeclaration,
 }).map(([name, description]) => ({ name, description }));
 
+/** How to start this program. */
+export interface ThisProgram {
+  readonly node: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+}
+
 /** Runs the command in its own process, because the modules take memory until the process ends. */
 export async function describeInProcess(
   news: LaterNews,
   limits: ScriptLimits = "usual",
+  { node, args, cwd }: ThisProgram = {
+    node: process.execPath,
+    args: [...process.execArgv, process.argv[1] ?? ""],
+    cwd: process.cwd(),
+  },
 ): Promise<string> {
-  const [, program = ""] = process.argv;
   try {
-    const { stdout } = await promisify(execFile)(
-      process.execPath,
-      [...process.execArgv, program, "describe", news, limits],
-      { timeout: LIMIT_MS },
-    );
+    const { stdout } = await promisify(execFile)(node, [...args, "describe", news, limits], {
+      cwd,
+      timeout: LIMIT_MS,
+      windowsHide: true,
+    });
     return stdout;
   } catch (error) {
     // Without the tool the agent can do nothing, and a script still tells what is wrong.

@@ -8,7 +8,9 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 import manifest from "#package.json" with { type: "json" };
-import { PluginServer } from "#src/claude-code/plugin-server.ts";
+import type { AgentHooks } from "#src/agent-hooks/agent-hooks.ts";
+import { ClaudeCodeHooks } from "#src/agent-hooks/claude-code/claude-code-hooks.ts";
+import { CodexHooks } from "#src/agent-hooks/codex/codex-hooks.ts";
 import {
   AgentProgram,
   type ScriptOrigin,
@@ -16,7 +18,7 @@ import {
   SOCKET_VARIABLE,
 } from "#src/codemode/agent-program.ts";
 import type { CallState } from "#src/codemode/call-state.ts";
-import { SCRIPT_TOOL } from "#src/codemode/script-tool.ts";
+import { CODE_SCHEMA, SCRIPT_TOOL } from "#src/codemode/script-tool.ts";
 import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 import { agentEntry } from "#src/mcp-servers/servers-file.ts";
 import { callReporter } from "./call-reporter.ts";
@@ -28,37 +30,30 @@ const PROGRESS_MS = 10_000;
 
 const TOOL: Omit<Tool, "description"> = {
   name: SCRIPT_TOOL,
-  inputSchema: {
-    type: "object",
-    properties: {
-      code: { type: "string", description: "The script: the body of an async function." },
-    },
-    required: ["code"],
-    additionalProperties: false,
-  },
+  inputSchema: CODE_SCHEMA,
   // Without this, Claude Code hides the tool until the model searches for it.
   _meta: { "anthropic/alwaysLoad": true },
 };
 
 export interface McpOptions {
-  /** The plugin for Claude Code started the server, so its hooks bring news and diffs. */
-  readonly claudePlugin: boolean;
+  /** The agent whose hooks bring the news to the model and the diffs to the user. */
+  readonly hooks: "claude-code" | "codex" | undefined;
 }
 
 /**
  * Serves the tool on the standard input and output. The answer to `tools/list` does not wait for
  * a chat: Codex continues without the tools of a slow server.
  */
-export async function serveMcp({ claudePlugin }: McpOptions): Promise<void> {
+export async function serveMcp(options: McpOptions): Promise<void> {
   // Circus already wakes the agent and shows the diffs.
-  const plugin =
-    claudePlugin && AgentProgram.ofEnvironment() === undefined
-      ? await PluginServer.start(() => chat.isBusy())
+  const hooks =
+    AgentProgram.ofEnvironment() === undefined
+      ? await startHooks(options.hooks, () => chat.isBusy())
       : undefined;
-  const reporterFor = plugin === undefined ? callReporter : () => undefined;
+  const reporterFor = hooks === undefined ? callReporter : () => undefined;
   // The background process of the chat gives its news to this address.
-  if (plugin !== undefined) process.env[SOCKET_VARIABLE] = plugin.address;
-  const chat = chatForAgent({ alone: plugin !== undefined });
+  if (hooks !== undefined) process.env[SOCKET_VARIABLE] = hooks.address;
+  const chat = chatForAgent({ alone: hooks !== undefined });
   const news = AgentProgram.ofEnvironment() === undefined ? "results" : "messages";
   const description = describeInProcess(news);
   // Claude Code reserves the name `ide` and hides the tools of a server with this name.
@@ -92,14 +87,15 @@ export async function serveMcp({ claudePlugin }: McpOptions): Promise<void> {
       const reporter = reporterFor(origin);
       const onCall = (state: CallState) => {
         reporter?.report(state);
-        if (origin !== undefined && "call" in origin) plugin?.callChanged(origin.call, state);
+        if (origin !== undefined && "call" in origin) hooks?.callChanged(origin.call, state);
       };
       try {
+        await hooks?.scriptStarts?.(params._meta);
         const { content, isError } = await chat.run(code, {
           signal,
           origin,
           agent: agentTools(origin),
-          onCall: reporter === undefined && plugin === undefined ? undefined : onCall,
+          onCall: reporter === undefined && hooks === undefined ? undefined : onCall,
         });
         return { content: [...content], isError };
       } catch (error) {
@@ -113,6 +109,14 @@ export async function serveMcp({ claudePlugin }: McpOptions): Promise<void> {
   await server.connect(new StdioServerTransport());
   // The end of the input is the end of the agent. Its scripts stop with this process.
   process.stdin.once("end", () => process.exit(0));
+}
+
+function startHooks(
+  agent: McpOptions["hooks"],
+  isBusy: () => Promise<boolean>,
+): Promise<AgentHooks> | undefined {
+  if (agent === "claude-code") return ClaudeCodeHooks.start(isBusy);
+  return agent === "codex" ? CodexHooks.start() : undefined;
 }
 
 function agentTools(origin: ScriptOrigin | undefined): AgentTools | undefined {

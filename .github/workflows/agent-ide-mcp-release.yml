@@ -80,6 +80,10 @@ jobs:
         run: node scripts/check-mcp-package.ts agent-ide
       - name: Use the plugin for Claude Code
         run: node scripts/check-claude-plugin.ts "$(npm root --global)/@alexshpunt/agent-ide"
+      - name: Use the hooks for Codex
+        run: node scripts/check-codex-hooks.ts "$(npm root --global)/@alexshpunt/agent-ide"
+      - name: Use the plugin for OpenCode
+        run: node scripts/check-opencode-plugin.ts "$(npm root --global)/@alexshpunt/agent-ide"
 
   publish:
     name: Publish to npm
@@ -114,4 +118,4 @@ jobs:
           gh release view "codemode-v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "codemode-v${VERSION}" agent-ide.tgz circus-codemode.tgz --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --prerelease --title "Agent IDE for every agent ${VERSION}" \
-              --notes "The MCP server and the plugin for Claude Code. Install: \`npm install -g @alexshpunt/agent-ide\`. \`circus-codemode.tgz\` is the program for Circus."
+              --notes "The MCP server and the plugins for Claude Code and OpenCode. Install: \`npm install -g @alexshpunt/agent-ide\`. \`circus-codemode.tgz\` is the program for Circus."

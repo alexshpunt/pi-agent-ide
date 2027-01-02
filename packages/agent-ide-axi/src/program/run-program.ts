@@ -4,6 +4,8 @@ const USAGE = `Usage: agent-ide <command>
 
   mcp        Serves the tool ${SCRIPT_TOOL} over MCP on the standard input and output.
   ${SCRIPT_TOOL}   Runs a script from the standard input. --help shows the guide for scripts.
+             --codex-hooks gives news and diffs to the hooks of Codex.
+  codex-hook The hook of Codex for PostToolUse, Stop and Interrupt.
   check      Ends with code 0 if scripts work on this machine.
 
 Example of an MCP configuration:
@@ -27,11 +29,20 @@ export async function runProgram(
 ): Promise<void> {
   if (command === "mcp") {
     const { serveMcp } = await import("./mcp-server.ts");
-    await serveMcp({ claudePlugin: args.includes("--claude-plugin") });
+    await serveMcp({
+      hooks: args.includes("--claude-plugin")
+        ? "claude-code"
+        : args.includes("--codex-hooks")
+          ? "codex"
+          : undefined,
+    });
   } else if (command === "claude-hook") {
     // Only the plugin calls it, so the help does not name it.
     const { runClaudeHookCommand } = await import("./claude-hook-command.ts");
     process.exitCode = await runClaudeHookCommand();
+  } else if (command === "codex-hook") {
+    const { runCodexHookCommand } = await import("./codex-hook-command.ts");
+    await runCodexHookCommand();
   } else if (command === SCRIPT_TOOL) {
     const { runScriptCommand } = await import("./script-command.ts");
     process.exitCode = await runScriptCommand(args);

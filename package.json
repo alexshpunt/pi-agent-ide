@@ -93,6 +93,7 @@
     "#integration/*": "./tests/integration/*",
     "#integration-tests/*": "./tests/integration/*",
     "#scripts/*": "./scripts/*",
+    "#library/*": "./packages/agent-ide-axi/src/*",
     "#library-tests/*": "./packages/agent-ide-axi/tests/*"
   },
   "exports": {

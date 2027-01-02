@@ -1,5 +1,6 @@
 import type { ChildProcessByStdio } from "node:child_process";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -76,6 +77,27 @@ export async function connectServer(
       await ended;
     },
   };
+}
+
+/** A command for the background. It prints 42 and ends as soon as the folder has the file `go`. */
+export function waitingCommand(folder: string): string {
+  // The command ends only after the script, also on a machine where a shell starts slowly.
+  writeFileSync(
+    path.join(folder, "wait.cjs"),
+    `const { existsSync } = require("node:fs");
+const timer = setInterval(() => {
+  if (!existsSync("go")) return;
+  clearInterval(timer);
+  console.log(6 * 7);
+}, 100);`,
+  );
+  const shell = process.platform === "win32" ? "powershell" : "bash";
+  return `await ${shell}("node wait.cjs", { background: true });`;
+}
+
+/** Waits until another program wrote the file. */
+export async function waitForFile(file: string): Promise<void> {
+  while (!existsSync(file)) await delay(100);
 }
 
 /** Ends the program when the server does not answer. */
