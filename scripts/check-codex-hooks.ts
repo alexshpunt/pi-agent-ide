@@ -7,6 +7,7 @@
  */
 import { deepStrictEqual, match, strictEqual } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -24,7 +25,7 @@ const [folder] = process.argv.slice(2);
 if (folder === undefined) throw new Error("Usage: check-codex-hooks.ts <folder>");
 const main = path.resolve(folder, "dist/main.js");
 const cwd = mkdtempSync(path.join(os.tmpdir(), "agent-ide-check-"));
-const session = `check-${process.pid}`;
+const session = randomUUID();
 const queued = path.join(cwd, "queued.json");
 
 mkdirSync(path.join(cwd, "codex/bin"), { recursive: true });
