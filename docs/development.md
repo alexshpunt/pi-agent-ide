@@ -283,4 +283,8 @@ To check a local build, run `pnpm pack:mcp <file.tgz>`, install the file with `n
 
 The package is also the plugin `agent-ide` for Claude Code. `.claude-plugin/marketplace.json` in the root of this repository points to it on npm, so a new version of the package is a new version of the plugin. `claude-plugin.json` of the package has the server and the hooks. To try a local build in a real session, install the file into a folder and run `claude --plugin-dir <folder>/node_modules/@alexshpunt/agent-ide`. `node scripts/check-claude-plugin.ts` with the same folder runs the server and the hooks without Claude Code.
 
+For Codex, the package has hooks in place of a plugin, because Codex installs a plugin from npm without its dependencies. The user puts them into `config.toml`, as the README of the package shows. `node scripts/check-codex-hooks.ts` with the folder of the package runs them without Codex.
+
+The package is also a plugin for OpenCode: `src/opencode/plugin.ts` is its export `./server`. OpenCode loads it in Bun, so it starts the other programs of the package with `node`. To try a local build in a real session, put the folder of the installed package into `plugins` of `opencode.json`. `node scripts/check-opencode-plugin.ts` with the same folder calls its tool without OpenCode.
+
 The Trusted Publisher of the package names this repository, the workflow `agent-ide-mcp-release.yml` and the environment `npm`. To set it again, run `npm trust github @alexshpunt/agent-ide --repo alexshpunt/agent-ide --file agent-ide-mcp-release.yml --env npm --allow-publish`.

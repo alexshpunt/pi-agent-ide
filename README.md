@@ -101,6 +101,9 @@ Claude Code, Codex, OpenCode and every other agent that can start an MCP server 
 claude plugin marketplace add alexshpunt/agent-ide
 claude plugin install agent-ide@agent-ide
 
+# OpenCode
+opencode plugin add @alexshpunt/agent-ide
+
 # The other agents
 npm install -g @alexshpunt/agent-ide
 ```
