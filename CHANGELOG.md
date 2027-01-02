@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.2 — 2027-01-02
+
+### Fixed
+
+- `npm install -g pi-agent-ide` installs all dependencies. Before, most of them were empty folders, and Pi stopped with an error such as `Cannot find module 'isexe'` ([#1078](https://github.com/alexshpunt/agent-ide/issues/1078)). `pi install npm:pi-agent-ide` stays the recommended way.
+- On Windows, `powershell(...)` runs PowerShell also when the variable `SHELL` names a Bash, as in Git Bash. Before, the command ran in Bash.
+
 ## 2.0.1 — 2027-01-02
 
 ### Changed
