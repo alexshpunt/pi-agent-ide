@@ -11,6 +11,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
 
 interface Message {
   readonly id?: number;
@@ -92,6 +93,15 @@ clearTimeout(limit);
 
 server.stdin.end();
 await ended;
-// The background process of the server can still have the folder open on Windows.
-rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+// The background process ends a few seconds after the server. Windows keeps the folder until then, and
+// this also shows that the process does end.
+for (let tries = 30; ; tries--) {
+  try {
+    rmSync(folder, { recursive: true, force: true });
+    break;
+  } catch (error) {
+    if (tries === 0) throw error;
+    await delay(1000);
+  }
+}
 console.log("The MCP server works.");
