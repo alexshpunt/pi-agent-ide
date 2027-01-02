@@ -40,7 +40,8 @@ async function exitCode(check: () => Promise<void>): Promise<number> {
 }
 
 async function checkScripts(): Promise<void> {
-  const script = 'return (await bash("echo works")).output';
+  const shell = process.platform === "win32" ? "powershell" : "bash";
+  const script = `return (await ${shell}("echo works")).output`;
   const { content, isError } = await chatClient("check", { idleMs: IDLE_MS }).run(script);
   const text = content.map((item) => (item.type === "text" ? item.text.trim() : "")).join("\n");
   if (isError || text !== "works") throw new Error(`The script of the check gave: ${text}`);

@@ -1,0 +1,117 @@
+# yamllint disable rule:line-length rule:comments rule:document-start rule:truthy
+name: Release the MCP server
+
+# The version comes from packages/agent-ide-axi/package.json. A second run for the same version continues where the first one stopped.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Create the GitHub release and publish to npm after the checks (requires npm approval)
+        default: true
+        type: boolean
+
+concurrency:
+  group: agent-ide-mcp-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24.19.0"
+  NPM_VERSION: "11.19.0"
+
+jobs:
+  pack:
+    name: Pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install dependencies
+        run: |
+          npm install --global pnpm@11.22.0
+          pnpm install --frozen-lockfile
+      - name: Pack for npm and for Circus
+        id: pack
+        run: |
+          mkdir -p .tmp/release
+          pnpm build:axi "$PWD/.tmp/package"
+          npm pack .tmp/package --pack-destination .tmp/release
+          mv .tmp/release/*.tgz .tmp/release/agent-ide.tgz
+          pnpm pack:axi .tmp/release/circus-codemode.tgz
+          echo "version=$(node -p 'require("./packages/agent-ide-axi/package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: agent-ide-mcp
+          path: .tmp/release/*.tgz
+          if-no-files-found: error
+
+  check:
+    name: Check on ${{ matrix.os }}
+    needs: pack
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: agent-ide-mcp
+      - name: Install the package as a user does
+        run: npm install --global ./agent-ide.tgz
+      - name: Run a script
+        run: agent-ide check
+      - name: Use the MCP server
+        run: node scripts/check-mcp-package.ts agent-ide
+
+  publish:
+    name: Publish to npm
+    needs: [pack, check]
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.pack.outputs.version }}
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: agent-ide-mcp
+      - name: Publish the checked archive
+        run: |
+          npm install --global "npm@${NPM_VERSION}"
+          npm view "@alexshpunt/agent-ide@${VERSION}" version 2>/dev/null | grep -q . ||
+            npm publish ./agent-ide.tgz --access public --provenance
+      # A prerelease does not take the place of the newest release of pi-agent-ide.
+      - name: Create the release without replacing an old one
+        run: |
+          gh release view "codemode-v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "codemode-v${VERSION}" agent-ide.tgz circus-codemode.tgz --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --prerelease --title "Agent IDE for every agent ${VERSION}" \
+              --notes "The MCP server. Install: \`npm install -g @alexshpunt/agent-ide\`. \`circus-codemode.tgz\` is the program for Circus."
