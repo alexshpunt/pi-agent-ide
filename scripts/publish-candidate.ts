@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { verifyCandidateArchive, type CandidateEvidence } from "./release-candidate.ts";
 
-const repository = "alexshpunt/pi-agent-ide";
+const repository = "alexshpunt/agent-ide";
 const directory = ".agents/tmp/promoted-release";
 const evidence = JSON.parse(
   readFileSync(`${directory}/candidate.json`, "utf8"),

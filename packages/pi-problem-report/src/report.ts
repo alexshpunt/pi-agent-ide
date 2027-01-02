@@ -12,7 +12,7 @@ const MAX_TITLE_WIDTH = 100;
 export interface ProblemSource {
   readonly name: string;
   readonly version: string;
-  /** Issue tracker, for example `https://github.com/alexshpunt/pi-agent-ide/issues`. */
+  /** Issue tracker, for example `https://github.com/alexshpunt/agent-ide/issues`. */
   readonly issuesUrl: string;
 }
 

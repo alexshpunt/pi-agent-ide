@@ -1,24 +1,24 @@
 <p align="center">
-  <img src="assets/banner.png" alt="Pi Agent IDE" width="100%">
+  <img src="assets/banner.png" alt="Agent IDE" width="100%">
 </p>
 
-<h1 align="center">Pi Agent IDE</h1>
+<h1 align="center">Agent IDE</h1>
 
-<p align="center">Give your Pi agent a real IDE: six functions that it already knows, language servers, linters, formatters, and the same work over SSH.</p>
+<p align="center">Give your coding agent a real IDE: six functions that it already knows, language servers, linters, formatters, and the same work over SSH.</p>
 
 <div align="center">
 
 [![npm version](https://img.shields.io/npm/v/pi-agent-ide)](https://www.npmjs.com/package/pi-agent-ide)
 [![npm downloads](https://img.shields.io/npm/dm/pi-agent-ide)](https://www.npmjs.com/package/pi-agent-ide)
-[![CI status](https://github.com/alexshpunt/pi-agent-ide/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alexshpunt/pi-agent-ide/actions/workflows/ci.yml)
+[![CI status](https://github.com/alexshpunt/agent-ide/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alexshpunt/agent-ide/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/npm/l/pi-agent-ide)](./LICENSE)
 
 </div>
 
 <div align="center">
 
-[![Unit test count](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2Falexshpunt%2F0d28d39557e2a9976c4548e7737c102d%2Fraw%2Funit.json)](https://github.com/alexshpunt/pi-agent-ide/actions/workflows/ci.yml)
-[![Integration test count](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2Falexshpunt%2F0d28d39557e2a9976c4548e7737c102d%2Fraw%2Fintegration.json)](https://github.com/alexshpunt/pi-agent-ide/actions/workflows/ci.yml)
+[![Unit test count](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2Falexshpunt%2F0d28d39557e2a9976c4548e7737c102d%2Fraw%2Funit.json)](https://github.com/alexshpunt/agent-ide/actions/workflows/ci.yml)
+[![Integration test count](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2Falexshpunt%2F0d28d39557e2a9976c4548e7737c102d%2Fraw%2Fintegration.json)](https://github.com/alexshpunt/agent-ide/actions/workflows/ci.yml)
 
 </div>
 
@@ -28,13 +28,13 @@
 
 </div>
 
-Ask your agent to explain Pi Agent IDE or configure it for your workflow. For example: “Help me configure Pi Agent IDE for my tasks.” The agent checks the available settings and asks whether to save changes for this project or globally.
+Ask your agent to explain Agent IDE or configure it for your workflow. For example: “Help me configure Agent IDE for my tasks.” The agent checks the available settings and asks whether to save changes for this project or globally.
 
 To configure it yourself, read the [short settings guide](./docs/settings-help.md), run `/agent-ide-help`, or open `/agent-ide-settings` inside Pi.
 
 ## Summary
 
-Pi Agent IDE gives the [Pi coding agent](https://pi.dev/) six functions. A model already knows how to use them, so it needs no guide.
+Agent IDE gives a coding agent six functions. A model already knows how to use them, so it needs no guide. The package `pi-agent-ide` adds them to the [Pi coding agent](https://pi.dev/). [Other agents](#other-agents) get them in Circus.
 
 | Work                                                | Function                                                 |
 | --------------------------------------------------- | -------------------------------------------------------- |
@@ -45,7 +45,7 @@ Pi Agent IDE gives the [Pi coding agent](https://pi.dev/) six functions. A model
 | Control running programs                            | `tmux` with the commands of tmux                         |
 | Find symbols and references, rename                 | `lsp` with the standard requests of the language servers |
 
-The functions work in scripts of Pi's Codemode. They return ordinary JavaScript values, and a call that fails throws:
+The functions work in scripts. In Pi, the tool for these scripts is Codemode. They return ordinary JavaScript values, and a call that fails throws:
 
 ```js
 const files = (await bash("rg -l oldName src")).output.trim().split("\n");
@@ -58,7 +58,7 @@ See [Tools](docs/tools.md) for all values and options.
 
 ### Errors come to the agent
 
-After an edit, Pi Agent IDE runs the formatter, the linter and the language server of the project. The agent gets one short line for each file and then only new errors. You see the complete diff and the counts of all findings.
+After an edit, Agent IDE runs the formatter, the linter and the language server of the project. The agent gets one short line for each file and then only new errors. You see the complete diff and the counts of all findings.
 
 ### Edits do not lose the work of others
 
@@ -66,7 +66,7 @@ A write never replaces a text that the edit did not read. If another program cha
 
 ### Services read like files
 
-An extension can [add its own protocol](docs/extensions.md#texts-behind-addresses), and `read` and `edit` then work with its texts as with files. The integrations for [GitHub](https://github.com/alexshpunt/pi-agent-ide/tree/main/integrations/github) and [Linear](https://github.com/alexshpunt/pi-agent-ide/tree/main/integrations/linear) in this repository add `github:` and `linear:` for issues, pull requests, comments and documents.
+An extension can [add its own protocol](docs/extensions.md#texts-behind-addresses), and `read` and `edit` then work with its texts as with files. The integrations for [GitHub](https://github.com/alexshpunt/agent-ide/tree/main/integrations/github) and [Linear](https://github.com/alexshpunt/agent-ide/tree/main/integrations/linear) in this repository add `github:` and `linear:` for issues, pull requests, comments and documents.
 
 ### The same functions over SSH
 
@@ -92,6 +92,10 @@ You see the edits, diffs, errors, running commands and failures. Results of func
 
 </div>
 
+### Other agents
+
+The functions and the work behind them are a [library that does not need Pi](./packages/agent-ide-axi). [Circus](https://github.com/alexshpunt/circus-app), a desktop window for coding agents, gives them to Claude Code, Codex and OpenCode on Linux and in WSL. Turn them on in the settings of Circus, on the page **Tools**. A separate installation for these agents does not exist yet.
+
 ### Work across languages and platforms
 
 Formatting, linting and language-server support follows the tools and the configuration of each project.
@@ -100,15 +104,15 @@ Windows and WSL are first-class supported environments alongside Linux. Run `/ag
 
 ### Built through data-driven development
 
-Pi Agent IDE is developed through daily use on real software and measured with the [Explicit Edit Benchmark](https://github.com/alexshpunt/explicit-edit-benchmark). The badge tracks the [Codemode-enabled profile](https://huggingface.co/spaces/alexshpunt/benchmark-explorer?card=harness%3Api-agent-ide-codemode%40latest), with native Codemode. [Earlier observations without Codemode](https://huggingface.co/spaces/alexshpunt/benchmark-explorer?card=harness%3Api-agent-ide%40latest) remain separate. A profile's badge appears after its first accepted observation; not every release has a run. All observations are available in the [published dataset](https://huggingface.co/datasets/alexshpunt/explicit-edit-benchmark).
+Agent IDE is developed through daily use on real software and measured with the [Explicit Edit Benchmark](https://github.com/alexshpunt/explicit-edit-benchmark). The badge tracks the [Codemode-enabled profile](https://huggingface.co/spaces/alexshpunt/benchmark-explorer?card=harness%3Api-agent-ide-codemode%40latest), with native Codemode. [Earlier observations without Codemode](https://huggingface.co/spaces/alexshpunt/benchmark-explorer?card=harness%3Api-agent-ide%40latest) remain separate. A profile's badge appears after its first accepted observation; not every release has a run. All observations are available in the [published dataset](https://huggingface.co/datasets/alexshpunt/explicit-edit-benchmark).
 
 The project is also used to develop itself. Weak interactions, missing affordances, and agent failure modes appear in real work instead of remaining theoretical. Problems are fixed as they are found, and the tools evolve through regular releases.
 
-Pi Agent IDE is experimental and under active development. Interfaces and behavior may change.
+Agent IDE is experimental and under active development. Interfaces and behavior may change.
 
 ## Installation
 
-Install [Pi](https://pi.dev/) **1.5.2 or newer** first, then install Pi Agent IDE from npm. Development and integration tests use Pi 1.5.2. Older hosts are rejected with an upgrade message.
+Install [Pi](https://pi.dev/) **1.5.2 or newer** first, then install the package `pi-agent-ide` from npm. Development and integration tests use Pi 1.5.2. Older hosts are rejected with an upgrade message.
 
 ```bash
 pi install npm:pi-agent-ide
@@ -117,7 +121,7 @@ pi install npm:pi-agent-ide
 Or install it directly from GitHub:
 
 ```bash
-pi install git:github.com/alexshpunt/pi-agent-ide
+pi install git:github.com/alexshpunt/agent-ide
 ```
 
 To pin a Git installation, append a release tag or commit. To try the package for one session without adding it to your settings:
@@ -128,11 +132,19 @@ pi -e npm:pi-agent-ide
 
 Pi packages run with your full system permissions. Review the package before installing it.
 
-npm 12 and newer skip the install scripts of dependencies you have not approved and list the skipped packages in an `install-scripts` notice at the end of `pi install`. npm 11.16 and later 11.x releases print the same notice but still run the scripts. All entries in that notice can stay unapproved. The terminal tool loads the prebuilt `node-pty` binaries for Linux, macOS and Windows on x64 and arm64; the Linux binaries need glibc 2.28 or newer.
+npm 12 and newer skip the install scripts of dependencies you have not approved and list the skipped packages in an `install-scripts` notice at the end of `pi install`. npm 11.16 and later 11.x releases print the same notice but still run the scripts. All entries in that notice can stay unapproved. The terminal sessions of `bash` and `tmux` use the prebuilt `node-pty` binaries for Linux, macOS and Windows on x64 and arm64; the Linux binaries need glibc 2.28 or newer.
+
+## Update from 1.x
+
+Version 2.0 replaces more than 20 tools with the six functions. Before you update, install Pi 1.5.2 or newer.
+
+- If a prompt or a skill names a tool of 1.x, change it. The [table in the changelog](./CHANGELOG.md#upgrading-from-1x) gives the replacement for each tool.
+- Settings of removed modules have no effect. You do not have to delete them.
+- If `/reload` does not complete the update, Agent IDE tells you to restart Pi.
 
 ## Check project tools
 
-Pi Agent IDE includes formatter, linter, and LSP mappings. It discovers each tool from the project that owns the file, including project-local binaries and commands on your `PATH`. Settings from one project do not leak into another.
+Agent IDE includes formatter, linter, and LSP mappings. It discovers each tool from the project that owns the file, including project-local binaries and commands on your `PATH`. Settings from one project do not leak into another.
 
 Start Pi in your project directory, then run:
 
@@ -150,7 +162,7 @@ Run `/agent-ide-doctor` again after installing or changing project tools. For co
 
 ## Customization
 
-Pi Agent IDE follows Pi's permissive, YOLO-style default: the agent can use the tools without asking for approval at every step. You can make it as strict as your work requires.
+Agent IDE follows Pi's permissive, YOLO-style default: the agent can use the tools without asking for approval at every step. You can make it as strict as your work requires.
 
 - [Settings](./docs/configuration.md) control modules, project mappings, and presentation.
 - [File hooks](./docs/user-hooks.md) can inspect, change, or deny reads and edits.
@@ -164,11 +176,11 @@ Pi Agent IDE follows Pi's permissive, YOLO-style default: the agent can use the 
 
 ## Feedback and contributions
 
-Pi Agent IDE is used actively in real development, but I can only reproduce the models, tools, environments, and workflows available to me. Everyone works differently, and I cannot find or cover every case on my own.
+Agent IDE is used actively in real development, but I can only reproduce the models, tools, environments, and workflows available to me. Everyone works differently, and I cannot find or cover every case on my own.
 
-If something breaks, behaves badly, or does not fit your workflow, please [open an issue](https://github.com/alexshpunt/pi-agent-ide/issues). Bug reports, ideas, questions, and pull requests are welcome.
+If something breaks, behaves badly, or does not fit your workflow, please [open an issue](https://github.com/alexshpunt/agent-ide/issues). Bug reports, ideas, questions, and pull requests are welcome.
 
-When Pi Agent IDE hits an internal error, a panel above the editor names it and offers a prefilled issue with the error, its stack and the versions. **Open issue** opens the GitHub form, **Copy report** copies the same text, **Close** hides the panel, and **Don't show again** turns these panels off. The buttons take clicks in fullscreen mode; `/agent-ide-problem open|copy|close|off` does the same anywhere. Nothing is sent until you submit the issue yourself. The panel also appears after Pi restarts from a crash caused by Pi Agent IDE. A module that fails to load is skipped, and the other modules keep working. Turn the panels off or on again with the **Problem reports** setting in `/agent-ide-settings`.
+When Agent IDE hits an internal error, a panel above the editor names it and offers a prefilled issue with the error, its stack and the versions. **Open issue** opens the GitHub form, **Copy report** copies the same text, **Close** hides the panel, and **Don't show again** turns these panels off. The buttons take clicks in fullscreen mode; `/agent-ide-problem open|copy|close|off` does the same anywhere. Nothing is sent until you submit the issue yourself. The panel also appears after Pi restarts from a crash caused by Agent IDE. A module that fails to load is skipped, and the other modules keep working. Turn the panels off or on again with the **Problem reports** setting in `/agent-ide-settings`.
 
 ## Documentation
 

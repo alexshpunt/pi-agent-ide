@@ -10,7 +10,7 @@ const now = Date.parse("2026-10-08T14:00:00Z");
 const request: CiRequest = {
   event: "push",
   ref: "refs/heads/main",
-  repository: "alexshpunt/pi-agent-ide",
+  repository: "alexshpunt/agent-ide",
   workflowId: 159038,
   tree: "a".repeat(40),
   workflow: "b".repeat(64),

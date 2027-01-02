@@ -216,7 +216,7 @@ export default (host: Host) =>
 - Without `write`, the texts are read-only.
 - If the text of an address is a local file, return its path from `file(address)`. A script can then go through a text of any size with `filter`, as in an ordinary file.
 
-[`integrations/github`](https://github.com/alexshpunt/pi-agent-ide/tree/main/integrations/github) is a complete example. The IDE itself has no addresses of services, so your package can also use a scheme such as `github:` in place of ours.
+[`integrations/github`](https://github.com/alexshpunt/agent-ide/tree/main/integrations/github) is a complete example. The IDE itself has no addresses of services, so your package can also use a scheme such as `github:` in place of ours.
 
 ## Read plugin
 

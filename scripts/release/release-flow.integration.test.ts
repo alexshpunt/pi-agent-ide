@@ -30,7 +30,7 @@ test("release freeze, fix rebase, develop synchronization and unfreeze", () => {
       cwd: work,
       env: {
         ...process.env,
-        GITHUB_REPOSITORY: "alexshpunt/pi-agent-ide",
+        GITHUB_REPOSITORY: "alexshpunt/agent-ide",
         PR_HEAD: head,
         PR_LABELS: JSON.stringify(labels),
       },
