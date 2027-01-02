@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.1 — 2027-01-02
+
+### Changed
+
+- The project is now called Agent IDE, and its repository is [agent-ide](https://github.com/alexshpunt/agent-ide). The package is still `pi-agent-ide`, so you do not change your installation.
+- **Open issue** in the problem report opens the form in the new repository.
+- The README describes version 2.0: the six functions, the update from 1.x and new screenshots.
+
 ## 2.0.0 — 2027-01-01
 
 Every tool takes up space in the model’s context, even when the agent never calls it. Pi Agent IDE 1.x had more than 20 of them. Meanwhile, even inexpensive models have become comfortable with JavaScript and ordinary shell commands, so most of those tools no longer earn their place.
