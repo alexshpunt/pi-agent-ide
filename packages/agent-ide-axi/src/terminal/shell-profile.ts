@@ -46,13 +46,19 @@ export const remoteBashProfile: ShellProfile = {
   family: "posix",
   commandArgs: (command) => ["-lc", POSIX_WITHOUT_PAGER + command],
 };
+const WINDOWS_SHELL = /^(?:cmd|powershell|pwsh(?:-preview)?)(?:\.exe)?$/iu;
+
 /** Resolve the shell configured for the current user and describe its command syntax. */
 export function resolveShellProfile(
   platform: NodeJS.Platform = process.platform,
   environment: NodeJS.ProcessEnv = process.env,
 ): ShellProfile {
   if (platform === "win32") {
-    const executable = environment.SHELL?.trim() || "powershell.exe";
+    const configured = environment.SHELL?.trim() ?? "";
+    // Git Bash and Claude Code set SHELL to a Bash, which does not run PowerShell commands.
+    const executable = WINDOWS_SHELL.test(path.win32.basename(configured))
+      ? configured
+      : "powershell.exe";
     const basename = path.win32.basename(executable).toLowerCase();
     if (basename === "cmd" || basename === "cmd.exe") {
       return {
