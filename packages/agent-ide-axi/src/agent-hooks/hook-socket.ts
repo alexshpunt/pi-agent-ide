@@ -8,6 +8,7 @@ import {
   preparePrivateDirectory,
   privateDirectory,
   privateSocket,
+  shortHash,
 } from "#src/core/private-socket.ts";
 
 const PROGRAM = "agent-ide-axi";
@@ -18,9 +19,12 @@ export type AnswerHook = (
   response: http.ServerResponse,
 ) => void | Promise<void>;
 
-/** The address with this name. Only this user can reach it. */
+/**
+ * The address with this name. Only this user can reach it. The path has a hash of the name, because
+ * macOS permits only 103 bytes, and its temporary directory takes half of them.
+ */
 export function hookAddress(name: string): string {
-  return privateSocket(PROGRAM, privateDirectory(PROGRAM), name);
+  return privateSocket(PROGRAM, privateDirectory(PROGRAM), shortHash(name));
 }
 
 /** Answers the hooks of an agent and the background process of its chat at the address. */
