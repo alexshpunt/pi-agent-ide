@@ -8,14 +8,14 @@
     "pi-package",
     "unity"
   ],
-  "homepage": "https://github.com/alexshpunt/pi-agent-ide/tree/main/integrations/unity#readme",
+  "homepage": "https://github.com/alexshpunt/agent-ide/tree/main/integrations/unity#readme",
   "bugs": {
-    "url": "https://github.com/alexshpunt/pi-agent-ide/issues"
+    "url": "https://github.com/alexshpunt/agent-ide/issues"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alexshpunt/pi-agent-ide.git",
+    "url": "git+https://github.com/alexshpunt/agent-ide.git",
     "directory": "integrations/unity"
   },
   "files": [

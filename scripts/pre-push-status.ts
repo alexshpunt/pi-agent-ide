@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-const REPOSITORY = "https://github.com/alexshpunt/pi-agent-ide.git";
-const API = "https://api.github.com/repos/alexshpunt/pi-agent-ide";
+const REPOSITORY = "https://github.com/alexshpunt/agent-ide.git";
+const API = "https://api.github.com/repos/alexshpunt/agent-ide";
 const ATTEMPTS = 61;
 const INTERVAL_MS = 10_000;
 const UNKNOWN_COMMIT_MESSAGE = "No commit found for SHA";
