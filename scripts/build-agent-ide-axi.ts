@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 /**
- * Builds the program `agent-ide-axi` as a package folder that needs nothing from this repository.
+ * Builds the library `agent-ide-axi` as the npm package `@alexshpunt/agent-ide`, a program that needs
+ * nothing from this repository.
  * Usage: build-agent-ide-axi.ts [folder]
  */
 import { createHash } from "node:crypto";
@@ -64,6 +65,7 @@ cpSync(path.join(root, "docs/agent-guides"), path.join(target, "docs/agent-guide
   recursive: true,
 });
 copyFileSync(path.join(root, "LICENSE"), path.join(target, "LICENSE"));
+copyFileSync(path.join(library, "README.md"), path.join(target, "README.md"));
 writeFileSync(
   path.join(target, "package.json"),
   `${JSON.stringify(programManifest(), undefined, 2)}\n`,
@@ -155,11 +157,21 @@ function programManifest(): Record<string, unknown> {
     ),
   );
   return {
-    name: "agent-ide-axi",
+    name: "@alexshpunt/agent-ide",
     version: manifest.version,
+    description: "An IDE for coding agents as an MCP server: files, commands and language servers",
+    keywords: ["mcp", "mcp-server", "coding-agent", "claude-code", "codex", "opencode", "lsp"],
+    homepage: "https://github.com/alexshpunt/agent-ide/tree/main/packages/agent-ide-axi#readme",
+    bugs: { url: "https://github.com/alexshpunt/agent-ide/issues" },
+    repository: {
+      type: "git",
+      url: "git+https://github.com/alexshpunt/agent-ide.git",
+      directory: "packages/agent-ide-axi",
+    },
+    author: "Aleksandr Shpuntenko",
     license: "MIT",
     type: "module",
-    bin: { "agent-ide-axi": "./dist/main.js" },
+    bin: { "agent-ide": "dist/main.js" },
     engines: { node: ">=22" },
     dependencies: Object.fromEntries(
       INSTALLED_PACKAGES.map((name) => {

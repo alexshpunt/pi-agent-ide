@@ -7,7 +7,7 @@ import { logIn } from "#src/mcp-servers/log-in.ts";
 import { loginOf, type McpServer, readServers } from "#src/mcp-servers/server-list.ts";
 import { serversFile } from "#src/mcp-servers/servers-file.ts";
 
-const USAGE = "Usage: agent-ide-axi mcp-servers check|login|logout <id>\n";
+const USAGE = "Usage: agent-ide mcp-servers check|login|logout <id>\n";
 
 /** What the settings show about a server. */
 type Outcome =

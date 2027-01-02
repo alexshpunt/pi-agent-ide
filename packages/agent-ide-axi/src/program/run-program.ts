@@ -1,10 +1,15 @@
 import { SCRIPT_TOOL } from "#src/codemode/script-tool.ts";
 
-const USAGE = `Usage: agent-ide-axi <command>
+const USAGE = `Usage: agent-ide <command>
 
-  ${SCRIPT_TOOL}   Runs a script from the standard input. --help shows the guide for scripts.
   mcp        Serves the tool ${SCRIPT_TOOL} over MCP on the standard input and output.
+  ${SCRIPT_TOOL}   Runs a script from the standard input. --help shows the guide for scripts.
   check      Ends with code 0 if scripts work on this machine.
+
+Example of an MCP configuration:
+  { "mcpServers": { "agent-ide": { "command": "agent-ide", "args": ["mcp"] } } }
+
+Commands for a program around the agent, such as Circus:
   check-agent-server
              Ends with code 0 if the MCP server in CODEMODE_AGENT_SERVER works and has its tools.
   check-codex
@@ -14,9 +19,6 @@ const USAGE = `Usage: agent-ide-axi <command>
              tool for files. CODEMODE_CODEX can have the command of Codex, as a JSON array.
   mcp-servers check|login|logout <id>
              Connects to an MCP server of the list in CODEMODE_MCP_SERVERS and gives its state as JSON.
-
-Example of an MCP configuration:
-  { "mcpServers": { "axi": { "command": "agent-ide-axi", "args": ["mcp"] } } }
 `;
 
 export async function runProgram(

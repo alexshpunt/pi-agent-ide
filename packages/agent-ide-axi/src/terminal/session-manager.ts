@@ -41,6 +41,12 @@ const MAX_OUTPUT_CHARS = 1_000_000;
 const DEFAULT_COLS = 100;
 const DEFAULT_ROWS = 30;
 const STOP_GRACE_MS = 2_000;
+/**
+ * Core refuses the start because HC_TERMINAL_ID names a terminal that is gone. The server of an
+ * agent, such as OpenCode, can outlive the terminal that started it.
+ */
+const MISSING_TERMINAL = "not_found";
+
 // An update of Core on a busy machine took 10 seconds, and `circus` itself waits 15 for a new Core.
 const CORE_RETURN_MS = 60_000;
 const CORE_RETRY_MS = 250;
@@ -435,10 +441,10 @@ export class TerminalSessionManager {
       if (options.remoteRoute !== undefined && error instanceof CoreCapabilityMismatch)
         this.#remoteCoreDisabled.add(options.remoteRoute);
       if (
-        options.on !== undefined &&
         session === undefined &&
         error instanceof CoreRpcError &&
-        error.kind === "needs_update"
+        (error.kind === MISSING_TERMINAL ||
+          (options.on !== undefined && error.kind === "needs_update"))
       ) {
         if (base.name !== undefined) this.#names.delete(base.name);
         this.#closeOutputLog(base.id);

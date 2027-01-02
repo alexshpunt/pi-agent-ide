@@ -420,6 +420,48 @@ test("remote Windows Core receives a native working directory", async () => {
   await manager.dispose();
 });
 
+test("a command starts without Core when the terminal of this process is gone", async () => {
+  process.env.HC_TERMINAL_ID = "t1";
+  let closes = 0;
+  const connection: CoreConnection = {
+    close() {
+      closes++;
+    },
+    async call() {
+      return {};
+    },
+    send() {},
+    onStream() {
+      return () => {};
+    },
+    onDisconnect() {
+      return () => {};
+    },
+  };
+  const manager = new TerminalSessionManager(undefined, {
+    async connect() {
+      return connection;
+    },
+    async run() {
+      throw new CoreRpcError('no terminal "t1"', "not_found");
+    },
+  });
+  const session = await manager.startCore({
+    origin: { toolCallId: "tool", parentToolCallId: "parent", sessionId: "agent" },
+    command: "true",
+    name: "named",
+    background: false,
+    cwd: process.cwd(),
+    shell: resolveShellProfile("linux", { SHELL: "/bin/bash" }),
+    tool: "bash",
+  });
+  expect(session).toBeUndefined();
+  expect(closes).toBe(1);
+  expect(manager.list()).toEqual([]);
+  expect(manager.nameProblem("named")).toBeUndefined();
+  await manager.dispose();
+});
+
 test("dispose completes when an in-flight remote start safely falls back", async () => {
   process.env.HC_TERMINAL_ID = "t1";
   const remote = new SshBackendRegistry([{ id: "box", host: "box", workspace: "/work" }]).resolve(
