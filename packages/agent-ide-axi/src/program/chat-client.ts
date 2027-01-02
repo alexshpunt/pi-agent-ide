@@ -12,7 +12,16 @@ export const VERSION = typeof AGENT_IDE_AXI_BUILD === "string" ? AGENT_IDE_AXI_B
 /** A client for the background process that is a part of this program. */
 export function chatClient(
   chat: string,
-  options?: Pick<ChatClientOptions, "idleMs" | "single">,
+  {
+    node = [process.execPath, ...process.execArgv],
+    env,
+    cwd = process.cwd(),
+    ...options
+  }: Partial<Pick<ChatClientOptions, "idleMs" | "single" | "cwd">> & {
+    /** The command of Node.js, for a program that runs in something else. */
+    readonly node?: readonly [string, ...string[]];
+    readonly env?: NodeJS.ProcessEnv;
+  } = {},
 ): ChatClient {
   // The build puts the background process next to this module.
   const url =
@@ -22,11 +31,12 @@ export function chatClient(
   return new ChatClient({
     ...options,
     chat,
-    cwd: process.cwd(),
+    cwd,
     program: {
-      command: process.execPath,
-      args: [...process.execArgv, fileURLToPath(url)],
+      command: node[0],
+      args: [...node.slice(1), fileURLToPath(url)],
       version: VERSION,
+      ...(env === undefined ? {} : { env }),
     },
   });
 }

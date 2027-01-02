@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -259,6 +259,60 @@ describe.skipIf(process.platform === "win32")("the program", () => {
     expect((await command(["codemode", "--unknown"], "return 1")).code).toBe(2);
     expect((await command(["unknown"])).code).toBe(2);
     expect(await chatSockets(directory)).toEqual([]);
+  });
+
+  describe("with the hooks for Codex", () => {
+    const WAIT = `await bash("until [ -e go ]; do sleep 0.1; done; echo 42", { background: true });`;
+    const meta = { callId: "c1", sessionId: "s1" };
+    const hook = (input: Record<string, unknown>) =>
+      command(["codex-hook"], JSON.stringify({ session_id: "s1", ...input }));
+    const queued = () =>
+      readFile(path.join(directory, "queued"), "utf8").then(
+        (line) => JSON.parse(line) as string[],
+        () => undefined,
+      );
+
+    /** Starts a command in the background, and the hook shows the changes of the script. */
+    async function start(): Promise<void> {
+      const bin = path.join(directory, "codex", "bin");
+      await mkdir(bin, { recursive: true });
+      await writeFile(
+        path.join(bin, "codex.js"),
+        `require("node:fs").writeFileSync("queued", JSON.stringify(process.argv.slice(2)));`,
+      );
+      environment.CODEX_MANAGED_PACKAGE_ROOT = path.dirname(bin);
+      const client = await connect(["--codex-hooks"]);
+      await call(client, `await write("a.txt", "first\\n"); ${WAIT}`, { meta });
+      const shown = await hook({ hook_event_name: "PostToolUse", tool_use_id: "c1" });
+      const { systemMessage } = JSON.parse(shown.output) as { systemMessage: string };
+      expect(stripVTControlCharacters(systemMessage)).toBe("\na.txt  new, +1\n1 + first");
+    }
+
+    test("news after a turn are a queued message for the session", async () => {
+      await start();
+      expect(await hook({ hook_event_name: "Stop" })).toEqual({ code: 0, output: "", errors: "" });
+      await writeFile(path.join(directory, "go"), "");
+      const message = await vi.waitUntil(queued, { timeout: 10_000 });
+      expect(message.slice(0, -1)).toEqual(["queue", "--thread", "s1", "--message"]);
+      expect(message.at(-1)).toContain("42");
+    });
+
+    test("news during a turn come with its next script", async () => {
+      await start();
+      await writeFile(path.join(directory, "go"), "");
+      const news = await vi.waitUntil(
+        async () => {
+          const { output } = await hook({ hook_event_name: "PostToolUse", tool_use_id: "c2" });
+          const { hookSpecificOutput } = JSON.parse(output) as {
+            hookSpecificOutput?: { additionalContext: string };
+          };
+          return hookSpecificOutput?.additionalContext;
+        },
+        { timeout: 10_000 },
+      );
+      expect(news).toContain("42");
+      expect(await queued()).toBeUndefined();
+    });
   });
 
   describe("with the plugin for Claude Code", () => {

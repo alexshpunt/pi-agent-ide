@@ -12,7 +12,12 @@ import os from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
-import { connectServer, limitTime, removeFolder } from "#scripts/mcp-check-client.ts";
+import {
+  connectServer,
+  limitTime,
+  removeFolder,
+  waitingCommand,
+} from "#scripts/mcp-check-client.ts";
 
 interface Command {
   readonly command: string;
@@ -34,28 +39,15 @@ const argumentsOf = ({ args }: Command) =>
   args.map((arg) => arg.replace("${CLAUDE_PLUGIN_ROOT}", root));
 const cwd = mkdtempSync(path.join(os.tmpdir(), "agent-ide-check-"));
 
-// The command ends only after the script, also on a machine where a shell starts slowly.
-writeFileSync(
-  path.join(cwd, "wait.cjs"),
-  `const { existsSync } = require("node:fs");
-const timer = setInterval(() => {
-  if (!existsSync("go")) return;
-  clearInterval(timer);
-  console.log(6 * 7);
-}, 100);`,
-);
-
 limitTime();
 const [server] = Object.values(plugin.mcpServers);
 if (server === undefined) throw new Error("The plugin has no server.");
 const client = await connectServer(
   spawn(server.command, argumentsOf(server), { cwd, stdio: ["pipe", "pipe", "inherit"] }),
 );
-const shell = process.platform === "win32" ? "powershell" : "bash";
-await client.run(
-  `await write("a.txt", "first\\n"); await ${shell}("node wait.cjs", { background: true });`,
-  { "claudecode/toolUseId": "check" },
-);
+await client.run(`await write("a.txt", "first\\n"); ${waitingCommand(cwd)}`, {
+  "claudecode/toolUseId": "check",
+});
 
 const shown = runHook("PostToolUse", { tool_use_id: "check" });
 const { systemMessage } = JSON.parse(shown.stdout) as { readonly systemMessage: string };
