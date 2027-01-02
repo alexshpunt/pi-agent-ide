@@ -1,6 +1,6 @@
 {
   "name": "pi-agent-ide",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Agent-native IDE extension for Pi Coding Agent with guarded editing, search, LSP, terminals, and observability",
   "keywords": [
     "agent-ide",
