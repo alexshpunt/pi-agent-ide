@@ -94,7 +94,7 @@ You see the edits, diffs, errors, running commands and failures. Results of func
 
 ### Other agents
 
-The functions and the work behind them are a [library that does not need Pi](./packages/agent-ide-axi). [Circus](https://github.com/alexshpunt/circus-app), a desktop window for coding agents, gives them to Claude Code, Codex and OpenCode on Linux and in WSL. Turn them on in the settings of Circus, on the page **Tools**. A separate installation for these agents does not exist yet.
+The functions and the work behind them are a [library that does not need Pi](https://github.com/alexshpunt/agent-ide/tree/main/packages/agent-ide-axi). [Circus](https://github.com/alexshpunt/circus-app), a desktop window for coding agents, gives them to Claude Code, Codex and OpenCode on Linux and in WSL. Turn them on in the settings of Circus, on the page **Tools**. A separate installation for these agents does not exist yet.
 
 ### Work across languages and platforms
 
