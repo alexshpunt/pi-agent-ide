@@ -9,11 +9,11 @@
     "pi-extension",
     "pi-package"
   ],
-  "homepage": "https://github.com/alexshpunt/pi-agent-ide/tree/main/integrations/linear#readme",
+  "homepage": "https://github.com/alexshpunt/agent-ide/tree/main/integrations/linear#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alexshpunt/pi-agent-ide.git",
+    "url": "git+https://github.com/alexshpunt/agent-ide.git",
     "directory": "integrations/linear"
   },
   "files": [

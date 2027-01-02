@@ -60,14 +60,14 @@
     "windows",
     "wsl"
   ],
-  "homepage": "https://github.com/alexshpunt/pi-agent-ide#readme",
+  "homepage": "https://github.com/alexshpunt/agent-ide#readme",
   "bugs": {
-    "url": "https://github.com/alexshpunt/pi-agent-ide/issues"
+    "url": "https://github.com/alexshpunt/agent-ide/issues"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alexshpunt/pi-agent-ide.git"
+    "url": "git+https://github.com/alexshpunt/agent-ide.git"
   },
   "files": [
     "src",
@@ -290,6 +290,6 @@
     "skills": [
       "./skills"
     ],
-    "image": "https://raw.githubusercontent.com/alexshpunt/pi-agent-ide/main/assets/banner.png"
+    "image": "https://raw.githubusercontent.com/alexshpunt/agent-ide/main/assets/banner.png"
   }
 }

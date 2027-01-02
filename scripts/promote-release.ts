@@ -6,7 +6,7 @@ import {
   type CandidateEvidence,
 } from "./release-candidate.ts";
 
-const repository = "alexshpunt/pi-agent-ide";
+const repository = "alexshpunt/agent-ide";
 const pr = Number(process.env.RELEASE_PR);
 const runId = Number(process.env.CANDIDATE_RUN);
 if (!Number.isSafeInteger(pr) || pr <= 0 || !Number.isSafeInteger(runId) || runId <= 0) {

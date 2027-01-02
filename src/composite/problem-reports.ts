@@ -68,7 +68,7 @@ const PACKAGE_ROOTS = PACKAGE === undefined ? [] : [PACKAGE.root];
 export const IDE_PROBLEM_SOURCE: ProblemSource = {
   name: PACKAGE_NAME,
   version: PACKAGE?.version ?? "unknown",
-  issuesUrl: "https://github.com/alexshpunt/pi-agent-ide/issues",
+  issuesUrl: "https://github.com/alexshpunt/agent-ide/issues",
 };
 
 /** Who registered a hook: a built-in module, or the composite itself. */

@@ -53,7 +53,7 @@ test("RPC mode sends one error notice that names the module that failed to load 
   expect(notices).toHaveLength(1);
   expect(notices[0]).toContain("Terminal");
   expect(notices[0]).toContain("fixture-dependency");
-  expect(notices[0]).toContain("https://github.com/alexshpunt/pi-agent-ide/issues");
+  expect(notices[0]).toContain("https://github.com/alexshpunt/agent-ide/issues");
 }, 120_000);
 
 test("RPC mode sends no problem notice when every module loads", async () => {

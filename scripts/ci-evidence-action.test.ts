@@ -28,7 +28,7 @@ function setup(cwd: string) {
   git("-c", "user.name=CI test", "-c", "user.email=ci@example.invalid", "commit", "-qm", "fixture");
   const commit = git("rev-parse", "HEAD");
   const tree = git("rev-parse", "HEAD^{tree}");
-  const repository = "alexshpunt/pi-agent-ide";
+  const repository = "alexshpunt/agent-ide";
   const evidence = {
     schema: 1,
     kind: "full",

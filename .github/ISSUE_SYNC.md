@@ -1,6 +1,6 @@
 # GitHub issues to Linear
 
-New issues in `alexshpunt/pi-agent-ide` create issues in Linear's LPT team and
+New issues in `alexshpunt/agent-ide` create issues in Linear's LPT team and
 `pi-agent-ide` project. The title and Markdown body are copied. The description
 also includes the GitHub URL, repository ID, and issue ID. Empty bodies work.
 Linear chooses the team's default backlog or triage state.

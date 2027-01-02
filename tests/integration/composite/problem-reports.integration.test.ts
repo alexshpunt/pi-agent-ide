@@ -69,9 +69,7 @@ async function run(testName: string, agentDirectory: string) {
  * terminal stream holds it, not the final screen. Pi's own crash notice names the message too.
  */
 function offeredIssues(output: string): string[] {
-  const links = output.match(
-    /github\.com\/alexshpunt\/pi-agent-ide\/issues\/new\?[^\u0007\u001b]*/gu,
-  );
+  const links = output.match(/github\.com\/alexshpunt\/agent-ide\/issues\/new\?[^\u0007\u001b]*/gu);
   return [...new Set(links ?? [])];
 }
 

@@ -11,7 +11,7 @@ import {
 } from "./release-candidate.ts";
 
 const evidence: CandidateEvidence = {
-  repository: "alexshpunt/pi-agent-ide",
+  repository: "alexshpunt/agent-ide",
   pullRequest: 12,
   runId: 34,
   version: "0.3.0",

@@ -7,7 +7,7 @@ function fixture() {
   const request: CiRequest = {
     event: "push",
     ref: "refs/heads/main",
-    repository: "alexshpunt/pi-agent-ide",
+    repository: "alexshpunt/agent-ide",
     workflowId: 338606493,
     tree: "a".repeat(40),
     workflow: "b".repeat(64),
