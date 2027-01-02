@@ -12,6 +12,7 @@ import type { ChatOptions, ChatState } from "#src/codemode/chat.ts";
 import type { ScriptResult } from "#src/codemode/run-script.ts";
 import { connectSocket } from "#src/core/private-socket.ts";
 import {
+  type BusyRequest,
   type CallerToolResult,
   type ChatProcessOptions,
   receiveLines,
@@ -72,7 +73,8 @@ export async function runChatProcess(
   };
 
   server.on("connection", (socket) => {
-    void serve(socket, async (request, signal, send, call) => {
+    const isBusy = async () => (await opening).isBusy();
+    void serve(socket, isBusy, async (request, signal, send, call) => {
       const chat = await opening;
       // The client sends the script to a new process when it did not get `started`.
       if (ending || signal.aborted) return undefined;
@@ -133,7 +135,11 @@ type RunRequest = (
 ) => Promise<ScriptResult | undefined>;
 
 /** Answers one connection. Its close cancels the script. */
-async function serve(socket: net.Socket, run: RunRequest): Promise<void> {
+async function serve(
+  socket: net.Socket,
+  isBusy: () => Promise<boolean>,
+  run: RunRequest,
+): Promise<void> {
   const cancelled = new AbortController();
   socket.on("error", () => void 0);
   socket.on("close", () => cancelled.abort(new Error("The script was cancelled")));
@@ -142,7 +148,11 @@ async function serve(socket: net.Socket, run: RunRequest): Promise<void> {
     const lines = receiveLines(socket);
     const first = await lines.next();
     if (first.done === true) return;
-    const request = first.value as ScriptRequest;
+    const request = first.value as ScriptRequest | BusyRequest;
+    if ("ask" in request) {
+      send({ type: "busy", busy: await isBusy() });
+      return;
+    }
     const caller = new Caller(send);
     void caller.receive(lines);
     const result = await run(request, cancelled.signal, send, caller.call);

@@ -8,7 +8,14 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 import manifest from "#package.json" with { type: "json" };
-import { AgentProgram, type ScriptOrigin, scriptOrigin } from "#src/codemode/agent-program.ts";
+import { PluginServer } from "#src/claude-code/plugin-server.ts";
+import {
+  AgentProgram,
+  type ScriptOrigin,
+  scriptOrigin,
+  SOCKET_VARIABLE,
+} from "#src/codemode/agent-program.ts";
+import type { CallState } from "#src/codemode/call-state.ts";
 import { SCRIPT_TOOL } from "#src/codemode/script-tool.ts";
 import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
 import { agentEntry } from "#src/mcp-servers/servers-file.ts";
@@ -33,12 +40,25 @@ const TOOL: Omit<Tool, "description"> = {
   _meta: { "anthropic/alwaysLoad": true },
 };
 
+export interface McpOptions {
+  /** The plugin for Claude Code started the server, so its hooks bring news and diffs. */
+  readonly claudePlugin: boolean;
+}
+
 /**
  * Serves the tool on the standard input and output. The answer to `tools/list` does not wait for
  * a chat: Codex continues without the tools of a slow server.
  */
-export async function serveMcp(): Promise<void> {
-  const chat = chatForAgent();
+export async function serveMcp({ claudePlugin }: McpOptions): Promise<void> {
+  // Circus already wakes the agent and shows the diffs.
+  const plugin =
+    claudePlugin && AgentProgram.ofEnvironment() === undefined
+      ? await PluginServer.start(() => chat.isBusy())
+      : undefined;
+  const reporterFor = plugin === undefined ? callReporter : () => undefined;
+  // The background process of the chat gives its news to this address.
+  if (plugin !== undefined) process.env[SOCKET_VARIABLE] = plugin.address;
+  const chat = chatForAgent({ alone: plugin !== undefined });
   const news = AgentProgram.ofEnvironment() === undefined ? "results" : "messages";
   const description = describeInProcess(news);
   // Claude Code reserves the name `ide` and hides the tools of a server with this name.
@@ -69,13 +89,17 @@ export async function serveMcp(): Promise<void> {
       };
       const timer = setInterval(report, PROGRESS_MS);
       const origin = scriptOrigin(params._meta, code);
-      const reporter = callReporter(origin);
+      const reporter = reporterFor(origin);
+      const onCall = (state: CallState) => {
+        reporter?.report(state);
+        if (origin !== undefined && "call" in origin) plugin?.callChanged(origin.call, state);
+      };
       try {
         const { content, isError } = await chat.run(code, {
           signal,
           origin,
           agent: agentTools(origin),
-          onCall: reporter && ((state) => reporter.report(state)),
+          onCall: reporter === undefined && plugin === undefined ? undefined : onCall,
         });
         return { content: [...content], isError };
       } catch (error) {

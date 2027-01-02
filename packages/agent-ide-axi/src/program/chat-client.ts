@@ -38,9 +38,9 @@ export function terminalChat(): string | undefined {
     : `terminal ${process.env.HC_TERMINAL_ID}`;
 }
 
-/** The chat of the agent that started this program. */
-export function chatForAgent(): ChatClient {
-  const terminal = terminalChat();
+/** The chat of the agent that started this program. `alone` shares it with no other program of the terminal. */
+export function chatForAgent({ alone = false }: { readonly alone?: boolean } = {}): ChatClient {
+  const terminal = alone ? undefined : terminalChat();
   // Without a terminal of Circus, each program belongs to one chat of its agent.
   return terminal === undefined
     ? chatClient(`server ${randomUUID()}`, { single: true })

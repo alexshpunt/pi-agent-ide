@@ -66,10 +66,8 @@ cpSync(path.join(root, "docs/agent-guides"), path.join(target, "docs/agent-guide
 });
 copyFileSync(path.join(root, "LICENSE"), path.join(target, "LICENSE"));
 copyFileSync(path.join(library, "README.md"), path.join(target, "README.md"));
-writeFileSync(
-  path.join(target, "package.json"),
-  `${JSON.stringify(programManifest(), undefined, 2)}\n`,
-);
+writeJson("package.json", programManifest());
+writeJson(".claude-plugin/plugin.json", claudePluginManifest());
 
 const background = await bundle("chat-process", "src/codemode/process/main.ts");
 // A program talks only to a background process of its own version.
@@ -147,6 +145,20 @@ function sourceFiles(): Plugin {
       });
     },
   };
+}
+
+function writeJson(file: string, value: unknown): void {
+  mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
+  writeFileSync(path.join(target, file), `${JSON.stringify(value, undefined, 2)}\n`);
+}
+
+/** The package is also a plugin for Claude Code. Claude Code updates it when this version changes. */
+function claudePluginManifest(): Record<string, unknown> {
+  const { version, author, homepage, license } = programManifest();
+  const plugin = JSON.parse(
+    readFileSync(path.join(library, "claude-plugin.json"), "utf8"),
+  ) as object;
+  return { ...plugin, version, author: { name: author }, homepage, license };
 }
 
 function programManifest(): Record<string, unknown> {

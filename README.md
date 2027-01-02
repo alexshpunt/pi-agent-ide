@@ -97,11 +97,15 @@ You see the edits, diffs, errors, running commands and failures. Results of func
 Claude Code, Codex, OpenCode and every other agent that can start an MCP server get the same functions from the package [`@alexshpunt/agent-ide`](https://github.com/alexshpunt/agent-ide/tree/main/packages/agent-ide-axi#readme):
 
 ```bash
+# Claude Code
+claude plugin marketplace add alexshpunt/agent-ide
+claude plugin install agent-ide@agent-ide
+
+# The other agents
 npm install -g @alexshpunt/agent-ide
-claude mcp add --scope user agent-ide -- agent-ide mcp
 ```
 
-Its page tells how to connect the other agents and how to switch off their own tools for the same work. [Circus](https://github.com/alexshpunt/circus-app), a desktop window for coding agents, has the functions already: turn them on in its settings, on the page **Tools**.
+In Claude Code you also see the diffs, and a background command that ends wakes Claude. The page of the package tells how to connect the other agents and how to switch off their own tools for the same work. [Circus](https://github.com/alexshpunt/circus-app), a desktop window for coding agents, has the functions already: turn them on in its settings, on the page **Tools**.
 
 ### Work across languages and platforms
 
