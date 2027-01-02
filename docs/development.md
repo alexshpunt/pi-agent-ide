@@ -271,11 +271,14 @@ Codex has a script tool of its own, `exec`. It can give the scripts to another p
 
 Codex does not tell its client about its scripts. The program adds each script to the messages of the app-server as a call of the tool `codemode`, and takes out the calls that a script makes: `CODEMODE_CALLS_SOCKET` gets them. The code is in `packages/agent-ide-axi/src/codex`.
 
-## Release file of the library
+## Release the MCP server
 
-Circus installs the program `agent-ide-axi` from a release of this repository. It is not on npm.
+`packages/agent-ide-axi` is the npm package `@alexshpunt/agent-ide`, an MCP server for agents without Pi. Circus installs the same program as `circus-codemode.tgz` from the GitHub release, with all dependencies for Linux x64. Its releases do not depend on those of `pi-agent-ide`.
 
-1. Raise the version in `packages/agent-ide-axi/package.json` and merge the change.
-2. From the merge commit, run `pnpm pack:axi circus-codemode.tgz` on Linux x64. The command also runs a script with the packed program.
-3. Create a prerelease with the tag `codemode-v<version>` and this file. A prerelease does not take the place of the newest release of Pi Agent IDE.
-4. Put the address and the SHA-256 of the file into `install.mjs` of the agent host.
+1. Raise the version in `packages/agent-ide-axi/package.json` and bring the change to `main`.
+2. Run **Release the MCP server** (`agent-ide-mcp-release.yml`) on `main`. It packs both files and uses the installed package on Linux, macOS and Windows. Then it waits for the approval of the `npm` environment, publishes, and creates the prerelease `codemode-v<version>`. With `publish: false` it only packs and checks, also on another branch.
+3. Circus installs a fixed version. To give it the new one, put the address and the SHA-256 of `circus-codemode.tgz` into `install.mjs` of the agent host.
+
+To check a local build, run `pnpm build:axi <folder>`, install the folder with `npm install -g`, and run `node scripts/check-mcp-package.ts agent-ide`.
+
+The Trusted Publisher of the package names this repository, the workflow `agent-ide-mcp-release.yml` and the environment `npm`. To set it again, run `npm trust github @alexshpunt/agent-ide --repo alexshpunt/agent-ide --file agent-ide-mcp-release.yml --env npm --allow-publish`.

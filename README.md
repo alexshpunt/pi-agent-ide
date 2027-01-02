@@ -94,7 +94,14 @@ You see the edits, diffs, errors, running commands and failures. Results of func
 
 ### Other agents
 
-The functions and the work behind them are a [library that does not need Pi](https://github.com/alexshpunt/agent-ide/tree/main/packages/agent-ide-axi). [Circus](https://github.com/alexshpunt/circus-app), a desktop window for coding agents, gives them to Claude Code, Codex and OpenCode on Linux and in WSL. Turn them on in the settings of Circus, on the page **Tools**. A separate installation for these agents does not exist yet.
+Claude Code, Codex, OpenCode and every other agent that can start an MCP server get the same functions from the package [`@alexshpunt/agent-ide`](https://github.com/alexshpunt/agent-ide/tree/main/packages/agent-ide-axi#readme):
+
+```bash
+npm install -g @alexshpunt/agent-ide
+claude mcp add --scope user agent-ide -- agent-ide mcp
+```
+
+Its page tells how to connect the other agents and how to switch off their own tools for the same work. [Circus](https://github.com/alexshpunt/circus-app), a desktop window for coding agents, has the functions already: turn them on in its settings, on the page **Tools**.
 
 ### Work across languages and platforms
 

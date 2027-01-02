@@ -7,6 +7,7 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 
+import manifest from "#package.json" with { type: "json" };
 import { AgentProgram, type ScriptOrigin, scriptOrigin } from "#src/codemode/agent-program.ts";
 import { SCRIPT_TOOL } from "#src/codemode/script-tool.ts";
 import type { AgentTools } from "#src/mcp-servers/agent-server.ts";
@@ -41,7 +42,10 @@ export async function serveMcp(): Promise<void> {
   const news = AgentProgram.ofEnvironment() === undefined ? "results" : "messages";
   const description = describeInProcess(news);
   // Claude Code reserves the name `ide` and hides the tools of a server with this name.
-  const server = new Server({ name: "axi", version: "0.11.1" }, { capabilities: { tools: {} } });
+  const server = new Server(
+    { name: "axi", version: manifest.version },
+    { capabilities: { tools: {} } },
+  );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [{ ...TOOL, description: await description }],

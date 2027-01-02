@@ -70,7 +70,12 @@ async function findHostPackageRoot(): Promise<string> {
     const manifest = path.join(current, "package.json");
     try {
       const parsed = JSON.parse(await readFile(manifest, "utf8")) as { readonly name?: unknown };
-      if (parsed.name === "pi-agent-ide" || parsed.name === "agent-ide-axi") return current;
+      if (
+        parsed.name === "pi-agent-ide" ||
+        parsed.name === "agent-ide-axi" ||
+        parsed.name === "@alexshpunt/agent-ide"
+      )
+        return current;
     } catch {
       // Continue to the parent when this directory has no readable package manifest.
     }
