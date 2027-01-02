@@ -266,6 +266,11 @@ function createReleaseManifest(): PackageManifest {
   manifest.peerDependencies = Object.fromEntries(
     [...piPeerNames].sort().map((name) => [name, "*"]),
   );
+  // Pi brings these packages. Without the mark, `npm install -g` also installs them, and then it leaves
+  // most dependencies as empty folders, because the package has bundled dependencies.
+  manifest.peerDependenciesMeta = Object.fromEntries(
+    [...piPeerNames].sort().map((name) => [name, { optional: true }]),
+  );
   manifest.bundledDependencies = [
     ...internalNames,
     ...archivePackages.map((entry) => entry.name),

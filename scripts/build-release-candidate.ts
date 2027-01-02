@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "nod
 import path from "node:path";
 import {
   installTestPackage,
+  verifyGlobalInstallation,
   verifyInstalledPackage,
   type CandidateEvidence,
 } from "./release-candidate.ts";
@@ -48,6 +49,7 @@ for (const report of readdirSync(".agents/tmp/test-results")) {
 const smoke = path.resolve(".agents/tmp/candidate-install");
 installTestPackage(smoke, source);
 verifyInstalledPackage(smoke);
+verifyGlobalInstallation(path.resolve(".agents/tmp/candidate-global"), source);
 execFileSync(
   "pnpm",
   [

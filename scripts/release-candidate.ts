@@ -40,6 +40,24 @@ export function installTestPackage(directory: string, archive: string): void {
     throw new Error(`Candidate installation failed with exit code ${result.status}`);
 }
 
+/** Installs a candidate as `npm install -g` does, and refuses a dependency without its files. */
+export function verifyGlobalInstallation(prefix: string, archive: string): void {
+  const result = spawn.sync(
+    "npm",
+    ["install", "--global", "--ignore-scripts", "--prefix", prefix, path.resolve(archive)],
+    { stdio: "inherit" },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0)
+    throw new Error(`Global installation failed with exit code ${result.status}`);
+  const empty = readdirSync(prefix, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .filter((directory) => readdirSync(directory).length === 0);
+  if (empty.length > 0)
+    throw new Error(`npm left ${empty.length} empty folders, such as ${empty[0]}`);
+}
+
 /** Evidence recorded by the successful PR validation job. */
 export interface CandidateEvidence {
   version: string;
