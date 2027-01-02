@@ -7,7 +7,7 @@
  */
 import { deepStrictEqual, strictEqual } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -34,6 +34,17 @@ const argumentsOf = ({ args }: Command) =>
   args.map((arg) => arg.replace("${CLAUDE_PLUGIN_ROOT}", root));
 const cwd = mkdtempSync(path.join(os.tmpdir(), "agent-ide-check-"));
 
+// The command ends only after the script, also on a machine where a shell starts slowly.
+writeFileSync(
+  path.join(cwd, "wait.cjs"),
+  `const { existsSync } = require("node:fs");
+const timer = setInterval(() => {
+  if (!existsSync("go")) return;
+  clearInterval(timer);
+  console.log(6 * 7);
+}, 100);`,
+);
+
 limitTime();
 const [server] = Object.values(plugin.mcpServers);
 if (server === undefined) throw new Error("The plugin has no server.");
@@ -42,13 +53,14 @@ const client = await connectServer(
 );
 const shell = process.platform === "win32" ? "powershell" : "bash";
 await client.run(
-  `await write("a.txt", "first\\n"); await ${shell}('node -e "setTimeout(() => console.log(6 * 7), 3000)"', { background: true });`,
+  `await write("a.txt", "first\\n"); await ${shell}("node wait.cjs", { background: true });`,
   { "claudecode/toolUseId": "check" },
 );
 
 const shown = runHook("PostToolUse", { tool_use_id: "check" });
 const { systemMessage } = JSON.parse(shown.stdout) as { readonly systemMessage: string };
 strictEqual(stripVTControlCharacters(systemMessage).trim(), "a.txt  new, +1\n1 + first");
+writeFileSync(path.join(cwd, "go"), "");
 const woken = runHook("Stop", {});
 deepStrictEqual([woken.status, woken.stderr.includes("42")], [2, true], woken.stderr);
 

@@ -269,11 +269,21 @@ describe.skipIf(process.platform === "win32")("the program", () => {
     };
 
     test("the hooks show the changed files and wake the agent after a background command", async () => {
+      environment.CLAUDE_CODE_SESSION_ATTENDED = "0";
       const client = await connect(["--claude-plugin"]);
+      // The command ends only after the script, also when a shell starts slowly.
+      await writeFile(
+        path.join(directory, "wait.cjs"),
+        `const timer = setInterval(() => {
+          if (!require("node:fs").existsSync("go")) return;
+          clearInterval(timer);
+          console.log(6 * 7);
+        }, 100);`,
+      );
       const code = `
         await write("a.txt", "first\\n");
         await edit("a.txt", (text) => text + "second\\n");
-        await ${process.platform === "win32" ? "powershell" : "bash"}("node -e 'setTimeout(() => console.log(6 * 7), 3000)'", { background: true });
+        await ${process.platform === "win32" ? "powershell" : "bash"}("node wait.cjs", { background: true });
         throw new Error("too late");
       `;
       await call(client, code, { meta: { "claudecode/toolUseId": "c1" } });
@@ -283,6 +293,7 @@ describe.skipIf(process.platform === "win32")("the program", () => {
         "\na.txt  new, +2\n1 + first\n2 + second",
       );
 
+      await writeFile(path.join(directory, "go"), "");
       const woken = await hook({ hook_event_name: "Stop" });
       expect(woken).toMatchObject({ code: 2, output: "" });
       expect(woken.errors).toContain("42");
